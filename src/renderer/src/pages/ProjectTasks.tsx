@@ -1,0 +1,247 @@
+import * as React from 'react'
+import { useParams } from 'react-router-dom'
+import { useAppStore } from '@stores/appStore'
+import type { Task, Run } from '@shared/ipc-types'
+import { TaskList } from '@components/TaskList'
+import { TaskSubmitForm } from '@components/TaskSubmitForm'
+import { RunOutput } from '@components/RunOutput'
+
+const POLL_INTERVAL_MS = 2000
+
+export function ProjectTasks(): React.JSX.Element {
+  const { id: projectId } = useParams<{ id: string }>()
+  const projects = useAppStore((s) => s.projects)
+  const project = projects.find((p) => p.id === projectId)
+
+  const [tasks, setTasks] = React.useState<Task[]>([])
+  const [runs, setRuns] = React.useState<Record<string, Run | null>>({})
+  const [selectedTaskId, setSelectedTaskId] = React.useState<string | null>(null)
+  const [loadError, setLoadError] = React.useState<string | null>(null)
+
+  // Fetch tasks on mount / projectId change
+  React.useEffect(() => {
+    if (projectId === undefined) return
+
+    setTasks([])
+    setRuns({})
+    setSelectedTaskId(null)
+    setLoadError(null)
+
+    window.shopfloor.tasks
+      .list(projectId)
+      .then((fetched) => {
+        setTasks(fetched)
+      })
+      .catch((err: unknown) => {
+        setLoadError(err instanceof Error ? err.message : 'Failed to load tasks')
+      })
+  }, [projectId])
+
+  // Poll run status for active/selected task
+  React.useEffect(() => {
+    const activeTasks = tasks.filter(
+      (t) => t.status === 'running' || t.status === 'pending'
+    )
+    if (activeTasks.length === 0) return
+
+    const timer = setInterval(() => {
+      Promise.all(
+        activeTasks.map(async (t) => {
+          try {
+            const run = await window.shopfloor.runs.get(t.id)
+            return { taskId: t.id, run }
+          } catch {
+            return { taskId: t.id, run: null }
+          }
+        })
+      ).then((results) => {
+        setRuns((prev) => {
+          const next = { ...prev }
+          for (const { taskId, run } of results) {
+            next[taskId] = run
+          }
+          return next
+        })
+
+        // Update task statuses from run results
+        setTasks((prev) =>
+          prev.map((t) => {
+            const result = results.find((r) => r.taskId === t.id)
+            if (result?.run != null && result.run.status !== t.status) {
+              return { ...t, status: result.run.status }
+            }
+            return t
+          })
+        )
+      }).catch(() => {
+        // Polling error — ignore silently, will retry
+      })
+    }, POLL_INTERVAL_MS)
+
+    return () => clearInterval(timer)
+  }, [tasks])
+
+  // When a new task is created, add it to the list and select it
+  function handleTaskCreated(taskId: string): void {
+    if (projectId === undefined) return
+    window.shopfloor.tasks
+      .list(projectId)
+      .then((fetched) => {
+        setTasks(fetched)
+        setSelectedTaskId(taskId)
+      })
+      .catch(() => {
+        // Keep existing task list on error
+      })
+  }
+
+  // Active run for the selected task
+  const selectedRun = selectedTaskId !== null ? (runs[selectedTaskId] ?? null) : null
+  const activeRunId = selectedRun !== null ? selectedRun.id : null
+
+  if (projectId === undefined || project === undefined) {
+    return (
+      <div
+        style={{
+          display: 'flex',
+          height: '100%',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: 'var(--color-text-muted)'
+        }}
+      >
+        Project not found
+      </div>
+    )
+  }
+
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100%',
+        backgroundColor: 'var(--color-bg)'
+      }}
+    >
+      {/* Page header */}
+      <header
+        style={{
+          padding: '1rem 1.5rem',
+          borderBottom: '1px solid var(--color-border)',
+          flexShrink: 0,
+          backgroundColor: 'var(--color-bg)'
+        }}
+      >
+        <h1
+          style={{
+            fontSize: '1.125rem',
+            fontWeight: 600,
+            color: 'var(--color-text)',
+            margin: 0
+          }}
+        >
+          {project.name}
+        </h1>
+        <p
+          style={{
+            fontSize: '0.75rem',
+            color: 'var(--color-text-muted)',
+            marginTop: '0.125rem',
+            fontFamily: 'var(--font-mono)'
+          }}
+        >
+          {project.path}
+        </p>
+      </header>
+
+      {/* Main content area */}
+      <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+        {/* Left column — Task list + form (1/3) */}
+        <div
+          style={{
+            width: '33.333%',
+            minWidth: '280px',
+            maxWidth: '420px',
+            display: 'flex',
+            flexDirection: 'column',
+            borderRight: '1px solid var(--color-border)',
+            overflow: 'hidden',
+            backgroundColor: 'var(--color-bg)'
+          }}
+        >
+          {/* Column header */}
+          <div
+            style={{
+              padding: '0.75rem 1rem',
+              borderBottom: '1px solid var(--color-border)',
+              fontSize: '0.75rem',
+              fontWeight: 600,
+              letterSpacing: '0.05em',
+              textTransform: 'uppercase',
+              color: 'var(--color-text-muted)',
+              flexShrink: 0
+            }}
+          >
+            Tasks
+            {tasks.length > 0 && (
+              <span
+                style={{
+                  marginLeft: '0.5rem',
+                  fontWeight: 400,
+                  color: 'var(--color-text-muted)',
+                  opacity: 0.7
+                }}
+              >
+                ({tasks.length})
+              </span>
+            )}
+          </div>
+
+          {/* Load error */}
+          {loadError !== null && (
+            <div
+              role="alert"
+              style={{
+                padding: '0.75rem 1rem',
+                fontSize: '0.75rem',
+                color: 'var(--color-error)',
+                backgroundColor: 'color-mix(in srgb, var(--color-error) 10%, transparent)',
+                borderBottom: '1px solid color-mix(in srgb, var(--color-error) 25%, transparent)'
+              }}
+            >
+              {loadError}
+            </div>
+          )}
+
+          {/* Task list */}
+          <TaskList
+            tasks={tasks}
+            selectedTaskId={selectedTaskId}
+            runs={runs}
+            onTaskSelect={setSelectedTaskId}
+          />
+
+          {/* Submit form */}
+          <TaskSubmitForm
+            projectId={projectId}
+            onTaskCreated={handleTaskCreated}
+          />
+        </div>
+
+        {/* Right column — Run output (2/3) */}
+        <div
+          style={{
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+            backgroundColor: 'var(--color-bg-subtle)'
+          }}
+        >
+          <RunOutput runId={activeRunId} />
+        </div>
+      </div>
+    </div>
+  )
+}

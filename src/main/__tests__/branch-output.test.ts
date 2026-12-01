@@ -1,0 +1,355 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { getDatabase } from '../db/database'
+import type Database from 'better-sqlite3'
+
+// ---------------------------------------------------------------------------
+// Mock electron so the module loads without a running Electron process
+// ---------------------------------------------------------------------------
+vi.mock('electron', () => ({
+  app: { getPath: vi.fn(() => ':memory:') }
+}))
+
+// ---------------------------------------------------------------------------
+// Mock child_process.execFile
+// ---------------------------------------------------------------------------
+const mockExecFile = vi.fn()
+
+vi.mock('child_process', () => ({
+  execFile: (...args: unknown[]) => mockExecFile(...args)
+}))
+
+/**
+ * Set up mockExecFile to call its callback-style last argument with the given
+ * stdout value.  util.promisify wraps execFile with a callback contract.
+ */
+function setupExecFileMock(stdout = ''): void {
+  mockExecFile.mockImplementation(
+    (
+      _cmd: string,
+      _args: string[],
+      callback: (err: null | Error, out: { stdout: string; stderr: string }) => void
+    ) => {
+      callback(null, { stdout, stderr: '' })
+    }
+  )
+}
+
+function setupExecFileMockSequence(responses: Array<{ stdout?: string; error?: Error }>): void {
+  let callIndex = 0
+  mockExecFile.mockImplementation(
+    (
+      _cmd: string,
+      _args: string[],
+      callback: (err: Error | null, out: { stdout: string; stderr: string }) => void
+    ) => {
+      const response = responses[callIndex] ?? { stdout: '' }
+      callIndex++
+      if (response.error) {
+        callback(response.error, { stdout: '', stderr: '' })
+      } else {
+        callback(null, { stdout: response.stdout ?? '', stderr: '' })
+      }
+    }
+  )
+}
+
+// ---------------------------------------------------------------------------
+// DB helpers
+// ---------------------------------------------------------------------------
+
+function seedProject(db: Database.Database, projectId: string): void {
+  const now = Date.now()
+  db.prepare(
+    'INSERT INTO projects (id, name, path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)'
+  ).run(projectId, 'test-project', '/tmp/test-project', now, now)
+}
+
+function seedTask(db: Database.Database, taskId: string, projectId: string): void {
+  const now = Date.now()
+  db.prepare(
+    `INSERT INTO tasks (id, project_id, title, description, status, created_at, updated_at)
+     VALUES (?, ?, 'My Task', '', 'pending', ?, ?)`
+  ).run(taskId, projectId, now, now)
+}
+
+function seedRun(db: Database.Database, runId: string, taskId: string): void {
+  db.prepare("INSERT INTO runs (id, task_id, status) VALUES (?, ?, 'pending')").run(runId, taskId)
+}
+
+// ---------------------------------------------------------------------------
+// constructBranchUrl unit tests
+// ---------------------------------------------------------------------------
+
+import { constructBranchUrl } from '../output/branch-output'
+
+describe('constructBranchUrl', () => {
+  it('parses SSH GitHub remote', () => {
+    const url = constructBranchUrl('git@github.com:owner/repo.git', 'shopfloor/run-abc')
+    expect(url).toBe('https://github.com/owner/repo/tree/shopfloor/run-abc')
+  })
+
+  it('parses HTTPS GitHub remote', () => {
+    const url = constructBranchUrl('https://github.com/owner/repo', 'feat/my-branch')
+    expect(url).toBe('https://github.com/owner/repo/tree/feat/my-branch')
+  })
+
+  it('parses HTTPS GitHub remote with .git suffix', () => {
+    const url = constructBranchUrl('https://github.com/owner/repo.git', 'main')
+    expect(url).toBe('https://github.com/owner/repo/tree/main')
+  })
+
+  it('parses SSH GitLab remote', () => {
+    const url = constructBranchUrl('git@gitlab.com:owner/repo.git', 'shopfloor/run-def')
+    expect(url).toBe('https://gitlab.com/owner/repo/-/tree/shopfloor/run-def')
+  })
+
+  it('parses HTTPS GitLab remote', () => {
+    const url = constructBranchUrl('https://gitlab.com/owner/repo', 'feature-x')
+    expect(url).toBe('https://gitlab.com/owner/repo/-/tree/feature-x')
+  })
+
+  it('returns null for unrecognised remote format', () => {
+    const url = constructBranchUrl('svn+ssh://svn.example.com/repo', 'trunk')
+    expect(url).toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// writeBranchOutput integration tests
+// ---------------------------------------------------------------------------
+
+import { writeBranchOutput } from '../output/branch-output'
+import type { ShopfloorConfig } from '../../shared/pipeline-types'
+
+function makeConfig(mode: 'local' | 'branch' | 'pr'): ShopfloorConfig {
+  return {
+    version: 1,
+    project: { name: 'test', max_worktrees: 2, output: { mode } },
+    pipelines: { default: { steps: [] } },
+    gates: {},
+    environment: { ports: [] },
+    improvement_loop: { dimensions: [], triggers: { manual: true } }
+  }
+}
+
+describe('writeBranchOutput', () => {
+  let db: Database.Database
+  let projectId: string
+  let taskId: string
+  let runId: string
+
+  beforeEach(() => {
+    projectId = crypto.randomUUID()
+    taskId = crypto.randomUUID()
+    runId = crypto.randomUUID()
+    db = getDatabase(':memory:')
+    seedProject(db, projectId)
+    seedTask(db, taskId, projectId)
+    seedRun(db, runId, taskId)
+    mockExecFile.mockReset()
+  })
+
+  afterEach(() => {
+    db.close()
+  })
+
+  // ---- local mode ----------------------------------------------------------
+
+  it('local mode returns null URLs and does not call git push', async () => {
+    setupExecFileMock()
+
+    const result = await writeBranchOutput({
+      db,
+      projectPath: '/tmp/proj',
+      runId,
+      worktreePath: '/tmp/wt',
+      branchName: 'shopfloor/run-abc',
+      config: makeConfig('local'),
+      taskTitle: 'My Task'
+    })
+
+    expect(result.mode).toBe('local')
+    expect(result.branchUrl).toBeNull()
+    expect(result.prUrl).toBeNull()
+
+    // execFile should never have been called
+    expect(mockExecFile).not.toHaveBeenCalled()
+  })
+
+  // ---- branch mode — SSH remote --------------------------------------------
+
+  it('branch mode calls git push and constructs correct GitHub branch URL from SSH remote', async () => {
+    setupExecFileMockSequence([
+      { stdout: '' }, // git add -A
+      { error: new Error('exit code 1') }, // git diff --staged --quiet (1 = has staged changes)
+      { stdout: '' }, // git commit
+      { stdout: '' }, // git push
+      { stdout: 'git@github.com:owner/repo.git\n' } // git remote get-url
+    ])
+
+    const result = await writeBranchOutput({
+      db,
+      projectPath: '/tmp/proj',
+      runId,
+      worktreePath: '/tmp/wt',
+      branchName: 'shopfloor/run-abc',
+      config: makeConfig('branch'),
+      taskTitle: 'My Task'
+    })
+
+    expect(result.mode).toBe('branch')
+    expect(result.branchUrl).toBe(
+      'https://github.com/owner/repo/tree/shopfloor/run-abc'
+    )
+    expect(result.prUrl).toBeNull()
+
+    const pushCall = mockExecFile.mock.calls.find(
+      (c: unknown[]) => Array.isArray(c[1]) && (c[1] as string[]).includes('push')
+    )
+    expect(pushCall).toBeDefined()
+
+    // Verify DB was updated
+    const row = db
+      .prepare('SELECT branch_name, branch_url FROM runs WHERE id = ?')
+      .get(runId) as { branch_name: string; branch_url: string }
+    expect(row.branch_name).toBe('shopfloor/run-abc')
+    expect(row.branch_url).toBe('https://github.com/owner/repo/tree/shopfloor/run-abc')
+  })
+
+  // ---- branch mode — HTTPS remote ------------------------------------------
+
+  it('branch mode constructs correct URL from HTTPS remote', async () => {
+    setupExecFileMockSequence([
+      { stdout: '' }, // git add -A
+      { error: new Error('exit code 1') }, // git diff --staged --quiet (has changes)
+      { stdout: '' }, // git commit
+      { stdout: '' }, // git push
+      { stdout: 'https://github.com/owner/my-repo\n' } // git remote get-url
+    ])
+
+    const result = await writeBranchOutput({
+      db,
+      projectPath: '/tmp/proj',
+      runId,
+      worktreePath: '/tmp/wt',
+      branchName: 'feat/xyz',
+      config: makeConfig('branch'),
+      taskTitle: 'My Task'
+    })
+
+    expect(result.branchUrl).toBe('https://github.com/owner/my-repo/tree/feat/xyz')
+  })
+
+  // ---- branch mode — git push error ----------------------------------------
+
+  it('error in git push returns null branchUrl (non-fatal)', async () => {
+    setupExecFileMockSequence([
+      { stdout: '' }, // git add -A
+      { error: new Error('exit code 1') }, // git diff --staged --quiet (has changes)
+      { stdout: '' }, // git commit
+      { error: new Error('push failed') } // git push fails
+    ])
+
+    const result = await writeBranchOutput({
+      db,
+      projectPath: '/tmp/proj',
+      runId,
+      worktreePath: '/tmp/wt',
+      branchName: 'shopfloor/run-err',
+      config: makeConfig('branch'),
+      taskTitle: 'My Task'
+    })
+
+    expect(result.branchUrl).toBeNull()
+    expect(result.prUrl).toBeNull()
+  })
+
+  // ---- pr mode — calls gh pr create after pushing --------------------------
+
+  it('pr mode calls gh pr create after pushing', async () => {
+    setupExecFileMockSequence([
+      { stdout: '' }, // git add -A
+      { error: new Error('exit code 1') }, // git diff --staged --quiet (has changes)
+      { stdout: '' }, // git commit
+      { stdout: '' }, // git push
+      { stdout: 'git@github.com:owner/repo.git\n' }, // git remote get-url
+      { stdout: 'https://github.com/owner/repo/pull/42\n' } // gh pr create
+    ])
+
+    const result = await writeBranchOutput({
+      db,
+      projectPath: '/tmp/proj',
+      runId,
+      worktreePath: '/tmp/wt',
+      branchName: 'shopfloor/run-pr',
+      config: makeConfig('pr'),
+      taskTitle: 'My PR Task'
+    })
+
+    expect(result.mode).toBe('pr')
+    expect(result.prUrl).toBe('https://github.com/owner/repo/pull/42')
+    expect(result.branchUrl).toBe('https://github.com/owner/repo/tree/shopfloor/run-pr')
+
+    const ghCall = mockExecFile.mock.calls.find(
+      (c: unknown[]) => (c[0] as string) === 'gh'
+    )
+    expect(ghCall).toBeDefined()
+    const ghArgs = ghCall?.[1] as string[]
+    expect(ghArgs).toContain('pr')
+    expect(ghArgs).toContain('create')
+    expect(ghArgs).toContain('My PR Task')
+  })
+
+  // ---- pr mode — gh not available (graceful degradation) -------------------
+
+  it('pr mode degrades gracefully when gh is not available', async () => {
+    setupExecFileMockSequence([
+      { stdout: '' }, // git add -A
+      { error: new Error('exit code 1') }, // git diff --staged --quiet (has changes)
+      { stdout: '' }, // git commit
+      { stdout: '' }, // git push
+      { stdout: 'git@github.com:owner/repo.git\n' }, // git remote get-url
+      { error: new Error('gh: command not found') } // gh pr create fails
+    ])
+
+    const result = await writeBranchOutput({
+      db,
+      projectPath: '/tmp/proj',
+      runId,
+      worktreePath: '/tmp/wt',
+      branchName: 'shopfloor/run-nogh',
+      config: makeConfig('pr'),
+      taskTitle: 'Some Task'
+    })
+
+    expect(result.prUrl).toBeNull()
+    // branchUrl should still be set from the remote URL construction
+    expect(result.branchUrl).toBe('https://github.com/owner/repo/tree/shopfloor/run-nogh')
+  })
+
+  // ---- GitLab URL parsing ---------------------------------------------------
+
+  it('GitLab URL parsing works correctly in branch mode', async () => {
+    setupExecFileMockSequence([
+      { stdout: '' }, // git add -A
+      { error: new Error('exit code 1') }, // git diff --staged --quiet (has changes)
+      { stdout: '' }, // git commit
+      { stdout: '' }, // git push
+      { stdout: 'git@gitlab.com:mygroup/myproject.git\n' } // git remote get-url
+    ])
+
+    const result = await writeBranchOutput({
+      db,
+      projectPath: '/tmp/proj',
+      runId,
+      worktreePath: '/tmp/wt',
+      branchName: 'shopfloor/run-gl',
+      config: makeConfig('branch'),
+      taskTitle: 'GitLab Task'
+    })
+
+    expect(result.branchUrl).toBe(
+      'https://gitlab.com/mygroup/myproject/-/tree/shopfloor/run-gl'
+    )
+  })
+})

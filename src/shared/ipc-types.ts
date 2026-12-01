@@ -1,0 +1,92 @@
+// Shared IPC types — used by both main process and renderer via preload bridge
+
+export interface Project {
+  id: string
+  name: string
+  path: string
+  createdAt: number
+  updatedAt: number
+}
+
+export interface Task {
+  id: string
+  projectId: string
+  title: string
+  description: string
+  status: 'pending' | 'running' | 'success' | 'failed'
+  createdAt: number
+  updatedAt: number
+}
+
+export interface Run {
+  id: string
+  taskId: string
+  status: 'pending' | 'running' | 'success' | 'failed'
+  branchName: string | null
+  branchUrl: string | null
+  startedAt: number | null
+  completedAt: number | null
+  error: string | null
+}
+
+export interface AgentMessage {
+  id: string
+  runId: string
+  stepName: string
+  role: 'assistant' | 'tool' | 'system'
+  type: 'token' | 'shell-stdout' | 'shell-stderr' | 'error' | 'info'
+  content: string
+  timestamp: number
+}
+
+export interface WorktreeSession {
+  id: string
+  runId: string
+  projectId: string
+  path: string
+  branch: string
+  portAssignments: Record<string, number>
+  status: 'active' | 'completed' | 'failed'
+  startedAt: number
+  completedAt: number | null
+}
+
+// IPC channel names
+export const IPC_CHANNELS = {
+  PROJECTS_REGISTER: 'projects:register',
+  PROJECTS_LIST: 'projects:list',
+  TASKS_CREATE: 'tasks:create',
+  TASKS_LIST: 'tasks:list',
+  RUNS_GET: 'runs:get',
+  RUN_STEP_STARTED: 'run:step-started',
+  RUN_MESSAGE: 'run:message',
+  RUN_STEP_COMPLETED: 'run:step-completed',
+  RUN_COMPLETED: 'run:completed',
+  RUN_FAILED: 'run:failed',
+  SETTINGS_SET_THEME: 'settings:set-theme',
+  SETTINGS_GET_THEME: 'settings:get-theme',
+  DIALOG_OPEN_PROJECT: 'dialog:open-project',
+  PROJECT_CREATE_YAML: 'project:create-shopfloor-yaml',
+  YAML_PARSE: 'yaml:parse',
+  PROVIDERS_PING: 'providers:ping',
+  PROVIDERS_LIST_MODELS: 'providers:list-models',
+  WORKTREE_LIST_SESSIONS: 'worktree:list-sessions',
+  WORKTREE_CLEANUP_ORPHANS: 'worktree:cleanup-orphans',
+  RUNS_SUBMIT: 'runs:submit',
+  PIPELINE_LOAD: 'pipeline:load',
+  PIPELINE_UPDATE: 'pipeline:update',
+  PIPELINE_UPDATED: 'pipeline:updated',
+  PIPELINE_CONFLICT: 'pipeline:conflict',
+  PIPELINE_RESOLVE_CONFLICT: 'pipeline:resolve-conflict',
+  PROVIDERS_PING_ALL: 'providers:ping-all',
+  PROVIDERS_STATUS_CHANGED: 'providers:status-changed',
+  PROVIDERS_SAVE_KEY: 'providers:save-key'
+} as const
+
+export type IpcChannelName = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
+
+export interface ProviderStatus {
+  name: string
+  online: boolean
+  checkedAt: number
+}

@@ -1,0 +1,156 @@
+import { execFile } from 'child_process'
+import { promisify } from 'util'
+import type Database from 'better-sqlite3'
+import type { ShopfloorConfig } from '../../shared/pipeline-types'
+
+const execFileAsync = promisify(execFile)
+
+// ---------------------------------------------------------------------------
+// Public interfaces
+// ---------------------------------------------------------------------------
+
+export interface BranchOutputOptions {
+  db: Database.Database
+  projectPath: string
+  runId: string
+  worktreePath: string
+  branchName: string
+  config: ShopfloorConfig
+  taskTitle: string
+}
+
+export interface BranchOutputResult {
+  mode: 'pr' | 'branch' | 'local'
+  branchName: string
+  branchUrl: string | null
+  prUrl: string | null
+}
+
+// ---------------------------------------------------------------------------
+// URL construction helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * Parse a git remote URL and return a branch URL.
+ *
+ * Supports:
+ *   git@github.com:owner/repo.git
+ *   https://github.com/owner/repo
+ *   git@gitlab.com:owner/repo.git
+ *   https://gitlab.com/owner/repo
+ */
+export function constructBranchUrl(remoteUrl: string, branchName: string): string | null {
+  const trimmed = remoteUrl.trim()
+
+  // SSH format: git@<host>:<owner>/<repo>[.git]
+  const sshMatch = /^git@([^:]+):([^/]+\/[^/]+?)(?:\.git)?$/.exec(trimmed)
+  if (sshMatch) {
+    const host = sshMatch[1]
+    const ownerRepo = sshMatch[2]
+    const treeSegment = host.includes('gitlab') ? '/-/tree/' : '/tree/'
+    return `https://${host}/${ownerRepo}${treeSegment}${branchName}`
+  }
+
+  // HTTPS format: https://<host>/<owner>/<repo>[.git]
+  const httpsMatch = /^https?:\/\/([^/]+)\/([^/]+\/[^/]+?)(?:\.git)?$/.exec(trimmed)
+  if (httpsMatch) {
+    const host = httpsMatch[1]
+    const ownerRepo = httpsMatch[2]
+    const treeSegment = host.includes('gitlab') ? '/-/tree/' : '/tree/'
+    return `https://${host}/${ownerRepo}${treeSegment}${branchName}`
+  }
+
+  return null
+}
+
+// ---------------------------------------------------------------------------
+// Core function
+// ---------------------------------------------------------------------------
+
+export async function writeBranchOutput(opts: BranchOutputOptions): Promise<BranchOutputResult> {
+  const { db, projectPath, runId, worktreePath, branchName, config, taskTitle } = opts
+  const mode = config.project.output.mode
+
+  if (mode === 'local') {
+    return { mode: 'local', branchName, branchUrl: null, prUrl: null }
+  }
+
+  // Stage all changes in the worktree, then commit if there is anything to commit.
+  await execFileAsync('git', ['-C', worktreePath, 'add', '-A'])
+
+  // Check whether the staging area is non-empty (exit code 1 = has staged changes).
+  let hasStagedChanges = false
+  try {
+    await execFileAsync('git', ['-C', worktreePath, 'diff', '--staged', '--quiet'])
+    // exit code 0 → nothing staged
+  } catch {
+    hasStagedChanges = true
+  }
+
+  if (hasStagedChanges) {
+    const commitMessage = `shopfloor: ${taskTitle} [run-${runId}]`
+    await execFileAsync('git', ['-C', worktreePath, 'commit', '-m', commitMessage])
+  } else {
+    // eslint-disable-next-line no-console
+    console.warn(`[shopfloor] writeBranchOutput: nothing to commit for run ${runId} — pushing existing branch HEAD`)
+  }
+
+  // Push the branch (shared by both 'branch' and 'pr' modes)
+  let branchUrl: string | null = null
+  let prUrl: string | null = null
+
+  try {
+    await execFileAsync('git', ['-C', projectPath, 'push', 'origin', branchName])
+  } catch {
+    // Non-fatal — push failed, return null URLs
+    return { mode, branchName, branchUrl: null, prUrl: null }
+  }
+
+  // Construct the branch URL from the remote
+  try {
+    const { stdout } = await execFileAsync('git', [
+      '-C',
+      projectPath,
+      'remote',
+      'get-url',
+      'origin'
+    ])
+    branchUrl = constructBranchUrl(stdout, branchName)
+  } catch {
+    // Non-fatal — URL construction is best-effort
+  }
+
+  if (mode === 'pr') {
+    // Attempt to create a PR via GitHub CLI (graceful degradation if unavailable)
+    try {
+      const body = `Created by Shopfloor run ${runId}`
+      const { stdout } = await execFileAsync('gh', [
+        'pr',
+        'create',
+        '--title',
+        taskTitle,
+        '--body',
+        body,
+        '--head',
+        branchName
+      ])
+      // `gh pr create` outputs the PR URL on stdout
+      const url = stdout.trim()
+      if (url.startsWith('http')) {
+        prUrl = url
+      }
+    } catch {
+      // gh not available or PR creation failed — graceful degradation
+    }
+  }
+
+  // Persist to runs table
+  const urlToStore = prUrl ?? branchUrl
+  db.prepare(`UPDATE runs SET branch_name = ?, branch_url = ? WHERE id = ?`).run(
+    branchName,
+    urlToStore,
+    runId
+  )
+
+  return { mode, branchName, branchUrl, prUrl }
+}

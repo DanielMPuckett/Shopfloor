@@ -1,0 +1,34 @@
+/* eslint-disable react-hooks/rules-of-hooks */
+import { test as base, _electron as electron } from '@playwright/test'
+import type { ElectronApplication, Page } from '@playwright/test'
+import path from 'path'
+
+// A fixture that launches the built Electron app.
+// The `use` parameter here is Playwright's fixture `use`, not a React hook —
+// the react-hooks/rules-of-hooks rule is disabled for this file.
+export const test = base.extend<{
+  electronApp: ElectronApplication
+  page: Page
+}>({
+  electronApp: async ({}, use) => {
+    const app = await electron.launch({
+      args: [path.join(process.cwd(), 'out/main/index.js')],
+      env: {
+        ...process.env,
+        NODE_ENV: 'test',
+        ELECTRON_IS_DEV: '0',
+        SHOPFLOOR_E2E: '1',
+        OLLAMA_BASE_URL: process.env.TEST_OLLAMA_BASE_URL ?? 'http://127.0.0.1:11434',
+      },
+    })
+    await use(app)
+    await app.close()
+  },
+  page: async ({ electronApp }, use) => {
+    const win = await electronApp.firstWindow()
+    await win.waitForLoadState('domcontentloaded')
+    await use(win)
+  },
+})
+
+export { expect } from '@playwright/test'

@@ -1,0 +1,588 @@
+import type { Meta, StoryObj } from '@storybook/react'
+import React from 'react'
+import { MemoryRouter, Routes, Route } from 'react-router-dom'
+import { useAppStore } from '@stores/appStore'
+import { ProjectTasks } from '@pages/ProjectTasks'
+import { IPC_CHANNELS } from '@shared/ipc-types'
+import type { Project, Task, Run, AgentMessage } from '@shared/ipc-types'
+
+// ---------------------------------------------------------------------------
+// Sample data
+// ---------------------------------------------------------------------------
+
+const now = Date.now()
+
+const sampleProject: Project = {
+  id: 'proj-1',
+  name: 'Alpha Service',
+  path: '/home/user/alpha-service',
+  createdAt: now,
+  updatedAt: now
+}
+
+const pendingTask: Task = {
+  id: 'task-1',
+  projectId: 'proj-1',
+  title: 'Add dark mode toggle',
+  description: 'Implement a theme switcher that persists user preference across sessions.',
+  status: 'pending',
+  createdAt: now - 60000,
+  updatedAt: now - 60000
+}
+
+const runningTask: Task = {
+  id: 'task-2',
+  projectId: 'proj-1',
+  title: 'Fix login redirect bug',
+  description: 'After login, users are redirected to /undefined instead of the dashboard.',
+  status: 'running',
+  createdAt: now - 30000,
+  updatedAt: now - 10000
+}
+
+const successTask: Task = {
+  id: 'task-3',
+  projectId: 'proj-1',
+  title: 'Update README with setup instructions',
+  description: 'Add local dev setup, environment variables list, and testing instructions.',
+  status: 'success',
+  createdAt: now - 120000,
+  updatedAt: now - 90000
+}
+
+const failedTask: Task = {
+  id: 'task-4',
+  projectId: 'proj-1',
+  title: 'Migrate database schema',
+  description: 'Run Prisma migration for the new user preferences table.',
+  status: 'failed',
+  createdAt: now - 180000,
+  updatedAt: now - 170000
+}
+
+const activeRun: Run = {
+  id: 'run-2',
+  taskId: 'task-2',
+  status: 'running',
+  branchName: 'fix/login-redirect',
+  branchUrl: null,
+  startedAt: now - 10000,
+  completedAt: null,
+  error: null
+}
+
+const successRun: Run = {
+  id: 'run-3',
+  taskId: 'task-3',
+  status: 'success',
+  branchName: 'docs/readme-setup',
+  branchUrl: 'https://github.com/example/repo/pull/42',
+  startedAt: now - 90000,
+  completedAt: now - 80000,
+  error: null
+}
+
+const failedRun: Run = {
+  id: 'run-4',
+  taskId: 'task-4',
+  status: 'failed',
+  branchName: null,
+  branchUrl: null,
+  startedAt: now - 170000,
+  completedAt: now - 160000,
+  error: 'Migration failed: relation "user_preferences" already exists'
+}
+
+// ---------------------------------------------------------------------------
+// Store initialiser
+// ---------------------------------------------------------------------------
+
+interface StoreInitProps {
+  projects: Project[]
+  children: React.ReactNode
+}
+
+function StoreInit({ projects, children }: StoreInitProps): React.JSX.Element {
+  const setProjects = useAppStore((s) => s.setProjects)
+
+  React.useEffect(() => {
+    setProjects(projects)
+  }, [projects, setProjects])
+
+  return <>{children}</>
+}
+
+// ---------------------------------------------------------------------------
+// window.shopfloor mock helper
+// ---------------------------------------------------------------------------
+
+interface ShopfloorOverrides {
+  tasksList?: () => Promise<Task[]>
+  tasksCreate?: (projectId: string, input: { title: string; description: string }) => Promise<Task>
+  runsGet?: (taskId: string) => Promise<Run | null>
+  runsSubmit?: (taskId: string) => Promise<{ runId: string }>
+}
+
+function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
+  return function MockShopfloorDecorator(Story: React.ComponentType): React.JSX.Element {
+    React.useEffect(() => {
+      const original = (window as Window & { shopfloor?: typeof window.shopfloor }).shopfloor
+
+      ;(window as Window & { shopfloor?: typeof window.shopfloor }).shopfloor = {
+        projects: {
+          register: async (path: string) => ({ ...sampleProject, path }),
+          list: async () => [sampleProject],
+          openDialog: async () => sampleProject,
+          createYaml: async () => undefined
+        },
+        tasks: {
+          create: overrides.tasksCreate ?? (async (_pid, input) => ({
+            id: `task-new-${Date.now()}`,
+            projectId: 'proj-1',
+            title: input.title,
+            description: input.description,
+            status: 'pending' as const,
+            createdAt: Date.now(),
+            updatedAt: Date.now()
+          })),
+          list: overrides.tasksList ?? (async () => [])
+        },
+        runs: {
+          submit: overrides.runsSubmit ?? (async () => ({ runId: `run-${Date.now()}` })),
+          get: overrides.runsGet ?? (async () => null)
+        },
+        settings: {
+          setTheme: async () => undefined,
+          getTheme: async () => 'system' as const
+        },
+        providers: {
+          ping: async () => true,
+          listModels: async () => []
+        },
+        worktrees: {
+          listSessions: async () => [],
+          cleanupOrphans: async () => undefined
+        },
+        pipeline: {
+          load: async () => ({ projectName: '', pipelines: { default: { steps: [] } }, activePipeline: 'default' }),
+          update: async () => undefined,
+          resolveConflict: async () => undefined,
+          onUpdated: () => () => undefined,
+          onConflict: () => () => undefined
+        }
+      }
+
+      return () => {
+        ;(window as Window & { shopfloor?: typeof window.shopfloor }).shopfloor = original
+      }
+    }, [])
+
+    return <Story />
+  }
+}
+
+// ---------------------------------------------------------------------------
+// window.electron IPC mock helper
+// ---------------------------------------------------------------------------
+
+interface ElectronMockOptions {
+  /** Messages to replay into the IPC stream after mount */
+  replayMessages?: Array<{ channel: string; payload: unknown; delayMs?: number }>
+}
+
+function withMockElectron(options: ElectronMockOptions = {}) {
+  return function MockElectronDecorator(Story: React.ComponentType): React.JSX.Element {
+    React.useEffect(() => {
+      type Listener = (event: unknown, ...args: unknown[]) => void
+      const listeners: Record<string, Listener[]> = {}
+
+      const mockIpcRenderer = {
+        on(channel: string, listener: Listener): () => void {
+          listeners[channel] ??= []
+          listeners[channel].push(listener)
+          return () => {
+            listeners[channel] = (listeners[channel] ?? []).filter((l) => l !== listener)
+          }
+        },
+        once(channel: string, listener: Listener): () => void {
+          const wrapper: Listener = (...args) => {
+            listener(...args)
+            listeners[channel] = (listeners[channel] ?? []).filter((l) => l !== wrapper)
+          }
+          listeners[channel] ??= []
+          listeners[channel].push(wrapper)
+          return () => {
+            listeners[channel] = (listeners[channel] ?? []).filter((l) => l !== wrapper)
+          }
+        },
+        removeAllListeners(channel: string): void {
+          delete listeners[channel]
+        },
+        send: () => undefined,
+        invoke: async () => undefined
+      }
+
+      const originalElectron = (window as Window & { electron?: typeof window.electron }).electron
+
+      ;(window as Window & { electron?: typeof window.electron }).electron = {
+        ipcRenderer: mockIpcRenderer as unknown as typeof window.electron.ipcRenderer,
+        process: { versions: {} } as unknown as typeof window.electron.process
+      } as typeof window.electron
+
+      // Replay messages
+      const timers: ReturnType<typeof setTimeout>[] = []
+      if (options.replayMessages) {
+        for (const { channel, payload, delayMs = 0 } of options.replayMessages) {
+          const timer = setTimeout(() => {
+            const channelListeners = listeners[channel] ?? []
+            for (const l of channelListeners) {
+              l(null, payload)
+            }
+          }, delayMs)
+          timers.push(timer)
+        }
+      }
+
+      return () => {
+        for (const timer of timers) clearTimeout(timer)
+        ;(window as Window & { electron?: typeof window.electron }).electron = originalElectron
+      }
+    }, [])
+
+    return <Story />
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Wrapper — renders ProjectTasks in a MemoryRouter at a known project path
+// ---------------------------------------------------------------------------
+
+function ProjectTasksWrapper(): React.JSX.Element {
+  return (
+    <StoreInit projects={[sampleProject]}>
+      <MemoryRouter initialEntries={['/projects/proj-1/tasks']}>
+        <Routes>
+          <Route path="projects/:id/tasks" element={<ProjectTasks />} />
+        </Routes>
+      </MemoryRouter>
+    </StoreInit>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Streaming token messages for the running story
+// ---------------------------------------------------------------------------
+
+function makeTokenMessages(runId: string, stepName: string): Array<{ channel: string; payload: unknown; delayMs?: number }> {
+  const tokens = [
+    'Reading', ' existing', ' code', '…\n',
+    'Found', ' src/components/Theme', 'Toggle.tsx','\n',
+    'Adding', ' dark', ' mode', ' toggle', ' to', ' sidebar', '…\n',
+    'Writing', ' updated', ' component', '…\n',
+    'Done', '.'
+  ]
+
+  const messages: Array<{ channel: string; payload: unknown; delayMs?: number }> = [
+    {
+      channel: IPC_CHANNELS.RUN_STEP_STARTED,
+      payload: { runId, stepName },
+      delayMs: 100
+    }
+  ]
+
+  tokens.forEach((token, i) => {
+    const msg: AgentMessage = {
+      id: `msg-${i}`,
+      runId,
+      stepName,
+      role: 'assistant',
+      type: 'token',
+      content: token,
+      timestamp: now + i * 150
+    }
+    messages.push({ channel: IPC_CHANNELS.RUN_MESSAGE, payload: msg, delayMs: 200 + i * 150 })
+  })
+
+  messages.push({
+    channel: IPC_CHANNELS.RUN_STEP_STARTED,
+    payload: { runId, stepName: 'run-tests' },
+    delayMs: 200 + tokens.length * 150 + 300
+  })
+
+  const stdoutMsg: AgentMessage = {
+    id: 'msg-stdout-1',
+    runId,
+    stepName: 'run-tests',
+    role: 'tool',
+    type: 'shell-stdout',
+    content: '  ✔ ThemeToggle renders correctly (3ms)',
+    timestamp: now + 5000
+  }
+  messages.push({ channel: IPC_CHANNELS.RUN_MESSAGE, payload: stdoutMsg, delayMs: 200 + tokens.length * 150 + 600 })
+
+  return messages
+}
+
+// ---------------------------------------------------------------------------
+// Meta
+// ---------------------------------------------------------------------------
+
+const meta: Meta = {
+  title: 'Tasks/TaskSubmission',
+  parameters: {
+    layout: 'fullscreen'
+  },
+  decorators: [
+    (Story) => (
+      <div style={{ height: '100vh', backgroundColor: 'var(--color-bg)' }}>
+        <Story />
+      </div>
+    )
+  ]
+}
+
+export default meta
+
+// ---------------------------------------------------------------------------
+// 1. Empty task list
+// ---------------------------------------------------------------------------
+
+export const EmptyTaskList: StoryObj = {
+  name: 'Empty task list',
+  decorators: [
+    withMockElectron(),
+    withMockShopfloor({ tasksList: async () => [] })
+  ],
+  render: () => <ProjectTasksWrapper />
+}
+
+export const EmptyTaskListDark: StoryObj = {
+  name: 'Empty task list (dark)',
+  parameters: { themes: { themeOverride: 'dark' } },
+  decorators: [
+    withMockElectron(),
+    withMockShopfloor({ tasksList: async () => [] })
+  ],
+  render: () => <ProjectTasksWrapper />
+}
+
+// ---------------------------------------------------------------------------
+// 2. Task list with pending tasks
+// ---------------------------------------------------------------------------
+
+export const PendingTasks: StoryObj = {
+  name: 'Pending tasks',
+  decorators: [
+    withMockElectron(),
+    withMockShopfloor({ tasksList: async () => [pendingTask, { ...pendingTask, id: 'task-1b', title: 'Refactor auth module', description: 'Extract auth logic into a dedicated service layer.' }] })
+  ],
+  render: () => <ProjectTasksWrapper />
+}
+
+export const PendingTasksDark: StoryObj = {
+  name: 'Pending tasks (dark)',
+  parameters: { themes: { themeOverride: 'dark' } },
+  decorators: [
+    withMockElectron(),
+    withMockShopfloor({ tasksList: async () => [pendingTask] })
+  ],
+  render: () => <ProjectTasksWrapper />
+}
+
+// ---------------------------------------------------------------------------
+// 3. Running task with live streaming output
+// ---------------------------------------------------------------------------
+
+const streamingMessages = makeTokenMessages(activeRun.id, 'implement-changes')
+
+export const RunningTaskLiveOutput: StoryObj = {
+  name: 'Running task — live streaming output',
+  decorators: [
+    withMockElectron({ replayMessages: streamingMessages }),
+    withMockShopfloor({
+      tasksList: async () => [runningTask, pendingTask],
+      runsGet: async (taskId) => taskId === 'task-2' ? activeRun : null
+    })
+  ],
+  render: () => <ProjectTasksWrapper />
+}
+
+export const RunningTaskLiveOutputDark: StoryObj = {
+  name: 'Running task — live streaming output (dark)',
+  parameters: { themes: { themeOverride: 'dark' } },
+  decorators: [
+    withMockElectron({ replayMessages: streamingMessages }),
+    withMockShopfloor({
+      tasksList: async () => [runningTask],
+      runsGet: async (taskId) => taskId === 'task-2' ? activeRun : null
+    })
+  ],
+  render: () => <ProjectTasksWrapper />
+}
+
+// ---------------------------------------------------------------------------
+// 4. Completed task — success state
+// ---------------------------------------------------------------------------
+
+const completedMessages: Array<{ channel: string; payload: unknown; delayMs?: number }> = [
+  { channel: IPC_CHANNELS.RUN_STEP_STARTED, payload: { runId: successRun.id, stepName: 'write-docs' }, delayMs: 100 },
+  {
+    channel: IPC_CHANNELS.RUN_MESSAGE,
+    payload: { id: 'm1', runId: successRun.id, stepName: 'write-docs', role: 'assistant', type: 'token', content: 'Writing README…', timestamp: now },
+    delayMs: 200
+  },
+  { channel: IPC_CHANNELS.RUN_STEP_COMPLETED, payload: { runId: successRun.id, stepName: 'write-docs', success: true }, delayMs: 400 },
+  { channel: IPC_CHANNELS.RUN_COMPLETED, payload: { runId: successRun.id }, delayMs: 500 }
+]
+
+export const CompletedTaskSuccess: StoryObj = {
+  name: 'Completed task — success state',
+  decorators: [
+    withMockElectron({ replayMessages: completedMessages }),
+    withMockShopfloor({
+      tasksList: async () => [successTask, pendingTask],
+      runsGet: async (taskId) => taskId === 'task-3' ? successRun : null
+    })
+  ],
+  render: () => <ProjectTasksWrapper />
+}
+
+export const CompletedTaskSuccessDark: StoryObj = {
+  name: 'Completed task — success state (dark)',
+  parameters: { themes: { themeOverride: 'dark' } },
+  decorators: [
+    withMockElectron({ replayMessages: completedMessages }),
+    withMockShopfloor({
+      tasksList: async () => [successTask],
+      runsGet: async (taskId) => taskId === 'task-3' ? successRun : null
+    })
+  ],
+  render: () => <ProjectTasksWrapper />
+}
+
+// ---------------------------------------------------------------------------
+// 5. Form validation error state (submit rejected)
+// ---------------------------------------------------------------------------
+
+export const FormValidationError: StoryObj = {
+  name: 'Form — submission error',
+  decorators: [
+    withMockElectron(),
+    withMockShopfloor({
+      tasksList: async () => [pendingTask],
+      tasksCreate: async () => {
+        throw new Error('Title already exists for this project')
+      }
+    })
+  ],
+  render: () => <ProjectTasksWrapper />
+}
+
+export const FormValidationErrorDark: StoryObj = {
+  name: 'Form — submission error (dark)',
+  parameters: { themes: { themeOverride: 'dark' } },
+  decorators: [
+    withMockElectron(),
+    withMockShopfloor({
+      tasksList: async () => [],
+      tasksCreate: async () => {
+        throw new Error('Title already exists for this project')
+      }
+    })
+  ],
+  render: () => <ProjectTasksWrapper />
+}
+
+// ---------------------------------------------------------------------------
+// 6. Run error state
+// ---------------------------------------------------------------------------
+
+const runFailedMessages: Array<{ channel: string; payload: unknown; delayMs?: number }> = [
+  { channel: IPC_CHANNELS.RUN_STEP_STARTED, payload: { runId: failedRun.id, stepName: 'run-migration' }, delayMs: 100 },
+  {
+    channel: IPC_CHANNELS.RUN_MESSAGE,
+    payload: { id: 'e1', runId: failedRun.id, stepName: 'run-migration', role: 'tool', type: 'shell-stderr', content: 'ERROR: relation "user_preferences" already exists', timestamp: now },
+    delayMs: 200
+  },
+  { channel: IPC_CHANNELS.RUN_STEP_COMPLETED, payload: { runId: failedRun.id, stepName: 'run-migration', success: false }, delayMs: 400 },
+  { channel: IPC_CHANNELS.RUN_FAILED, payload: { runId: failedRun.id, error: failedRun.error }, delayMs: 500 }
+]
+
+export const RunErrorState: StoryObj = {
+  name: 'Run — error / failed state',
+  decorators: [
+    withMockElectron({ replayMessages: runFailedMessages }),
+    withMockShopfloor({
+      tasksList: async () => [failedTask, pendingTask],
+      runsGet: async (taskId) => taskId === 'task-4' ? failedRun : null
+    })
+  ],
+  render: () => <ProjectTasksWrapper />
+}
+
+export const RunErrorStateDark: StoryObj = {
+  name: 'Run — error / failed state (dark)',
+  parameters: { themes: { themeOverride: 'dark' } },
+  decorators: [
+    withMockElectron({ replayMessages: runFailedMessages }),
+    withMockShopfloor({
+      tasksList: async () => [failedTask],
+      runsGet: async (taskId) => taskId === 'task-4' ? failedRun : null
+    })
+  ],
+  render: () => <ProjectTasksWrapper />
+}
+
+// ---------------------------------------------------------------------------
+// Viewports — representative story at each width
+// ---------------------------------------------------------------------------
+
+export const Viewport375: StoryObj = {
+  name: 'Viewport — 375px (mobile)',
+  parameters: { viewport: { defaultViewport: 'mobile' } },
+  decorators: [
+    withMockElectron(),
+    withMockShopfloor({ tasksList: async () => [pendingTask, successTask] })
+  ],
+  render: () => <ProjectTasksWrapper />
+}
+
+export const Viewport768: StoryObj = {
+  name: 'Viewport — 768px (tablet)',
+  parameters: { viewport: { defaultViewport: 'tablet' } },
+  decorators: [
+    withMockElectron(),
+    withMockShopfloor({ tasksList: async () => [pendingTask, runningTask, successTask] })
+  ],
+  render: () => <ProjectTasksWrapper />
+}
+
+export const Viewport1280: StoryObj = {
+  name: 'Viewport — 1280px',
+  parameters: { viewport: { defaultViewport: 'compact' } },
+  decorators: [
+    withMockElectron(),
+    withMockShopfloor({ tasksList: async () => [pendingTask, runningTask, successTask] })
+  ],
+  render: () => <ProjectTasksWrapper />
+}
+
+export const Viewport1440: StoryObj = {
+  name: 'Viewport — 1440px',
+  parameters: { viewport: { defaultViewport: 'standard' } },
+  decorators: [
+    withMockElectron(),
+    withMockShopfloor({ tasksList: async () => [pendingTask, runningTask, successTask, failedTask] })
+  ],
+  render: () => <ProjectTasksWrapper />
+}
+
+export const Viewport1920: StoryObj = {
+  name: 'Viewport — 1920px',
+  parameters: { viewport: { defaultViewport: 'wide' } },
+  decorators: [
+    withMockElectron(),
+    withMockShopfloor({ tasksList: async () => [pendingTask, runningTask, successTask, failedTask] })
+  ],
+  render: () => <ProjectTasksWrapper />
+}

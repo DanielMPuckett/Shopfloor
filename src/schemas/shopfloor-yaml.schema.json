@@ -1,0 +1,248 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "shopfloor-yaml",
+  "title": "Shopfloor YAML Configuration",
+  "description": "Schema for shopfloor.yaml project configuration files",
+  "type": "object",
+  "required": ["version", "project", "pipelines"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Schema version — always 1"
+    },
+    "project": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Human-readable project name"
+        },
+        "max_worktrees": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 3,
+          "description": "Maximum number of parallel git worktrees"
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": ["pr", "branch", "local"],
+              "default": "branch",
+              "description": "How the pipeline output is delivered: pr=open a PR, branch=push branch, local=keep changes in worktree"
+            }
+          }
+        }
+      }
+    },
+    "agents": {
+      "type": "array",
+      "description": "Custom agent definitions",
+      "items": {
+        "type": "object",
+        "required": ["name", "model"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "model": {
+            "type": "string",
+            "description": "Provider/model string, e.g. anthropic/claude-opus-5-5 or ollama/llama3"
+          },
+          "system_prompt": { "type": "string" },
+          "phases": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "pipelines": {
+      "type": "object",
+      "description": "Named pipeline definitions. Must include at least 'default'.",
+      "minProperties": 1,
+      "additionalProperties": {
+        "$ref": "#/definitions/pipeline"
+      }
+    },
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "after_spec": {
+          "type": "boolean",
+          "description": "Pause for human review after spec generation"
+        },
+        "after_implementation": {
+          "type": "boolean",
+          "description": "Pause for human review after implementation"
+        },
+        "after_tests": {
+          "type": "boolean",
+          "description": "Pause for human review after tests pass"
+        },
+        "before_merge": {
+          "type": "boolean",
+          "description": "Pause for human review before merging output"
+        }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ports": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" }
+            }
+          }
+        },
+        "setup": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "unix": { "type": "string" },
+            "windows": { "type": "string" }
+          }
+        },
+        "teardown": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "unix": { "type": "string" },
+            "windows": { "type": "string" }
+          }
+        }
+      }
+    },
+    "improvement_loop": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dimensions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "trigger_rewrite_below": {
+                "type": "string",
+                "pattern": "^[A-DF][+-]?$",
+                "description": "Letter grade threshold, e.g. B, C+"
+              },
+              "on_trigger": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
+          }
+        },
+        "triggers": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "after_every": { "type": "boolean" },
+            "every_n": { "type": "integer", "minimum": 1 },
+            "schedule": {
+              "oneOf": [
+                { "type": "string", "description": "Cron expression" },
+                { "type": "null" }
+              ]
+            },
+            "manual": { "type": "boolean" },
+            "backoff": {
+              "type": "object",
+              "required": ["min_interval_minutes"],
+              "additionalProperties": false,
+              "properties": {
+                "min_interval_minutes": { "type": "integer", "minimum": 1 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "integrations": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "github": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "repo": {
+              "oneOf": [
+                { "type": "string", "pattern": "^[^/]+/[^/]+$" },
+                { "type": "null" }
+              ],
+              "description": "GitHub repository in owner/name format"
+            }
+          }
+        },
+        "linear": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "team_id": {
+              "oneOf": [
+                { "type": "string" },
+                { "type": "null" }
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "pipeline": {
+      "type": "object",
+      "required": ["steps"],
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/step" }
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["type", "name"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["invoke-model", "run-shell", "run-tests", "human-gate", "if-grade-below", "custom"],
+          "description": "Step type"
+        },
+        "name": { "type": "string", "description": "Step identifier" },
+        "continue_on_error": { "type": "boolean" }
+      },
+      "if": { "properties": { "type": { "const": "invoke-model" } }, "required": ["type"] },
+      "then": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "pattern": "^(ollama/.+|anthropic/.+|codex|cursor)$",
+            "description": "Provider/model: ollama/<model>, anthropic/<model>, codex, or cursor"
+          },
+          "system_prompt": { "type": "string" }
+        },
+        "required": ["model"]
+      }
+    }
+  }
+}

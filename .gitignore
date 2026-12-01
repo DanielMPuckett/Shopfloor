@@ -1,0 +1,52 @@
+# context (agent communication)
+.context/
+
+# Build outputs
+out/
+dist/
+storybook-static/
+
+# Dependencies
+node_modules/
+
+# SQLite databases
+*.db
+*.db-shm
+*.db-wal
+
+# Shopfloor runtime
+.shopfloor/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/settings.json
+*.swp
+*.swo
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# TypeScript build info
+*.tsbuildinfo
+
+# Playwright test results
+test-results/
+playwright-report/
+
+# Playwright MCP screenshots / snapshots
+.playwright-mcp/
+
+# Scratch files from debugging sessions
+electron-resolve-from-project.js
+electron-sqlite-test.js
+UsersdanieAppDataLocalTemp*.txt

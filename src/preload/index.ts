@@ -1,0 +1,88 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import { electronAPI } from '@electron-toolkit/preload'
+import { IPC_CHANNELS } from '../shared/ipc-types'
+import type { Project, Task, Run, WorktreeSession } from '../shared/ipc-types'
+import type { PipelineAST } from '../shared/pipeline-types'
+
+// Custom APIs for renderer — typed bridge
+const shopfloorAPI = {
+  projects: {
+    register: (path: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_REGISTER, path) as Promise<Project>,
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_LIST) as Promise<Project[]>,
+    openDialog: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.DIALOG_OPEN_PROJECT) as Promise<Project | null>,
+    createYaml: (
+      projectPath: string,
+      config: { name: string; maxWorktrees: number; outputMode: 'pr' | 'branch' | 'local' }
+    ) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROJECT_CREATE_YAML, projectPath, config) as Promise<void>
+  },
+  tasks: {
+    create: (projectId: string, input: { title: string; description: string }) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TASKS_CREATE, projectId, input) as Promise<Task>,
+    list: (projectId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TASKS_LIST, projectId) as Promise<Task[]>
+  },
+  runs: {
+    submit: (taskId: string, pipelineName = 'default') =>
+      ipcRenderer.invoke(IPC_CHANNELS.RUNS_SUBMIT, taskId, pipelineName) as Promise<{
+        runId: string
+      }>,
+    get: (taskId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RUNS_GET, taskId) as Promise<Run | null>
+  },
+  settings: {
+    setTheme: (theme: 'light' | 'dark' | 'system') =>
+      ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SET_THEME, theme) as Promise<void>,
+    getTheme: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET_THEME) as Promise<'light' | 'dark' | 'system'>
+  },
+  providers: {
+    ping: (name: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROVIDERS_PING, { name }) as Promise<boolean>,
+    listModels: (provider: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROVIDERS_LIST_MODELS, { provider }) as Promise<string[]>
+  },
+  worktrees: {
+    listSessions: (projectId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.WORKTREE_LIST_SESSIONS, { projectId }) as Promise<WorktreeSession[]>,
+    cleanupOrphans: (projectId: string, projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.WORKTREE_CLEANUP_ORPHANS, { projectId, projectPath }) as Promise<void>
+  },
+  pipeline: {
+    load: (projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PIPELINE_LOAD, { projectPath }) as Promise<PipelineAST>,
+    update: (projectPath: string, ast: PipelineAST) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PIPELINE_UPDATE, { projectPath, ast }) as Promise<void>,
+    resolveConflict: (projectPath: string, ast: PipelineAST) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PIPELINE_RESOLVE_CONFLICT, { projectPath, ast }) as Promise<void>,
+    onUpdated: (callback: (ast: PipelineAST) => void) => {
+      const handler = (_event: unknown, ast: PipelineAST): void => callback(ast)
+      ipcRenderer.on(IPC_CHANNELS.PIPELINE_UPDATED, handler)
+      return (): void => { ipcRenderer.removeListener(IPC_CHANNELS.PIPELINE_UPDATED, handler) }
+    },
+    onConflict: (callback: (conflict: { disk: PipelineAST; ui: PipelineAST }) => void) => {
+      const handler = (_event: unknown, conflict: { disk: PipelineAST; ui: PipelineAST }): void => callback(conflict)
+      ipcRenderer.on(IPC_CHANNELS.PIPELINE_CONFLICT, handler)
+      return (): void => { ipcRenderer.removeListener(IPC_CHANNELS.PIPELINE_CONFLICT, handler) }
+    }
+  }
+}
+
+// Use `contextBridge` APIs to expose Electron APIs to renderer
+// only if context isolation is enabled, otherwise
+// just add to the DOM global.
+if (process.contextIsolated) {
+  try {
+    contextBridge.exposeInMainWorld('electron', electronAPI)
+    contextBridge.exposeInMainWorld('shopfloor', shopfloorAPI)
+  } catch {
+    // contextBridge setup error — silent in production
+  }
+} else {
+  // @ts-ignore (define in dts)
+  window.electron = electronAPI
+  // @ts-ignore (define in dts)
+  window.shopfloor = shopfloorAPI
+}

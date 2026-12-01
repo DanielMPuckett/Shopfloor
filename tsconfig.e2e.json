@@ -1,0 +1,10 @@
+{
+  "extends": "@electron-toolkit/tsconfig/tsconfig.node.json",
+  "include": ["e2e/**/*", "playwright.config.*"],
+  "compilerOptions": {
+    "strict": true,
+    "composite": true,
+    "types": ["node"],
+    "paths": {}
+  }
+}

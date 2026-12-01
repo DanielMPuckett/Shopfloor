@@ -1,0 +1,266 @@
+import { readFileSync, writeFileSync } from 'fs'
+import { join } from 'path'
+import { parseDocument, Document, YAMLMap, YAMLSeq, Scalar } from 'yaml'
+import { watch, type FSWatcher } from 'chokidar'
+import type { PipelineAST, PipelineStep, PipelineData } from '@shared/pipeline-types'
+
+// ---------------------------------------------------------------------------
+// AST extraction helpers
+// ---------------------------------------------------------------------------
+
+function stepToPlain(node: unknown): PipelineStep {
+  if (node == null || typeof node !== 'object') {
+    return { type: 'unknown', name: '<invalid>' }
+  }
+
+  const getStr = (key: string): string => {
+    if (node instanceof YAMLMap) {
+      const val = node.get(key)
+      return typeof val === 'string' ? val : ''
+    }
+    const obj = node as Record<string, unknown>
+    return typeof obj[key] === 'string' ? (obj[key]) : ''
+  }
+
+  const type = getStr('type')
+  const name = getStr('name')
+
+  switch (type) {
+    case 'invoke-model':
+      return {
+        type,
+        name,
+        model: getStr('model'),
+        ...(getStr('system_prompt') ? { system_prompt: getStr('system_prompt') } : {})
+      }
+    case 'run-shell':
+      return { type, name, command: getStr('command') }
+    case 'run-tests':
+      return { type, name, ...(getStr('command') ? { command: getStr('command') } : {}) }
+    case 'human-gate':
+      return {
+        type,
+        name,
+        ...(getStr('prompt') ? { prompt: getStr('prompt') } : {}),
+        ...(getStr('approve_label') ? { approve_label: getStr('approve_label') } : {}),
+        ...(getStr('reject_label') ? { reject_label: getStr('reject_label') } : {})
+      }
+    case 'if-grade-below':
+      return {
+        type,
+        name,
+        dimension: getStr('dimension'),
+        threshold: getStr('threshold'),
+        ...(getStr('then_pipeline') ? { then_pipeline: getStr('then_pipeline') } : {}),
+        ...(getStr('else_pipeline') ? { else_pipeline: getStr('else_pipeline') } : {})
+      }
+    case 'custom':
+      return { type, name, exec: getStr('exec') }
+    default:
+      return { type, name }
+  }
+}
+
+function extractAST(doc: Document): PipelineAST {
+  const root = doc.toJS() as Record<string, unknown> | null ?? {}
+
+  const projectRaw = root['project']
+  const projectName =
+    projectRaw != null && typeof projectRaw === 'object'
+      ? String((projectRaw as Record<string, unknown>)['name'] ?? '')
+      : ''
+
+  const pipelinesRaw =
+    root['pipelines'] != null && typeof root['pipelines'] === 'object'
+      ? (root['pipelines'] as Record<string, unknown>)
+      : {}
+
+  const pipelines: Record<string, PipelineData> = {}
+  for (const [key, val] of Object.entries(pipelinesRaw)) {
+    const pipelineObj =
+      val != null && typeof val === 'object' ? (val as Record<string, unknown>) : {}
+    const stepsRaw = Array.isArray(pipelineObj['steps']) ? pipelineObj['steps'] : []
+    pipelines[key] = { steps: stepsRaw.map((s: unknown) => stepToPlain(s)) }
+  }
+
+  if (!('default' in pipelines)) {
+    pipelines['default'] = { steps: [] }
+  }
+
+  return { projectName, pipelines, activePipeline: 'default' }
+}
+
+// ---------------------------------------------------------------------------
+// Mutation helpers — apply UI changes back to the yaml.Document
+// ---------------------------------------------------------------------------
+
+function applyAST(doc: Document, ast: PipelineAST): void {
+  const root = doc.contents as YAMLMap | null
+  if (root == null) return
+
+  let pipelinesNode = root.get('pipelines', true) as unknown as YAMLMap | null
+  if (!(pipelinesNode instanceof YAMLMap)) {
+    pipelinesNode = doc.createNode({})
+    root.set('pipelines', pipelinesNode)
+  }
+
+  for (const [pipelineName, pipelineData] of Object.entries(ast.pipelines)) {
+    let pipelineNode = pipelinesNode.get(pipelineName, true) as unknown as YAMLMap | null
+    if (!(pipelineNode instanceof YAMLMap)) {
+      pipelineNode = doc.createNode({ steps: [] })
+      pipelinesNode.set(pipelineName, pipelineNode)
+    }
+
+    const stepsNode = doc.createNode(pipelineData.steps) as YAMLSeq
+    pipelineNode.set('steps', stepsNode)
+  }
+
+  // Remove pipelines deleted from the AST
+  if (pipelinesNode instanceof YAMLMap) {
+    const toDelete: Scalar[] = []
+    for (const item of pipelinesNode.items) {
+      const key = item.key instanceof Scalar ? item.key : null
+      if (key != null && typeof key.value === 'string' && !(key.value in ast.pipelines)) {
+        toDelete.push(key)
+      }
+    }
+    for (const key of toDelete) {
+      pipelinesNode.delete(key.value)
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// AstService class
+// ---------------------------------------------------------------------------
+
+export type AstEventEmitter = (event: 'updated' | 'conflict', payload: unknown) => void
+
+export class AstService {
+  private doc: Document | null = null
+  private pendingAST: PipelineAST | null = null
+  private writeTimer: ReturnType<typeof setTimeout> | null = null
+  private watcher: FSWatcher | null = null
+  private yamlPath: string
+  private emitter: AstEventEmitter
+
+  constructor(projectPath: string, emitter: AstEventEmitter) {
+    this.yamlPath = join(projectPath, 'shopfloor.yaml')
+    this.emitter = emitter
+  }
+
+  load(): PipelineAST {
+    let content = ''
+    try {
+      content = readFileSync(this.yamlPath, 'utf8')
+    } catch {
+      content = 'version: 1\nproject:\n  name: Untitled\npipelines:\n  default:\n    steps: []\n'
+    }
+
+    this.doc = parseDocument(content, { keepSourceTokens: true })
+    this.startWatcher()
+    return extractAST(this.doc)
+  }
+
+  update(ast: PipelineAST): void {
+    this.pendingAST = ast
+    if (this.doc != null) {
+      applyAST(this.doc, ast)
+    }
+    this.scheduleWrite()
+  }
+
+  resolveConflict(ast: PipelineAST): void {
+    if (this.doc != null) {
+      applyAST(this.doc, ast)
+    }
+    this.writeNow()
+  }
+
+  async destroy(): Promise<void> {
+    if (this.writeTimer != null) {
+      clearTimeout(this.writeTimer)
+      this.writeTimer = null
+      // Flush any pending write before destroying
+      this.writeNow()
+    }
+    if (this.watcher != null) {
+      await this.watcher.close()
+      this.watcher = null
+    }
+  }
+
+  private scheduleWrite(): void {
+    if (this.writeTimer != null) clearTimeout(this.writeTimer)
+    this.writeTimer = setTimeout(() => {
+      this.writeNow()
+    }, 500)
+  }
+
+  private writeNow(): void {
+    if (this.writeTimer != null) {
+      clearTimeout(this.writeTimer)
+      this.writeTimer = null
+    }
+    if (this.doc == null) return
+
+    this._ignoreNextChange = true
+    try {
+      writeFileSync(this.yamlPath, String(this.doc), 'utf8')
+    } catch {
+      this._ignoreNextChange = false
+    }
+  }
+
+  private _ignoreNextChange = false
+
+  private startWatcher(): void {
+    this.watcher = watch(this.yamlPath, { persistent: false, ignoreInitial: true })
+    this.watcher.on('change', () => {
+      if (this._ignoreNextChange) {
+        this._ignoreNextChange = false
+        return
+      }
+
+      let newContent = ''
+      try {
+        newContent = readFileSync(this.yamlPath, 'utf8')
+      } catch {
+        return
+      }
+
+      const newDoc = parseDocument(newContent, { keepSourceTokens: true })
+      const diskAST = extractAST(newDoc)
+
+      if (this.pendingAST != null) {
+        this.emitter('conflict', { disk: diskAST, ui: this.pendingAST })
+        return
+      }
+
+      this.doc = newDoc
+      this.emitter('updated', diskAST)
+    })
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Per-project service registry
+// ---------------------------------------------------------------------------
+
+const registry = new Map<string, AstService>()
+
+export function getAstService(projectPath: string, emitter: AstEventEmitter): AstService {
+  if (!registry.has(projectPath)) {
+    registry.set(projectPath, new AstService(projectPath, emitter))
+  }
+  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+  return registry.get(projectPath)!
+}
+
+export function destroyAstService(projectPath: string): void {
+  const svc = registry.get(projectPath)
+  if (svc != null) {
+    void svc.destroy()
+    registry.delete(projectPath)
+  }
+}

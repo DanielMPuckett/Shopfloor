@@ -1,0 +1,50 @@
+import { ElectronAPI } from '@electron-toolkit/preload'
+import type { Project, Task, Run, WorktreeSession } from '../shared/ipc-types'
+import type { PipelineAST } from '../shared/pipeline-types'
+
+declare global {
+  interface Window {
+    electron: ElectronAPI
+    shopfloor: {
+      projects: {
+        register: (path: string) => Promise<Project>
+        list: () => Promise<Project[]>
+        openDialog: () => Promise<Project | null>
+        createYaml: (
+          projectPath: string,
+          config: { name: string; maxWorktrees: number; outputMode: 'pr' | 'branch' | 'local' }
+        ) => Promise<void>
+      }
+      tasks: {
+        create: (
+          projectId: string,
+          input: { title: string; description: string; images?: Array<{ name: string; dataUrl: string }> }
+        ) => Promise<Task>
+        list: (projectId: string) => Promise<Task[]>
+      }
+      runs: {
+        submit: (taskId: string, pipelineName?: string) => Promise<{ runId: string }>
+        get: (taskId: string) => Promise<Run | null>
+      }
+      settings: {
+        setTheme: (theme: 'light' | 'dark' | 'system') => Promise<void>
+        getTheme: () => Promise<'light' | 'dark' | 'system'>
+      }
+      providers: {
+        ping: (name: string) => Promise<boolean>
+        listModels: (provider: string) => Promise<string[]>
+      }
+      worktrees: {
+        listSessions: (projectId: string) => Promise<WorktreeSession[]>
+        cleanupOrphans: (projectId: string, projectPath: string) => Promise<void>
+      }
+      pipeline: {
+        load: (projectPath: string) => Promise<PipelineAST>
+        update: (projectPath: string, ast: PipelineAST) => Promise<void>
+        resolveConflict: (projectPath: string, ast: PipelineAST) => Promise<void>
+        onUpdated: (callback: (ast: PipelineAST) => void) => () => void
+        onConflict: (callback: (conflict: { disk: PipelineAST; ui: PipelineAST }) => void) => () => void
+      }
+    }
+  }
+}
