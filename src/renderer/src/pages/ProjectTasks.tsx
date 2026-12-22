@@ -4,7 +4,7 @@ import { useAppStore } from '@stores/appStore'
 import type { Task, Run } from '@shared/ipc-types'
 import { TaskList } from '@components/TaskList'
 import { TaskSubmitForm } from '@components/TaskSubmitForm'
-import { RunOutput } from '@components/RunOutput'
+import { MissionHUD } from '@components/MissionHUD'
 
 const POLL_INTERVAL_MS = 2000
 
@@ -239,7 +239,12 @@ export function ProjectTasks(): React.JSX.Element {
             backgroundColor: 'var(--color-bg-subtle)'
           }}
         >
-          <RunOutput runId={activeRunId} />
+          <MissionHUD
+            runId={activeRunId}
+            projectPath={project.path}
+            projectId={projectId}
+            taskTitle={selectedTaskId !== null ? (tasks.find((t) => t.id === selectedTaskId)?.title ?? 'Production Line') : 'Production Line'}
+          />
         </div>
       </div>
     </div>

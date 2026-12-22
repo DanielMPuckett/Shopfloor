@@ -188,6 +188,14 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           delete: async () => undefined,
           linkRun: async () => undefined,
           unlinkRun: async () => undefined
+        },
+        mastery: {
+          getChallenge: async () => null,
+          list: async () => [],
+          submitSolution: async () => ({ passed: false, feedback: '' }),
+          dismiss: async () => undefined,
+          getXp: async () => 0,
+          onChallengeReady: () => () => undefined
         }
       }
 

@@ -10,6 +10,7 @@ import { providerRegistry } from '../providers/registry'
 import { writeBranchOutput } from '../output/branch-output'
 import { startWaveStep, completeWaveStep } from '../game/wave-service'
 import { checkAndAutoClearQuestsForRun } from '../game/quest-service'
+import { generateChallenge } from '../game/critic-agent'
 
 // ---------------------------------------------------------------------------
 // Public interface
@@ -204,7 +205,7 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
     // 5. Execute each step sequentially
     for (const step of pipeline.steps) {
       const waveStepId = startWaveStep(db, runId, step.name, step.type)
-      win.webContents.send(IPC_CHANNELS.RUN_STEP_STARTED, { runId, stepName: step.name })
+      win.webContents.send(IPC_CHANNELS.RUN_STEP_STARTED, { runId, stepName: step.name, stepType: step.type })
 
       try {
         const { inputTokens, outputTokens } = await executeStep(step, ctx, handle.path, providerContext)
@@ -233,6 +234,15 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
 
     // Auto-clear any quests whose linked runs are all successful
     checkAndAutoClearQuestsForRun(db, runId)
+
+    // Generate mastery challenge from the run's git diff (non-fatal, fire-and-forget)
+    void generateChallenge(ctx.projectPath, ctx.globalDb, ctx.projectId, runId).then(
+      (challengeId) => {
+        if (challengeId != null) {
+          win.webContents.send(IPC_CHANNELS.MASTERY_CHALLENGE_READY, { challengeId })
+        }
+      }
+    )
 
     // 7. Write branch output (non-fatal)
     let branchUrl: string | null = null

@@ -1,6 +1,7 @@
 ﻿import * as React from 'react'
 import * as Tooltip from '@radix-ui/react-tooltip'
 import { FolderOpen, Moon, Sun, Monitor, ChevronRight, Plus, Settings } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import { cn } from '@renderer/lib/utils'
 import type { Project } from '@shared/ipc-types'
 import type { Theme, PersistedTheme } from '@stores/appStore'
@@ -15,6 +16,51 @@ export interface SidebarProps {
   onProjectClick: (project: Project) => void
   onAddProject?: () => void
   onSettingsClick?: () => void
+}
+
+// ---------------------------------------------------------------------------
+// Quest indicator — Variant A: Text + Fill Bar
+// ---------------------------------------------------------------------------
+
+function QuestIndicator({ project }: { project: Project }): React.JSX.Element | null {
+  const navigate = useNavigate()
+  const [activeCount, setActiveCount] = React.useState(0)
+  const [fillPct, setFillPct] = React.useState(0)
+
+  React.useEffect(() => {
+    window.shopfloor.quests.list(project.path, project.id).then((quests) => {
+      const active = quests.filter((q) => q.status === 'active')
+      setActiveCount(active.length)
+      // Fill bar: completedAt present = done proxy; use cleared quests as succeeded count
+      const total = quests.filter((q) => q.status !== 'backlog').length
+      const cleared = quests.filter((q) => q.status === 'cleared').length
+      setFillPct(total > 0 ? (cleared / total) * 100 : 0)
+    }).catch(() => {
+      // Quests not available — hide indicator
+    })
+  }, [project.id, project.path])
+
+  if (activeCount === 0) return null
+
+  return (
+    <button
+      onClick={() => navigate(`/projects/${project.id}/quests`)}
+      className="w-full text-left px-3 py-2 hover:bg-bg-raised transition-colors rounded-sm"
+    >
+      <div className="text-[10px] font-bold tracking-widest text-text-faint mb-1">
+        PRODUCTION ORDERS
+      </div>
+      <div className="text-xs font-medium text-text mb-1.5 truncate">
+        ⚔ {activeCount} Active Quest{activeCount !== 1 ? 's' : ''}
+      </div>
+      <div className="h-[3px] rounded-full overflow-hidden" style={{ background: 'var(--color-border)' }}>
+        <div
+          className="h-full rounded-full transition-all duration-300"
+          style={{ width: `${fillPct}%`, background: 'var(--color-accent)' }}
+        />
+      </div>
+    </button>
+  )
 }
 
 interface ProjectItemProps {
@@ -154,6 +200,16 @@ export function Sidebar({
             <ChevronRight size={14} style={{ color: 'var(--color-text-muted)' }} />
           )}
         </div>
+
+        {/* Quest indicator — shown for active project when sidebar is expanded */}
+        {!compact && activeProjectId && (() => {
+          const activeProject = projects.find((p) => p.id === activeProjectId)
+          return activeProject ? (
+            <div className="px-1 py-1 border-b" style={{ borderColor: 'var(--color-border)' }}>
+              <QuestIndicator project={activeProject} />
+            </div>
+          ) : null
+        })()}
 
         {/* Projects list */}
         <nav

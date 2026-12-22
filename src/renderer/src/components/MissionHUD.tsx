@@ -1,0 +1,444 @@
+import * as React from 'react'
+import { IPC_CHANNELS } from '@shared/ipc-types'
+import type { AgentMessage, WaveStep } from '@shared/ipc-types'
+import { Bot, Terminal, FlaskConical, Cpu } from 'lucide-react'
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+type StepStatus = 'queued' | 'running' | 'complete' | 'failed' | 'blocked'
+
+interface CardState {
+  stepName: string
+  stepType: string
+  status: StepStatus
+  inputTokens: number | null
+  outputTokens: number | null
+  durationMs: number | null
+  log: string[]
+  startedAt: number | null
+}
+
+export interface MissionHUDProps {
+  runId: string | null
+  projectPath: string
+  projectId: string
+  taskTitle?: string
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+const STATUS_COLOR: Record<StepStatus, string> = {
+  queued: 'var(--color-text-faint)',
+  running: 'var(--color-accent)',
+  complete: 'var(--color-success)',
+  failed: 'var(--color-error)',
+  blocked: 'var(--color-text-faint)',
+}
+
+const STATUS_LABEL: Record<StepStatus, string> = {
+  queued: 'QUEUED',
+  running: 'RUNNING',
+  complete: 'DONE',
+  failed: 'FAILED',
+  blocked: 'BLOCKED',
+}
+
+function StepIcon({ type, size = 20 }: { type: string; size?: number }): React.JSX.Element {
+  const props = { size, color: 'currentColor' }
+  switch (type) {
+    case 'invoke-model': return <Bot {...props} />
+    case 'run-shell': return <Terminal {...props} />
+    case 'run-tests': return <FlaskConical {...props} />
+    default: return <Cpu {...props} />
+  }
+}
+
+function formatMs(ms: number): string {
+  if (ms < 1000) return `${ms}ms`
+  return `${(ms / 1000).toFixed(1)}s`
+}
+
+function waveStepToCardState(ws: WaveStep): CardState {
+  return {
+    stepName: ws.stepName,
+    stepType: ws.stepType,
+    status: ws.status,
+    inputTokens: ws.inputTokens,
+    outputTokens: ws.outputTokens,
+    durationMs: ws.durationMs,
+    log: [],
+    startedAt: ws.startedAt,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// MissionCard (Variant C — Mission Dashboard style)
+// ---------------------------------------------------------------------------
+
+function MissionCard({ card, isRunning }: { card: CardState; isRunning: boolean }): React.JSX.Element {
+  const [expanded, setExpanded] = React.useState(false)
+  const liveRunning = isRunning && card.status === 'running'
+
+  return (
+    <div
+      style={{
+        borderLeft: `4px solid ${STATUS_COLOR[card.status]}`,
+        borderRadius: '0 8px 8px 0',
+        background: liveRunning ? 'rgba(99,102,241,0.05)' : 'var(--color-bg-raised)',
+        overflow: 'hidden',
+        transition: 'background 0.3s',
+      }}
+    >
+      {/* Main row */}
+      <div
+        style={{
+          display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', height: 64,
+          cursor: card.log.length > 0 ? 'pointer' : 'default',
+          boxSizing: 'border-box',
+        }}
+        onClick={() => { if (card.log.length > 0) setExpanded((e) => !e) }}
+      >
+        {/* Icon */}
+        <div
+          style={{
+            width: 40, height: 40, borderRadius: 10,
+            background: `color-mix(in srgb, ${STATUS_COLOR[card.status]} 15%, transparent)`,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            color: STATUS_COLOR[card.status], flexShrink: 0,
+          }}
+        >
+          <StepIcon type={card.stepType} />
+        </div>
+
+        {/* Name + tokens */}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div
+            style={{
+              fontSize: 14, fontWeight: 700, color: 'var(--color-text)',
+              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              marginBottom: 3,
+              textDecoration: card.status === 'blocked' ? 'line-through' : 'none',
+              opacity: card.status === 'blocked' ? 0.5 : 1,
+            }}
+          >
+            {card.stepName}
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <span
+              style={{
+                fontSize: 10, fontWeight: 700, padding: '1px 7px', borderRadius: 999,
+                background: `color-mix(in srgb, ${STATUS_COLOR[card.status]} 20%, transparent)`,
+                color: STATUS_COLOR[card.status],
+              }}
+              className={liveRunning ? 'animate-pulse' : ''}
+            >
+              {STATUS_LABEL[card.status]}
+            </span>
+            {card.inputTokens != null || card.outputTokens != null ? (
+              <span
+                style={{ fontSize: 11, color: 'var(--color-text-muted)', fontFamily: 'var(--font-mono)' }}
+              >
+                ⚡ {(card.inputTokens ?? 0).toLocaleString()} in / {(card.outputTokens ?? 0).toLocaleString()} out
+              </span>
+            ) : (
+              <span style={{ fontSize: 11, color: 'var(--color-text-faint)', fontFamily: 'var(--font-mono)' }}>
+                ⚡ —
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Duration */}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
+          {card.durationMs != null && (
+            <span style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>{formatMs(card.durationMs)}</span>
+          )}
+          {card.log.length > 0 && (
+            <span style={{ fontSize: 10, color: 'var(--color-text-faint)' }}>{expanded ? '▲' : '▼'} log</span>
+          )}
+        </div>
+      </div>
+
+      {/* Expanded log */}
+      {expanded && card.log.length > 0 && (
+        <div
+          style={{
+            padding: '0 16px 12px',
+            fontFamily: 'var(--font-mono)', fontSize: 11,
+            color: 'var(--color-text-muted)',
+            maxHeight: 200, overflowY: 'auto',
+            borderTop: '1px solid var(--color-border)',
+            whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+          }}
+        >
+          {card.log.join('')}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// HUD Header
+// ---------------------------------------------------------------------------
+
+function HUDHeader({
+  taskTitle, totalIn, totalOut, stepsComplete, stepsTotal, waveStatus,
+}: {
+  taskTitle: string
+  totalIn: number
+  totalOut: number
+  stepsComplete: number
+  stepsTotal: number
+  waveStatus: 'idle' | 'running' | 'complete' | 'failed'
+}): React.JSX.Element {
+  const pct = stepsTotal > 0 ? (stepsComplete / stepsTotal) * 100 : 0
+  const totalTokens = totalIn + totalOut
+  const isActive = waveStatus === 'running'
+
+  return (
+    <div
+      style={{
+        padding: '12px 16px',
+        borderBottom: '1px solid var(--color-border)',
+        flexShrink: 0,
+        backgroundColor: 'var(--color-bg)',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 6 }}>
+        <div>
+          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-text)', lineHeight: 1.3 }}>
+            {taskTitle}
+          </div>
+          {isActive && (
+            <div style={{ fontSize: 11, color: 'var(--color-text-muted)', marginTop: 2 }}>
+              Production line active
+            </div>
+          )}
+          {waveStatus === 'complete' && (
+            <div style={{ fontSize: 11, color: 'var(--color-success)', marginTop: 2 }}>
+              Wave complete
+            </div>
+          )}
+          {waveStatus === 'failed' && (
+            <div style={{ fontSize: 11, color: 'var(--color-error)', marginTop: 2 }}>
+              Wave failed
+            </div>
+          )}
+        </div>
+        <div style={{ textAlign: 'right', flexShrink: 0 }}>
+          <div
+            style={{
+              fontSize: 15, fontWeight: 700,
+              color: totalTokens > 0 ? 'var(--color-accent)' : 'var(--color-text-faint)',
+              fontFamily: 'var(--font-mono)',
+            }}
+          >
+            {totalTokens > 0 ? `⚡ ${totalTokens.toLocaleString()}` : '⚡ —'}
+          </div>
+          <div style={{ fontSize: 10, color: 'var(--color-text-faint)' }}>total power</div>
+        </div>
+      </div>
+      {/* Progress bar */}
+      <div style={{ height: 3, background: 'var(--color-border)', borderRadius: 999 }}>
+        <div
+          style={{
+            height: '100%', width: `${pct}%`,
+            background: waveStatus === 'failed' ? 'var(--color-error)' : 'var(--color-accent)',
+            borderRadius: 999, transition: 'width 0.5s',
+          }}
+        />
+      </div>
+      <div style={{ fontSize: 10, color: 'var(--color-text-faint)', marginTop: 3 }}>
+        {stepsComplete} / {stepsTotal} machines complete
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Empty state
+// ---------------------------------------------------------------------------
+
+function EmptyState(): React.JSX.Element {
+  return (
+    <div
+      style={{
+        flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
+        color: 'var(--color-text-muted)', fontSize: '0.875rem',
+      }}
+    >
+      Select a task to view the production line
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// MissionHUD
+// ---------------------------------------------------------------------------
+
+export function MissionHUD({ runId, projectPath, taskTitle = 'Production Line' }: MissionHUDProps): React.JSX.Element {
+  const [cards, setCards] = React.useState<Map<string, CardState>>(new Map())
+  const [waveStatus, setWaveStatus] = React.useState<'idle' | 'running' | 'complete' | 'failed'>('idle')
+  const isLive = waveStatus === 'running' || waveStatus === 'idle'
+
+  // Load historical steps on mount (also initializes live run cards if already started)
+  React.useEffect(() => {
+    if (runId === null) {
+      setCards(new Map())
+      setWaveStatus('idle')
+      return
+    }
+
+    window.shopfloor.waves.getSteps(runId, projectPath).then((steps: WaveStep[]) => {
+      if (steps.length === 0) return // new run — will be populated by IPC events
+      const newCards = new Map<string, CardState>()
+      for (const ws of steps) {
+        newCards.set(ws.stepName, waveStepToCardState(ws))
+      }
+      setCards(newCards)
+      // Determine wave status from steps
+      const hasRunning = steps.some((s) => s.status === 'running')
+      const hasFailed = steps.some((s) => s.status === 'failed')
+      const allDone = steps.every((s) => s.status === 'complete')
+      if (allDone) setWaveStatus('complete')
+      else if (hasFailed) setWaveStatus('failed')
+      else if (hasRunning) setWaveStatus('running')
+    }).catch(() => { /* ignore — no steps yet */ })
+  }, [runId, projectPath])
+
+  // Subscribe to IPC events
+  React.useEffect(() => {
+    if (runId === null) return
+    const ipc = window.electron.ipcRenderer
+
+    const cleanupStarted = ipc.on(IPC_CHANNELS.RUN_STEP_STARTED, (_e: unknown, payload: unknown) => {
+      const p = payload as { runId?: string; stepName?: string; stepType?: string }
+      if (p.runId !== runId) return
+      const stepName = p.stepName ?? '(unknown)'
+      setWaveStatus('running')
+      setCards((prev) => {
+        const next = new Map(prev)
+        if (!next.has(stepName)) {
+          next.set(stepName, {
+            stepName, stepType: p.stepType ?? 'unknown',
+            status: 'running', inputTokens: null, outputTokens: null,
+            durationMs: null, log: [], startedAt: Date.now(),
+          })
+        } else {
+          const existing = next.get(stepName)!
+          next.set(stepName, { ...existing, status: 'running' })
+        }
+        return next
+      })
+    })
+
+    const cleanupMessage = ipc.on(IPC_CHANNELS.RUN_MESSAGE, (_e: unknown, payload: unknown) => {
+      const msg = payload as AgentMessage
+      if (msg.runId !== runId) return
+      setCards((prev) => {
+        const next = new Map(prev)
+        const card = next.get(msg.stepName)
+        if (card != null) {
+          next.set(msg.stepName, { ...card, log: [...card.log, msg.content] })
+        }
+        return next
+      })
+    })
+
+    const cleanupCompleted = ipc.on(IPC_CHANNELS.RUN_STEP_COMPLETED, (_e: unknown, payload: unknown) => {
+      const p = payload as { runId?: string; stepName?: string; success?: boolean; inputTokens?: number; outputTokens?: number }
+      if (p.runId !== runId) return
+      const stepName = p.stepName ?? '(unknown)'
+      setCards((prev) => {
+        const next = new Map(prev)
+        const card = next.get(stepName)
+        if (card != null) {
+          const durationMs = card.startedAt != null ? Date.now() - card.startedAt : null
+          next.set(stepName, {
+            ...card,
+            status: p.success !== false ? 'complete' : 'failed',
+            durationMs,
+            inputTokens: p.inputTokens ?? card.inputTokens,
+            outputTokens: p.outputTokens ?? card.outputTokens,
+          })
+        }
+        return next
+      })
+    })
+
+    const cleanupRunCompleted = ipc.on(IPC_CHANNELS.RUN_COMPLETED, (_e: unknown, payload: unknown) => {
+      const p = payload as { runId?: string }
+      if (p.runId !== runId) return
+      setWaveStatus('complete')
+    })
+
+    const cleanupRunFailed = ipc.on(IPC_CHANNELS.RUN_FAILED, (_e: unknown, payload: unknown) => {
+      const p = payload as { runId?: string }
+      if (p.runId !== runId) return
+      setWaveStatus('failed')
+      // Mark any queued/running cards as blocked
+      setCards((prev) => {
+        const next = new Map(prev)
+        for (const [key, card] of next) {
+          if (card.status === 'queued' || card.status === 'running') {
+            next.set(key, { ...card, status: 'blocked' })
+          }
+        }
+        return next
+      })
+    })
+
+    return () => {
+      if (typeof cleanupStarted === 'function') cleanupStarted()
+      if (typeof cleanupMessage === 'function') cleanupMessage()
+      if (typeof cleanupCompleted === 'function') cleanupCompleted()
+      if (typeof cleanupRunCompleted === 'function') cleanupRunCompleted()
+      if (typeof cleanupRunFailed === 'function') cleanupRunFailed()
+    }
+  }, [runId])
+
+  if (runId === null) return <EmptyState />
+
+  const cardList = Array.from(cards.values())
+  const stepsComplete = cardList.filter((c) => c.status === 'complete').length
+  const totalIn = cardList.reduce((s, c) => s + (c.inputTokens ?? 0), 0)
+  const totalOut = cardList.reduce((s, c) => s + (c.outputTokens ?? 0), 0)
+
+  return (
+    <div
+      style={{
+        display: 'flex', flexDirection: 'column', height: '100%',
+        backgroundColor: 'var(--color-bg)',
+      }}
+    >
+      <HUDHeader
+        taskTitle={taskTitle}
+        totalIn={totalIn}
+        totalOut={totalOut}
+        stepsComplete={stepsComplete}
+        stepsTotal={cardList.length}
+        waveStatus={waveStatus}
+      />
+      <div
+        style={{
+          flex: 1, padding: '8px 16px', display: 'flex', flexDirection: 'column',
+          gap: 8, overflowY: 'auto',
+        }}
+      >
+        {cardList.length === 0 && waveStatus === 'running' && (
+          <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--color-text-faint)', fontSize: 12 }}>
+            Initializing production line…
+          </div>
+        )}
+        {cardList.map((card) => (
+          <MissionCard key={card.stepName} card={card} isRunning={isLive} />
+        ))}
+      </div>
+    </div>
+  )
+}
