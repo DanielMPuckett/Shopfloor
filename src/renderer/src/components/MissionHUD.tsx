@@ -1,7 +1,8 @@
 import * as React from 'react'
 import { IPC_CHANNELS } from '@shared/ipc-types'
-import type { AgentMessage, WaveStep } from '@shared/ipc-types'
+import type { AgentMessage, WaveStep, WaveSummary as WaveSummaryData } from '@shared/ipc-types'
 import { Bot, Terminal, FlaskConical, Cpu } from 'lucide-react'
+import { WaveSummary } from './WaveSummary'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -24,6 +25,7 @@ export interface MissionHUDProps {
   runId: string | null
   projectPath: string
   projectId: string
+  pipelineName?: string
   taskTitle?: string
 }
 
@@ -281,9 +283,13 @@ function EmptyState(): React.JSX.Element {
 // MissionHUD
 // ---------------------------------------------------------------------------
 
-export function MissionHUD({ runId, projectPath, taskTitle = 'Production Line' }: MissionHUDProps): React.JSX.Element {
+export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', taskTitle = 'Production Line' }: MissionHUDProps): React.JSX.Element {
   const [cards, setCards] = React.useState<Map<string, CardState>>(new Map())
   const [waveStatus, setWaveStatus] = React.useState<'idle' | 'running' | 'complete' | 'failed'>('idle')
+  const [showSummary, setShowSummary] = React.useState(false)
+  const [summaryData, setSummaryData] = React.useState<WaveSummaryData | null>(null)
+  const [challengeAvailable, setChallengeAvailable] = React.useState(false)
+  const [challengeId, setChallengeId] = React.useState<string | null>(null)
   const isLive = waveStatus === 'running' || waveStatus === 'idle'
 
   // Load historical steps on mount (also initializes live run cards if already started)
@@ -375,6 +381,18 @@ export function MissionHUD({ runId, projectPath, taskTitle = 'Production Line' }
       const p = payload as { runId?: string }
       if (p.runId !== runId) return
       setWaveStatus('complete')
+      // Fetch summary and check for challenge
+      Promise.all([
+        window.shopfloor.waves.getSummary(runId, projectPath, projectId, pipelineName),
+        window.shopfloor.mastery.getChallenge(runId),
+      ]).then(([summary, challenge]) => {
+        setSummaryData(summary)
+        if (challenge != null) {
+          setChallengeAvailable(true)
+          setChallengeId(challenge.id)
+        }
+        setShowSummary(true)
+      }).catch(() => { /* summary is best-effort */ })
     })
 
     const cleanupRunFailed = ipc.on(IPC_CHANNELS.RUN_FAILED, (_e: unknown, payload: unknown) => {
@@ -414,8 +432,24 @@ export function MissionHUD({ runId, projectPath, taskTitle = 'Production Line' }
       style={{
         display: 'flex', flexDirection: 'column', height: '100%',
         backgroundColor: 'var(--color-bg)',
+        position: 'relative',
       }}
     >
+      {showSummary && summaryData != null && (
+        <WaveSummary
+          summary={summaryData}
+          waveResult={waveStatus === 'failed' ? 'failed' : 'success'}
+          taskTitle={taskTitle}
+          challengeAvailable={challengeAvailable}
+          onContinueToChallenge={() => {
+            setShowSummary(false)
+            if (challengeId != null) {
+              window.location.hash = `#/mastery/challenge/${challengeId}`
+            }
+          }}
+          onSkip={() => setShowSummary(false)}
+        />
+      )}
       <HUDHeader
         taskTitle={taskTitle}
         totalIn={totalIn}
