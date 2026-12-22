@@ -21,6 +21,7 @@ interface AttachedImage {
 
 interface TaskSubmitFormProps {
   projectId: string
+  projectPath?: string
   onTaskCreated?: (taskId: string) => void
   /** Pre-populated images for Storybook / testing only */
   initialImages?: Array<{ name: string; dataUrl: string }>
@@ -45,6 +46,7 @@ function readAsDataURL(file: File): Promise<string> {
 
 export function TaskSubmitForm({
   projectId,
+  projectPath,
   onTaskCreated,
   initialImages
 }: TaskSubmitFormProps): React.JSX.Element {
@@ -57,6 +59,15 @@ export function TaskSubmitForm({
   )
   const [imageError, setImageError] = React.useState<string | null>(null)
   const [isDragOver, setIsDragOver] = React.useState(false)
+  const [activeQuests, setActiveQuests] = React.useState<Array<{ id: string; title: string }>>([])
+  const [selectedQuestId, setSelectedQuestId] = React.useState<string>('')
+
+  React.useEffect(() => {
+    if (projectPath == null) return
+    window.shopfloor.quests.list(projectPath, projectId).then((quests) => {
+      setActiveQuests(quests.filter((q) => q.status === 'active').map((q) => ({ id: q.id, title: q.title })))
+    }).catch(() => {})
+  }, [projectPath, projectId])
 
   const fileInputRef = React.useRef<HTMLInputElement>(null)
 
@@ -122,9 +133,13 @@ export function TaskSubmitForm({
         description: description.trim(),
         images: images.map(({ name, dataUrl }) => ({ name, dataUrl }))
       })
-      await window.shopfloor.runs.submit(task.id)
+      const { runId } = await window.shopfloor.runs.submit(task.id)
+      if (selectedQuestId !== '' && projectPath != null) {
+        await window.shopfloor.quests.linkRun(projectPath, selectedQuestId, runId)
+      }
       setTitle('')
       setDescription('')
+      setSelectedQuestId('')
       revokePreviewUrls(images)
       setImages([])
       setImageError(null)
@@ -274,6 +289,39 @@ export function TaskSubmitForm({
           }}
         />
       </div>
+
+      {/* Link to quest — only shown when there are active quests */}
+      {activeQuests.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+          <label
+            htmlFor="task-quest-link"
+            style={{ fontSize: '0.75rem', fontWeight: 500, color: 'var(--color-text-muted)' }}
+          >
+            Link to Quest (optional)
+          </label>
+          <select
+            id="task-quest-link"
+            value={selectedQuestId}
+            onChange={(e): void => setSelectedQuestId(e.target.value)}
+            disabled={loading}
+            style={{
+              padding: '0.5rem 0.75rem',
+              fontSize: '0.875rem',
+              border: '1px solid var(--color-border)',
+              borderRadius: '0.375rem',
+              backgroundColor: 'var(--color-bg-subtle)',
+              color: 'var(--color-text)',
+              outline: 'none',
+              width: '100%'
+            }}
+          >
+            <option value="">— none —</option>
+            {activeQuests.map((q) => (
+              <option key={q.id} value={q.id}>{q.title}</option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {/* Image thumbnails */}
       {images.length > 0 && (

@@ -89,6 +89,21 @@ describe('quest-service', () => {
       expect(updated.completedAt).toBeNull()
       db.close()
     })
+
+    it('moving a second quest to active demotes the first back to backlog', () => {
+      const db = makeDb()
+      const q1 = createQuest(db, { projectId: 'p1', title: 'Quest 1' })
+      const q2 = createQuest(db, { projectId: 'p1', title: 'Quest 2' })
+      updateQuestStatus(db, q1.id, 'active')
+      updateQuestStatus(db, q2.id, 'active')
+      const quests = listQuestsForProject(db, 'p1')
+      const first = quests.find((q) => q.id === q1.id)!
+      const second = quests.find((q) => q.id === q2.id)!
+      expect(second.status).toBe('active')
+      expect(first.status).toBe('backlog')
+      expect(first.completedAt).toBeNull()
+      db.close()
+    })
   })
 
   describe('linkRunToQuest', () => {

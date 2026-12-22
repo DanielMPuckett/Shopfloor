@@ -5,9 +5,11 @@ import { useNavigate } from 'react-router-dom'
 import { cn } from '@renderer/lib/utils'
 import type { Project } from '@shared/ipc-types'
 import type { Theme, PersistedTheme } from '@stores/appStore'
+import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 
 function XPFooter(): React.JSX.Element | null {
   const navigate = useNavigate()
+  const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
   const [xp, setXp] = React.useState<number | null>(null)
 
   React.useEffect(() => {
@@ -23,7 +25,7 @@ function XPFooter(): React.JSX.Element | null {
   return (
     <div className="px-2 py-1">
       <button
-        onClick={() => navigate('/mastery')}
+        onClick={() => guardNavigate(() => navigate('/mastery'))}
         className="w-full text-left px-2 py-1.5 rounded-md hover:bg-bg-raised transition-colors"
       >
         <span className="text-xs" style={{ color: 'var(--color-text-faint)' }}>
@@ -52,6 +54,7 @@ export interface SidebarProps {
 
 function QuestIndicator({ project }: { project: Project }): React.JSX.Element | null {
   const navigate = useNavigate()
+  const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
   const [activeCount, setActiveCount] = React.useState(0)
   const [fillPct, setFillPct] = React.useState(0)
 
@@ -72,7 +75,7 @@ function QuestIndicator({ project }: { project: Project }): React.JSX.Element | 
 
   return (
     <button
-      onClick={() => navigate(`/projects/${project.id}/quests`)}
+      onClick={() => guardNavigate(() => navigate(`/projects/${project.id}/quests`))}
       className="w-full text-left px-3 py-2 hover:bg-bg-raised transition-colors rounded-sm"
     >
       <div className="text-[10px] font-bold tracking-widest text-text-faint mb-1">

@@ -56,22 +56,25 @@ interface SortableStepTileProps {
   id: string
   step: PipelineStep
   isActive: boolean
+  highlighted: boolean
   onSelect: () => void
   onDelete: () => void
 }
 
-function SortableStepTile({ id, step, isActive, onSelect, onDelete }: SortableStepTileProps): React.JSX.Element {
+function SortableStepTile({ id, step, isActive, highlighted, onSelect, onDelete }: SortableStepTileProps): React.JSX.Element {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id })
 
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
-    opacity: isDragging ? 0.5 : 1
+    opacity: isDragging ? 0.5 : 1,
+    boxShadow: highlighted ? '0 0 0 2px var(--color-accent)' : undefined
   }
 
   return (
     <div
+      id={id}
       ref={setNodeRef}
       style={style}
       className={`group flex items-center gap-2 px-3 py-2.5 border rounded-[var(--radius-md)] cursor-pointer transition-colors ${
@@ -111,6 +114,7 @@ interface PipelineCanvasProps {
   pipelineName: string
   steps: PipelineStep[]
   pipelineNames: string[]
+  focusStep?: string
   onReorder: (steps: PipelineStep[]) => void
   onAddStep: (step: PipelineStep) => void
   onUpdateStep: (index: number, step: PipelineStep) => void
@@ -121,6 +125,7 @@ export function PipelineCanvas({
   pipelineName,
   steps,
   pipelineNames,
+  focusStep,
   onReorder,
   onAddStep,
   onUpdateStep,
@@ -129,6 +134,7 @@ export function PipelineCanvas({
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [deleteIndex, setDeleteIndex] = useState<number | null>(null)
+  const [highlightedId, setHighlightedId] = useState<string | null>(null)
 
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -136,6 +142,21 @@ export function PipelineCanvas({
   )
 
   const ids = steps.map((_, i) => `${pipelineName}-step-${i}`)
+
+  // Scroll to and briefly highlight a step requested via ?focusStep=<name>
+  useEffect(() => {
+    if (focusStep == null) return
+    const idx = steps.findIndex((s) => s.name === focusStep)
+    if (idx === -1) return
+    const targetId = `${pipelineName}-step-${idx}`
+    setSelectedIndex(idx)
+    const el = document.getElementById(targetId)
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    setHighlightedId(targetId)
+    const timer = setTimeout(() => setHighlightedId(null), 1800)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusStep])
 
   function handleDragEnd(event: DragEndEvent): void {
     const { active, over } = event
@@ -172,6 +193,7 @@ export function PipelineCanvas({
                       id={ids[i] ?? `step-${i}`}
                       step={step}
                       isActive={selectedIndex === i}
+                      highlighted={focusStep != null && step.name === focusStep}
                       onSelect={() => setSelectedIndex(selectedIndex === i ? null : i)}
                       onDelete={() => setDeleteIndex(i)}
                     />

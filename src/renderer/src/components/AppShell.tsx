@@ -3,7 +3,49 @@ import { Outlet, useNavigate, useParams } from 'react-router-dom'
 import { Sidebar } from './Sidebar'
 import { CommandPalette } from './CommandPalette'
 import { useAppStore } from '@stores/appStore'
+import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 import type { Project } from '@shared/ipc-types'
+
+function LeaveChallengeConfirm(): React.JSX.Element | null {
+  const pending = useChallengeGuardStore((s) => s.pendingAction)
+  const confirmLeave = useChallengeGuardStore((s) => s.confirmLeave)
+  const cancelLeave = useChallengeGuardStore((s) => s.cancelLeave)
+
+  if (pending === null) return null
+
+  return (
+    <div
+      className="fixed inset-0 flex items-center justify-center"
+      style={{ background: 'rgba(0,0,0,0.5)', zIndex: 300 }}
+    >
+      <div
+        className="rounded-lg p-5 max-w-sm"
+        style={{ background: 'var(--color-bg-raised)', border: '1px solid var(--color-border)' }}
+      >
+        <div className="text-sm font-semibold text-text mb-2">Leave without finishing?</div>
+        <div className="text-xs text-text-muted mb-4">
+          Your challenge progress will be lost. Dismiss the challenge instead to keep it for later.
+        </div>
+        <div className="flex justify-end gap-2">
+          <button
+            onClick={cancelLeave}
+            className="text-xs font-medium px-3 py-1.5 rounded-md hover:bg-bg transition-colors"
+            style={{ color: 'var(--color-text-muted)' }}
+          >
+            Stay
+          </button>
+          <button
+            onClick={confirmLeave}
+            className="text-xs font-semibold px-3 py-1.5 rounded-md"
+            style={{ background: 'var(--color-error, #dc2626)', color: '#fff' }}
+          >
+            Leave anyway
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 function useWindowWidth(): number {
   const [width, setWidth] = React.useState(() =>
@@ -67,20 +109,22 @@ export function AppShell(): React.JSX.Element {
     setTheme(next)
   }
 
+  const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
+
   function handleProjectClick(project: Project): void {
-    navigate(`/projects/${project.id}/tasks`)
+    guardNavigate(() => navigate(`/projects/${project.id}/tasks`))
   }
 
   function handleCommandPaletteSelect(project: Project): void {
-    navigate(`/projects/${project.id}/tasks`)
+    guardNavigate(() => navigate(`/projects/${project.id}/tasks`))
   }
 
   function handleAddProject(): void {
-    navigate('/projects/new')
+    guardNavigate(() => navigate('/projects/new'))
   }
 
   function handleSettingsClick(): void {
-    navigate('/settings')
+    guardNavigate(() => navigate('/settings'))
   }
 
   return (
@@ -107,6 +151,7 @@ export function AppShell(): React.JSX.Element {
         onClose={() => setCommandPaletteOpen(false)}
         onProjectSelect={handleCommandPaletteSelect}
       />
+      <LeaveChallengeConfirm />
     </div>
   )
 }

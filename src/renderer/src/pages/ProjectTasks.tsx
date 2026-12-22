@@ -225,6 +225,7 @@ export function ProjectTasks(): React.JSX.Element {
           {/* Submit form */}
           <TaskSubmitForm
             projectId={projectId}
+            projectPath={project.path}
             onTaskCreated={handleTaskCreated}
           />
         </div>

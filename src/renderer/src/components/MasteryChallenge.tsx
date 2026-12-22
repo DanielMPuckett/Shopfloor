@@ -1,6 +1,7 @@
 import * as React from 'react'
-import { useNavigate, useBlocker } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import type { MasteryChallenge as MasteryChallengeType } from '@shared/ipc-types'
+import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 
 // ---------------------------------------------------------------------------
 // Sub-components
@@ -113,8 +114,25 @@ export function MasteryChallenge({
     }).catch(() => setLoading(false))
   }, [challengeId])
 
-  // Block in-app navigation until done
-  useBlocker(() => !isDone)
+  // Block navigation (in-app and window close) until the challenge is completed or dismissed.
+  // The app uses a declarative <HashRouter>, not a data router, so react-router's useBlocker
+  // is unavailable here — a shared guard store intercepts navigation triggers instead.
+  const setGuardActive = useChallengeGuardStore((s) => s.setActive)
+
+  React.useEffect(() => {
+    setGuardActive(!isDone)
+    return () => setGuardActive(false)
+  }, [isDone, setGuardActive])
+
+  React.useEffect(() => {
+    if (isDone) return
+    const handleBeforeUnload = (e: BeforeUnloadEvent): void => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [isDone])
 
   const handleRunTests = React.useCallback(async () => {
     if (!challenge) return

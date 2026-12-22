@@ -92,19 +92,41 @@ export function updateQuestStatus(
   questId: string,
   status: QuestStatus
 ): Quest {
-  const completedAt = status === 'cleared' ? Date.now() : null
-  if (status === 'cleared') {
-    db.prepare(`UPDATE quests SET status = ?, completed_at = ? WHERE id = ?`).run(
-      status,
-      completedAt,
-      questId
-    )
-  } else {
-    db.prepare(`UPDATE quests SET status = ?, completed_at = NULL WHERE id = ?`).run(
-      status,
-      questId
-    )
-  }
+  const apply = db.transaction(() => {
+    // Enforce max 1 Active quest per project: demote the current active quest to backlog first
+    if (status === 'active') {
+      const alreadyActive = db
+        .prepare(
+          `SELECT id FROM quests
+           WHERE project_id = (SELECT project_id FROM quests WHERE id = ?)
+             AND status = 'active'
+             AND id != ?`
+        )
+        .get(questId, questId) as { id: string } | undefined
+
+      if (alreadyActive != null) {
+        db.prepare(`UPDATE quests SET status = 'backlog', completed_at = NULL WHERE id = ?`).run(
+          alreadyActive.id
+        )
+      }
+    }
+
+    const completedAt = status === 'cleared' ? Date.now() : null
+    if (status === 'cleared') {
+      db.prepare(`UPDATE quests SET status = ?, completed_at = ? WHERE id = ?`).run(
+        status,
+        completedAt,
+        questId
+      )
+    } else {
+      db.prepare(`UPDATE quests SET status = ?, completed_at = NULL WHERE id = ?`).run(
+        status,
+        questId
+      )
+    }
+  })
+
+  apply()
   const row = db.prepare('SELECT * FROM quests WHERE id = ?').get(questId) as QuestRow
   return rowToQuest(row)
 }
