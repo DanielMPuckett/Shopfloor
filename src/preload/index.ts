@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { IPC_CHANNELS } from '../shared/ipc-types'
-import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary } from '../shared/ipc-types'
+import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary, Quest } from '../shared/ipc-types'
 import type { PipelineAST } from '../shared/pipeline-types'
 
 // Custom APIs for renderer — typed bridge
@@ -90,6 +90,20 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.WAVES_GET_STEPS, { runId, projectPath }) as Promise<WaveStep[]>,
     getSummary: (runId: string, projectPath: string, projectId: string, pipelineName: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.WAVES_GET_SUMMARY, { runId, projectPath, projectId, pipelineName }) as Promise<WaveSummary>
+  },
+  quests: {
+    create: (projectPath: string, projectId: string, input: Omit<Quest, 'id' | 'createdAt' | 'completedAt' | 'status'>) =>
+      ipcRenderer.invoke(IPC_CHANNELS.QUESTS_CREATE, { projectPath, projectId, input }) as Promise<Quest>,
+    list: (projectPath: string, projectId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.QUESTS_LIST, { projectPath, projectId }) as Promise<Quest[]>,
+    update: (projectPath: string, questId: string, fields: Partial<Pick<Quest, 'title' | 'description' | 'source' | 'criteria' | 'xpReward' | 'status'>>) =>
+      ipcRenderer.invoke(IPC_CHANNELS.QUESTS_UPDATE, { projectPath, questId, fields }) as Promise<Quest>,
+    delete: (projectPath: string, questId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.QUESTS_DELETE, { projectPath, questId }) as Promise<void>,
+    linkRun: (projectPath: string, questId: string, runId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.QUESTS_LINK_RUN, { projectPath, questId, runId }) as Promise<void>,
+    unlinkRun: (projectPath: string, questId: string, runId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.QUESTS_UNLINK_RUN, { projectPath, questId, runId }) as Promise<void>
   }
 }
 

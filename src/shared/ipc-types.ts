@@ -86,7 +86,13 @@ export const IPC_CHANNELS = {
   PROVIDERS_GET_CONFIG: 'providers:get-config',
   PROVIDERS_SAVE_CONFIG: 'providers:save-config',
   WAVES_GET_STEPS: 'waves:get-steps',
-  WAVES_GET_SUMMARY: 'waves:get-summary'
+  WAVES_GET_SUMMARY: 'waves:get-summary',
+  QUESTS_CREATE: 'quests:create',
+  QUESTS_LIST: 'quests:list',
+  QUESTS_UPDATE: 'quests:update',
+  QUESTS_DELETE: 'quests:delete',
+  QUESTS_LINK_RUN: 'quests:link-run',
+  QUESTS_UNLINK_RUN: 'quests:unlink-run'
 } as const
 
 export type IpcChannelName = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
@@ -113,6 +119,27 @@ export interface WaveStep {
   durationMs: number | null
   startedAt: number | null
   completedAt: number | null
+}
+
+export type QuestStatus = 'backlog' | 'active' | 'cleared'
+
+export interface Quest {
+  id: string
+  projectId: string
+  title: string
+  description: string
+  source: string | null
+  criteria: string | null
+  status: QuestStatus
+  xpReward: number
+  createdAt: number
+  completedAt: number | null
+}
+
+export interface QuestProgress {
+  questId: string
+  linkedRuns: number
+  succeededRuns: number
 }
 
 export interface WaveSummary {

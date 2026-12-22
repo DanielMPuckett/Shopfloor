@@ -180,6 +180,14 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
         waves: {
           getSteps: async () => [],
           getSummary: async () => ({ runId: '', totalInputTokens: null, totalOutputTokens: null, steps: [], previousWave: null })
+        },
+        quests: {
+          create: async () => ({ id: '', projectId: '', title: '', description: '', source: null, criteria: null, status: 'backlog' as const, xpReward: 100, createdAt: 0, completedAt: null }),
+          list: async () => [],
+          update: async () => ({ id: '', projectId: '', title: '', description: '', source: null, criteria: null, status: 'backlog' as const, xpReward: 100, createdAt: 0, completedAt: null }),
+          delete: async () => undefined,
+          linkRun: async () => undefined,
+          unlinkRun: async () => undefined
         }
       }
 

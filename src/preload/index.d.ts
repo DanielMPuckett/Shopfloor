@@ -1,5 +1,5 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary } from '../shared/ipc-types'
+import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary, Quest } from '../shared/ipc-types'
 import type { PipelineAST } from '../shared/pipeline-types'
 
 declare global {
@@ -55,6 +55,14 @@ declare global {
       waves: {
         getSteps: (runId: string, projectPath: string) => Promise<WaveStep[]>
         getSummary: (runId: string, projectPath: string, projectId: string, pipelineName: string) => Promise<WaveSummary>
+      }
+      quests: {
+        create: (projectPath: string, projectId: string, input: Omit<Quest, 'id' | 'createdAt' | 'completedAt' | 'status'>) => Promise<Quest>
+        list: (projectPath: string, projectId: string) => Promise<Quest[]>
+        update: (projectPath: string, questId: string, fields: Partial<Pick<Quest, 'title' | 'description' | 'source' | 'criteria' | 'xpReward' | 'status'>>) => Promise<Quest>
+        delete: (projectPath: string, questId: string) => Promise<void>
+        linkRun: (projectPath: string, questId: string, runId: string) => Promise<void>
+        unlinkRun: (projectPath: string, questId: string, runId: string) => Promise<void>
       }
     }
   }

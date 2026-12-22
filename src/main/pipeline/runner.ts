@@ -9,6 +9,7 @@ import { createWorktree } from '../worktree/manager'
 import { providerRegistry } from '../providers/registry'
 import { writeBranchOutput } from '../output/branch-output'
 import { startWaveStep, completeWaveStep } from '../game/wave-service'
+import { checkAndAutoClearQuestsForRun } from '../game/quest-service'
 
 // ---------------------------------------------------------------------------
 // Public interface
@@ -229,6 +230,9 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
       Date.now(),
       runId
     )
+
+    // Auto-clear any quests whose linked runs are all successful
+    checkAndAutoClearQuestsForRun(db, runId)
 
     // 7. Write branch output (non-fatal)
     let branchUrl: string | null = null

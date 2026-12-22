@@ -2,7 +2,7 @@ import { ipcMain, app, dialog, BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync, readFileSync } from 'fs'
 import { join, basename } from 'path'
 import Database from 'better-sqlite3'
-import { IPC_CHANNELS, type Project, type Task, type Run, type WorktreeSession } from '@shared/ipc-types'
+import { IPC_CHANNELS, type Project, type Task, type Run, type WorktreeSession, type Quest } from '@shared/ipc-types'
 import type { PipelineAST } from '@shared/pipeline-types'
 import { getDatabase } from '../db/database'
 import { parseShopfloorYaml } from '../yaml/parser'
@@ -13,6 +13,17 @@ import { saveCredential, loadCredential, clearCredential } from '../providers/ke
 import { listActiveSessions, cleanupOrphanedSessions } from '../worktree/manager'
 import { executePipeline } from '../pipeline/runner'
 import { getWaveSteps, getWaveSummary } from '../game/wave-service'
+import {
+  createQuest,
+  listQuestsForProject,
+  getQuestById,
+  updateQuestStatus,
+  updateQuestFields,
+  deleteQuest,
+  linkRunToQuest,
+  unlinkRunFromQuest,
+  type QuestStatus
+} from '../game/quest-service'
 
 // ---------------------------------------------------------------------------
 // Per-project database management
@@ -493,6 +504,82 @@ integrations:
   ipcMain.handle(IPC_CHANNELS.WAVES_GET_SUMMARY, async (_event, { runId, projectPath, projectId, pipelineName }: { runId: string; projectPath: string; projectId: string; pipelineName: string }) => {
     return getWaveSummary(getProjectDb(projectPath), runId, projectId, pipelineName)
   })
+
+  // ---- quests:create -------------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.QUESTS_CREATE,
+    async (
+      _event,
+      { projectPath, projectId, input }: { projectPath: string; projectId: string; input: Omit<Quest, 'id' | 'createdAt' | 'completedAt' | 'status'> }
+    ): Promise<Quest> => {
+      return createQuest(getProjectDb(projectPath), { ...input, projectId })
+    }
+  )
+
+  // ---- quests:list ---------------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.QUESTS_LIST,
+    async (_event, { projectPath, projectId }: { projectPath: string; projectId: string }): Promise<Quest[]> => {
+      return listQuestsForProject(getProjectDb(projectPath), projectId)
+    }
+  )
+
+  // ---- quests:update -------------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.QUESTS_UPDATE,
+    async (
+      _event,
+      {
+        projectPath,
+        questId,
+        fields
+      }: {
+        projectPath: string
+        questId: string
+        fields: { status?: QuestStatus; title?: string; description?: string; source?: string; criteria?: string; xpReward?: number }
+      }
+    ): Promise<Quest> => {
+      const projectDb = getProjectDb(projectPath)
+      const { status, ...restFields } = fields
+      if (status !== undefined) {
+        updateQuestStatus(projectDb, questId, status)
+      }
+      if (Object.keys(restFields).length > 0) {
+        updateQuestFields(projectDb, questId, restFields)
+      }
+      return getQuestById(projectDb, questId)!
+    }
+  )
+
+  // ---- quests:delete -------------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.QUESTS_DELETE,
+    async (_event, { projectPath, questId }: { projectPath: string; questId: string }): Promise<void> => {
+      deleteQuest(getProjectDb(projectPath), questId)
+    }
+  )
+
+  // ---- quests:link-run -----------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.QUESTS_LINK_RUN,
+    async (
+      _event,
+      { projectPath, questId, runId }: { projectPath: string; questId: string; runId: string }
+    ): Promise<void> => {
+      linkRunToQuest(getProjectDb(projectPath), questId, runId)
+    }
+  )
+
+  // ---- quests:unlink-run ---------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.QUESTS_UNLINK_RUN,
+    async (
+      _event,
+      { projectPath, questId, runId }: { projectPath: string; questId: string; runId: string }
+    ): Promise<void> => {
+      unlinkRunFromQuest(getProjectDb(projectPath), questId, runId)
+    }
+  )
 
   // ---- settings:set-theme -------------------------------------------------
   ipcMain.handle(IPC_CHANNELS.SETTINGS_SET_THEME, (_event, theme: 'light' | 'dark' | 'system'): void => {
