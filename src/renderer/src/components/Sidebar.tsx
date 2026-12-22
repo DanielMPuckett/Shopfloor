@@ -6,6 +6,34 @@ import { cn } from '@renderer/lib/utils'
 import type { Project } from '@shared/ipc-types'
 import type { Theme, PersistedTheme } from '@stores/appStore'
 
+function XPFooter(): React.JSX.Element | null {
+  const navigate = useNavigate()
+  const [xp, setXp] = React.useState<number | null>(null)
+
+  React.useEffect(() => {
+    window.shopfloor.mastery.getXp().then(setXp).catch(() => {})
+    const unsub = window.shopfloor.mastery.onChallengeReady(({ challengeId }) => {
+      navigate(`/mastery/challenge/${challengeId}`)
+    })
+    return unsub
+  }, [navigate])
+
+  if (xp === null || xp === 0) return null
+
+  return (
+    <div className="px-2 py-1">
+      <button
+        onClick={() => navigate('/mastery')}
+        className="w-full text-left px-2 py-1.5 rounded-md hover:bg-bg-raised transition-colors"
+      >
+        <span className="text-xs" style={{ color: 'var(--color-text-faint)' }}>
+          ⚡ {xp.toLocaleString()} XP
+        </span>
+      </button>
+    </div>
+  )
+}
+
 export interface SidebarProps {
   projects: Project[]
   activeProjectId: string | null
@@ -323,6 +351,9 @@ export function Sidebar({
               </button>
             )
           )}
+
+          {/* XP badge */}
+          {!compact && <XPFooter />}
 
           {/* Theme Toggle */}
           {compact ? (

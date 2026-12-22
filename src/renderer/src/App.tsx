@@ -7,6 +7,8 @@ import { ProjectTasks } from './pages/ProjectTasks'
 import { ProjectSettings } from './pages/ProjectSettings'
 import { Settings } from './pages/Settings'
 import { QuestBoard } from './pages/QuestBoard'
+import { Mastery } from './pages/Mastery'
+import { MasteryChallengeRoute } from './pages/MasteryChallengeRoute'
 
 function RootRedirect(): React.JSX.Element {
   // S1-04 will register projects; for now, always show empty state
@@ -26,6 +28,8 @@ function App(): React.JSX.Element {
           <Route path="projects/:id/settings" element={<ProjectSettings />} />
           <Route path="projects/:id/quests" element={<QuestBoard />} />
           <Route path="settings" element={<Settings />} />
+          <Route path="mastery" element={<Mastery />} />
+          <Route path="mastery/challenge/:challengeId" element={<MasteryChallengeRoute />} />
           {/* Fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
