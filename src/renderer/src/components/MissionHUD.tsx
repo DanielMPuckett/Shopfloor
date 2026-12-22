@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { IPC_CHANNELS } from '@shared/ipc-types'
-import type { AgentMessage, WaveStep, WaveSummary as WaveSummaryData } from '@shared/ipc-types'
-import { Bot, Terminal, FlaskConical, Cpu } from 'lucide-react'
+import type { AgentMessage, WaveStep, WaveSummary as WaveSummaryData, StoredRecommendation } from '@shared/ipc-types'
+import { Bot, Terminal, FlaskConical, Cpu, Zap } from 'lucide-react'
 import { WaveSummary } from './WaveSummary'
 
 // ---------------------------------------------------------------------------
@@ -78,11 +78,147 @@ function waveStepToCardState(ws: WaveStep): CardState {
 }
 
 // ---------------------------------------------------------------------------
+// OptimizePanel — inline recommendation panel for a step
+// ---------------------------------------------------------------------------
+
+function OptimizePanel({
+  projectPath, projectId, stepName, onClose
+}: {
+  projectPath: string
+  projectId: string
+  stepName: string
+  onClose: () => void
+}): React.JSX.Element {
+  const [recs, setRecs] = React.useState<StoredRecommendation[] | null>(null)
+  const [applying, setApplying] = React.useState<string | null>(null)
+
+  React.useEffect(() => {
+    window.shopfloor.recommendations.list(projectPath, projectId, stepName)
+      .then(setRecs)
+      .catch(() => setRecs([]))
+  }, [projectPath, projectId, stepName])
+
+  async function applyRec(rec: StoredRecommendation): Promise<void> {
+    setApplying(rec.id)
+    try {
+      const ast = await window.shopfloor.pipeline.load(projectPath)
+      const pipelineData = ast.pipelines[ast.activePipeline]
+      if (pipelineData != null) {
+        if (rec.suggestionType === 'model_swap') {
+          const payload = rec.actionPayload as { stepName: string; suggestedModel: string }
+          const step = pipelineData.steps.find((s) => s.name === payload.stepName)
+          if (step != null) {
+            (step as Record<string, unknown>).model = payload.suggestedModel
+            await window.shopfloor.pipeline.update(projectPath, ast)
+          }
+        } else if (rec.suggestionType === 'output_caching') {
+          const payload = rec.actionPayload as { stepName: string }
+          const step = pipelineData.steps.find((s) => s.name === payload.stepName)
+          if (step != null) {
+            (step as Record<string, unknown>).cache_output = true
+            await window.shopfloor.pipeline.update(projectPath, ast)
+          }
+        }
+      }
+      await window.shopfloor.recommendations.dismiss(projectPath, rec.id)
+      setRecs((prev) => prev?.filter((r) => r.id !== rec.id) ?? [])
+    } finally {
+      setApplying(null)
+    }
+  }
+
+  return (
+    <div
+      style={{
+        padding: '12px 16px',
+        background: 'var(--color-bg)',
+        borderTop: '1px solid var(--color-border)',
+      }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+        <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--color-accent)', letterSpacing: '0.08em' }}>
+          ⚡ OPTIMIZE
+        </span>
+        <button
+          onClick={onClose}
+          style={{
+            background: 'none', border: 'none', cursor: 'pointer',
+            color: 'var(--color-text-faint)', fontSize: 14, padding: '0 4px',
+          }}
+        >
+          ✕
+        </button>
+      </div>
+      {recs == null && (
+        <div style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>Loading…</div>
+      )}
+      {recs != null && recs.length === 0 && (
+        <div style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>
+          No suggestions yet — run more waves to build history.
+        </div>
+      )}
+      {recs != null && recs.map((rec) => (
+        <div
+          key={rec.id}
+          style={{
+            marginBottom: 8, padding: '8px 10px', borderRadius: 6,
+            background: 'var(--color-bg-raised)', border: '1px solid var(--color-border)',
+          }}
+        >
+          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-text)', marginBottom: 3 }}>
+            {rec.title}
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--color-text-muted)', marginBottom: 6 }}>
+            {rec.description}
+          </div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            {rec.suggestionType !== 'context_window' && (
+              <button
+                disabled={applying === rec.id}
+                onClick={() => { void applyRec(rec) }}
+                style={{
+                  fontSize: 10, fontWeight: 700, padding: '3px 10px', borderRadius: 4,
+                  background: 'var(--color-accent)', color: '#fff', border: 'none',
+                  cursor: applying === rec.id ? 'wait' : 'pointer', opacity: applying === rec.id ? 0.6 : 1,
+                }}
+              >
+                {applying === rec.id ? 'Applying…' : 'Apply'}
+              </button>
+            )}
+            <button
+              onClick={() => { void window.shopfloor.recommendations.dismiss(projectPath, rec.id).then(() => {
+                setRecs((prev) => prev?.filter((r) => r.id !== rec.id) ?? [])
+              }) }}
+              style={{
+                fontSize: 10, padding: '3px 10px', borderRadius: 4,
+                background: 'none', border: '1px solid var(--color-border)',
+                color: 'var(--color-text-faint)', cursor: 'pointer',
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // MissionCard (Variant C — Mission Dashboard style)
 // ---------------------------------------------------------------------------
 
-function MissionCard({ card, isRunning }: { card: CardState; isRunning: boolean }): React.JSX.Element {
+function MissionCard({
+  card, isRunning, projectPath, projectId
+}: {
+  card: CardState
+  isRunning: boolean
+  projectPath: string
+  projectId: string
+}): React.JSX.Element {
   const [expanded, setExpanded] = React.useState(false)
+  const [showOptimize, setShowOptimize] = React.useState(false)
   const liveRunning = isRunning && card.status === 'running'
 
   return (
@@ -154,14 +290,32 @@ function MissionCard({ card, isRunning }: { card: CardState; isRunning: boolean 
           </div>
         </div>
 
-        {/* Duration */}
+        {/* Duration + Optimize button */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
           {card.durationMs != null && (
             <span style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>{formatMs(card.durationMs)}</span>
           )}
-          {card.log.length > 0 && (
-            <span style={{ fontSize: 10, color: 'var(--color-text-faint)' }}>{expanded ? '▲' : '▼'} log</span>
-          )}
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            {card.log.length > 0 && (
+              <span style={{ fontSize: 10, color: 'var(--color-text-faint)' }}>{expanded ? '▲' : '▼'} log</span>
+            )}
+            {card.stepType === 'invoke-model' && card.status === 'complete' && (
+              <button
+                onClick={(e) => { e.stopPropagation(); setShowOptimize((v) => !v) }}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 3,
+                  fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 4,
+                  background: showOptimize ? 'var(--color-accent)' : 'rgba(99,102,241,0.12)',
+                  color: showOptimize ? '#fff' : 'var(--color-accent)',
+                  border: 'none', cursor: 'pointer', transition: 'background 0.15s',
+                }}
+                title="Optimize this step"
+              >
+                <Zap size={10} />
+                OPT
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -179,6 +333,16 @@ function MissionCard({ card, isRunning }: { card: CardState; isRunning: boolean 
         >
           {card.log.join('')}
         </div>
+      )}
+
+      {/* Optimize panel */}
+      {showOptimize && (
+        <OptimizePanel
+          projectPath={projectPath}
+          projectId={projectId}
+          stepName={card.stepName}
+          onClose={() => setShowOptimize(false)}
+        />
       )}
     </div>
   )
@@ -290,7 +454,19 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
   const [summaryData, setSummaryData] = React.useState<WaveSummaryData | null>(null)
   const [challengeAvailable, setChallengeAvailable] = React.useState(false)
   const [challengeId, setChallengeId] = React.useState<string | null>(null)
+  const [optimizeToast, setOptimizeToast] = React.useState<string | null>(null)
   const isLive = waveStatus === 'running' || waveStatus === 'idle'
+
+  // Listen for new recommendations
+  React.useEffect(() => {
+    const cleanup = window.shopfloor.recommendations.onReady((data) => {
+      if (data.projectId === projectId) {
+        setOptimizeToast('⚡ New optimization suggestions available')
+        setTimeout(() => setOptimizeToast(null), 5000)
+      }
+    })
+    return cleanup
+  }, [projectId])
 
   // Load historical steps on mount (also initializes live run cards if already started)
   React.useEffect(() => {
@@ -435,6 +611,21 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
         position: 'relative',
       }}
     >
+      {/* Optimize toast */}
+      {optimizeToast != null && (
+        <div
+          style={{
+            position: 'absolute', bottom: 16, right: 16, zIndex: 100,
+            background: 'var(--color-accent)', color: '#fff',
+            padding: '8px 14px', borderRadius: 8, fontSize: 12, fontWeight: 700,
+            boxShadow: '0 4px 16px rgba(0,0,0,0.3)',
+            cursor: 'pointer',
+          }}
+          onClick={() => setOptimizeToast(null)}
+        >
+          {optimizeToast}
+        </div>
+      )}
       {showSummary && summaryData != null && (
         <WaveSummary
           summary={summaryData}
@@ -470,7 +661,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
           </div>
         )}
         {cardList.map((card) => (
-          <MissionCard key={card.stepName} card={card} isRunning={isLive} />
+          <MissionCard key={card.stepName} card={card} isRunning={isLive} projectPath={projectPath} projectId={projectId} />
         ))}
       </div>
     </div>

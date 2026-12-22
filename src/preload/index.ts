@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { IPC_CHANNELS } from '../shared/ipc-types'
-import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary, Quest, MasteryChallenge } from '../shared/ipc-types'
+import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary, Quest, MasteryChallenge, StoredRecommendation } from '../shared/ipc-types'
 import type { PipelineAST } from '../shared/pipeline-types'
 
 // Custom APIs for renderer — typed bridge
@@ -120,6 +120,17 @@ const shopfloorAPI = {
       const handler = (_event: unknown, data: { challengeId: string }): void => callback(data)
       ipcRenderer.on(IPC_CHANNELS.MASTERY_CHALLENGE_READY, handler)
       return (): void => { ipcRenderer.removeListener(IPC_CHANNELS.MASTERY_CHALLENGE_READY, handler) }
+    }
+  },
+  recommendations: {
+    list: (projectPath: string, projectId: string, stepName?: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RECOMMENDATIONS_LIST, { projectPath, projectId, stepName }) as Promise<StoredRecommendation[]>,
+    dismiss: (projectPath: string, id: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RECOMMENDATIONS_DISMISS, { projectPath, id }) as Promise<void>,
+    onReady: (callback: (data: { projectId: string }) => void) => {
+      const handler = (_event: unknown, data: { projectId: string }): void => callback(data)
+      ipcRenderer.on(IPC_CHANNELS.RECOMMENDATIONS_READY, handler)
+      return (): void => { ipcRenderer.removeListener(IPC_CHANNELS.RECOMMENDATIONS_READY, handler) }
     }
   }
 }

@@ -98,7 +98,10 @@ export const IPC_CHANNELS = {
   MASTERY_SUBMIT_SOLUTION: 'mastery:submit-solution',
   MASTERY_DISMISS: 'mastery:dismiss',
   MASTERY_GET_XP: 'mastery:get-xp',
-  MASTERY_LIST: 'mastery:list'
+  MASTERY_LIST: 'mastery:list',
+  RECOMMENDATIONS_READY: 'recommendations:ready',
+  RECOMMENDATIONS_LIST: 'recommendations:list',
+  RECOMMENDATIONS_DISMISS: 'recommendations:dismiss',
 } as const
 
 export type IpcChannelName = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
@@ -167,6 +170,21 @@ export interface MasteryChallenge {
   acceptanceTest: string | null
   xpReward: number
   completed: boolean
+  dismissedAt: number | null
+  createdAt: number
+}
+
+export type SuggestionType = 'model_swap' | 'output_caching' | 'context_window'
+
+export interface StoredRecommendation {
+  id: string
+  projectId: string
+  stepName: string
+  suggestionType: SuggestionType
+  title: string
+  description: string
+  actionPayload: Record<string, unknown>
+  seen: boolean
   dismissedAt: number | null
   createdAt: number
 }

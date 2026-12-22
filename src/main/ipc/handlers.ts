@@ -2,7 +2,7 @@ import { ipcMain, app, dialog, BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync, readFileSync } from 'fs'
 import { join, basename } from 'path'
 import Database from 'better-sqlite3'
-import { IPC_CHANNELS, type Project, type Task, type Run, type WorktreeSession, type Quest, type MasteryChallenge } from '@shared/ipc-types'
+import { IPC_CHANNELS, type Project, type Task, type Run, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation } from '@shared/ipc-types'
 import type { PipelineAST } from '@shared/pipeline-types'
 import { getDatabase } from '../db/database'
 import { parseShopfloorYaml } from '../yaml/parser'
@@ -31,6 +31,10 @@ import {
   submitSolution,
   getTotalXp
 } from '../game/critic-agent'
+import {
+  listRecommendations,
+  dismissRecommendation
+} from '../game/recommendation-engine'
 
 // ---------------------------------------------------------------------------
 // Per-project database management
@@ -622,6 +626,25 @@ integrations:
   ipcMain.handle(
     IPC_CHANNELS.MASTERY_GET_XP,
     (): number => getTotalXp(db)
+  )
+
+  // ---- recommendations:list -----------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.RECOMMENDATIONS_LIST,
+    (
+      _event,
+      { projectPath, projectId, stepName }: { projectPath: string; projectId: string; stepName?: string }
+    ): StoredRecommendation[] => {
+      return listRecommendations(getProjectDb(projectPath), projectId, stepName)
+    }
+  )
+
+  // ---- recommendations:dismiss --------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.RECOMMENDATIONS_DISMISS,
+    (_event, { projectPath, id }: { projectPath: string; id: string }): void => {
+      dismissRecommendation(getProjectDb(projectPath), id)
+    }
   )
 
   // ---- settings:set-theme -------------------------------------------------

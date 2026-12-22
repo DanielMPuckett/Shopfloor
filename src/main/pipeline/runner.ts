@@ -8,9 +8,10 @@ import type { RunContext as ProviderRunContext } from '../../shared/provider-typ
 import { createWorktree } from '../worktree/manager'
 import { providerRegistry } from '../providers/registry'
 import { writeBranchOutput } from '../output/branch-output'
-import { startWaveStep, completeWaveStep } from '../game/wave-service'
+import { startWaveStep, completeWaveStep, getRecentWaveStepsForProject } from '../game/wave-service'
 import { checkAndAutoClearQuestsForRun } from '../game/quest-service'
 import { generateChallenge } from '../game/critic-agent'
+import { getRecommendations, insertRecommendationIfNew } from '../game/recommendation-engine'
 
 // ---------------------------------------------------------------------------
 // Public interface
@@ -234,6 +235,23 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
 
     // Auto-clear any quests whose linked runs are all successful
     checkAndAutoClearQuestsForRun(db, runId)
+
+    // Run recommendation engine post-wave (non-fatal)
+    try {
+      const pipeline = ctx.config.pipelines[ctx.pipelineName]
+      if (pipeline != null) {
+        const recentSteps = getRecentWaveStepsForProject(db, ctx.projectId)
+        const recs = getRecommendations(recentSteps, pipeline)
+        for (const rec of recs) {
+          insertRecommendationIfNew(db, ctx.projectId, rec)
+        }
+        if (recs.length > 0) {
+          win.webContents.send(IPC_CHANNELS.RECOMMENDATIONS_READY, { projectId: ctx.projectId })
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
 
     // Generate mastery challenge from the run's git diff (non-fatal, fire-and-forget)
     void generateChallenge(ctx.projectPath, ctx.globalDb, ctx.projectId, runId).then(

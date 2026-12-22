@@ -196,6 +196,11 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           dismiss: async () => undefined,
           getXp: async () => 0,
           onChallengeReady: () => () => undefined
+        },
+        recommendations: {
+          list: async () => [],
+          dismiss: async () => undefined,
+          onReady: () => () => undefined
         }
       }
 

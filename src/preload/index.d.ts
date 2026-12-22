@@ -1,5 +1,5 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary, Quest, MasteryChallenge } from '../shared/ipc-types'
+import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary, Quest, MasteryChallenge, StoredRecommendation } from '../shared/ipc-types'
 import type { PipelineAST } from '../shared/pipeline-types'
 
 declare global {
@@ -71,6 +71,11 @@ declare global {
         dismiss: (challengeId: string) => Promise<void>
         getXp: () => Promise<number>
         onChallengeReady: (callback: (data: { challengeId: string }) => void) => () => void
+      }
+      recommendations: {
+        list: (projectPath: string, projectId: string, stepName?: string) => Promise<StoredRecommendation[]>
+        dismiss: (projectPath: string, id: string) => Promise<void>
+        onReady: (callback: (data: { projectId: string }) => void) => () => void
       }
     }
   }

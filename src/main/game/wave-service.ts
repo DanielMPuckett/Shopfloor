@@ -90,6 +90,29 @@ export function getWaveSteps(db: Database.Database, runId: string): WaveStep[] {
   return rows.map(rowToWaveStep)
 }
 
+/**
+ * Returns wave steps from the last `limit` successful runs for a project,
+ * used by the recommendation engine to detect patterns across waves.
+ */
+export function getRecentWaveStepsForProject(
+  db: Database.Database,
+  projectId: string,
+  limit = 3
+): WaveStep[] {
+  const rows = db
+    .prepare(
+      `SELECT ws.*
+       FROM wave_steps ws
+       JOIN runs r ON r.id = ws.run_id
+       JOIN tasks t ON t.id = r.task_id
+       WHERE t.project_id = ? AND r.status = 'success'
+       ORDER BY r.completed_at DESC, ws.started_at ASC
+       LIMIT ?`
+    )
+    .all(projectId, limit * 20) as WaveStepRow[] // over-fetch; caller gets steps for last N runs
+  return rows.map(rowToWaveStep)
+}
+
 export function getWaveSummary(
   db: Database.Database,
   runId: string,
