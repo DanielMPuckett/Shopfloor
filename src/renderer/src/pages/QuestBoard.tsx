@@ -2,6 +2,24 @@ import * as React from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useAppStore } from '@stores/appStore'
 import type { Quest, QuestStatus } from '@shared/ipc-types'
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  useDroppable,
+  closestCenter,
+  type DragEndEvent,
+  type DragStartEvent
+} from '@dnd-kit/core'
+import {
+  SortableContext,
+  verticalListSortingStrategy,
+  useSortable,
+  arrayMove
+} from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
 
 // ---------------------------------------------------------------------------
 // Visual helpers
@@ -42,9 +60,17 @@ interface QuestCardProps {
   quest: Quest
   onMove: (questId: string, status: QuestStatus) => void
   onDelete: (questId: string) => void
+  dragHandleProps?: React.HTMLAttributes<HTMLSpanElement>
+  isOverlay?: boolean
 }
 
-function QuestCard({ quest, onMove, onDelete }: QuestCardProps): React.JSX.Element {
+function QuestCard({
+  quest,
+  onMove,
+  onDelete,
+  dragHandleProps,
+  isOverlay
+}: QuestCardProps): React.JSX.Element {
   const nextStatus: Partial<Record<QuestStatus, QuestStatus>> = {
     backlog: 'active',
     active: 'cleared',
@@ -55,9 +81,23 @@ function QuestCard({ quest, onMove, onDelete }: QuestCardProps): React.JSX.Eleme
   return (
     <div
       className="rounded-lg border p-3 cursor-default transition-colors duration-150"
-      style={{ background: 'var(--color-bg-raised)', borderColor: 'var(--color-border)' }}
+      style={{
+        background: 'var(--color-bg-raised)',
+        borderColor: 'var(--color-border)',
+        boxShadow: isOverlay ? '0 8px 24px rgba(0,0,0,0.35)' : undefined
+      }}
     >
       <div className="flex items-start justify-between gap-2 mb-1">
+        {dragHandleProps && (
+          <span
+            {...dragHandleProps}
+            className="text-text-faint hover:text-text-muted text-xs select-none shrink-0"
+            style={{ cursor: 'grab', touchAction: 'none' }}
+            title="Drag to reorder or move"
+          >
+            ⠿
+          </span>
+        )}
         <span className="text-[13px] font-semibold text-text flex-1">{quest.title}</span>
         <XPBadge xp={quest.xpReward} />
       </div>
@@ -109,6 +149,32 @@ function QuestCard({ quest, onMove, onDelete }: QuestCardProps): React.JSX.Eleme
 }
 
 // ---------------------------------------------------------------------------
+// Sortable drag wrapper — keeps QuestCard's buttons fully clickable by
+// restricting drag listeners to the grip handle, not the whole card.
+// ---------------------------------------------------------------------------
+
+function SortableQuestCard({ quest, onMove, onDelete }: QuestCardProps): React.JSX.Element {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: quest.id
+  })
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.35 : undefined
+  }
+  return (
+    <div ref={setNodeRef} style={style}>
+      <QuestCard
+        quest={quest}
+        onMove={onMove}
+        onDelete={onDelete}
+        dragHandleProps={{ ...attributes, ...listeners }}
+      />
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // Swimlane column
 // ---------------------------------------------------------------------------
 
@@ -121,6 +187,7 @@ interface SwimlaneColumnProps {
 }
 
 function SwimlaneColumn({ status, quests, onMove, onDelete, addForm }: SwimlaneColumnProps): React.JSX.Element {
+  const { setNodeRef, isOver } = useDroppable({ id: `col-${status}` })
   const { label, isActive } = STATUS_COLUMN[status]
   const totalXP = quests.reduce((s, q) => s + q.xpReward, 0)
 
@@ -132,10 +199,15 @@ function SwimlaneColumn({ status, quests, onMove, onDelete, addForm }: SwimlaneC
 
   return (
     <div
-      className="flex-1 min-w-0 flex flex-col rounded-[10px] border"
+      ref={setNodeRef}
+      className="flex-1 min-w-0 flex flex-col rounded-[10px] border transition-colors duration-150"
       style={{
-        background: isActive ? 'rgba(99,102,241,0.04)' : 'transparent',
-        borderColor: isActive ? 'rgba(99,102,241,0.2)' : 'transparent',
+        background: isOver
+          ? 'rgba(99,102,241,0.08)'
+          : isActive
+            ? 'rgba(99,102,241,0.04)'
+            : 'transparent',
+        borderColor: isOver ? 'var(--color-accent)' : isActive ? 'rgba(99,102,241,0.2)' : 'transparent',
       }}
     >
       {/* Column header */}
@@ -173,9 +245,11 @@ function SwimlaneColumn({ status, quests, onMove, onDelete, addForm }: SwimlaneC
             <div className="text-xs text-text-faint">{emptyMessages[status]}</div>
           </div>
         )}
-        {quests.map((q) => (
-          <QuestCard key={q.id} quest={q} onMove={onMove} onDelete={onDelete} />
-        ))}
+        <SortableContext items={quests.map((q) => q.id)} strategy={verticalListSortingStrategy}>
+          {quests.map((q) => (
+            <SortableQuestCard key={q.id} quest={q} onMove={onMove} onDelete={onDelete} />
+          ))}
+        </SortableContext>
       </div>
     </div>
   )
@@ -249,8 +323,29 @@ export function QuestBoard(): React.JSX.Element {
 
   const [quests, setQuests] = React.useState<Quest[]>([])
   const [loadError, setLoadError] = React.useState<string | null>(null)
+  // Visual-only within-column order. Quests have no `order` column in the
+  // schema, so a within-column drag reorders this local map but is never
+  // persisted — it resets to created_at order on next refresh()/reload.
+  const [localOrder, setLocalOrder] = React.useState<Record<QuestStatus, string[]>>({
+    backlog: [],
+    active: [],
+    cleared: []
+  })
+  const [activeId, setActiveId] = React.useState<string | null>(null)
 
   const projectPath = project?.path ?? ''
+
+  React.useEffect(() => {
+    setLocalOrder({
+      backlog: quests.filter((q) => q.status === 'backlog').map((q) => q.id),
+      active: quests.filter((q) => q.status === 'active').map((q) => q.id),
+      cleared: quests.filter((q) => q.status === 'cleared').map((q) => q.id)
+    })
+  }, [quests])
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
+  )
 
   async function refresh(): Promise<void> {
     if (!projectId || !projectPath) return
@@ -292,6 +387,55 @@ export function QuestBoard(): React.JSX.Element {
     await refresh()
   }
 
+  function handleDragStart(event: DragStartEvent): void {
+    setActiveId(event.active.id as string)
+  }
+
+  function handleDragEnd(event: DragEndEvent): void {
+    setActiveId(null)
+    const { active, over } = event
+    if (!over) return
+
+    const activeQuestId = active.id as string
+    const activeQuest = quests.find((q) => q.id === activeQuestId)
+    if (!activeQuest) return
+
+    const overId = over.id as string
+    const targetStatus: QuestStatus = overId.startsWith('col-')
+      ? (overId.slice(4) as QuestStatus)
+      : (quests.find((q) => q.id === overId)?.status ?? activeQuest.status)
+
+    if (targetStatus !== activeQuest.status) {
+      // Cross-column drag changes status — persisted server-side, which also
+      // enforces the max-1-active invariant atomically.
+      void handleMove(activeQuestId, targetStatus)
+      return
+    }
+
+    // Same-column drag — reorder visually only (not persisted, see localOrder comment).
+    setLocalOrder((prev) => {
+      const list = prev[targetStatus]
+      const oldIndex = list.indexOf(activeQuestId)
+      const newIndex = overId.startsWith('col-') ? list.length - 1 : list.indexOf(overId)
+      if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) return prev
+      return { ...prev, [targetStatus]: arrayMove(list, oldIndex, newIndex) }
+    })
+  }
+
+  const questsById = React.useMemo(() => {
+    const map = new Map<string, Quest>()
+    for (const q of quests) map.set(q.id, q)
+    return map
+  }, [quests])
+
+  function orderedQuestsFor(status: QuestStatus): Quest[] {
+    return localOrder[status]
+      .map((id) => questsById.get(id))
+      .filter((q): q is Quest => q != null)
+  }
+
+  const activeQuest = activeId != null ? (questsById.get(activeId) ?? null) : null
+
   if (!project) {
     return (
       <div className="flex items-center justify-center h-full text-text-muted text-sm">
@@ -300,9 +444,9 @@ export function QuestBoard(): React.JSX.Element {
     )
   }
 
-  const backlog = quests.filter((q) => q.status === 'backlog')
-  const active = quests.filter((q) => q.status === 'active')
-  const cleared = quests.filter((q) => q.status === 'cleared')
+  const backlog = orderedQuestsFor('backlog')
+  const active = orderedQuestsFor('active')
+  const cleared = orderedQuestsFor('cleared')
 
   return (
     <div className="flex flex-col h-full bg-bg">
@@ -333,27 +477,41 @@ export function QuestBoard(): React.JSX.Element {
       )}
 
       {/* Kanban board */}
-      <div className="flex-1 flex gap-3 p-4 overflow-hidden">
-        <SwimlaneColumn
-          status="backlog"
-          quests={backlog}
-          onMove={handleMove}
-          onDelete={handleDelete}
-          addForm={<AddQuestForm onAdd={handleAdd} />}
-        />
-        <SwimlaneColumn
-          status="active"
-          quests={active}
-          onMove={handleMove}
-          onDelete={handleDelete}
-        />
-        <SwimlaneColumn
-          status="cleared"
-          quests={cleared}
-          onMove={handleMove}
-          onDelete={handleDelete}
-        />
-      </div>
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+      >
+        <div className="flex-1 flex gap-3 p-4 overflow-hidden">
+          <SwimlaneColumn
+            status="backlog"
+            quests={backlog}
+            onMove={handleMove}
+            onDelete={handleDelete}
+            addForm={<AddQuestForm onAdd={handleAdd} />}
+          />
+          <SwimlaneColumn
+            status="active"
+            quests={active}
+            onMove={handleMove}
+            onDelete={handleDelete}
+          />
+          <SwimlaneColumn
+            status="cleared"
+            quests={cleared}
+            onMove={handleMove}
+            onDelete={handleDelete}
+          />
+        </div>
+        <DragOverlay>
+          {activeQuest && (
+            <div style={{ width: 260 }}>
+              <QuestCard quest={activeQuest} onMove={handleMove} onDelete={handleDelete} isOverlay />
+            </div>
+          )}
+        </DragOverlay>
+      </DndContext>
     </div>
   )
 }
