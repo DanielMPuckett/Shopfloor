@@ -1,5 +1,5 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary, Quest } from '../shared/ipc-types'
+import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary, Quest, MasteryChallenge } from '../shared/ipc-types'
 import type { PipelineAST } from '../shared/pipeline-types'
 
 declare global {
@@ -63,6 +63,14 @@ declare global {
         delete: (projectPath: string, questId: string) => Promise<void>
         linkRun: (projectPath: string, questId: string, runId: string) => Promise<void>
         unlinkRun: (projectPath: string, questId: string, runId: string) => Promise<void>
+      }
+      mastery: {
+        getChallenge: (runId: string) => Promise<MasteryChallenge | null>
+        list: () => Promise<MasteryChallenge[]>
+        submitSolution: (challengeId: string, userCode: string) => Promise<{ passed: boolean; feedback: string }>
+        dismiss: (challengeId: string) => Promise<void>
+        getXp: () => Promise<number>
+        onChallengeReady: (callback: (data: { challengeId: string }) => void) => () => void
       }
     }
   }

@@ -92,7 +92,13 @@ export const IPC_CHANNELS = {
   QUESTS_UPDATE: 'quests:update',
   QUESTS_DELETE: 'quests:delete',
   QUESTS_LINK_RUN: 'quests:link-run',
-  QUESTS_UNLINK_RUN: 'quests:unlink-run'
+  QUESTS_UNLINK_RUN: 'quests:unlink-run',
+  MASTERY_CHALLENGE_READY: 'mastery:challenge-ready',
+  MASTERY_GET_CHALLENGE: 'mastery:get-challenge',
+  MASTERY_SUBMIT_SOLUTION: 'mastery:submit-solution',
+  MASTERY_DISMISS: 'mastery:dismiss',
+  MASTERY_GET_XP: 'mastery:get-xp',
+  MASTERY_LIST: 'mastery:list'
 } as const
 
 export type IpcChannelName = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
@@ -148,4 +154,19 @@ export interface WaveSummary {
   totalOutputTokens: number | null
   steps: WaveStep[]
   previousWave: { totalInputTokens: number | null; totalOutputTokens: number | null } | null
+}
+
+export interface MasteryChallenge {
+  id: string
+  runId: string
+  projectId: string
+  challengeType: 'implement' | 'refactor' | 'extend'
+  title: string
+  contextSnippet: string
+  skeletonCode: string
+  acceptanceTest: string | null
+  xpReward: number
+  completed: boolean
+  dismissedAt: number | null
+  createdAt: number
 }

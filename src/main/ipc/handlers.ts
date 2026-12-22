@@ -2,7 +2,7 @@ import { ipcMain, app, dialog, BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync, readFileSync } from 'fs'
 import { join, basename } from 'path'
 import Database from 'better-sqlite3'
-import { IPC_CHANNELS, type Project, type Task, type Run, type WorktreeSession, type Quest } from '@shared/ipc-types'
+import { IPC_CHANNELS, type Project, type Task, type Run, type WorktreeSession, type Quest, type MasteryChallenge } from '@shared/ipc-types'
 import type { PipelineAST } from '@shared/pipeline-types'
 import { getDatabase } from '../db/database'
 import { parseShopfloorYaml } from '../yaml/parser'
@@ -24,6 +24,13 @@ import {
   unlinkRunFromQuest,
   type QuestStatus
 } from '../game/quest-service'
+import {
+  getChallengeForRun,
+  dismissChallenge,
+  listChallenges,
+  submitSolution,
+  getTotalXp
+} from '../game/critic-agent'
 
 // ---------------------------------------------------------------------------
 // Per-project database management
@@ -579,6 +586,42 @@ integrations:
     ): Promise<void> => {
       unlinkRunFromQuest(getProjectDb(projectPath), questId, runId)
     }
+  )
+
+  // ---- mastery:get-challenge -----------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.MASTERY_GET_CHALLENGE,
+    (_event, { runId }: { runId: string }): MasteryChallenge | null =>
+      getChallengeForRun(db, runId)
+  )
+
+  // ---- mastery:list --------------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.MASTERY_LIST,
+    (): MasteryChallenge[] => listChallenges(db)
+  )
+
+  // ---- mastery:submit-solution --------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.MASTERY_SUBMIT_SOLUTION,
+    (
+      _event,
+      { challengeId, userCode }: { challengeId: string; userCode: string }
+    ): { passed: boolean; feedback: string } => submitSolution(db, challengeId, userCode)
+  )
+
+  // ---- mastery:dismiss -----------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.MASTERY_DISMISS,
+    (_event, { challengeId }: { challengeId: string }): void => {
+      dismissChallenge(db, challengeId)
+    }
+  )
+
+  // ---- mastery:get-xp ------------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.MASTERY_GET_XP,
+    (): number => getTotalXp(db)
   )
 
   // ---- settings:set-theme -------------------------------------------------

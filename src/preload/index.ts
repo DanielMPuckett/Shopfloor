@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { IPC_CHANNELS } from '../shared/ipc-types'
-import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary, Quest } from '../shared/ipc-types'
+import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary, Quest, MasteryChallenge } from '../shared/ipc-types'
 import type { PipelineAST } from '../shared/pipeline-types'
 
 // Custom APIs for renderer — typed bridge
@@ -104,6 +104,23 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.QUESTS_LINK_RUN, { projectPath, questId, runId }) as Promise<void>,
     unlinkRun: (projectPath: string, questId: string, runId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.QUESTS_UNLINK_RUN, { projectPath, questId, runId }) as Promise<void>
+  },
+  mastery: {
+    getChallenge: (runId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.MASTERY_GET_CHALLENGE, { runId }) as Promise<MasteryChallenge | null>,
+    list: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.MASTERY_LIST) as Promise<MasteryChallenge[]>,
+    submitSolution: (challengeId: string, userCode: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.MASTERY_SUBMIT_SOLUTION, { challengeId, userCode }) as Promise<{ passed: boolean; feedback: string }>,
+    dismiss: (challengeId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.MASTERY_DISMISS, { challengeId }) as Promise<void>,
+    getXp: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.MASTERY_GET_XP) as Promise<number>,
+    onChallengeReady: (callback: (data: { challengeId: string }) => void) => {
+      const handler = (_event: unknown, data: { challengeId: string }): void => callback(data)
+      ipcRenderer.on(IPC_CHANNELS.MASTERY_CHALLENGE_READY, handler)
+      return (): void => { ipcRenderer.removeListener(IPC_CHANNELS.MASTERY_CHALLENGE_READY, handler) }
+    }
   }
 }
 
