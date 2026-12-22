@@ -8,6 +8,7 @@ import type { RunContext as ProviderRunContext } from '../../shared/provider-typ
 import { createWorktree } from '../worktree/manager'
 import { providerRegistry } from '../providers/registry'
 import { writeBranchOutput } from '../output/branch-output'
+import { startWaveStep, completeWaveStep } from '../game/wave-service'
 
 // ---------------------------------------------------------------------------
 // Public interface
@@ -15,6 +16,7 @@ import { writeBranchOutput } from '../output/branch-output'
 
 export interface PipelineContext {
   db: Database.Database
+  globalDb: Database.Database
   win: BrowserWindow
   projectId: string
   projectPath: string
@@ -57,17 +59,22 @@ async function executeStep(
   ctx: PipelineContext,
   worktreePath: string,
   providerContext: ProviderRunContext
-): Promise<void> {
+): Promise<{ inputTokens: number | null; outputTokens: number | null }> {
   const { db, win, runId } = ctx
 
   if (step.type === 'invoke-model') {
-    const provider = providerRegistry.get('ollama')
-    if (!provider) throw new Error('Ollama provider not found')
-
     const invokeStep = step as InvokeModelStep
+    const [providerName] = (invokeStep.model ?? 'ollama').split('/')
+    const provider = providerRegistry.get(providerName)
+    if (!provider) throw new Error(`Provider "${providerName}" not found`)
+
+    let inputTokens: number | null = null
+    let outputTokens: number | null = null
 
     try {
       for await (const agentMsg of provider.execute(invokeStep, providerContext)) {
+        if (agentMsg.inputTokens != null) inputTokens = agentMsg.inputTokens
+        if (agentMsg.outputTokens != null) outputTokens = agentMsg.outputTokens
         const dbType: AgentMessage['type'] =
           agentMsg.type === 'token' || agentMsg.type === 'error' ? agentMsg.type : 'info'
         const role: AgentMessage['role'] =
@@ -87,6 +94,8 @@ async function executeStep(
       )
       win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
     }
+
+    return { inputTokens, outputTokens }
   } else if (step.type === 'run-shell' || step.type === 'run-tests') {
     const command: string =
       step.type === 'run-tests' ? ((step as RunTestsStep).command ?? 'pnpm test') : (step as RunShellStep).command
@@ -126,6 +135,8 @@ async function executeStep(
         }
       })
     })
+
+    return { inputTokens: null, outputTokens: null }
   } else {
     // Unknown step type
     const msg = insertMessage(
@@ -137,6 +148,7 @@ async function executeStep(
       `Skipping unknown step type: ${step.type}`
     )
     win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
+    return { inputTokens: null, outputTokens: null }
   }
 }
 
@@ -190,16 +202,19 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
 
     // 5. Execute each step sequentially
     for (const step of pipeline.steps) {
+      const waveStepId = startWaveStep(db, runId, step.name, step.type)
       win.webContents.send(IPC_CHANNELS.RUN_STEP_STARTED, { runId, stepName: step.name })
 
       try {
-        await executeStep(step, ctx, handle.path, providerContext)
+        const { inputTokens, outputTokens } = await executeStep(step, ctx, handle.path, providerContext)
+        completeWaveStep(db, waveStepId, true, inputTokens, outputTokens)
         win.webContents.send(IPC_CHANNELS.RUN_STEP_COMPLETED, {
           runId,
           stepName: step.name,
           success: true
         })
       } catch (err) {
+        completeWaveStep(db, waveStepId, false, null, null)
         win.webContents.send(IPC_CHANNELS.RUN_STEP_COMPLETED, {
           runId,
           stepName: step.name,

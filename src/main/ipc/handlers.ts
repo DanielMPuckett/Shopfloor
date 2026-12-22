@@ -12,6 +12,7 @@ import { OllamaProvider } from '../providers/ollama'
 import { saveCredential, loadCredential, clearCredential } from '../providers/keychain'
 import { listActiveSessions, cleanupOrphanedSessions } from '../worktree/manager'
 import { executePipeline } from '../pipeline/runner'
+import { getWaveSteps, getWaveSummary } from '../game/wave-service'
 
 // ---------------------------------------------------------------------------
 // Per-project database management
@@ -31,7 +32,7 @@ function getOrOpenProjectDb(projectPath: string): Database.Database {
   if (!projectDbCache.has(projectPath)) {
     const shopfloorDir = join(projectPath, '.shopfloor')
     mkdirSync(shopfloorDir, { recursive: true })
-    projectDbCache.set(projectPath, getDatabase(join(shopfloorDir, 'state.db')))
+    projectDbCache.set(projectPath, getDatabase(join(shopfloorDir, 'state.db'), 'project'))
   }
   // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
   return projectDbCache.get(projectPath)!
@@ -434,6 +435,7 @@ integrations:
       if (win != null) {
         void executePipeline({
           db: projectDb,
+          globalDb: db,
           win,
           projectId: projectRow.id,
           projectPath: projectRow.path,
@@ -482,6 +484,16 @@ integrations:
     }
   )
 
+  // ---- waves:get-steps ----------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.WAVES_GET_STEPS, async (_event, { runId, projectPath }: { runId: string; projectPath: string }) => {
+    return getWaveSteps(getProjectDb(projectPath), runId)
+  })
+
+  // ---- waves:get-summary --------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.WAVES_GET_SUMMARY, async (_event, { runId, projectPath, projectId, pipelineName }: { runId: string; projectPath: string; projectId: string; pipelineName: string }) => {
+    return getWaveSummary(getProjectDb(projectPath), runId, projectId, pipelineName)
+  })
+
   // ---- settings:set-theme -------------------------------------------------
   ipcMain.handle(IPC_CHANNELS.SETTINGS_SET_THEME, (_event, theme: 'light' | 'dark' | 'system'): void => {
     db.prepare(`INSERT INTO settings (key, value) VALUES ('theme', ?)
@@ -505,7 +517,7 @@ integrations:
 export function initHandlers(): void {
   // Global registry DB — holds the projects list and app-level settings.
   const dbPath = join(app.getPath('userData'), 'shopfloor.db')
-  const db = getDatabase(dbPath)
+  const db = getDatabase(dbPath, 'global')
   // Per-project data (tasks, runs, worktree_sessions, agent_messages) lives in
   // <projectDir>/.shopfloor/state.db, opened on demand by getOrOpenProjectDb.
   registerHandlers(db, getOrOpenProjectDb)

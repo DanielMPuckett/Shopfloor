@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { IPC_CHANNELS } from '../shared/ipc-types'
-import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig } from '../shared/ipc-types'
+import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary } from '../shared/ipc-types'
 import type { PipelineAST } from '../shared/pipeline-types'
 
 // Custom APIs for renderer — typed bridge
@@ -84,6 +84,12 @@ const shopfloorAPI = {
       ipcRenderer.on(IPC_CHANNELS.PIPELINE_CONFLICT, handler)
       return (): void => { ipcRenderer.removeListener(IPC_CHANNELS.PIPELINE_CONFLICT, handler) }
     }
+  },
+  waves: {
+    getSteps: (runId: string, projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.WAVES_GET_STEPS, { runId, projectPath }) as Promise<WaveStep[]>,
+    getSummary: (runId: string, projectPath: string, projectId: string, pipelineName: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.WAVES_GET_SUMMARY, { runId, projectPath, projectId, pipelineName }) as Promise<WaveSummary>
   }
 }
 

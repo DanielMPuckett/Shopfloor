@@ -167,6 +167,7 @@ describe('executePipeline', () => {
   it('updates run status to running then success', async () => {
     await executePipeline({
       db,
+      globalDb: db,
       win: win as never,
       projectId,
       projectPath: '/tmp/test-project',
@@ -197,6 +198,7 @@ describe('executePipeline', () => {
 
     await executePipeline({
       db,
+      globalDb: db,
       win: win as never,
       projectId,
       projectPath: '/tmp/test-project',
@@ -224,6 +226,7 @@ describe('executePipeline', () => {
 
     await executePipeline({
       db,
+      globalDb: db,
       win: win as never,
       projectId,
       projectPath: '/tmp/test-project',
@@ -261,6 +264,7 @@ describe('executePipeline', () => {
 
     await executePipeline({
       db,
+      globalDb: db,
       win: win as never,
       projectId,
       projectPath: '/tmp/test-project',
@@ -298,6 +302,7 @@ describe('executePipeline', () => {
 
     await executePipeline({
       db,
+      globalDb: db,
       win: win as never,
       projectId,
       projectPath: '/tmp/test-project',
@@ -327,6 +332,7 @@ describe('executePipeline', () => {
 
     await executePipeline({
       db,
+      globalDb: db,
       win: win as never,
       projectId,
       projectPath: '/tmp/test-project',

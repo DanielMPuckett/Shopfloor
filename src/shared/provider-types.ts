@@ -19,6 +19,8 @@ export interface AgentMessage {
   type: AgentMessageType
   content: string
   timestamp: number
+  inputTokens?: number
+  outputTokens?: number
 }
 
 // Core provider interface — implemented by any LLM/AI backend

@@ -176,6 +176,10 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           resolveConflict: async () => undefined,
           onUpdated: () => () => undefined,
           onConflict: () => () => undefined
+        },
+        waves: {
+          getSteps: async () => [],
+          getSummary: async () => ({ runId: '', totalInputTokens: null, totalOutputTokens: null, steps: [], previousWave: null })
         }
       }
 

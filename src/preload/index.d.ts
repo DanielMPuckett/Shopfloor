@@ -1,5 +1,5 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig } from '../shared/ipc-types'
+import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary } from '../shared/ipc-types'
 import type { PipelineAST } from '../shared/pipeline-types'
 
 declare global {
@@ -51,6 +51,10 @@ declare global {
         resolveConflict: (projectPath: string, ast: PipelineAST) => Promise<void>
         onUpdated: (callback: (ast: PipelineAST) => void) => () => void
         onConflict: (callback: (conflict: { disk: PipelineAST; ui: PipelineAST }) => void) => () => void
+      }
+      waves: {
+        getSteps: (runId: string, projectPath: string) => Promise<WaveStep[]>
+        getSummary: (runId: string, projectPath: string, projectId: string, pipelineName: string) => Promise<WaveSummary>
       }
     }
   }

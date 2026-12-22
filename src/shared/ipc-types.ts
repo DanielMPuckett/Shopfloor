@@ -84,7 +84,9 @@ export const IPC_CHANNELS = {
   PROVIDERS_HAS_KEY: 'providers:has-key',
   PROVIDERS_CLEAR_KEY: 'providers:clear-key',
   PROVIDERS_GET_CONFIG: 'providers:get-config',
-  PROVIDERS_SAVE_CONFIG: 'providers:save-config'
+  PROVIDERS_SAVE_CONFIG: 'providers:save-config',
+  WAVES_GET_STEPS: 'waves:get-steps',
+  WAVES_GET_SUMMARY: 'waves:get-summary'
 } as const
 
 export type IpcChannelName = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
@@ -98,4 +100,25 @@ export interface ProviderStatus {
 export interface ProviderConfig {
   /** e.g. 'http://localhost:11434' for Ollama; undefined for key-based providers */
   baseUrl?: string
+}
+
+export interface WaveStep {
+  id: string
+  runId: string
+  stepName: string
+  stepType: string
+  status: 'queued' | 'running' | 'complete' | 'failed' | 'blocked'
+  inputTokens: number | null
+  outputTokens: number | null
+  durationMs: number | null
+  startedAt: number | null
+  completedAt: number | null
+}
+
+export interface WaveSummary {
+  runId: string
+  totalInputTokens: number | null
+  totalOutputTokens: number | null
+  steps: WaveStep[]
+  previousWave: { totalInputTokens: number | null; totalOutputTokens: number | null } | null
 }
