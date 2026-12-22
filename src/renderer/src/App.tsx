@@ -5,6 +5,7 @@ import { ToastProvider } from './components/ui/Toast'
 import { EmptyState } from './pages/EmptyState'
 import { ProjectTasks } from './pages/ProjectTasks'
 import { ProjectSettings } from './pages/ProjectSettings'
+import { Settings } from './pages/Settings'
 
 function RootRedirect(): React.JSX.Element {
   // S1-04 will register projects; for now, always show empty state
@@ -22,6 +23,7 @@ function App(): React.JSX.Element {
           <Route path="empty" element={<EmptyState />} />
           <Route path="projects/:id/tasks" element={<ProjectTasks />} />
           <Route path="projects/:id/settings" element={<ProjectSettings />} />
+          <Route path="settings" element={<Settings />} />
           {/* Fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

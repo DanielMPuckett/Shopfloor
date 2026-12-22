@@ -9,6 +9,7 @@ import { parseShopfloorYaml } from '../yaml/parser'
 import { getAstService } from '../yaml/ast-service'
 import { providerRegistry } from '../providers/registry'
 import { OllamaProvider } from '../providers/ollama'
+import { saveCredential, loadCredential, clearCredential } from '../providers/keychain'
 import { listActiveSessions, cleanupOrphanedSessions } from '../worktree/manager'
 import { executePipeline } from '../pipeline/runner'
 
@@ -324,6 +325,54 @@ integrations:
     // listModels() is a utility method on OllamaProvider, not part of the Provider interface
     if (provider instanceof OllamaProvider) return provider.listModels()
     throw new Error(`Provider "${providerName}" does not support listing models`)
+  })
+
+  // ---- providers:ping-all -------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.PROVIDERS_PING_ALL, async (): Promise<import('@shared/ipc-types').ProviderStatus[]> => {
+    return providerRegistry.pingAll()
+  })
+
+  // ---- providers:save-key -------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.PROVIDERS_SAVE_KEY, (_event, { key, value }: { key: string; value: string }): void => {
+    saveCredential(key, value)
+  })
+
+  // ---- providers:has-key --------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.PROVIDERS_HAS_KEY, (_event, { key }: { key: string }): boolean => {
+    return loadCredential(key) !== null
+  })
+
+  // ---- providers:clear-key ------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.PROVIDERS_CLEAR_KEY, (_event, { key }: { key: string }): void => {
+    clearCredential(key)
+  })
+
+  // ---- providers:get-config -----------------------------------------------
+  // Returns non-secret config (e.g. Ollama base URL) from ~/.shopfloor/config.yaml
+  ipcMain.handle(IPC_CHANNELS.PROVIDERS_GET_CONFIG, (_event, { name }: { name: string }): import('@shared/ipc-types').ProviderConfig => {
+    if (name === 'ollama') {
+      const provider = providerRegistry.get('ollama')
+      if (provider instanceof OllamaProvider) return { baseUrl: provider.baseUrl }
+    }
+    return {}
+  })
+
+  // ---- providers:save-config ----------------------------------------------
+  // Persists non-secret config to ~/.shopfloor/config.yaml
+  ipcMain.handle(IPC_CHANNELS.PROVIDERS_SAVE_CONFIG, async (_event, { name, config }: { name: string; config: import('@shared/ipc-types').ProviderConfig }): Promise<void> => {
+    if (name === 'ollama' && config.baseUrl != null) {
+      const { join } = await import('path')
+      const { homedir } = await import('os')
+      const { readFileSync, writeFileSync, mkdirSync } = await import('fs')
+      const { stringify } = await import('yaml')
+      const cfgDir = join(homedir(), '.shopfloor')
+      mkdirSync(cfgDir, { recursive: true })
+      const cfgPath = join(cfgDir, 'config.yaml')
+      let existing: Record<string, unknown> = {}
+      try { existing = JSON.parse(readFileSync(cfgPath, 'utf8')) as Record<string, unknown> } catch { /* new file */ }
+      const updated = { ...existing, providers: { ...(existing['providers'] as object ?? {}), ollama: { base_url: config.baseUrl } } }
+      writeFileSync(cfgPath, stringify(updated), 'utf8')
+    }
   })
 
   // ---- worktree:list-sessions ---------------------------------------------

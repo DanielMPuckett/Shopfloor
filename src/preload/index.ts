@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { IPC_CHANNELS } from '../shared/ipc-types'
-import type { Project, Task, Run, WorktreeSession } from '../shared/ipc-types'
+import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig } from '../shared/ipc-types'
 import type { PipelineAST } from '../shared/pipeline-types'
 
 // Custom APIs for renderer — typed bridge
@@ -42,7 +42,24 @@ const shopfloorAPI = {
     ping: (name: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.PROVIDERS_PING, { name }) as Promise<boolean>,
     listModels: (provider: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.PROVIDERS_LIST_MODELS, { provider }) as Promise<string[]>
+      ipcRenderer.invoke(IPC_CHANNELS.PROVIDERS_LIST_MODELS, { provider }) as Promise<string[]>,
+    pingAll: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROVIDERS_PING_ALL) as Promise<ProviderStatus[]>,
+    saveKey: (key: string, value: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROVIDERS_SAVE_KEY, { key, value }) as Promise<void>,
+    hasKey: (key: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROVIDERS_HAS_KEY, { key }) as Promise<boolean>,
+    clearKey: (key: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROVIDERS_CLEAR_KEY, { key }) as Promise<void>,
+    getConfig: (name: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROVIDERS_GET_CONFIG, { name }) as Promise<ProviderConfig>,
+    saveConfig: (name: string, config: ProviderConfig) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROVIDERS_SAVE_CONFIG, { name, config }) as Promise<void>,
+    onStatusChanged: (callback: (statuses: ProviderStatus[]) => void) => {
+      const handler = (_event: unknown, statuses: ProviderStatus[]): void => callback(statuses)
+      ipcRenderer.on(IPC_CHANNELS.PROVIDERS_STATUS_CHANGED, handler)
+      return (): void => { ipcRenderer.removeListener(IPC_CHANNELS.PROVIDERS_STATUS_CHANGED, handler) }
+    }
   },
   worktrees: {
     listSessions: (projectId: string) =>

@@ -18,7 +18,7 @@ export interface OllamaProviderOptions {
 
 export class OllamaProvider implements Provider {
   readonly name = 'ollama'
-  private readonly baseUrl: string
+  readonly baseUrl: string
 
   constructor(options: OllamaProviderOptions = {}) {
     this.baseUrl = options.baseUrl ?? 'http://localhost:11434'

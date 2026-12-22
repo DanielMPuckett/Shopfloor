@@ -157,7 +157,14 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
         },
         providers: {
           ping: async () => true,
-          listModels: async () => []
+          listModels: async () => [],
+          pingAll: async () => [],
+          saveKey: async () => undefined,
+          hasKey: async () => false,
+          clearKey: async () => undefined,
+          getConfig: async () => ({}),
+          saveConfig: async () => undefined,
+          onStatusChanged: () => () => undefined
         },
         worktrees: {
           listSessions: async () => [],

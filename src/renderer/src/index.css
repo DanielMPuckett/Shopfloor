@@ -13,11 +13,13 @@
   /* Color tokens — static light-mode values; overridden per-theme via CSS custom properties */
   --color-bg: #ffffff;
   --color-bg-subtle: #f9fafb;
-  --color-border: #e5e7eb;
-  --color-text: #111827;
-  --color-text-muted: #6b7280;
-  --color-accent: #4f46e5;
-  --color-accent-hover: #4338ca;
+  --color-bg-raised: #f4f4f5;
+  --color-border: #e4e4e7;
+  --color-text: #09090b;
+  --color-text-muted: #71717a;
+  --color-text-faint: #a1a1aa;
+  --color-accent: #6366f1;
+  --color-accent-hover: #4f52d9;
   --color-accent-subtle: #eef2ff;
   --color-success: #16a34a;
   --color-warning: #d97706;
@@ -38,16 +40,18 @@
   --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, monospace;
 
-  /* Neutrals */
+  /* Neutrals — zinc-based */
   --color-bg: #ffffff;
   --color-bg-subtle: #f9fafb;
-  --color-border: #e5e7eb;
-  --color-text: #111827;
-  --color-text-muted: #6b7280;
+  --color-bg-raised: #f4f4f5;
+  --color-border: #e4e4e7;
+  --color-text: #09090b;
+  --color-text-muted: #71717a;
+  --color-text-faint: #a1a1aa;
 
-  /* Brand */
-  --color-accent: #4f46e5;
-  --color-accent-hover: #4338ca;
+  /* Brand — indigo */
+  --color-accent: #6366f1;
+  --color-accent-hover: #4f52d9;
   --color-accent-subtle: #eef2ff;
 
   /* Status */
@@ -83,23 +87,30 @@
 }
 
 [data-theme='dark'] {
-  --color-bg: #0f172a;
-  --color-bg-subtle: #1e293b;
-  --color-border: #334155;
-  --color-text: #f1f5f9;
-  --color-text-muted: #94a3b8;
-  --color-accent: #818cf8;
-  --color-accent-hover: #a5b4fc;
+  /* Neutrals — true near-black zinc */
+  --color-bg: #0c0c0e;
+  --color-bg-subtle: #111113;
+  --color-bg-raised: #1c1c21;
+  --color-border: #27272a;
+  --color-text: #f4f4f5;
+  --color-text-muted: #a1a1aa;
+  --color-text-faint: #52525b;
+
+  /* Brand — indigo (same hue, works on dark) */
+  --color-accent: #6366f1;
+  --color-accent-hover: #818cf8;
   --color-accent-subtle: #1e1b4b;
-  --color-success: #4ade80;
-  --color-warning: #fbbf24;
-  --color-error: #f87171;
+
+  /* Status — slightly lighter for dark backgrounds */
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
+  --color-error: #ef4444;
   --color-info: #60a5fa;
 
-  /* Shadows are lighter in dark mode */
-  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.3);
-  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.4), 0 2px 4px -2px rgb(0 0 0 / 0.4);
-  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.4);
+  /* Shadows — heavier in dark mode */
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.4);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.5), 0 2px 4px -2px rgb(0 0 0 / 0.5);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.6), 0 4px 6px -4px rgb(0 0 0 / 0.5);
 }
 
 *,

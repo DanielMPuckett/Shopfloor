@@ -80,7 +80,11 @@ export const IPC_CHANNELS = {
   PIPELINE_RESOLVE_CONFLICT: 'pipeline:resolve-conflict',
   PROVIDERS_PING_ALL: 'providers:ping-all',
   PROVIDERS_STATUS_CHANGED: 'providers:status-changed',
-  PROVIDERS_SAVE_KEY: 'providers:save-key'
+  PROVIDERS_SAVE_KEY: 'providers:save-key',
+  PROVIDERS_HAS_KEY: 'providers:has-key',
+  PROVIDERS_CLEAR_KEY: 'providers:clear-key',
+  PROVIDERS_GET_CONFIG: 'providers:get-config',
+  PROVIDERS_SAVE_CONFIG: 'providers:save-config'
 } as const
 
 export type IpcChannelName = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
@@ -89,4 +93,9 @@ export interface ProviderStatus {
   name: string
   online: boolean
   checkedAt: number
+}
+
+export interface ProviderConfig {
+  /** e.g. 'http://localhost:11434' for Ollama; undefined for key-based providers */
+  baseUrl?: string
 }

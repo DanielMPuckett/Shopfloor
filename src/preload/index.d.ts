@@ -1,5 +1,5 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { Project, Task, Run, WorktreeSession } from '../shared/ipc-types'
+import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig } from '../shared/ipc-types'
 import type { PipelineAST } from '../shared/pipeline-types'
 
 declare global {
@@ -33,6 +33,13 @@ declare global {
       providers: {
         ping: (name: string) => Promise<boolean>
         listModels: (provider: string) => Promise<string[]>
+        pingAll: () => Promise<ProviderStatus[]>
+        saveKey: (key: string, value: string) => Promise<void>
+        hasKey: (key: string) => Promise<boolean>
+        clearKey: (key: string) => Promise<void>
+        getConfig: (name: string) => Promise<ProviderConfig>
+        saveConfig: (name: string, config: ProviderConfig) => Promise<void>
+        onStatusChanged: (callback: (statuses: ProviderStatus[]) => void) => () => void
       }
       worktrees: {
         listSessions: (projectId: string) => Promise<WorktreeSession[]>
