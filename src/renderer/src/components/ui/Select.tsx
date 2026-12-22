@@ -65,7 +65,7 @@ function Select({
               ? 'border-error'
               : 'border-border'
           )}
-          style={{ backgroundColor: 'var(--color-bg)', color: 'var(--color-text)' }}
+          style={{ backgroundColor: 'var(--color-bg-raised)', color: 'var(--color-text)' }}
         >
           <RadixSelect.Value placeholder={placeholder} />
           <RadixSelect.Icon>
@@ -81,7 +81,7 @@ function Select({
           <RadixSelect.Content
             className="z-50 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-md border shadow-md"
             style={{
-              backgroundColor: 'var(--color-bg)',
+              backgroundColor: 'var(--color-bg-raised)',
               borderColor: 'var(--color-border)',
               boxShadow: 'var(--shadow-md)'
             }}

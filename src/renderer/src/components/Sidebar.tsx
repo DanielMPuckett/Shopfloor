@@ -37,7 +37,7 @@ function ProjectItem({ project, isActive, compact, onClick }: ProjectItemProps):
         'focus-visible:outline-none focus-visible:ring-2',
         isActive
           ? 'text-accent bg-accent-subtle'
-          : 'text-text-muted hover:text-text hover:bg-bg',
+          : 'text-text-muted hover:text-text hover:bg-bg-raised',
         compact && 'justify-center px-0'
       )}
       aria-label={compact ? project.name : undefined}
@@ -108,7 +108,7 @@ export function Sidebar({
       onClick={onThemeToggle}
       className={cn(
         'flex items-center gap-3 rounded-md px-2 py-2 text-sm font-medium transition-colors w-full',
-        'text-text-muted hover:text-text hover:bg-bg',
+        'text-text-muted hover:text-text hover:bg-bg-raised',
         'focus-visible:outline-none focus-visible:ring-2',
         compact && 'justify-center px-0'
       )}
@@ -199,7 +199,7 @@ export function Sidebar({
                     onClick={onAddProject}
                     className={cn(
                       'flex items-center gap-3 rounded-md px-2 py-2 text-sm font-medium transition-colors w-full justify-center',
-                      'text-text-muted hover:text-text hover:bg-bg',
+                      'text-text-muted hover:text-text hover:bg-bg-raised',
                       'focus-visible:outline-none focus-visible:ring-2'
                     )}
                     aria-label="Add project"
@@ -219,7 +219,7 @@ export function Sidebar({
                 onClick={onAddProject}
                 className={cn(
                   'flex items-center gap-3 rounded-md px-2 py-2 text-sm font-medium transition-colors w-full',
-                  'text-text-muted hover:text-text hover:bg-bg',
+                  'text-text-muted hover:text-text hover:bg-bg-raised',
                   'focus-visible:outline-none focus-visible:ring-2'
                 )}
               >
@@ -238,7 +238,7 @@ export function Sidebar({
                     onClick={onSettingsClick}
                     className={cn(
                       'flex items-center gap-3 rounded-md px-2 py-2 text-sm font-medium transition-colors w-full justify-center',
-                      'text-text-muted hover:text-text hover:bg-bg',
+                      'text-text-muted hover:text-text hover:bg-bg-raised',
                       'focus-visible:outline-none focus-visible:ring-2'
                     )}
                     aria-label="Settings"
@@ -258,7 +258,7 @@ export function Sidebar({
                 onClick={onSettingsClick}
                 className={cn(
                   'flex items-center gap-3 rounded-md px-2 py-2 text-sm font-medium transition-colors w-full',
-                  'text-text-muted hover:text-text hover:bg-bg',
+                  'text-text-muted hover:text-text hover:bg-bg-raised',
                   'focus-visible:outline-none focus-visible:ring-2'
                 )}
               >

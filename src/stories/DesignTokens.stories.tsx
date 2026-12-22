@@ -46,9 +46,11 @@ export const Colors: Story = {
       <Section title="Neutral">
         <Swatch token="--color-bg" label="Background" />
         <Swatch token="--color-bg-subtle" label="Background subtle" />
+        <Swatch token="--color-bg-raised" label="Background raised" />
         <Swatch token="--color-border" label="Border" />
         <Swatch token="--color-text" label="Text" />
         <Swatch token="--color-text-muted" label="Text muted" />
+        <Swatch token="--color-text-faint" label="Text faint" />
       </Section>
       <Section title="Brand">
         <Swatch token="--color-accent" label="Accent" />
@@ -150,7 +152,7 @@ export const AllTokens: Story = {
     <div style={{ columns: '2', gap: '32px', maxWidth: '900px' }}>
       <div style={{ breakInside: 'avoid', marginBottom: '24px' }}>
         <h3 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--color-text)', marginBottom: '12px' }}>Colors</h3>
-        {['--color-bg', '--color-bg-subtle', '--color-border', '--color-text', '--color-text-muted', '--color-accent', '--color-accent-hover', '--color-accent-subtle', '--color-success', '--color-warning', '--color-error', '--color-info'].map(t => (
+        {['--color-bg', '--color-bg-subtle', '--color-bg-raised', '--color-border', '--color-text', '--color-text-muted', '--color-text-faint', '--color-accent', '--color-accent-hover', '--color-accent-subtle', '--color-success', '--color-warning', '--color-error', '--color-info'].map(t => (
           <div key={t} style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
             <div style={{ width: '20px', height: '20px', backgroundColor: `var(${t})`, border: '1px solid rgba(0,0,0,0.1)', borderRadius: '3px', flexShrink: 0 }} />
             <span style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--color-text-muted)' }}>{t}</span>

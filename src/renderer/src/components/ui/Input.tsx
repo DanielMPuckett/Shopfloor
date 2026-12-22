@@ -53,7 +53,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
               className
             )}
             style={{
-              backgroundColor: 'var(--color-bg)',
+              backgroundColor: 'var(--color-bg-raised)',
               color: 'var(--color-text)'
             }}
             {...props}
