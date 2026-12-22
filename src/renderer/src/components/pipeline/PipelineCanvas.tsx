@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   DndContext,
   closestCenter,
@@ -193,7 +193,7 @@ export function PipelineCanvas({
                       id={ids[i] ?? `step-${i}`}
                       step={step}
                       isActive={selectedIndex === i}
-                      highlighted={focusStep != null && step.name === focusStep}
+                      highlighted={highlightedId === ids[i]}
                       onSelect={() => setSelectedIndex(selectedIndex === i ? null : i)}
                       onDelete={() => setDeleteIndex(i)}
                     />

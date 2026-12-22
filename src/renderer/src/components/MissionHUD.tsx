@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { useNavigate } from 'react-router-dom'
 import { IPC_CHANNELS } from '@shared/ipc-types'
 import type { AgentMessage, WaveStep, WaveSummary as WaveSummaryData, StoredRecommendation } from '@shared/ipc-types'
 import { Bot, Terminal, FlaskConical, Cpu, Zap } from 'lucide-react'
@@ -91,6 +92,13 @@ function OptimizePanel({
 }): React.JSX.Element {
   const [recs, setRecs] = React.useState<StoredRecommendation[] | null>(null)
   const [applying, setApplying] = React.useState<string | null>(null)
+  const [showReviewLink, setShowReviewLink] = React.useState(false)
+  const navigate = useNavigate()
+
+  async function handleReviewInEditor(): Promise<void> {
+    await window.shopfloor.pipeline.load(projectPath)
+    navigate(`/projects/${projectId}/pipeline?focusStep=${encodeURIComponent(stepName)}`)
+  }
 
   React.useEffect(() => {
     window.shopfloor.recommendations.list(projectPath, projectId, stepName)
@@ -122,6 +130,7 @@ function OptimizePanel({
       }
       await window.shopfloor.recommendations.dismiss(projectPath, rec.id)
       setRecs((prev) => prev?.filter((r) => r.id !== rec.id) ?? [])
+      setShowReviewLink(true)
     } finally {
       setApplying(null)
     }
@@ -201,6 +210,18 @@ function OptimizePanel({
           </div>
         </div>
       ))}
+      {showReviewLink && (
+        <button
+          onClick={() => { void handleReviewInEditor() }}
+          style={{
+            display: 'block', marginTop: 4, background: 'none', border: 'none',
+            cursor: 'pointer', fontSize: 11, fontWeight: 600,
+            color: 'var(--color-accent)', padding: '2px 0',
+          }}
+        >
+          Review in pipeline editor →
+        </button>
+      )}
     </div>
   )
 }
@@ -220,6 +241,12 @@ function MissionCard({
   const [expanded, setExpanded] = React.useState(false)
   const [showOptimize, setShowOptimize] = React.useState(false)
   const liveRunning = isRunning && card.status === 'running'
+  const navigate = useNavigate()
+
+  async function handleOpenInPipeline(): Promise<void> {
+    await window.shopfloor.pipeline.load(projectPath)
+    navigate(`/projects/${projectId}/pipeline?focusStep=${encodeURIComponent(card.stepName)}`)
+  }
 
   return (
     <div
@@ -235,10 +262,11 @@ function MissionCard({
       <div
         style={{
           display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', height: 64,
-          cursor: card.log.length > 0 ? 'pointer' : 'default',
+          cursor: 'pointer',
           boxSizing: 'border-box',
         }}
-        onClick={() => { if (card.log.length > 0) setExpanded((e) => !e) }}
+        onClick={() => { void handleOpenInPipeline() }}
+        title="Open in pipeline editor"
       >
         {/* Icon */}
         <div
@@ -297,7 +325,12 @@ function MissionCard({
           )}
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             {card.log.length > 0 && (
-              <span style={{ fontSize: 10, color: 'var(--color-text-faint)' }}>{expanded ? '▲' : '▼'} log</span>
+              <span
+                onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v) }}
+                style={{ fontSize: 10, color: 'var(--color-text-faint)', cursor: 'pointer' }}
+              >
+                {expanded ? '▲' : '▼'} log
+              </span>
             )}
             {card.stepType === 'invoke-model' && card.status === 'complete' && (
               <button

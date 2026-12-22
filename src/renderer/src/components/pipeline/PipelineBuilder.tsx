@@ -12,9 +12,10 @@ type ViewMode = 'visual' | 'yaml'
 
 interface PipelineBuilderProps {
   projectPath: string
+  focusStep?: string
 }
 
-export function PipelineBuilder({ projectPath }: PipelineBuilderProps): React.JSX.Element {
+export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps): React.JSX.Element {
   const [viewMode, setViewMode] = useState<ViewMode>('visual')
   const { theme } = useAppStore()
   const {
@@ -115,6 +116,7 @@ export function PipelineBuilder({ projectPath }: PipelineBuilderProps): React.JS
           pipelineName={activePipeline}
           steps={currentSteps}
           pipelineNames={pipelineNames}
+          focusStep={focusStep}
           onReorder={(steps) => reorderSteps(activePipeline, steps)}
           onAddStep={(step) => addStep(activePipeline, step)}
           onUpdateStep={(index, step) => updateStep(activePipeline, index, step)}
