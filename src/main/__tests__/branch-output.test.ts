@@ -18,6 +18,19 @@ vi.mock('child_process', () => ({
   execFile: (...args: unknown[]) => mockExecFile(...args)
 }))
 
+// ---------------------------------------------------------------------------
+// Mock the GitHub integration's PR-creation API call
+// ---------------------------------------------------------------------------
+const mockCreatePullRequest = vi.fn()
+
+vi.mock('../integrations/github', async () => {
+  const actual = await vi.importActual<typeof import('../integrations/github')>('../integrations/github')
+  return {
+    ...actual,
+    createPullRequest: (...args: unknown[]) => mockCreatePullRequest(...args)
+  }
+})
+
 /**
  * Set up mockExecFile to call its callback-style last argument with the given
  * stdout value.  util.promisify wraps execFile with a callback contract.
@@ -121,14 +134,15 @@ describe('constructBranchUrl', () => {
 import { writeBranchOutput } from '../output/branch-output'
 import type { ShopfloorConfig } from '../../shared/pipeline-types'
 
-function makeConfig(mode: 'local' | 'branch' | 'pr'): ShopfloorConfig {
+function makeConfig(mode: 'local' | 'branch' | 'pr', repo: string | null = 'owner/repo'): ShopfloorConfig {
   return {
     version: 1,
     project: { name: 'test', max_worktrees: 2, output: { mode } },
     pipelines: { default: { steps: [] } },
     gates: {},
     environment: { ports: [] },
-    improvement_loop: { dimensions: [], triggers: { manual: true } }
+    improvement_loop: { dimensions: [], triggers: { manual: true } },
+    integrations: { github: { repo } }
   }
 }
 
@@ -147,6 +161,7 @@ describe('writeBranchOutput', () => {
     seedTask(db, taskId, projectId)
     seedRun(db, runId, taskId)
     mockExecFile.mockReset()
+    mockCreatePullRequest.mockReset()
   })
 
   afterEach(() => {
@@ -266,15 +281,16 @@ describe('writeBranchOutput', () => {
 
   // ---- pr mode — calls gh pr create after pushing --------------------------
 
-  it('pr mode calls gh pr create after pushing', async () => {
+  it('pr mode creates the PR via the GitHub API after pushing', async () => {
     setupExecFileMockSequence([
       { stdout: '' }, // git add -A
       { error: new Error('exit code 1') }, // git diff --staged --quiet (has changes)
       { stdout: '' }, // git commit
       { stdout: '' }, // git push
       { stdout: 'git@github.com:owner/repo.git\n' }, // git remote get-url
-      { stdout: 'https://github.com/owner/repo/pull/42\n' } // gh pr create
+      { stdout: 'refs/remotes/origin/main\n' } // git symbolic-ref (default branch)
     ])
+    mockCreatePullRequest.mockResolvedValue({ url: 'https://github.com/owner/repo/pull/42', number: 42 })
 
     const result = await writeBranchOutput({
       db,
@@ -290,41 +306,92 @@ describe('writeBranchOutput', () => {
     expect(result.prUrl).toBe('https://github.com/owner/repo/pull/42')
     expect(result.branchUrl).toBe('https://github.com/owner/repo/tree/shopfloor/run-pr')
 
-    const ghCall = mockExecFile.mock.calls.find(
-      (c: unknown[]) => (c[0] as string) === 'gh'
-    )
-    expect(ghCall).toBeDefined()
-    const ghArgs = ghCall?.[1] as string[]
-    expect(ghArgs).toContain('pr')
-    expect(ghArgs).toContain('create')
-    expect(ghArgs).toContain('My PR Task')
+    expect(mockCreatePullRequest).toHaveBeenCalledWith({
+      repo: 'owner/repo',
+      title: 'My PR Task',
+      body: expect.stringContaining(`Created by Shopfloor run ${runId}`),
+      head: 'shopfloor/run-pr',
+      base: 'main'
+    })
   })
 
-  // ---- pr mode — gh not available (graceful degradation) -------------------
-
-  it('pr mode degrades gracefully when gh is not available', async () => {
+  it('PR body references the source issue with a closing keyword when the task has one', async () => {
     setupExecFileMockSequence([
-      { stdout: '' }, // git add -A
-      { error: new Error('exit code 1') }, // git diff --staged --quiet (has changes)
-      { stdout: '' }, // git commit
-      { stdout: '' }, // git push
-      { stdout: 'git@github.com:owner/repo.git\n' }, // git remote get-url
-      { error: new Error('gh: command not found') } // gh pr create fails
+      { stdout: '' },
+      { error: new Error('exit code 1') },
+      { stdout: '' },
+      { stdout: '' },
+      { stdout: 'git@github.com:owner/repo.git\n' },
+      { stdout: 'refs/remotes/origin/main\n' }
     ])
+    mockCreatePullRequest.mockResolvedValue({ url: 'https://github.com/owner/repo/pull/7', number: 7 })
 
-    const result = await writeBranchOutput({
+    await writeBranchOutput({
       db,
       projectPath: '/tmp/proj',
       runId,
       worktreePath: '/tmp/wt',
-      branchName: 'shopfloor/run-nogh',
+      branchName: 'shopfloor/run-issue',
       config: makeConfig('pr'),
-      taskTitle: 'Some Task'
+      taskTitle: 'My PR Task',
+      sourceIssueNumber: 123
     })
 
-    expect(result.prUrl).toBeNull()
-    // branchUrl should still be set from the remote URL construction
-    expect(result.branchUrl).toBe('https://github.com/owner/repo/tree/shopfloor/run-nogh')
+    expect(mockCreatePullRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ body: expect.stringContaining('Closes #123') })
+    )
+  })
+
+  it('throws a specific error when GitHub is not connected, instead of falling back silently', async () => {
+    setupExecFileMockSequence([
+      { stdout: '' },
+      { error: new Error('exit code 1') },
+      { stdout: '' },
+      { stdout: '' },
+      { stdout: 'git@github.com:owner/repo.git\n' },
+      { stdout: 'refs/remotes/origin/main\n' }
+    ])
+    const { GithubOutputError } = await vi.importActual<typeof import('../integrations/github')>(
+      '../integrations/github'
+    )
+    mockCreatePullRequest.mockRejectedValue(
+      new GithubOutputError('GitHub is not connected.', 'not_connected')
+    )
+
+    await expect(
+      writeBranchOutput({
+        db,
+        projectPath: '/tmp/proj',
+        runId,
+        worktreePath: '/tmp/wt',
+        branchName: 'shopfloor/run-nogh',
+        config: makeConfig('pr'),
+        taskTitle: 'Some Task'
+      })
+    ).rejects.toThrow(GithubOutputError)
+  })
+
+  it('throws a specific error when no GitHub repo is configured', async () => {
+    setupExecFileMockSequence([
+      { stdout: '' },
+      { error: new Error('exit code 1') },
+      { stdout: '' },
+      { stdout: '' },
+      { stdout: 'git@github.com:owner/repo.git\n' }
+    ])
+
+    await expect(
+      writeBranchOutput({
+        db,
+        projectPath: '/tmp/proj',
+        runId,
+        worktreePath: '/tmp/wt',
+        branchName: 'shopfloor/run-norepo',
+        config: makeConfig('pr', null),
+        taskTitle: 'Some Task'
+      })
+    ).rejects.toThrow(/No GitHub repo is configured/)
+    expect(mockCreatePullRequest).not.toHaveBeenCalled()
   })
 
   // ---- GitLab URL parsing ---------------------------------------------------

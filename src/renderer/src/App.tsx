@@ -7,6 +7,8 @@ import { ProjectTasks } from './pages/ProjectTasks'
 import { ProjectSettings } from './pages/ProjectSettings'
 import { Settings } from './pages/Settings'
 import { QuestBoard } from './pages/QuestBoard'
+import { BossFights } from './pages/BossFights'
+import { GradeHistory } from './pages/GradeHistory'
 import { ProjectPipeline } from './pages/ProjectPipeline'
 import { Mastery } from './pages/Mastery'
 import { MasteryChallengeRoute } from './pages/MasteryChallengeRoute'
@@ -28,6 +30,8 @@ function App(): React.JSX.Element {
           <Route path="projects/:id/tasks" element={<ProjectTasks />} />
           <Route path="projects/:id/settings" element={<ProjectSettings />} />
           <Route path="projects/:id/quests" element={<QuestBoard />} />
+          <Route path="projects/:id/bosses" element={<BossFights />} />
+          <Route path="projects/:id/improvement" element={<GradeHistory />} />
           <Route path="projects/:id/pipeline" element={<ProjectPipeline />} />
           <Route path="settings" element={<Settings />} />
           <Route path="mastery" element={<Mastery />} />

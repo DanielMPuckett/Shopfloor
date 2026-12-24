@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Accepted. Amended on 2026-12-23 by [ADR-012](ADR-012-library-copies.md): improvements are proposed
+and applied only after approval.
 
 ## Context
 

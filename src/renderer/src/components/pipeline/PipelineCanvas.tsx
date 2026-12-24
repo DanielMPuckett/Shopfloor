@@ -22,7 +22,7 @@ import { StepTypePicker } from './StepTypePicker'
 import { Dialog, DialogContent } from '../ui/Dialog'
 import { Button } from '../ui/Button'
 import { Badge } from '../ui/Badge'
-import type { PipelineStep, InvokeModelStep, RunShellStep, RunTestsStep, HumanGateStep, IfGradeBelowStep, CustomStep } from '@shared/pipeline-types'
+import type { PipelineStep, InvokeModelStep, RunShellStep, RunTestsStep, HumanGateStep, IfGradeBelowStep, CustomStep, McpServerDefinition } from '@shared/pipeline-types'
 
 function stepIcon(type: string): React.ReactNode {
   const map: Record<string, React.ReactNode> = {
@@ -114,6 +114,7 @@ interface PipelineCanvasProps {
   pipelineName: string
   steps: PipelineStep[]
   pipelineNames: string[]
+  mcpServers?: Record<string, McpServerDefinition>
   focusStep?: string
   onReorder: (steps: PipelineStep[]) => void
   onAddStep: (step: PipelineStep) => void
@@ -125,6 +126,7 @@ export function PipelineCanvas({
   pipelineName,
   steps,
   pipelineNames,
+  mcpServers,
   focusStep,
   onReorder,
   onAddStep,
@@ -223,6 +225,7 @@ export function PipelineCanvas({
           step={selectedStep}
           index={selectedIndex}
           pipelineNames={pipelineNames}
+          mcpServers={mcpServers}
           onChange={(updated) => onUpdateStep(selectedIndex, updated)}
           onClose={() => setSelectedIndex(null)}
         />

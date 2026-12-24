@@ -92,6 +92,16 @@ describe('generateChallenge', () => {
     mockGetStatuses.mockReturnValue([{ name: 'ollama', online: false, checkedAt: Date.now() }])
 
     const db = makeGlobalDb()
+    const result = await generateChallenge(makeProjectPath(), db, 'proj-1', 'run-1', 'ollama/llama3.1:8b')
+    expect(result).toBeNull()
+    db.close()
+  })
+
+  it('returns null when no model is provided', async () => {
+    mockExecSync.mockReturnValue('diff --git a/foo.ts b/foo.ts\n+added line' as unknown as ReturnType<typeof execSync>)
+    mockGetStatuses.mockReturnValue([{ name: 'ollama', online: true, checkedAt: Date.now() }])
+
+    const db = makeGlobalDb()
     const result = await generateChallenge(makeProjectPath(), db, 'proj-1', 'run-1')
     expect(result).toBeNull()
     db.close()
@@ -107,7 +117,7 @@ describe('generateChallenge', () => {
     db.prepare(`INSERT INTO tasks (id, project_id, title, status, created_at, updated_at) VALUES ('t1', 'p1', 'T', 'pending', 1, 1)`).run()
     db.prepare(`INSERT INTO runs (id, task_id, status) VALUES ('run-1', 't1', 'running')`).run()
 
-    const challengeId = await generateChallenge(makeProjectPath(), db, 'p1', 'run-1')
+    const challengeId = await generateChallenge(makeProjectPath(), db, 'p1', 'run-1', 'ollama/llama3.1:8b')
     expect(challengeId).toBeTypeOf('string')
 
     const challenge = getChallengeForRun(db, 'run-1')
@@ -124,7 +134,7 @@ describe('generateChallenge', () => {
     mockGetProvider.mockReturnValue(makeProvider('not valid json at all') as ReturnType<typeof providerRegistry.get>)
 
     const db = makeGlobalDb()
-    const result = await generateChallenge(makeProjectPath(), db, 'proj-1', 'run-1')
+    const result = await generateChallenge(makeProjectPath(), db, 'proj-1', 'run-1', 'ollama/llama3.1:8b')
     expect(result).toBeNull()
 
     const challenge = getChallengeForRun(db, 'run-1')
@@ -142,7 +152,7 @@ describe('generateChallenge', () => {
     db.prepare(`INSERT INTO tasks (id, project_id, title, status, created_at, updated_at) VALUES ('t1', 'p1', 'T', 'pending', 1, 1)`).run()
     db.prepare(`INSERT INTO runs (id, task_id, status) VALUES ('run-wrap', 't1', 'running')`).run()
 
-    const challengeId = await generateChallenge(makeProjectPath(), db, 'p1', 'run-wrap')
+    const challengeId = await generateChallenge(makeProjectPath(), db, 'p1', 'run-wrap', 'anthropic/claude-opus-5-5')
     expect(challengeId).toBeTypeOf('string')
     db.close()
   })

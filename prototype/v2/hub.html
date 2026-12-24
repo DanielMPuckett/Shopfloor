@@ -1,0 +1,198 @@
+<!doctype html>
+<!-- PROTOTYPE, throwaway. The hub: every project, every pipeline, everything waiting on you. Sample data. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shopfloor: hub</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Stencil+Display:wght@800&family=Barlow+Semi+Condensed:wght@400;500;600;700&display=swap">
+<style>
+:root { --ground:#2b3235; --floor:#1e2427; --side:#252b2e; --line:#414b4f; --ink:#e9ece7; --mute:#9eabaf;
+  --waiting:#6f7c81; --running:#5aa9e6; --done:#4fb3a9; --you:#f2b705; --failed:#e4572e; }
+* { margin:0; padding:0; box-sizing:border-box; }
+html, body { height:100%; }
+body { display:grid; grid-template-rows:52px 62px minmax(0,1fr); background:var(--ground); color:var(--ink); font:400 17px/1.4 'Barlow Semi Condensed', sans-serif; }
+button, input, select { font:inherit; color:inherit; background:none; border:0; }
+button, select { cursor:pointer; }
+button { transition:transform .1s; text-align:left; } button:active { transform:scale(.96); }
+a { color:inherit; text-decoration:none; }
+:focus-visible { outline:2px solid var(--running); outline-offset:2px; }
+.mute { color:var(--mute); }
+header { display:flex; align-items:stretch; gap:28px; padding:0 20px; background:var(--side); border-bottom:1px solid var(--line); }
+.brand { align-self:center; font:800 23px 'Big Shoulders Stencil Display', sans-serif; color:var(--you); }
+header nav { display:flex; margin-left:12px; }
+header nav a { display:flex; align-items:center; padding:0 16px; color:var(--mute); font-weight:600; border-bottom:3px solid transparent; }
+header nav a[aria-current] { color:var(--ink); border-color:var(--ink); }
+
+/* One place to start work */
+form { display:flex; align-items:center; gap:18px; padding:0 20px; border-bottom:1px solid var(--line); }
+form input { flex:1; font-size:20px; padding:6px 0; border-bottom:2px solid var(--line); }
+form input:focus { outline:none; border-color:var(--ink); }
+select { color:var(--mute); } option { background:var(--side); }
+kbd { font:inherit; font-size:14px; color:var(--mute); }
+.primary { font-weight:700; padding:4px 18px; background:var(--ink); color:var(--side); border-radius:3px; }
+
+main { min-height:0; display:grid; grid-template-columns:minmax(290px,360px) minmax(0,1fr); }
+main > * { min-height:0; overflow:auto; }
+h2 { font-size:18px; padding:14px 20px 8px; }
+#needs { border-right:1px solid var(--line); background:var(--side); }
+.ask { padding:12px 20px 14px; border-top:1px solid var(--line); }
+.ask b { display:block; }
+.dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:9px; background:var(--c); }
+.acts { display:flex; flex-wrap:wrap; gap:6px 20px; margin-top:8px; }
+.acts button { font-weight:600; border-bottom:2px solid var(--ink); }
+.ask.gone { opacity:0; transform:translateX(-30px); transition:.3s; }
+
+#floor { background:var(--floor) radial-gradient(#ffffff14 1.3px, transparent 1.6px) 0 0/26px 26px; }
+.project { border-bottom:1px solid var(--line); padding:6px 0 10px; }
+.phead { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 22px; padding:8px 20px 2px; }
+.phead h3 { font-size:21px; }
+.pipe { display:grid; grid-template-columns:150px minmax(200px,460px) minmax(0,1fr); align-items:center; gap:18px; padding:2px 20px; }
+.pipe:hover { background:#ffffff0a; }
+.name { font-weight:600; } .name::before { content:'\25B8'; display:inline-block; width:16px; color:var(--mute); }
+.name[aria-expanded=true]::before { content:'\25BE'; }
+.run { padding-left:36px; color:var(--mute); }
+.run svg { height:36px !important; opacity:.85; }
+.count rect { fill:var(--ink); } .count text { fill:#1e2427; font:700 12px 'Barlow Semi Condensed', sans-serif; text-anchor:middle; }
+.pipe svg { width:100%; height:46px; display:block; }
+.item { transition:transform .7s cubic-bezier(.4,0,.2,1); }
+@keyframes breathe { 50% { opacity:.08; } }
+.glow { opacity:.3; animation:breathe 1.4s ease-in-out infinite; }
+@media (max-width:860px) { main { grid-template-columns:1fr; overflow:auto; } .pipe { grid-template-columns:1fr; gap:0; padding-block:8px; } }
+@media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
+</style>
+</head>
+<body>
+<header><span class="brand">Shopfloor</span><nav>
+  <a href="hub.html" aria-current="page">Hub</a><a href="layouts.html#board">Board</a><a href="flow.html">Pipelines</a><a href="layouts.html#review">Review</a><a href="layouts.html#code">Code</a>
+</nav></header>
+
+<form id="start">
+  <input id="task" aria-label="Describe a task" placeholder="Describe a task" autocomplete="off"><kbd>Ctrl K</kbd>
+  <select id="where" aria-label="Project"><option>storefront-web</option><option>billing-api</option><option>mobile-app</option></select>
+  <button class="primary">Start</button>
+</form>
+
+<main>
+  <section id="needs" aria-label="Needs you"></section>
+  <section id="floor" aria-label="Projects"></section>
+</main>
+
+<script>
+const C = { waiting:'var(--waiting)', running:'var(--running)', done:'var(--done)', you:'var(--you)', failed:'var(--failed)' };
+const SAY = { running:'running', you:'needs you', failed:'failed' };
+const PROJECTS = [
+  { name:'storefront-web', facts:['2 open PRs', '7 tasks on the board', '48k tokens today'] },
+  { name:'billing-api', facts:['1 open PR', '3 tasks on the board', '22k tokens today'] },
+  { name:'mobile-app', facts:['0 open PRs', '5 tasks on the board', '12k tokens this week'] },
+];
+// steps: a=agent, c=command, d=decision, h=human. Each pipeline holds any number of runs; at = the node a run is on.
+const run = (task, at, state = 'running') => ({ task, at, state });
+const PIPES = [
+  { id:'delivery', p:0, name:'Feature delivery', steps:'ahacdc', open:true, runs:[run('Guest checkout', 1, 'you'), run('Saved addresses', 2), run('Gift cards', 2), run('Order history', 0)] },
+  { id:'triage',   p:0, name:'Issue triage',     steps:'aadc',   runs:[] },
+  { id:'bugfix',   p:1, name:'Bug fix',          steps:'aacdc',  runs:[run('Slow search', 2, 'failed'), run('Duplicate invoices', 0)] },
+  { id:'release',  p:1, name:'Release',          steps:'ccahc',  runs:[run('v2.4 notes', 0)] },
+  { id:'mobile',   p:2, name:'Feature delivery', steps:'ahacdc', runs:[] },
+];
+const [guest] = PIPES[0].runs, [slow] = PIPES[2].runs;
+let asks = [
+  { run:guest, c:'you', title:'Approve the spec', where:'Guest checkout, storefront-web', text:'Guests pay without an account. Email is required for the receipt.', acts:['Approve', 'Send back', 'Read spec'] },
+  { run:slow, c:'failed', title:'Tests failed after 3 loops', where:'Slow search, billing-api', text:'Expected under 500 ms. Last attempt took 920 ms.', acts:['Retry with a note', 'Open code'] },
+  { run:null, c:'you', title:'PR review requested', where:'#212 Retry webhooks, billing-api', text:'4 files, all checks passed.', acts:['Review'] },
+];
+const $ = id => document.getElementById(id);
+const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+const SHAPE = {
+  a:'M-12 0a12 12 0 1 0 24 0a12 12 0 1 0 -24 0', c:'M-11 -11h22v22h-22z',
+  d:'M0 -15L15 0L0 15L-15 0z', h:'M-7 -12H7L14 0L7 12H-7L-14 0z',
+};
+const KIND = { a:'agent', c:'command', d:'decision', h:'human' };
+const worst = runs => ['failed', 'you', 'running'].find(s => runs.some(r => r.state === s));
+
+// With one run, passed steps are outlined. With many, only occupied steps light up, with a count.
+function strip(pipe, runs) {
+  const n = pipe.steps.length, x = i => 22 + i * (396 / (n - 1));
+  const nodes = [...pipe.steps].map((k, i) => {
+    const here = runs.filter(r => r.at === i), s = worst(here);
+    const passed = runs.length === 1 && i < runs[0].at;
+    return `<g transform="translate(${x(i)} 23)">${s ? `<path class="glow" d="${SHAPE[k]}" transform="scale(1.6)" fill="${C[s]}"/>` : ''}
+      <path d="${SHAPE[k]}" transform="translate(0 4)" fill="#12171a"/>
+      <path d="${SHAPE[k]}" fill="${s ? C[s] : '#3d474c'}" stroke="${passed ? C.done : '#6b787e'}" stroke-width="1.5"><title>${KIND[k]} node</title></path>
+      ${here.length > 1 ? `<g class="count" transform="translate(16 -13)"><rect x="-9" y="-9" width="18" height="17" rx="3"/><text y="4">${here.length}</text></g>` : ''}</g>`;
+  }).join('');
+  return `<path d="M22 23H418" stroke="#141819" stroke-width="7"/><path d="M22 23H418" stroke="#3a4549" stroke-width="2"/>${nodes}`;
+}
+const dot = s => `<span class="dot" style="--c:${C[s || 'waiting']}"></span>`;
+function summary(runs) {
+  if (!runs.length) return dot() + 'Idle';
+  if (runs.length === 1) return dot(runs[0].state) + esc(runs[0].task) + ', ' + SAY[runs[0].state];
+  const parts = ['failed', 'you', 'running'].map(s => [runs.filter(r => r.state === s).length, s]).filter(([n]) => n);
+  return dot(worst(runs)) + `${runs.length} runs: ` + parts.map(([n, s]) => `${n} ${s === 'you' && n > 1 ? 'need you' : SAY[s]}`).join(', ');
+}
+const svg = (pipe, runs) => `<svg viewBox="0 0 440 46" aria-hidden="true">${strip(pipe, runs)}</svg>`;
+
+function drawFloor() {
+  const focus = document.activeElement?.dataset?.toggle;
+  $('floor').innerHTML = PROJECTS.map((pr, i) => `<div class="project"><div class="phead"><h3>${pr.name}</h3>${pr.facts.map(f => `<span class="mute">${f}</span>`).join('')}</div>
+    ${PIPES.filter(p => p.p === i).map(p => `<div class="pipe">
+        ${p.runs.length > 1 ? `<button class="name" data-toggle="${p.id}" aria-expanded="${!!p.open}">${p.name}</button>` : `<span>${p.name}</span>`}
+        <a href="flow.html" aria-label="Open ${p.name}">${svg(p, p.runs)}</a><span>${summary(p.runs)}</span></div>
+      ${p.open && p.runs.length > 1 ? p.runs.map(r => `<a class="pipe run" href="flow.html"><span>${esc(r.task)}</span>${svg(p, [r])}<span>${dot(r.state)}${SAY[r.state]}</span></a>`).join('') : ''}`).join('')}</div>`).join('');
+  if (focus) document.querySelector(`[data-toggle="${focus}"]`)?.focus();
+}
+function drawNeeds() {
+  const running = PIPES.flatMap(p => p.runs).filter(r => r.state === 'running').length;
+  $('needs').innerHTML = `<h2>Needs you (${asks.length})</h2>` + asks.map((a, i) => `<div class="ask"><b>${dot(a.c)}${a.title}</b><span class="mute">${a.where}</span><div>${a.text}</div>
+    <div class="acts">${a.acts.map(t => `<button data-ask="${i}" data-act="${t}">${t}</button>`).join('')}</div></div>`).join('') +
+    `<div class="ask mute">${running} ${running === 1 ? 'run' : 'runs'} in progress</div>`;
+}
+
+$('floor').addEventListener('click', e => {
+  const b = e.target.closest('[data-toggle]'); if (!b) return;
+  const p = PIPES.find(p => p.id === b.dataset.toggle); p.open = !p.open; drawFloor();
+});
+// Acting here moves that one run on, without leaving the hub.
+$('needs').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const ask = asks[+b.dataset.ask], act = b.dataset.act;
+  if (act === 'Review') return location.href = 'layouts.html#review';
+  if (act === 'Open code') return location.href = 'layouts.html#code';
+  if (act === 'Read spec') return location.href = 'flow.html';
+  b.closest('.ask').classList.add('gone');
+  setTimeout(() => {
+    const r = ask.run;
+    r.state = 'running'; r.at = act === 'Send back' ? 0 : act === 'Approve' ? r.at + 1 : r.at - 1;
+    asks = asks.filter(a => a !== ask); drawNeeds(); drawFloor();
+  }, 300);
+});
+
+// A new task is always a new run, even if that pipeline is already busy.
+$('start').addEventListener('submit', e => {
+  e.preventDefault();
+  const task = $('task').value.trim(); if (!task) return $('task').focus();
+  PIPES.find(p => p.p === $('where').selectedIndex).runs.push(run(task, 0));
+  $('task').value = ''; drawFloor(); drawNeeds();
+});
+addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); $('task').focus(); } });
+
+// Running work advances one run at a time; it stops at human steps and leaves when finished.
+let turn = 0;
+setInterval(() => {
+  const busy = PIPES.flatMap(p => p.runs.filter(r => r.state === 'running').map(r => [p, r]));
+  if (!busy.length) return;
+  const [p, r] = busy[turn++ % busy.length];
+  r.at++;
+  if (r.at === p.steps.length) p.runs = p.runs.filter(x => x !== r);
+  else if (p.steps[r.at] === 'h') {
+    r.state = 'you';
+    asks.push({ run:r, c:'you', title:'Approval needed', where:`${esc(r.task)}, ${PROJECTS[p.p].name}`, text:'Waiting at a human node.', acts:['Approve', 'Send back'] });
+  }
+  drawFloor(); drawNeeds();
+}, 2000);
+
+drawFloor(); drawNeeds();
+</script>
+</body>
+</html>

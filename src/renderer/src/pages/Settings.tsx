@@ -2,6 +2,8 @@ import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Server, Sparkles, Info, X } from 'lucide-react'
 import { ProviderSettings } from '@components/settings/ProviderSettings'
+import { Button } from '@components/ui/Button'
+import type { UpdateCheckResult } from '@shared/ipc-types'
 
 type SettingsSection = 'providers' | 'appearance' | 'about'
 
@@ -26,6 +28,107 @@ function PlaceholderSection({ title, description }: { title: string; description
       </div>
       <div className="flex-1 flex items-center justify-center">
         <p className="text-sm" style={{ color: 'var(--color-text-faint)' }}>Coming in a future sprint.</p>
+      </div>
+    </div>
+  )
+}
+
+type UpdateState = 'idle' | 'checking' | 'up-to-date' | 'available' | 'downloading' | 'ready' | 'error'
+
+function AboutSection(): React.JSX.Element {
+  const [version, setVersion] = React.useState<string | null>(null)
+  const [updateState, setUpdateState] = React.useState<UpdateState>('idle')
+  const [updateResult, setUpdateResult] = React.useState<UpdateCheckResult | null>(null)
+  const [updateError, setUpdateError] = React.useState<string | null>(null)
+
+  React.useEffect(() => {
+    void window.shopfloor.app.getVersion().then(setVersion)
+  }, [])
+
+  React.useEffect(() => {
+    return window.shopfloor.updater.onDownloaded(() => setUpdateState('ready'))
+  }, [])
+
+  async function handleCheckForUpdates(): Promise<void> {
+    setUpdateState('checking')
+    setUpdateError(null)
+    try {
+      const result = await window.shopfloor.updater.check()
+      setUpdateResult(result)
+      setUpdateState(result.available ? 'available' : 'up-to-date')
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : 'Failed to check for updates')
+      setUpdateState('error')
+    }
+  }
+
+  async function handleDownload(): Promise<void> {
+    setUpdateState('downloading')
+    setUpdateError(null)
+    try {
+      await window.shopfloor.updater.download()
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : 'Failed to download update')
+      setUpdateState('error')
+    }
+  }
+
+  return (
+    <div className="flex-1 flex flex-col">
+      <div className="p-6 border-b" style={{ borderColor: 'var(--color-border)' }}>
+        <h2 className="text-sm font-semibold text-text">About</h2>
+        <p className="text-xs mt-1" style={{ color: 'var(--color-text-muted)' }}>
+          Version info, licenses, and release notes.
+        </p>
+      </div>
+      <div className="flex-1 flex flex-col items-center justify-center gap-3">
+        <p className="text-sm" style={{ color: 'var(--color-text-faint)' }}>
+          Shopfloor {version ?? '…'}
+        </p>
+
+        {updateState === 'idle' && (
+          <Button variant="secondary" size="sm" onClick={(): void => void handleCheckForUpdates()}>
+            Check for Updates
+          </Button>
+        )}
+
+        {updateState === 'checking' && (
+          <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>Checking for updates…</p>
+        )}
+
+        {updateState === 'up-to-date' && (
+          <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>You&apos;re up to date.</p>
+        )}
+
+        {updateState === 'available' && updateResult != null && (
+          <div className="flex flex-col items-center gap-2">
+            <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
+              Version {updateResult.latestVersion} is available.
+            </p>
+            <Button variant="secondary" size="sm" onClick={(): void => void handleDownload()}>
+              Download &amp; Install
+            </Button>
+          </div>
+        )}
+
+        {updateState === 'downloading' && (
+          <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>Downloading update…</p>
+        )}
+
+        {updateState === 'ready' && (
+          <div className="flex flex-col items-center gap-2">
+            <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>Update downloaded.</p>
+            <Button variant="secondary" size="sm" onClick={(): void => void window.shopfloor.updater.install()}>
+              Restart to Update
+            </Button>
+          </div>
+        )}
+
+        {updateState === 'error' && updateError != null && (
+          <p role="alert" className="text-xs" style={{ color: 'var(--color-error)' }}>
+            {updateError}
+          </p>
+        )}
       </div>
     </div>
   )
@@ -114,9 +217,7 @@ export function Settings(): React.JSX.Element {
           {section === 'appearance' && (
             <PlaceholderSection title="Appearance" description="Theme, font size, and display preferences." />
           )}
-          {section === 'about' && (
-            <PlaceholderSection title="About" description="Version info, licenses, and release notes." />
-          )}
+          {section === 'about' && <AboutSection />}
         </div>
       </div>
     </div>

@@ -39,6 +39,17 @@ export interface ShopfloorConfig {
     github?: { repo: string | null }
     linear?: { team_id: string | null }
   }
+  // Connection details for MCP servers a step's `mcp_servers: string[]` can
+  // name. Keyed by the same names used there and in the in-process McpTool
+  // registry — this is the subset of that information an external CLI
+  // (Codex, Cursor) needs to spawn the server itself, since those CLIs run
+  // their own agentic tool-calling loop rather than going through Shopfloor's.
+  mcp_servers?: Record<string, McpServerDefinition>
+}
+
+export interface McpServerDefinition {
+  command: string
+  args?: string[]
 }
 
 export interface Pipeline {
@@ -60,6 +71,11 @@ export interface InvokeModelStep {
   model: string
   system_prompt?: string
   continue_on_error?: boolean
+  cache_output?: boolean
+  // MCP server names (e.g. "playwright") whose tools are made available to the
+  // model for this step. Only invoke-model steps support tool attachment —
+  // custom/human-gate/if-grade-below steps deliberately do not.
+  mcp_servers?: string[]
 }
 
 export interface RunShellStep {
@@ -128,6 +144,13 @@ export interface PipelineAST {
   projectName: string
   pipelines: Record<string, PipelineData>
   activePipeline: string
+  // Read-only pass-through of the document's top-level `mcp_servers` dict (see
+  // McpServerDefinition), for the step editor's tool-attachment picker. The
+  // editor only ever writes step-level `mcp_servers: string[]` names (which
+  // attaches a tool to a step) — registering a new server definition here has
+  // no UI yet, so this field is populated from disk and never written back by
+  // the pipeline builder's save path.
+  mcpServers?: Record<string, McpServerDefinition>
 }
 
 export interface PipelineData {

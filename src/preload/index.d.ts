@@ -1,5 +1,5 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary, Quest, MasteryChallenge, StoredRecommendation } from '../shared/ipc-types'
+import type { Project, Task, TaskImage, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary, Quest, Boss, MasteryChallenge, StoredRecommendation, GithubStatus, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueSummary, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult } from '../shared/ipc-types'
 import type { PipelineAST } from '../shared/pipeline-types'
 
 declare global {
@@ -18,13 +18,22 @@ declare global {
       tasks: {
         create: (
           projectId: string,
-          input: { title: string; description: string; images?: Array<{ name: string; dataUrl: string }> }
+          input: {
+            title: string
+            description: string
+            images?: Array<{ name: string; dataUrl: string }>
+            sourceIssueNumber?: number
+            sourceIssueUrl?: string
+          }
         ) => Promise<Task>
         list: (projectId: string) => Promise<Task[]>
+        getImages: (taskId: string) => Promise<TaskImage[]>
       }
       runs: {
         submit: (taskId: string, pipelineName?: string) => Promise<{ runId: string }>
         get: (taskId: string) => Promise<Run | null>
+        resolveGate: (payload: GateDecisionPayload) => Promise<boolean>
+        getMessageImage: (filePath: string) => Promise<string>
       }
       settings: {
         setTheme: (theme: 'light' | 'dark' | 'system') => Promise<void>
@@ -32,6 +41,7 @@ declare global {
       }
       providers: {
         ping: (name: string) => Promise<boolean>
+        testConnection: (name: string) => Promise<boolean>
         listModels: (provider: string) => Promise<string[]>
         pingAll: () => Promise<ProviderStatus[]>
         saveKey: (key: string, value: string) => Promise<void>
@@ -64,6 +74,9 @@ declare global {
         linkRun: (projectPath: string, questId: string, runId: string) => Promise<void>
         unlinkRun: (projectPath: string, questId: string, runId: string) => Promise<void>
       }
+      bosses: {
+        list: (projectPath: string) => Promise<Boss[]>
+      }
       mastery: {
         getChallenge: (runId: string) => Promise<MasteryChallenge | null>
         list: () => Promise<MasteryChallenge[]>
@@ -76,6 +89,36 @@ declare global {
         list: (projectPath: string, projectId: string, stepName?: string) => Promise<StoredRecommendation[]>
         dismiss: (projectPath: string, id: string) => Promise<void>
         onReady: (callback: (data: { projectId: string }) => void) => () => void
+      }
+      grading: {
+        runNow: (projectPath: string) => Promise<DimensionGrade[]>
+        getLatest: (projectPath: string) => Promise<LatestGradeResult | null>
+        getHistory: (projectPath: string) => Promise<DimensionGradeHistory[]>
+      }
+      improvement: {
+        listNotifications: (projectPath: string, projectId: string) => Promise<ImprovementNotification[]>
+        dismissNotification: (projectPath: string, id: string) => Promise<void>
+        onNotificationCreated: (callback: (notification: ImprovementNotification) => void) => () => void
+      }
+      github: {
+        status: () => Promise<GithubStatus>
+        startDeviceFlow: () => Promise<GithubDeviceFlowStart>
+        pollDeviceFlow: (deviceCode: string) => Promise<GithubDeviceFlowPollResult>
+        disconnect: () => Promise<void>
+        listIssues: (projectPath: string) => Promise<GithubIssueSummary[]>
+      }
+      techDebt: {
+        getTooling: (projectPath: string) => Promise<ToolingConfig>
+        saveTooling: (projectPath: string, config: ToolingConfig) => Promise<void>
+      }
+      app: {
+        getVersion: () => Promise<string>
+      }
+      updater: {
+        check: () => Promise<UpdateCheckResult>
+        download: () => Promise<void>
+        install: () => Promise<void>
+        onDownloaded: (callback: () => void) => () => void
       }
     }
   }

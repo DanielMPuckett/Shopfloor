@@ -105,6 +105,13 @@ channel: stable   # or: beta
 **Git tagging**: Every release is tagged in the main branch. Release notes are published as
 GitHub Releases alongside each tag.
 
+**Release process**: See [RELEASING.md](./RELEASING.md) for the full, repeatable
+build-and-publish process (a tag push triggers CI to build and publish all three
+platforms' artifacts). Verifying that user data (project registrations, task/run
+history) survives the update from the previous release is a **required step for
+every release** per RELEASING.md §3 — not a one-time manual check — and must pass
+before the draft GitHub Release is published.
+
 ---
 
 ## 5. Breaking Change Policy for `shopfloor.yaml`
@@ -181,3 +188,19 @@ Shopfloor is an open-source project maintained on a best-effort basis.
 
 Maintainers reserve the right to close issues that have been inactive for 60 days after
 a `needs-info` label is applied with no response from the reporter.
+
+---
+
+## 8. Known Test-Suite Flakiness
+
+`npx vitest run` intermittently fails with `Error: Worker exited unexpectedly` (a native
+`node::RemoveEnvironmentCleanupHook` assertion failure surfacing from `tinypool`'s worker-pool
+cleanup interacting with `better-sqlite3`'s native bindings) on Windows. It is not correlated
+with any particular test file or code change — reruns on an unchanged tree crash a different
+file/test each time, and a clean run is reliably one retry away.
+
+**If `vitest run` fails with this error**: rerun it (do not treat the failure report as a real
+regression, and do not spend time bisecting). Only treat a failure as real once the same
+assertion fails twice in a row on the same test. This has been independently re-verified many
+times across past development cycles — re-discovering and re-bisecting it from scratch each
+time a cycle hits it is wasted effort; this entry exists so that stops happening.

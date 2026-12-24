@@ -1,5 +1,6 @@
 import React from 'react'
-import { X } from 'lucide-react'
+import { X, Plus, Wrench, Eye, ScanText } from 'lucide-react'
+import { supportsVision } from '@shared/vision'
 import type {
   PipelineStep,
   InvokeModelStep,
@@ -7,12 +8,14 @@ import type {
   RunTestsStep,
   HumanGateStep,
   IfGradeBelowStep,
-  CustomStep
+  CustomStep,
+  McpServerDefinition
 } from '@shared/pipeline-types'
 
 interface StepEditorProps {
   step: PipelineStep
   index: number
+  mcpServers?: Record<string, McpServerDefinition>
   pipelineNames: string[]
   onChange: (step: PipelineStep) => void
   onClose: () => void
@@ -84,11 +87,111 @@ function ToggleField({
   )
 }
 
+// ---------------------------------------------------------------------------
+// Tools field — attach configured MCP servers to an invoke-model step.
+// Modeled on the ToolAttachment throwaway design
+// (.context/designs/mcp-tool-attachment/ToolAttachment.stories.tsx): attached
+// servers render as removable chips, "+ Add tool" opens an inline list of
+// configured-but-unattached servers. There is no MCP-server-registration UI
+// yet (shopfloor.yaml's top-level mcp_servers dict can only be hand-edited),
+// so an empty/missing server list degrades to a message rather than blocking.
+// ---------------------------------------------------------------------------
+
+function ToolsField({
+  attached,
+  configured,
+  onChange
+}: {
+  attached: string[]
+  configured: Record<string, McpServerDefinition>
+  onChange: (names: string[]) => void
+}): React.JSX.Element {
+  const [open, setOpen] = React.useState(false)
+  const addable = Object.keys(configured).filter((name) => !attached.includes(name))
+
+  return (
+    <FieldRow label="Tools">
+      {attached.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 mb-2">
+          {attached.map((name) => {
+            const unavailable = configured[name] == null
+            return (
+              <span
+                key={name}
+                className="inline-flex items-center gap-1.5 rounded-full text-xs"
+                style={{
+                  padding: '3px 8px 3px 10px',
+                  backgroundColor: unavailable
+                    ? 'color-mix(in srgb, var(--color-error) 10%, transparent)'
+                    : 'var(--color-bg-raised)',
+                  border: `1px solid ${unavailable ? 'color-mix(in srgb, var(--color-error) 25%, transparent)' : 'var(--color-border)'}`,
+                  color: unavailable ? 'var(--color-error)' : 'var(--color-text)'
+                }}
+              >
+                <Wrench size={11} />
+                {name}
+                <button
+                  onClick={() => onChange(attached.filter((n) => n !== name))}
+                  aria-label={`Remove tool ${name}`}
+                  className="rounded-full hover:opacity-70"
+                  style={{ display: 'inline-flex' }}
+                >
+                  <X size={11} />
+                </button>
+              </span>
+            )
+          })}
+        </div>
+      )}
+
+      {open ? (
+        <div
+          className="rounded-md text-xs"
+          style={{ border: '1px solid var(--color-border)', backgroundColor: 'var(--color-bg-subtle)' }}
+        >
+          {addable.length === 0 ? (
+            <div className="p-3" style={{ color: 'var(--color-text-muted)' }}>
+              {Object.keys(configured).length === 0
+                ? 'No MCP servers configured yet. Add one under mcp_servers in shopfloor.yaml.'
+                : 'All configured servers are already attached.'}
+            </div>
+          ) : (
+            addable.map((name) => (
+              <button
+                key={name}
+                className="flex items-center gap-2 w-full text-left px-3 py-2 hover:opacity-80"
+                style={{ color: 'var(--color-text)' }}
+                onClick={() => {
+                  onChange([...attached, name])
+                  setOpen(false)
+                }}
+              >
+                <Wrench size={12} />
+                {name}
+              </button>
+            ))
+          )}
+        </div>
+      ) : (
+        <button
+          onClick={() => setOpen(true)}
+          className="inline-flex items-center gap-1 text-xs font-medium"
+          style={{ color: 'var(--color-accent)' }}
+        >
+          <Plus size={12} /> Add tool
+        </button>
+      )}
+    </FieldRow>
+  )
+}
+
 function InvokeModelEditor({
   step,
+  mcpServers,
   onChange
 }: {
   step: InvokeModelStep
+  mcpServers?: Record<string, McpServerDefinition>
   onChange: (s: PipelineStep) => void
 }): React.JSX.Element {
   return (
@@ -102,6 +205,17 @@ function InvokeModelEditor({
         <p className="text-xs text-[var(--color-text-muted)] mt-1">
           Format: <code>anthropic/model</code>, <code>ollama/model</code>, <code>codex</code>, or <code>cursor</code>
         </p>
+        {step.model.trim().length > 0 && (
+          supportsVision(step.model) ? (
+            <p className="flex items-center gap-1.5 text-xs mt-1.5" style={{ color: 'var(--color-text-muted)' }}>
+              <Eye size={12} /> Supports vision — attached images are sent directly to the model.
+            </p>
+          ) : (
+            <p className="flex items-center gap-1.5 text-xs mt-1.5" style={{ color: 'var(--color-text-muted)' }}>
+              <ScanText size={12} /> No vision support — attached images are converted to text via OCR.
+            </p>
+          )
+        )}
       </FieldRow>
       <FieldRow label="System Prompt">
         <TextField
@@ -111,6 +225,11 @@ function InvokeModelEditor({
           multiline
         />
       </FieldRow>
+      <ToolsField
+        attached={step.mcp_servers ?? []}
+        configured={mcpServers ?? {}}
+        onChange={(names) => onChange({ ...step, mcp_servers: names.length > 0 ? names : undefined })}
+      />
       <ToggleField
         value={step.continue_on_error}
         onChange={(v) => onChange({ ...step, continue_on_error: v })}
@@ -307,7 +426,7 @@ function stepTypeLabel(type: string): string {
   return map[type] ?? type
 }
 
-export function StepEditor({ step, index: _index, pipelineNames, onChange, onClose }: StepEditorProps): React.JSX.Element {
+export function StepEditor({ step, index: _index, pipelineNames, mcpServers, onChange, onClose }: StepEditorProps): React.JSX.Element {
   return (
     <div className="w-80 border-l border-[var(--color-border)] bg-[var(--color-bg)] flex flex-col h-full overflow-hidden">
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--color-border)]">
@@ -332,7 +451,7 @@ export function StepEditor({ step, index: _index, pipelineNames, onChange, onClo
           />
         </FieldRow>
         {step.type === 'invoke-model' && (
-          <InvokeModelEditor step={step as InvokeModelStep} onChange={onChange} />
+          <InvokeModelEditor step={step as InvokeModelStep} mcpServers={mcpServers} onChange={onChange} />
         )}
         {step.type === 'run-shell' && (
           <RunShellEditor step={step as RunShellStep} onChange={onChange} />

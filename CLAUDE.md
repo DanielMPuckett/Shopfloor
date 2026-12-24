@@ -17,6 +17,14 @@ Team members:
 **Communication**: All inter-agent communication goes through the gitignored `.context/`
 folder. See `.context/README.md` for the full structure. Never commit `.context/`.
 
+**Autonomous/inline execution**: the developer may authorize performing specialist roles
+inline in one session instead of spawning real subagents (e.g. for a long autonomous batch
+across many tickets). This is fine, but the `qa-specialist` pass is not optional in that mode —
+`pnpm tsc`/`vitest` passing is the specialist's own self-check, not independent verification
+against each ticket's acceptance criteria. The Full MVP Completion cycle (#2-#25) ran entirely
+inline and closed without a QA pass; run one (or ask the developer whether to) before treating
+an inline cycle like that as done.
+
 ## Agent skills
 
 ### Issue tracker

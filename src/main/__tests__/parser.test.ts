@@ -277,4 +277,181 @@ project:
       }
     })
   })
+
+  describe('human-gate and custom steps', () => {
+    const yaml = (stepYaml: string): string => `
+version: 1
+project:
+  name: step-types-test
+pipelines:
+  default:
+    steps:
+${stepYaml}
+gates: {}
+environment:
+  ports: []
+improvement_loop:
+  dimensions: []
+  triggers:
+    manual: true
+`.trim()
+
+    it('parses a human-gate step with all fields', () => {
+      const result = parseShopfloorYaml(
+        yaml(
+          `      - type: human-gate
+        name: Review changes
+        prompt: Please review before continuing
+        approve_label: Ship it
+        reject_label: Send back`
+        )
+      )
+      expect(result.errors).toHaveLength(0)
+      const step = result.config?.pipelines.default.steps[0]
+      expect(step?.type).toBe('human-gate')
+      if (step?.type === 'human-gate') {
+        expect(step.prompt).toBe('Please review before continuing')
+        expect(step.approve_label).toBe('Ship it')
+        expect(step.reject_label).toBe('Send back')
+      }
+    })
+
+    it('parses a custom step with inputs/outputs/timeout', () => {
+      const result = parseShopfloorYaml(
+        yaml(
+          `      - type: custom
+        name: Lint
+        exec: ./scripts/lint.sh
+        inputs: [API_KEY]
+        outputs: [lint_report]
+        timeout: 120`
+        )
+      )
+      expect(result.errors).toHaveLength(0)
+      const step = result.config?.pipelines.default.steps[0]
+      expect(step?.type).toBe('custom')
+      if (step?.type === 'custom') {
+        expect(step.exec).toBe('./scripts/lint.sh')
+        expect(step.inputs).toEqual(['API_KEY'])
+        expect(step.outputs).toEqual(['lint_report'])
+        expect(step.timeout).toBe(120)
+      }
+    })
+
+    it('returns a ParseError when a custom step is missing exec', () => {
+      const result = parseShopfloorYaml(
+        yaml(
+          `      - type: custom
+        name: Lint`
+        )
+      )
+      expect(result.config).toBeNull()
+      expect(result.errors.some((e) => e.field === 'exec')).toBe(true)
+    })
+
+    it('returns a ParseError when an invoke-model step is missing model', () => {
+      const result = parseShopfloorYaml(
+        yaml(
+          `      - type: invoke-model
+        name: Generate`
+        )
+      )
+      expect(result.config).toBeNull()
+      expect(result.errors.some((e) => e.field === 'model')).toBe(true)
+    })
+
+    it('returns a ParseError when a step is missing a name', () => {
+      const result = parseShopfloorYaml(
+        yaml(
+          `      - type: human-gate
+        prompt: Review?`
+        )
+      )
+      expect(result.config).toBeNull()
+      expect(result.errors.some((e) => e.field === 'name')).toBe(true)
+    })
+  })
+
+  describe('if-grade-below step and invoke-model mcp_servers', () => {
+    const yaml = (stepYaml: string, dimensionsYaml = '[]'): string => `
+version: 1
+project:
+  name: step-types-test
+pipelines:
+  default:
+    steps:
+${stepYaml}
+gates: {}
+environment:
+  ports: []
+improvement_loop:
+  dimensions: ${dimensionsYaml}
+  triggers:
+    manual: true
+`.trim()
+
+    it('parses an if-grade-below step with all fields when its dimension is configured', () => {
+      const result = parseShopfloorYaml(
+        yaml(
+          `      - type: if-grade-below
+        name: Check spec adherence
+        dimension: spec_adherence
+        threshold: C
+        then_pipeline: fix
+        else_pipeline: continue`,
+          '[{name: spec_adherence}]'
+        )
+      )
+      expect(result.errors).toHaveLength(0)
+      const step = result.config?.pipelines.default.steps[0]
+      expect(step?.type).toBe('if-grade-below')
+      if (step?.type === 'if-grade-below') {
+        expect(step.dimension).toBe('spec_adherence')
+        expect(step.threshold).toBe('C')
+        expect(step.then_pipeline).toBe('fix')
+        expect(step.else_pipeline).toBe('continue')
+      }
+    })
+
+    it('returns a ParseError when dimension is not configured in improvement_loop.dimensions', () => {
+      const result = parseShopfloorYaml(
+        yaml(
+          `      - type: if-grade-below
+        name: Check spec adherence
+        dimension: nonexistent_dimension
+        threshold: C`
+        )
+      )
+      expect(result.config).toBeNull()
+      expect(result.errors.some((e) => e.field === 'dimension')).toBe(true)
+    })
+
+    it('returns a ParseError when if-grade-below is missing dimension or threshold', () => {
+      const result = parseShopfloorYaml(
+        yaml(
+          `      - type: if-grade-below
+        name: Check spec adherence`
+        )
+      )
+      expect(result.config).toBeNull()
+      expect(result.errors.some((e) => e.field === 'dimension')).toBe(true)
+    })
+
+    it('parses mcp_servers on an invoke-model step', () => {
+      const result = parseShopfloorYaml(
+        yaml(
+          `      - type: invoke-model
+        name: Agent
+        model: claude-sonnet-5-5
+        mcp_servers: [playwright, filesystem]`
+        )
+      )
+      expect(result.errors).toHaveLength(0)
+      const step = result.config?.pipelines.default.steps[0]
+      expect(step?.type).toBe('invoke-model')
+      if (step?.type === 'invoke-model') {
+        expect(step.mcp_servers).toEqual(['playwright', 'filesystem'])
+      }
+    })
+  })
 })

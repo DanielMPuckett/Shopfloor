@@ -3,17 +3,24 @@ import type { Provider, RunContext, AgentMessage } from '../../shared/provider-t
 import { ProviderError } from '../../shared/provider-types'
 import type { InvokeModelStep } from '../../shared/pipeline-types'
 import { spawnPtyAndStream } from './pty-utils'
+import { resolveAttachedMcpServers, writeCursorMcpConfig } from './mcp-config-files'
 
 export class CursorProvider implements Provider {
   readonly name = 'cursor'
 
   async *execute(step: InvokeModelStep, context: RunContext): AsyncIterable<AgentMessage> {
     const prompt = buildPrompt(step, context)
+    const attachedServers = resolveAttachedMcpServers(step.mcp_servers, context.mcpServerDefinitions)
+    const hasAttachedServers = Object.keys(attachedServers).length > 0
+    if (hasAttachedServers) {
+      await writeCursorMcpConfig(context.worktreePath, attachedServers)
+    }
     try {
-      // Cursor's background agent mode — prompt delivered via stdin
+      // Cursor's background agent mode — prompt delivered via stdin. Approval
+      // prompts for MCP tools are skipped since this runs non-interactively.
       yield* spawnPtyAndStream({
         exe: 'cursor',
-        args: ['--background'],
+        args: ['--background', ...(hasAttachedServers ? ['--approve-mcps'] : [])],
         cwd: context.worktreePath,
         stdinPayload: prompt
       })

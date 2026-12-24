@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { EventEmitter } from 'events'
 import { PassThrough } from 'stream'
+import { readFileSync } from 'fs'
 import { getDatabase } from '../db/database'
 import type Database from 'better-sqlite3'
 import type { AgentMessage } from '../../shared/ipc-types'
@@ -137,7 +138,20 @@ function makeConfig(steps = []) {
 // Tests
 // ---------------------------------------------------------------------------
 
-import { executePipeline } from '../pipeline/runner'
+import { executePipeline, resolveGate, registerMcpTool, clearMcpTools } from '../pipeline/runner'
+
+async function waitForChannel(
+  win: ReturnType<typeof makeMockWin>,
+  channel: string,
+  timeoutMs = 1000
+): Promise<void> {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    if (win.webContents.send.mock.calls.some(([ch]) => ch === channel)) return
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+  throw new Error(`Timed out waiting for channel ${channel}`)
+}
 
 describe('executePipeline', () => {
   let db: Database.Database
@@ -352,5 +366,311 @@ describe('executePipeline', () => {
       .get(runId) as AgentMessage | undefined
     expect(infoMsg).toBeDefined()
     expect(infoMsg?.content).toContain('unknown-future-step')
+  })
+
+  describe('human-gate step', () => {
+    it('blocks the run until approved, then completes', async () => {
+      const config = makeConfig([
+        { type: 'human-gate', name: 'approve-step', prompt: 'Review?' }
+      ] as never)
+
+      const pipelinePromise = executePipeline({
+        db, globalDb: db, win: win as never, projectId,
+        projectPath: '/tmp/test-project', taskId, runId, config, pipelineName: 'default'
+      })
+
+      await waitForChannel(win, IPC_CHANNELS.RUN_GATE_PENDING)
+      const gateCall = win.webContents.send.mock.calls.find(
+        ([ch]) => ch === IPC_CHANNELS.RUN_GATE_PENDING
+      )
+      expect(gateCall?.[1]).toMatchObject({ runId, stepName: 'approve-step', prompt: 'Review?' })
+
+      expect(resolveGate(runId, 'approve-step', 'approve')).toBe(true)
+      await pipelinePromise
+
+      const row = db.prepare('SELECT status FROM runs WHERE id = ?').get(runId) as { status: string }
+      expect(row.status).toBe('success')
+    })
+
+    it('fails the run on reject unless continue_on_error is set', async () => {
+      const config = makeConfig([
+        { type: 'human-gate', name: 'gate2' }
+      ] as never)
+
+      const pipelinePromise = executePipeline({
+        db, globalDb: db, win: win as never, projectId,
+        projectPath: '/tmp/test-project', taskId, runId, config, pipelineName: 'default'
+      })
+
+      await waitForChannel(win, IPC_CHANNELS.RUN_GATE_PENDING)
+      resolveGate(runId, 'gate2', 'reject')
+      await pipelinePromise
+
+      const row = db.prepare('SELECT status FROM runs WHERE id = ?').get(runId) as { status: string }
+      expect(row.status).toBe('failed')
+    })
+
+    it('continues past a rejected gate when continue_on_error is set', async () => {
+      const config = makeConfig([
+        { type: 'human-gate', name: 'gate3', continue_on_error: true }
+      ] as never)
+
+      const pipelinePromise = executePipeline({
+        db, globalDb: db, win: win as never, projectId,
+        projectPath: '/tmp/test-project', taskId, runId, config, pipelineName: 'default'
+      })
+
+      await waitForChannel(win, IPC_CHANNELS.RUN_GATE_PENDING)
+      resolveGate(runId, 'gate3', 'reject')
+      await pipelinePromise
+
+      const row = db.prepare('SELECT status FROM runs WHERE id = ?').get(runId) as { status: string }
+      expect(row.status).toBe('success')
+    })
+
+    it('returns false from resolveGate when no gate is pending', () => {
+      expect(resolveGate(runId, 'no-such-step', 'approve')).toBe(false)
+    })
+  })
+
+  describe('invoke-model step with mcp_servers', () => {
+    afterEach(() => {
+      clearMcpTools()
+    })
+
+    it('routes a tool-call through the tool loop and records tool-call/tool-result messages', async () => {
+      registerMcpTool({
+        name: 'echo',
+        call: async (args) => ({ content: `echoed:${String(args.text)}` })
+      })
+
+      async function* fakeExecute() {
+        yield {
+          type: 'tool-call' as const,
+          content: JSON.stringify({ id: '1', name: 'echo', args: { text: 'hi' } }),
+          timestamp: Date.now()
+        }
+      }
+      mockExecute.mockImplementation(fakeExecute)
+
+      const config = makeConfig([
+        { type: 'invoke-model', name: 'agent', model: 'llama3', mcp_servers: ['echo'] }
+      ] as never)
+
+      await executePipeline({
+        db, globalDb: db, win: win as never, projectId,
+        projectPath: '/tmp/test-project', taskId, runId, config, pipelineName: 'default'
+      })
+
+      const messages = db
+        .prepare(`SELECT * FROM agent_messages WHERE run_id = ? AND step_name = ? ORDER BY timestamp ASC`)
+        .all(runId, 'agent') as AgentMessage[]
+
+      const toolCall = messages.find((m) => m.type === 'tool-call')
+      const toolResult = messages.find((m) => m.type === 'tool-result')
+      expect(toolCall).toBeDefined()
+      expect(toolResult).toBeDefined()
+      if (toolResult == null) throw new Error('unreachable')
+      expect(JSON.parse(toolResult.content)).toMatchObject({ id: '1', name: 'echo', content: 'echoed:hi' })
+    })
+
+    it('carries images through on an image-bearing tool result', async () => {
+      registerMcpTool({
+        name: 'screenshot',
+        call: async () => ({
+          content: 'done',
+          images: [{ name: 'shot.png', dataUrl: 'data:image/png;base64,AAAA' }]
+        })
+      })
+
+      async function* fakeExecute() {
+        yield {
+          type: 'tool-call' as const,
+          content: JSON.stringify({ id: '2', name: 'screenshot', args: {} }),
+          timestamp: Date.now()
+        }
+      }
+      mockExecute.mockImplementation(fakeExecute)
+
+      const config = makeConfig([
+        { type: 'invoke-model', name: 'agent2', model: 'llama3', mcp_servers: ['screenshot'] }
+      ] as never)
+
+      await executePipeline({
+        db, globalDb: db, win: win as never, projectId,
+        projectPath: '/tmp/test-project', taskId, runId, config, pipelineName: 'default'
+      })
+
+      const toolResult = db
+        .prepare(`SELECT * FROM agent_messages WHERE run_id = ? AND step_name = ? AND type = 'tool-result'`)
+        .get(runId, 'agent2') as AgentMessage | undefined
+
+      expect(toolResult).toBeDefined()
+      if (toolResult == null) throw new Error('unreachable')
+      const persistedImages = JSON.parse(toolResult.images as unknown as string) as Array<{
+        name: string
+        filePath: string
+      }>
+      expect(persistedImages).toHaveLength(1)
+      expect(persistedImages[0].name).toBe('shot.png')
+      expect(readFileSync(persistedImages[0].filePath).toString('base64')).toBe('AAAA')
+    })
+
+    it('does not route through the tool loop when mcp_servers is absent', async () => {
+      async function* fakeExecute() {
+        yield { type: 'token' as const, content: 'plain', timestamp: Date.now() }
+      }
+      mockExecute.mockImplementation(fakeExecute)
+
+      const config = makeConfig([
+        { type: 'invoke-model', name: 'agent3', model: 'llama3' }
+      ] as never)
+
+      await executePipeline({
+        db, globalDb: db, win: win as never, projectId,
+        projectPath: '/tmp/test-project', taskId, runId, config, pipelineName: 'default'
+      })
+
+      const messages = db
+        .prepare(`SELECT * FROM agent_messages WHERE run_id = ? AND step_name = ?`)
+        .all(runId, 'agent3') as AgentMessage[]
+      expect(messages.every((m) => m.type === 'token')).toBe(true)
+    })
+  })
+
+  describe('if-grade-below step', () => {
+    function configWithBranches(threshold: string) {
+      return {
+        ...makeConfig(),
+        pipelines: {
+          default: {
+            steps: [
+              { type: 'invoke-model', name: 'agent', model: 'llama3' },
+              {
+                type: 'if-grade-below',
+                name: 'check',
+                dimension: 'd1',
+                threshold,
+                then_pipeline: 'fix',
+                else_pipeline: 'ok'
+              }
+            ]
+          },
+          fix: { steps: [{ type: 'run-shell', name: 'fix-step', command: 'echo fix' }] },
+          ok: { steps: [{ type: 'run-shell', name: 'ok-step', command: 'echo ok' }] }
+        }
+      } as never
+    }
+
+    it('routes to then_pipeline when the graded dimension is below threshold', async () => {
+      mockSpawn.mockReturnValue(makeFakeChild(0, ['fixing']))
+      mockExecute.mockImplementation(async function* (step: { name: string }) {
+        if (step.name === 'grading') {
+          yield {
+            type: 'token' as const,
+            content: JSON.stringify([{ dimension: 'd1', grade: 'D', rationale: 'poor' }]),
+            timestamp: Date.now()
+          }
+        } else {
+          yield { type: 'token' as const, content: 'ok', timestamp: Date.now() }
+        }
+      })
+
+      await executePipeline({
+        db, globalDb: db, win: win as never, projectId,
+        projectPath: '/tmp/test-project', taskId, runId, config: configWithBranches('C'), pipelineName: 'default'
+      })
+
+      const fixMessages = db
+        .prepare(`SELECT * FROM agent_messages WHERE run_id = ? AND step_name = ?`)
+        .all(runId, 'fix-step') as AgentMessage[]
+      expect(fixMessages.length).toBeGreaterThan(0)
+    })
+
+    it('routes to else_pipeline when the graded dimension meets threshold', async () => {
+      mockSpawn.mockReturnValue(makeFakeChild(0, ['all good']))
+      mockExecute.mockImplementation(async function* (step: { name: string }) {
+        if (step.name === 'grading') {
+          yield {
+            type: 'token' as const,
+            content: JSON.stringify([{ dimension: 'd1', grade: 'A', rationale: 'great' }]),
+            timestamp: Date.now()
+          }
+        } else {
+          yield { type: 'token' as const, content: 'ok', timestamp: Date.now() }
+        }
+      })
+
+      await executePipeline({
+        db, globalDb: db, win: win as never, projectId,
+        projectPath: '/tmp/test-project', taskId, runId, config: configWithBranches('C'), pipelineName: 'default'
+      })
+
+      const okMessages = db
+        .prepare(`SELECT * FROM agent_messages WHERE run_id = ? AND step_name = ?`)
+        .all(runId, 'ok-step') as AgentMessage[]
+      expect(okMessages.length).toBeGreaterThan(0)
+    })
+  })
+
+  describe('automatic trigger orchestrator', () => {
+    function configWithAutoTrigger() {
+      return {
+        ...makeConfig([{ type: 'invoke-model', name: 'agent', model: 'llama3' }] as never),
+        improvement_loop: {
+          dimensions: [
+            { name: 'spec_adherence', trigger_rewrite_below: 'C', on_trigger: ['notify_user'] }
+          ],
+          triggers: { after_every: true }
+        }
+      } as never
+    }
+
+    it('grades the run and dispatches notify_user when after_every fires', async () => {
+      mockExecute.mockImplementation(async function* (step: { name: string }) {
+        if (step.name === 'grading') {
+          yield {
+            type: 'token' as const,
+            content: JSON.stringify([{ dimension: 'spec_adherence', grade: 'D', rationale: 'missed AC' }]),
+            timestamp: Date.now()
+          }
+        } else {
+          yield { type: 'token' as const, content: 'ok', timestamp: Date.now() }
+        }
+      })
+
+      await executePipeline({
+        db, globalDb: db, win: win as never, projectId,
+        projectPath: '/tmp/test-project', taskId, runId, config: configWithAutoTrigger(), pipelineName: 'default'
+      })
+
+      const notification = db.prepare('SELECT * FROM notifications WHERE run_id = ?').get(runId) as
+        | { dimension: string; grade: string }
+        | undefined
+      expect(notification?.dimension).toBe('spec_adherence')
+      expect(notification?.grade).toBe('D')
+    })
+
+    it('does not grade automatically when only manual is configured', async () => {
+      mockExecute.mockImplementation(async function* () {
+        yield { type: 'token' as const, content: 'ok', timestamp: Date.now() }
+      })
+
+      const config = {
+        ...makeConfig([{ type: 'invoke-model', name: 'agent', model: 'llama3' }] as never),
+        improvement_loop: {
+          dimensions: [{ name: 'spec_adherence', trigger_rewrite_below: 'C', on_trigger: ['notify_user'] }],
+          triggers: { manual: true }
+        }
+      } as never
+
+      await executePipeline({
+        db, globalDb: db, win: win as never, projectId,
+        projectPath: '/tmp/test-project', taskId, runId, config, pipelineName: 'default'
+      })
+
+      const notification = db.prepare('SELECT * FROM notifications WHERE run_id = ?').get(runId)
+      expect(notification).toBeUndefined()
+    })
   })
 })

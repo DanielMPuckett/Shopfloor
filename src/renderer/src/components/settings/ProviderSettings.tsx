@@ -1,6 +1,6 @@
 import * as React from 'react'
 import {
-  Server, Bot, Terminal, Cpu, Sparkles,
+  Server, Bot, Terminal, Cpu, Sparkles, Github,
   CheckCircle2, XCircle, Eye, EyeOff, ShieldCheck
 } from 'lucide-react'
 import { Button } from '@components/ui/Button'
@@ -11,8 +11,8 @@ import type { ProviderStatus, ProviderConfig } from '@shared/ipc-types'
 // Provider catalog — static display metadata
 // ---------------------------------------------------------------------------
 
-type AuthType = 'url' | 'apikey' | 'oauth'
-type ProviderCategory = 'local' | 'api' | 'cli'
+type AuthType = 'url' | 'apikey' | 'oauth' | 'device-flow'
+type ProviderCategory = 'local' | 'api' | 'cli' | 'integration'
 
 interface ProviderMeta {
   id: string
@@ -62,6 +62,14 @@ const PROVIDERS: ProviderMeta[] = [
     authType: 'oauth',
     icon: <Cpu size={18} />,
     binaryName: 'cursor'
+  },
+  {
+    id: 'github',
+    label: 'GitHub',
+    description: 'Connect your GitHub account to fetch issues as tasks and create pull requests directly, without the gh CLI.',
+    category: 'integration',
+    authType: 'device-flow',
+    icon: <Github size={18} />
   }
 ]
 
@@ -73,6 +81,9 @@ type LiveStatus = 'connected' | 'unconfigured' | 'offline' | 'unknown'
 
 function deriveStatus(meta: ProviderMeta, pingStatus: ProviderStatus | undefined, hasKey: boolean): LiveStatus {
   if (meta.authType === 'apikey' && !hasKey) return 'unconfigured'
+  // device-flow providers (e.g. GitHub) have no ping concept — "connected" is
+  // purely whether a token is stored, same boolean slot apikey providers use.
+  if (meta.authType === 'device-flow') return hasKey ? 'connected' : 'unconfigured'
   if (pingStatus == null) return 'unknown'
   return pingStatus.online ? 'connected' : 'offline'
 }
@@ -120,9 +131,10 @@ function StatusBadge({ status }: { status: LiveStatus }): React.JSX.Element {
 
 function CategoryBadge({ category }: { category: ProviderCategory }): React.JSX.Element {
   const cfg = {
-    local: { label: 'Local',   bg: 'color-mix(in srgb, var(--color-accent) 10%, transparent)', color: 'var(--color-accent)' },
-    api:   { label: 'API Key', bg: 'var(--color-bg-raised)',                                     color: 'var(--color-text-muted)' },
-    cli:   { label: 'CLI',     bg: 'var(--color-bg-raised)',                                     color: 'var(--color-text-muted)' }
+    local:       { label: 'Local',       bg: 'color-mix(in srgb, var(--color-accent) 10%, transparent)', color: 'var(--color-accent)' },
+    api:         { label: 'API Key',     bg: 'var(--color-bg-raised)',                                     color: 'var(--color-text-muted)' },
+    cli:         { label: 'CLI',         bg: 'var(--color-bg-raised)',                                     color: 'var(--color-text-muted)' },
+    integration: { label: 'Integration', bg: 'var(--color-bg-raised)',                                     color: 'var(--color-text-muted)' }
   }[category]
   return (
     <span
@@ -466,6 +478,282 @@ function CliBinaryForm({
 }
 
 // ---------------------------------------------------------------------------
+// Anthropic auth form — lets the developer choose between a Claude
+// subscription (ambient CLI/SDK session, "Sign in with Claude") and an
+// explicit API key, since the Anthropic provider supports both.
+// ---------------------------------------------------------------------------
+
+function ClaudeSubscriptionForm(): React.JSX.Element {
+  const [testing, setTesting] = React.useState(false)
+  const [result, setResult] = React.useState<'success' | 'error' | null>(null)
+
+  async function handleTest(): Promise<void> {
+    setTesting(true)
+    setResult(null)
+    try {
+      const ok = await window.shopfloor.providers.testConnection('anthropic')
+      setResult(ok ? 'success' : 'error')
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div
+        className="flex items-start gap-2.5 rounded-lg text-xs"
+        style={{
+          padding: '12px 14px',
+          backgroundColor: 'var(--color-bg-raised)',
+          border: '1px solid var(--color-border)',
+          color: 'var(--color-text-muted)'
+        }}
+      >
+        <Terminal size={12} className="shrink-0 mt-0.5" />
+        <div>
+          <p>Shopfloor uses your existing Claude subscription (Pro, Max, Team, or Enterprise) via the Claude Agent SDK.</p>
+          <p className="mt-1">
+            Sign in once from a terminal with <code className="font-mono rounded px-1" style={{ backgroundColor: 'var(--color-bg)', color: 'var(--color-text)' }}>claude /login</code>, then test the connection below.
+          </p>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between pt-1">
+        <div>
+          {result === 'success' && (
+            <span className="flex items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--color-success)' }}>
+              <CheckCircle2 size={13} /> Connected
+            </span>
+          )}
+          {result === 'error' && (
+            <span className="flex items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--color-error)' }}>
+              <XCircle size={13} /> No active Claude session found
+            </span>
+          )}
+        </div>
+        <Button size="sm" loading={testing} onClick={() => { void handleTest() }}>
+          Test connection
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function AnthropicAuthForm({
+  credentialKey,
+  initialHasKey,
+  onSaved
+}: {
+  credentialKey: string
+  initialHasKey: boolean
+  onSaved: () => void
+}): React.JSX.Element {
+  const [mode, setMode] = React.useState<'subscription' | 'apikey'>(initialHasKey ? 'apikey' : 'subscription')
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex gap-1.5 rounded-lg p-1" style={{ backgroundColor: 'var(--color-bg-raised)', border: '1px solid var(--color-border)' }}>
+        {(['subscription', 'apikey'] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            onClick={() => setMode(m)}
+            className="flex-1 rounded-md text-xs font-medium transition-colors"
+            style={{
+              padding: '6px 10px',
+              backgroundColor: mode === m ? 'var(--color-bg)' : 'transparent',
+              color: mode === m ? 'var(--color-text)' : 'var(--color-text-muted)',
+              border: mode === m ? '1px solid var(--color-border)' : '1px solid transparent'
+            }}
+          >
+            {m === 'subscription' ? 'Claude Subscription' : 'API Key'}
+          </button>
+        ))}
+      </div>
+
+      {mode === 'subscription' ? (
+        <ClaudeSubscriptionForm />
+      ) : (
+        <ApiKeyForm
+          credentialKey={credentialKey}
+          keyPlaceholder="sk-ant-…"
+          initialHasKey={initialHasKey}
+          onSaved={onSaved}
+        />
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Device flow form (GitHub)
+// ---------------------------------------------------------------------------
+
+function DeviceFlowForm({
+  connected,
+  onConnected,
+  onDisconnected
+}: {
+  connected: boolean
+  onConnected: () => void
+  onDisconnected: () => void
+}): React.JSX.Element {
+  const [flow, setFlow] = React.useState<{
+    deviceCode: string
+    userCode: string
+    verificationUri: string
+    expiresAt: number
+  } | null>(null)
+  const [pollState, setPollState] = React.useState<'idle' | 'waiting' | 'expired' | 'error'>('idle')
+  const [errorMessage, setErrorMessage] = React.useState<string | null>(null)
+  const pollTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  React.useEffect(() => {
+    return () => {
+      if (pollTimer.current != null) clearTimeout(pollTimer.current)
+    }
+  }, [])
+
+  async function handleConnect(): Promise<void> {
+    setErrorMessage(null)
+    try {
+      const start = await window.shopfloor.github.startDeviceFlow()
+      setFlow({
+        deviceCode: start.deviceCode,
+        userCode: start.userCode,
+        verificationUri: start.verificationUri,
+        expiresAt: Date.now() + start.expiresIn * 1000
+      })
+      setPollState('waiting')
+      schedulePoll(start.deviceCode, start.interval)
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to start GitHub connection')
+      setPollState('error')
+    }
+  }
+
+  function schedulePoll(deviceCode: string, intervalSeconds: number): void {
+    pollTimer.current = setTimeout(() => {
+      void (async (): Promise<void> => {
+        const result = await window.shopfloor.github.pollDeviceFlow(deviceCode)
+        switch (result.status) {
+          case 'pending':
+            schedulePoll(deviceCode, intervalSeconds)
+            break
+          case 'slow_down':
+            schedulePoll(deviceCode, result.interval)
+            break
+          case 'success':
+            setPollState('idle')
+            setFlow(null)
+            onConnected()
+            break
+          case 'expired':
+            setPollState('expired')
+            break
+          case 'error':
+            setErrorMessage(result.message)
+            setPollState('error')
+            break
+        }
+      })()
+    }, intervalSeconds * 1000)
+  }
+
+  async function handleDisconnect(): Promise<void> {
+    await window.shopfloor.github.disconnect()
+    onDisconnected()
+  }
+
+  function handleRetry(): void {
+    setFlow(null)
+    setPollState('idle')
+    setErrorMessage(null)
+    void handleConnect()
+  }
+
+  if (connected) {
+    return (
+      <div className="flex flex-col gap-4">
+        <div
+          className="flex items-center gap-2 rounded-lg text-xs"
+          style={{
+            padding: '10px 14px',
+            backgroundColor: 'color-mix(in srgb, var(--color-success) 8%, transparent)',
+            border: '1px solid color-mix(in srgb, var(--color-success) 25%, transparent)',
+            color: 'var(--color-success)'
+          }}
+        >
+          <CheckCircle2 size={13} />
+          <span className="font-medium">GitHub account connected</span>
+        </div>
+        <div>
+          <Button size="sm" onClick={() => { void handleDisconnect() }}>
+            Disconnect
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
+  if (pollState === 'waiting' && flow != null) {
+    return (
+      <div className="flex flex-col gap-4">
+        <div
+          className="rounded-lg text-xs"
+          style={{
+            padding: '14px',
+            backgroundColor: 'var(--color-bg-raised)',
+            border: '1px solid var(--color-border)',
+            color: 'var(--color-text-muted)'
+          }}
+        >
+          <p>Go to <code className="font-mono rounded px-1" style={{ backgroundColor: 'var(--color-bg)', color: 'var(--color-text)' }}>{flow.verificationUri}</code> and enter this code:</p>
+          <p className="font-mono text-lg font-semibold mt-2" style={{ color: 'var(--color-text)', letterSpacing: '0.1em' }}>
+            {flow.userCode}
+          </p>
+        </div>
+        <span className="text-xs" style={{ color: 'var(--color-text-faint)' }}>Waiting for authorization…</span>
+      </div>
+    )
+  }
+
+  if (pollState === 'expired') {
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="flex items-center gap-2 text-xs font-medium" style={{ color: 'var(--color-error)' }}>
+          <XCircle size={13} /> Code expired before authorization completed
+        </div>
+        <div>
+          <Button size="sm" onClick={handleRetry}>Try again</Button>
+        </div>
+      </div>
+    )
+  }
+
+  if (pollState === 'error') {
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="flex items-center gap-2 text-xs font-medium" style={{ color: 'var(--color-error)' }}>
+          <XCircle size={13} /> {errorMessage ?? 'Something went wrong'}
+        </div>
+        <div>
+          <Button size="sm" onClick={handleRetry}>Try again</Button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div>
+      <Button size="sm" onClick={() => { void handleConnect() }}>
+        Connect GitHub account
+      </Button>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // Detail panel — right side of master-detail
 // ---------------------------------------------------------------------------
 
@@ -531,10 +819,18 @@ function DetailPanel({
           />
         )}
 
-        {meta.authType === 'apikey' && meta.credentialKey != null && (
+        {meta.authType === 'apikey' && meta.credentialKey != null && meta.id === 'anthropic' && (
+          <AnthropicAuthForm
+            credentialKey={meta.credentialKey}
+            initialHasKey={hasKey}
+            onSaved={onRefreshStatus}
+          />
+        )}
+
+        {meta.authType === 'apikey' && meta.credentialKey != null && meta.id !== 'anthropic' && (
           <ApiKeyForm
             credentialKey={meta.credentialKey}
-            keyPlaceholder={meta.id === 'anthropic' ? 'sk-ant-…' : 'sk-…'}
+            keyPlaceholder="sk-…"
             initialHasKey={hasKey}
             onSaved={onRefreshStatus}
           />
@@ -545,6 +841,14 @@ function DetailPanel({
             binaryName={meta.binaryName}
             status={status}
             onTest={handleCliTest}
+          />
+        )}
+
+        {meta.authType === 'device-flow' && (
+          <DeviceFlowForm
+            connected={status === 'connected'}
+            onConnected={onRefreshStatus}
+            onDisconnected={onRefreshStatus}
           />
         )}
       </div>
@@ -624,10 +928,13 @@ export function ProviderSettings(): React.JSX.Element {
       ])
 
       const keyResults = await Promise.all(
-        PROVIDERS.map(p => p.credentialKey != null
-          ? window.shopfloor.providers.hasKey(p.credentialKey)
-          : Promise.resolve(false)
-        )
+        PROVIDERS.map(p => {
+          if (p.credentialKey != null) return window.shopfloor.providers.hasKey(p.credentialKey)
+          if (p.authType === 'device-flow') {
+            return window.shopfloor.github.status().then(s => s.connected)
+          }
+          return Promise.resolve(false)
+        })
       )
 
       const newStatuses = new Map<string, LiveStatus>()

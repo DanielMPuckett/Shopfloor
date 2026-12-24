@@ -1,0 +1,204 @@
+<!doctype html>
+<!-- PROTOTYPE, throwaway. Pipeline screen, before and after: ?look=current|proposed. Sample data. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shopfloor: flowchart comparison</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Stencil+Display:wght@800&family=Barlow+Semi+Condensed:wght@400;500;600;700&display=swap">
+<style>
+:root { --ground:#2b3235; --side:#252b2e; --line:#414b4f; --ink:#e9ece7; --mute:#9eabaf;
+  --waiting:#6f7c81; --running:#5aa9e6; --done:#4fb3a9; --you:#f2b705; --failed:#e4572e; }
+* { margin:0; padding:0; box-sizing:border-box; }
+html, body { height:100%; }
+body { display:grid; grid-template-rows:52px 56px minmax(0,1fr) auto; background:var(--ground); color:var(--ink); font:400 17px/1.45 'Barlow Semi Condensed', sans-serif; }
+button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; transition:transform .1s; }
+button:active { transform:scale(.96); }
+:focus-visible { outline:2px solid var(--running); outline-offset:2px; }
+header { display:flex; align-items:center; gap:28px; padding:0 20px; background:var(--side); border-bottom:1px solid var(--line); }
+.brand { font:800 23px 'Big Shoulders Stencil Display', sans-serif; color:var(--you); }
+.mute { color:var(--mute); }
+#title { display:flex; align-items:center; gap:24px; padding:0 20px; border-bottom:1px solid var(--line); }
+h1 { font-size:22px; }
+.spacer { flex:1; }
+.look { color:var(--mute); padding:2px 0; border-bottom:2px solid transparent; }
+.look[aria-pressed=true] { color:var(--ink); border-color:var(--ink); font-weight:600; }
+.run { font-weight:700; font-size:19px; padding:3px 18px; background:var(--ink); color:var(--side); border-radius:3px; min-width:96px; }
+#canvas { min-height:0; }
+#canvas svg { width:100%; height:100%; display:block; }
+#inspect { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:24px; padding:16px 20px 20px; border-top:1px solid var(--line); background:var(--side); min-height:158px; }
+h3 { font-size:15px; font-weight:500; color:var(--mute); margin-bottom:4px; }
+.big { font-size:34px; font-weight:700; line-height:1.1; font-variant-numeric:tabular-nums; }
+svg text { fill:var(--ink); font:600 17px 'Barlow Semi Condensed', sans-serif; text-anchor:middle; }
+svg text.sub { fill:var(--mute); font-weight:400; font-size:14px; }
+.node { cursor:pointer; }
+.edge { fill:none; stroke:var(--line); stroke-width:3; }
+.rework { fill:none; stroke:var(--line); stroke-width:3; stroke-dasharray:3 7; }
+
+/* Current look */
+.current .edge.live { stroke:var(--running); stroke-dasharray:8 8; animation:flow .7s linear infinite; }
+.current .shape { fill:var(--side); stroke:var(--c); stroke-width:3; }
+.current .sel .shape { fill:#404a4f; }
+.current .mark { fill:var(--c); }
+
+/* Proposed: a darker floor, raised machines, work you can see */
+body.proposed #canvas { background:#1e2427 radial-gradient(#ffffff17 1.3px, transparent 1.6px) 0 0/26px 26px; box-shadow:inset 0 10px 24px #0006; }
+.proposed .edge, .proposed .rework { stroke:#3a4549; }
+.proposed .rail { fill:none; stroke:#141819; stroke-width:12; stroke-linecap:round; }
+.proposed .edge.live { stroke:var(--running); }
+.proposed .side { fill:#12171a; }
+.proposed .shape { fill:#3d474c; stroke:#59666c; stroke-width:1.5; }
+.proposed .node:hover .shape { fill:#475359; }
+.proposed .sel .shape { stroke:var(--ink); stroke-width:3; }
+.proposed .mark { fill:#aab7bb; }
+.proposed .hot .mark { fill:var(--c); }
+.proposed .hot .shape { stroke:var(--c); stroke-width:3; }
+.port { fill:#1e2427; stroke:#8b989d; stroke-width:2.5; }
+.lamp { fill:var(--c); stroke:#1e2427; stroke-width:3; }
+.glow { fill:var(--c); opacity:.25; animation:breathe 1.4s ease-in-out infinite; }
+.spark { fill:none; stroke:#8b989d; stroke-width:2; stroke-linejoin:round; }
+.bad { fill:var(--failed); }
+.item rect { fill:var(--ink); }
+.item text { fill:#1e2427; font-size:13px; }
+.settle { animation:settle .45s cubic-bezier(.3,1.6,.5,1); }
+.stamp { display:inline-block; font-weight:700; color:var(--done); margin-right:8px; animation:stamp .35s cubic-bezier(.3,1.6,.5,1); }
+@keyframes flow { to { stroke-dashoffset:-16; } }
+@keyframes breathe { 50% { opacity:.06; } }
+@keyframes settle { from { transform:translateY(-9px); } }
+@keyframes stamp { from { transform:scale(1.8); opacity:0; } }
+@media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
+</style>
+</head>
+<body>
+<header><span class="brand">Shopfloor</span><a href="hub.html" style="color:var(--mute);text-decoration:none;font-weight:600">Hub</a><span class="mute">storefront-web</span><b>Pipelines</b></header>
+<div id="title"></div>
+<main id="canvas"></main>
+<section id="inspect"></section>
+<script>
+const C = { waiting:'var(--waiting)', running:'var(--running)', done:'var(--done)', you:'var(--you)', failed:'var(--failed)' };
+const WORDS = { waiting:'Waiting', running:'Running', done:'Done', you:'Needs you', failed:'Failed' };
+// time = typical seconds for the last ten runs; fails = which of those runs failed
+const NODES = {
+  spec:   { kind:'agent',    name:'Spec',      x:80,  y:200, in:'Issue', out:'Spec', time:[52,48,61,55,50,47,58,49,46,44], fails:[], tok:'3.1k', rules:['No open questions'] },
+  ok:     { kind:'human',    name:'Approve',   x:250, y:200, in:'Spec', out:'Approved spec', time:[400,900,260,1200,340,500,610,280,330,300], fails:[3], tok:'', rules:['Required before code'] },
+  build:  { kind:'agent',    name:'Build',     x:430, y:200, in:'Approved spec', out:'Diff', time:[150,170,160,200,190,230,210,240,215,220], fails:[5], tok:'14k', rules:['No new dependencies','No secrets'] },
+  test:   { kind:'command',  name:'Test',      x:620, y:95,  in:'Diff', out:'Result', time:[31,30,33,35,34,36,38,37,39,41], fails:[2,5,8], tok:'', rules:['Exit code 0'] },
+  review: { kind:'agent',    name:'Security',  x:620, y:310, in:'Diff', out:'Findings', time:[70,66,64,71,60,62,59,63,58,57], fails:[], tok:'5.4k', rules:['Findings listed'] },
+  gate:   { kind:'decision', name:'All pass?', x:815, y:200, in:'Result, Findings', out:'Pass or rework', time:[1,1,1,1,1,1,1,1,1,1], fails:[2,5,8], tok:'', rules:['Wait for both','3 loops at most'] },
+  pr:     { kind:'command',  name:'Open PR',   x:985, y:200, in:'Diff', out:'PR', time:[6,5,7,6,6,5,6,7,5,6], fails:[], tok:'', rules:['Overrides listed'] },
+};
+const EDGES = [['spec','ok','Spec'],['ok','build','Spec'],['build','test','Diff'],['build','review','Diff'],['test','gate','Result'],['review','gate','Findings'],['gate','pr','Diff']];
+const BEATS = [
+  {}, { spec:'running' }, { spec:'done', ok:'you' }, { spec:'done', ok:'done', build:'running' },
+  { spec:'done', ok:'done', build:'done', test:'running', review:'running' },
+  { spec:'done', ok:'done', build:'done', test:'failed', review:'done', gate:'running' },
+  { spec:'done', ok:'done', build:'running', review:'done', rework:true },
+  { spec:'done', ok:'done', build:'done', test:'done', review:'done', gate:'done', pr:'running' },
+  { spec:'done', ok:'done', build:'done', test:'done', review:'done', gate:'done', pr:'done' },
+];
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let beat = 0, node = 'build', timer = null, fresh = [];
+const look = () => new URLSearchParams(location.search).get('look') === 'current' ? 'current' : 'proposed';
+const state = id => BEATS[beat][id] || 'waiting';
+const $ = id => document.getElementById(id);
+const fmt = s => s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + String(s % 60).padStart(2, '0') + 's';
+const rate = n => (10 - n.fails.length) + ' of 10 passed';
+
+const SHAPE = {
+  agent:    { d:'M-38 0a38 38 0 1 0 76 0a38 38 0 1 0 -76 0', w:38, mark:'M-10 0a10 10 0 1 0 20 0a10 10 0 1 0 -20 0' },
+  command:  { d:'M-36 -36h72v72h-72z', w:36, mark:'M-10 -13L15 0L-10 13z' },
+  decision: { d:'M0 -48L48 0L0 48L-48 0z', w:48, mark:'M0 -9L9 0L0 9L-9 0z' },
+  human:    { d:'M-22 -37H22L44 0L22 37H-22L-44 0z', w:44, mark:'M-8 -9a8 8 0 1 0 16 0a8 8 0 1 0 -16 0M-16 17q16 -26 32 0z' },
+};
+
+function spark(n, w, h) {
+  const max = Math.max(...n.time), px = i => -w / 2 + i * w / 9, py = v => h - v / max * h;
+  return `<path class="spark" d="${n.time.map((v, i) => (i ? 'L' : 'M') + px(i) + ' ' + py(v)).join('')}"/>` +
+    n.fails.map(i => `<circle class="bad" cx="${px(i)}" cy="${py(n.time[i])}" r="3.5"/>`).join('');
+}
+function curve(a, b) {
+  const p = NODES[a], q = NODES[b];
+  const x1 = p.x + SHAPE[p.kind].w, x2 = q.x - SHAPE[q.kind].w, m = (x1 + x2) / 2;
+  return `M${x1} ${p.y}C${m} ${p.y} ${m} ${q.y} ${x2} ${q.y}`;
+}
+
+function drawNode(id, n, fancy) {
+  const s = state(id), sh = SHAPE[n.kind], hot = s === 'running' || s === 'you' || s === 'failed';
+  const open = `<g class="node ${node === id ? 'sel' : ''} ${hot ? 'hot' : ''}" data-node="${id}" tabindex="0" role="button" aria-label="${n.name}, ${WORDS[s]}" style="--c:${C[s]}" transform="translate(${n.x} ${n.y})">`;
+  if (!fancy) return open + `<path class="shape" d="${sh.d}"/><path class="mark" d="${sh.mark}"/><text y="68">${n.name}</text></g>`;
+  return open + `<g class="${fresh.includes(id) ? 'settle' : ''}">
+    ${s === 'running' || s === 'you' ? `<path class="glow" d="${sh.d}" transform="scale(1.28)"/>` : ''}
+    <path class="side" d="${sh.d}" transform="translate(0 9)"/><path class="shape" d="${sh.d}"/><path class="mark" d="${sh.mark}"/>
+    ${id !== 'spec' ? `<circle class="port" cx="${-sh.w}" r="6"/>` : ''}${id !== 'pr' ? `<circle class="port" cx="${sh.w}" r="6"/>` : ''}
+    <circle class="lamp" cx="${sh.w * .72}" cy="${-sh.w * .82}" r="9"/></g>
+    <text y="72">${n.name}</text><text class="sub" y="90">${hot ? WORDS[s] : n.kind === 'decision' ? '' : fmt(n.time[9])}</text>
+    ${n.kind === 'decision' ? '' : `<g transform="translate(0 97)">${spark(n, 62, 18)}</g>`}</g>`;
+}
+
+// Work you can see: the item travels the connector that feeds a busy node.
+function drawItems() {
+  const busy = id => ['running', 'you'].includes(state(id));
+  return EDGES.filter(e => busy(e[1])).map(([a, b, label]) => {
+    const d = curve(a, b), end = NODES[b];
+    const body = `<rect x="-31" y="-12" width="62" height="24" rx="3"/><text y="5">${label}</text>`;
+    if (calm) return `<g class="item" transform="translate(${(NODES[a].x + end.x) / 2} ${(NODES[a].y + end.y) / 2})">${body}</g>`;
+    return `<g class="item">${body}<animateMotion dur="1.2s" begin="indefinite" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines=".4 0 .2 1" keyPoints="0.15;0.72" path="${d}"/></g>`;
+  }).join('');
+}
+
+function render() {
+  const fancy = look() === 'proposed';
+  document.body.className = look();
+  $('title').innerHTML = `<h1>Feature delivery</h1><span class="mute">Starts from: GitHub issue, or you</span><span class="spacer"></span>
+    <button class="look" data-look="current" aria-pressed="${!fancy}">Current</button><button class="look" data-look="proposed" aria-pressed="${fancy}">Proposed</button>
+    <button class="run" data-run>${timer ? 'Stop' : state('ok') === 'you' ? 'Approve' : beat === BEATS.length - 1 ? 'Reset' : 'Run'}</button>`;
+  const edges = EDGES.map(([a, b]) => `${fancy ? `<path class="rail" d="${curve(a, b)}"/>` : ''}<path class="edge ${['running', 'you'].includes(state(b)) ? 'live' : ''}" d="${curve(a, b)}"/>`).join('');
+  const rework = `<path class="rework" d="M815 322V448H430V322" ${BEATS[beat].rework ? 'style="stroke:var(--failed)"' : ''}/><text class="sub" x="622" y="470">fail: rework, 3 loops at most</text>`;
+  $('canvas').innerHTML = `<svg viewBox="0 0 1070 480">${edges}${rework}${Object.entries(NODES).map(([id, n]) => drawNode(id, n, fancy)).join('')}${fancy ? drawItems() : ''}</svg>`;
+  document.querySelectorAll('animateMotion').forEach(a => a.beginElement());
+
+  const n = NODES[node], s = state(node);
+  const stamp = s === 'done' && fancy ? '<span class="stamp">Passed</span>' : '';
+  $('inspect').innerHTML = `
+    <div><h3>${n.name}, ${n.kind} node</h3><div style="color:${C[s]}">${WORDS[s]}</div><div>${n.in}</div><div class="mute">to ${n.out}</div></div>
+    <div><h3>Rules</h3>${n.rules.map(r => `<div>${stamp}${r}</div>`).join('')}</div>
+    <div>${fancy ? `<h3>Typical time${n.tok ? ', ' + n.tok + ' tokens' : ''}</h3><div class="big">${fmt(n.time[9])}</div><div class="mute">${rate(n)}</div>` : ''}</div>
+    <div>${fancy ? `<h3>Last ten runs</h3><svg viewBox="-110 -6 220 70" style="width:220px;height:70px">${spark(n, 200, 58)}</svg>` : ''}</div>`;
+  fresh = [];
+}
+
+function setBeat(next) {
+  fresh = Object.keys(NODES).filter(id => BEATS[next][id] === 'done' && BEATS[beat][id] !== 'done');
+  beat = next;
+}
+function stop() { clearInterval(timer); timer = null; }
+function play() {
+  timer = setInterval(() => {
+    setBeat(beat + 1);
+    // A run always stops for the human.
+    if (state('ok') === 'you' || beat === BEATS.length - 1) stop();
+    render();
+  }, 1600);
+}
+function press() {
+  if (timer) stop();
+  else if (beat === BEATS.length - 1) setBeat(0);
+  else { setBeat(beat + 1); if (beat < BEATS.length - 1) play(); }
+  render();
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-node],[data-look],[data-run]'); if (!t) return;
+  if ('run' in t.dataset) return press();
+  if (t.dataset.node) node = t.dataset.node;
+  if (t.dataset.look) history.replaceState(null, '', '?look=' + t.dataset.look);
+  render();
+});
+document.addEventListener('keydown', e => {
+  const id = e.target.dataset?.node;
+  if (id && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); node = id; render(); }
+});
+render();
+</script>
+</body>
+</html>

@@ -16,6 +16,60 @@ export interface Task {
   status: 'pending' | 'running' | 'success' | 'failed'
   createdAt: number
   updatedAt: number
+  sourceIssueNumber: number | null
+  sourceIssueUrl: string | null
+}
+
+export interface GithubIssueSummary {
+  number: number
+  title: string
+  body: string
+  url: string
+}
+
+export interface UpdateCheckResult {
+  available: boolean
+  currentVersion: string
+  latestVersion: string
+}
+
+export interface TaskImage {
+  id: string
+  taskId: string
+  filename: string
+  filePath: string
+  createdAt: number
+}
+
+export interface DimensionGrade {
+  dimension: string
+  grade: string
+  rationale: string
+}
+
+export interface LatestGradeResult {
+  runId: string
+  grades: DimensionGrade[]
+}
+
+export interface GradeHistoryPoint {
+  runId: string
+  grade: string
+  createdAt: number
+}
+
+export interface DimensionGradeHistory {
+  dimension: string
+  points: GradeHistoryPoint[]
+}
+
+export interface ImprovementNotification {
+  id: string
+  runId: string
+  dimension: string
+  grade: string
+  suggestedAction: string
+  createdAt: number
 }
 
 export interface Run {
@@ -34,9 +88,16 @@ export interface AgentMessage {
   runId: string
   stepName: string
   role: 'assistant' | 'tool' | 'system'
-  type: 'token' | 'shell-stdout' | 'shell-stderr' | 'error' | 'info'
+  type: 'token' | 'shell-stdout' | 'shell-stderr' | 'error' | 'info' | 'tool-call' | 'tool-result'
   content: string
   timestamp: number
+  images?: Array<{ name: string; filePath: string }>
+}
+
+export interface GateDecisionPayload {
+  runId: string
+  stepName: string
+  decision: 'approve' | 'reject'
 }
 
 export interface WorktreeSession {
@@ -57,18 +118,22 @@ export const IPC_CHANNELS = {
   PROJECTS_LIST: 'projects:list',
   TASKS_CREATE: 'tasks:create',
   TASKS_LIST: 'tasks:list',
+  TASKS_GET_IMAGES: 'tasks:get-images',
   RUNS_GET: 'runs:get',
   RUN_STEP_STARTED: 'run:step-started',
   RUN_MESSAGE: 'run:message',
   RUN_STEP_COMPLETED: 'run:step-completed',
   RUN_COMPLETED: 'run:completed',
   RUN_FAILED: 'run:failed',
+  RUN_GATE_PENDING: 'run:gate-pending',
+  RUN_RESOLVE_GATE: 'run:resolve-gate',
   SETTINGS_SET_THEME: 'settings:set-theme',
   SETTINGS_GET_THEME: 'settings:get-theme',
   DIALOG_OPEN_PROJECT: 'dialog:open-project',
   PROJECT_CREATE_YAML: 'project:create-shopfloor-yaml',
   YAML_PARSE: 'yaml:parse',
   PROVIDERS_PING: 'providers:ping',
+  PROVIDERS_TEST_CONNECTION: 'providers:test-connection',
   PROVIDERS_LIST_MODELS: 'providers:list-models',
   WORKTREE_LIST_SESSIONS: 'worktree:list-sessions',
   WORKTREE_CLEANUP_ORPHANS: 'worktree:cleanup-orphans',
@@ -93,6 +158,7 @@ export const IPC_CHANNELS = {
   QUESTS_DELETE: 'quests:delete',
   QUESTS_LINK_RUN: 'quests:link-run',
   QUESTS_UNLINK_RUN: 'quests:unlink-run',
+  BOSSES_LIST: 'bosses:list',
   MASTERY_CHALLENGE_READY: 'mastery:challenge-ready',
   MASTERY_GET_CHALLENGE: 'mastery:get-challenge',
   MASTERY_SUBMIT_SOLUTION: 'mastery:submit-solution',
@@ -102,6 +168,25 @@ export const IPC_CHANNELS = {
   RECOMMENDATIONS_READY: 'recommendations:ready',
   RECOMMENDATIONS_LIST: 'recommendations:list',
   RECOMMENDATIONS_DISMISS: 'recommendations:dismiss',
+  GRADING_RUN_NOW: 'grading:run-now',
+  GRADING_GET_LATEST: 'grading:get-latest',
+  GRADING_GET_HISTORY: 'grading:get-history',
+  IMPROVEMENT_NOTIFICATION_CREATED: 'improvement:notification-created',
+  IMPROVEMENT_LIST_NOTIFICATIONS: 'improvement:list-notifications',
+  IMPROVEMENT_DISMISS_NOTIFICATION: 'improvement:dismiss-notification',
+  GITHUB_STATUS: 'github:status',
+  GITHUB_START_DEVICE_FLOW: 'github:start-device-flow',
+  GITHUB_POLL_DEVICE_FLOW: 'github:poll-device-flow',
+  GITHUB_DISCONNECT: 'github:disconnect',
+  GITHUB_LIST_ISSUES: 'github:list-issues',
+  TECH_DEBT_GET_TOOLING: 'tech-debt:get-tooling',
+  TECH_DEBT_SAVE_TOOLING: 'tech-debt:save-tooling',
+  APP_GET_VERSION: 'app:get-version',
+  UPDATE_CHECK: 'update:check',
+  UPDATE_DOWNLOAD: 'update:download',
+  UPDATE_INSTALL: 'update:install',
+  UPDATE_DOWNLOADED: 'update:downloaded',
+  RUN_GET_MESSAGE_IMAGE: 'run:get-message-image',
 } as const
 
 export type IpcChannelName = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
@@ -145,6 +230,23 @@ export interface Quest {
   completedAt: number | null
 }
 
+export type BossStatus = 'active' | 'defeated'
+
+export interface Boss {
+  id: string
+  findingKey: string
+  file: string
+  rule: string
+  severity: 'error' | 'warning'
+  sampleLine: number
+  findingCount: number
+  maxHp: number
+  currentHp: number
+  status: BossStatus
+  createdAt: number
+  defeatedAt: number | null
+}
+
 export interface QuestProgress {
   questId: string
   linkedRuns: number
@@ -175,6 +277,36 @@ export interface MasteryChallenge {
 }
 
 export type SuggestionType = 'model_swap' | 'output_caching' | 'context_window'
+
+export type DetectedLanguage = 'javascript' | 'typescript' | 'python' | 'go'
+
+export interface ToolingChoice {
+  language: DetectedLanguage
+  command: string
+}
+
+export interface ToolingConfig {
+  tools: ToolingChoice[]
+}
+
+export interface GithubStatus {
+  connected: boolean
+}
+
+export interface GithubDeviceFlowStart {
+  deviceCode: string
+  userCode: string
+  verificationUri: string
+  expiresIn: number
+  interval: number
+}
+
+export type GithubDeviceFlowPollResult =
+  | { status: 'pending' }
+  | { status: 'slow_down'; interval: number }
+  | { status: 'success' }
+  | { status: 'expired' }
+  | { status: 'error'; message: string }
 
 export interface StoredRecommendation {
   id: string

@@ -1,0 +1,84 @@
+/* PROTOTYPE */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; overflow: hidden; }
+body { display: flex; flex-direction: column; background: var(--ground); color: var(--ink); }
+#stage { flex: 1; min-height: 0; }
+#stage svg { width: 100%; height: 100%; display: block; }
+text { fill: var(--ink); user-select: none; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.hit { cursor: pointer; }
+.hit:focus { outline: none; }
+.hit:focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
+.word { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 7px; text-decoration-color: var(--accent); }
+.word:hover { fill: var(--accent); }
+
+#nav { display: flex; justify-content: center; flex-wrap: wrap; position: relative; padding: 14px 16px 0; }
+#nav button { padding: 4px 16px 14px; position: relative; font-size: 19px; opacity: .66; }
+#nav button:hover, #nav button[aria-current] { opacity: 1; }
+#nav button:focus-visible, #switch button:focus-visible { outline: 3px solid var(--focus); }
+
+/* The switcher is deliberately unlike any of the designs. */
+#switch { position: fixed; right: 14px; bottom: 12px; display: flex; gap: 10px; align-items: center;
+  background: #fff; color: #000; border-radius: 40px; padding: 6px 12px; font: 13px system-ui; box-shadow: 0 4px 20px #0008; z-index: 9; }
+#switch button { font-size: 22px; line-height: 1; padding: 0 6px; }
+#switch span { white-space: pre; }
+
+.arrive { animation: arrive .55s cubic-bezier(.2,.8,.2,1); }
+@keyframes arrive { from { opacity: 0; transform: scale(1.06); } }
+.belt { stroke-dasharray: 3 19; animation: roll 1s linear infinite; }
+.belt.back { animation-duration: 2.4s; }
+@keyframes roll { to { stroke-dashoffset: -22; } }
+.spin { transform-box: fill-box; transform-origin: center; animation: spin 7s linear infinite; }
+.spin.rev { animation-direction: reverse; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.piston { animation: piston 1.1s ease-in-out infinite alternate; }
+@keyframes piston { to { transform: translateY(16px); } }
+.sweep { animation: sweep 1.8s ease-in-out infinite alternate; }
+@keyframes sweep { to { transform: translateX(86px); } }
+.blink { animation: blink .9s steps(2) infinite; }
+@keyframes blink { to { opacity: .15; } }
+.puff { animation: puff 4s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes puff { from { opacity: .5; } to { opacity: 0; transform: translate(30px,-70px) scale(2.6); } }
+.shake { animation: shake .35s 2; }
+@keyframes shake { 25% { transform: translateX(-9px); } 75% { transform: translateX(9px); } }
+.calm * { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+
+/* A: factory floor */
+.vA { --ground:#333c3f; --ink:#edefe8; --accent:#f2b705; --focus:#6fd0c4; --hot:#e4572e; --cool:#4fb3a9; --steel:#8b979c; --deep:#22292b;
+  font-family: 'Barlow Semi Condensed', sans-serif;
+  background-image: linear-gradient(#ffffff0a 2px, transparent 2px), linear-gradient(90deg,#ffffff0a 2px, transparent 2px); background-size: 64px 64px; }
+.vA #nav::after { content: ''; position: absolute; left: 6%; right: 6%; bottom: 6px; height: 5px; border-block: 1px solid var(--steel); }
+.vA #nav button { font-family: 'Big Shoulders Stencil Display', sans-serif; font-size: 23px; font-weight: 600; }
+.vA #nav button[aria-current] { color: var(--accent); }
+.vA #nav button[aria-current]::after { content: ''; position: absolute; bottom: 2px; left: calc(50% - 13px); width: 26px; height: 13px; background: var(--accent); }
+.vA .t { font: 500 21px 'Barlow Semi Condensed', sans-serif; }
+.vA .dim { font: 400 19px 'Barlow Semi Condensed', sans-serif; fill: #b4bfc2; }
+.vA .sign { font: 800 76px 'Big Shoulders Stencil Display', sans-serif; }
+.vA .name { font: 800 36px 'Big Shoulders Stencil Display', sans-serif; }
+.vA .num { font: 800 120px 'Big Shoulders Stencil Display', sans-serif; }
+.vA .code { font: 300 15px 'Martian Mono', monospace; }
+.vA .word { font: 700 25px 'Barlow Semi Condensed', sans-serif; }
+
+/* B: signal box */
+.vB { --ground:#14523f; --ink:#f4f6f1; --accent:#ffd21f; --focus:#fff; --hot:#ff5a3c; --cool:#7ee08a; --deep:#0c3327;
+  font-family: Overpass, sans-serif; }
+.vB #nav button[aria-current] { box-shadow: inset 0 -6px var(--accent); }
+.vB .t { font: 600 21px Overpass, sans-serif; }
+.vB .dim { font: 400 18px Overpass, sans-serif; fill: #b9d3c8; }
+.vB .sign { font: 800 56px Overpass, sans-serif; letter-spacing: -.02em; }
+.vB .name { font: 800 28px Overpass, sans-serif; }
+.vB .code { font: 400 17px 'Overpass Mono', monospace; }
+.vB .word { font: 800 24px Overpass, sans-serif; }
+
+/* C: assembly manual */
+.vC { --ground:#e9edf0; --ink:#101418; --accent:#ff5c00; --focus:#0057d9; --hot:#ff5c00; --cool:#0057d9; --deep:#fff;
+  font-family: 'Atkinson Hyperlegible', sans-serif; }
+.vC #nav button[aria-current] { font-weight: 700; box-shadow: inset 0 -5px var(--accent); }
+.vC .t { font: 400 21px 'Atkinson Hyperlegible', sans-serif; }
+.vC .dim { font: 400 18px 'Atkinson Hyperlegible', sans-serif; fill: #55606a; }
+.vC .sign { font: 800 66px 'Bricolage Grotesque', sans-serif; letter-spacing: -.02em; }
+.vC .name { font: 800 32px 'Bricolage Grotesque', sans-serif; }
+.vC .num { font: 800 110px 'Bricolage Grotesque', sans-serif; }
+.vC .code { font: 400 17px 'Martian Mono', monospace; }
+.vC .word { font: 700 24px 'Atkinson Hyperlegible', sans-serif; }

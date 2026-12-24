@@ -6,6 +6,9 @@ import type {
   InvokeModelStep,
   RunShellStep,
   RunTestsStep,
+  HumanGateStep,
+  IfGradeBelowStep,
+  CustomStep,
   UnknownStep,
   ParseError,
   ParseResult,
@@ -47,6 +50,10 @@ function parseStep(raw: unknown): PipelineStep {
       if (typeof obj['system_prompt'] === 'string') step.system_prompt = obj['system_prompt']
       if (typeof obj['continue_on_error'] === 'boolean')
         step.continue_on_error = obj['continue_on_error']
+      if (typeof obj['cache_output'] === 'boolean') step.cache_output = obj['cache_output']
+      if (Array.isArray(obj['mcp_servers'])) {
+        step.mcp_servers = obj['mcp_servers'].filter((v) => typeof v === 'string')
+      }
       return step
     }
     case 'run-shell': {
@@ -62,6 +69,39 @@ function parseStep(raw: unknown): PipelineStep {
     case 'run-tests': {
       const step: RunTestsStep = { type: 'run-tests', name }
       if (typeof obj['command'] === 'string') step.command = obj['command']
+      if (typeof obj['continue_on_error'] === 'boolean')
+        step.continue_on_error = obj['continue_on_error']
+      return step
+    }
+    case 'human-gate': {
+      const step: HumanGateStep = { type: 'human-gate', name }
+      if (typeof obj['prompt'] === 'string') step.prompt = obj['prompt']
+      if (typeof obj['approve_label'] === 'string') step.approve_label = obj['approve_label']
+      if (typeof obj['reject_label'] === 'string') step.reject_label = obj['reject_label']
+      if (typeof obj['continue_on_error'] === 'boolean')
+        step.continue_on_error = obj['continue_on_error']
+      return step
+    }
+    case 'if-grade-below': {
+      const step: IfGradeBelowStep = {
+        type: 'if-grade-below',
+        name,
+        dimension: typeof obj['dimension'] === 'string' ? obj['dimension'] : '',
+        threshold: typeof obj['threshold'] === 'string' ? obj['threshold'] : ''
+      }
+      if (typeof obj['then_pipeline'] === 'string') step.then_pipeline = obj['then_pipeline']
+      if (typeof obj['else_pipeline'] === 'string') step.else_pipeline = obj['else_pipeline']
+      return step
+    }
+    case 'custom': {
+      const step: CustomStep = {
+        type: 'custom',
+        name,
+        exec: typeof obj['exec'] === 'string' ? obj['exec'] : ''
+      }
+      if (Array.isArray(obj['inputs'])) step.inputs = obj['inputs'].filter((v) => typeof v === 'string')
+      if (Array.isArray(obj['outputs'])) step.outputs = obj['outputs'].filter((v) => typeof v === 'string')
+      if (typeof obj['timeout'] === 'number') step.timeout = obj['timeout']
       if (typeof obj['continue_on_error'] === 'boolean')
         step.continue_on_error = obj['continue_on_error']
       return step
@@ -194,6 +234,73 @@ export function parseShopfloorYaml(content: string): ParseResult {
 
   if (errors.length > 0) {
     return { config: null, errors }
+  }
+
+  // ---- step-level required-field validation -----------------------------
+  // There was no step-level validation at all before this (only the
+  // top-level checks above existed) — invoke-model's `model` and custom's
+  // `exec` are validated the same way here since neither had real validation
+  // to match previously.
+  const loopRawForValidation =
+    raw['improvement_loop'] && typeof raw['improvement_loop'] === 'object'
+      ? (raw['improvement_loop'] as Record<string, unknown>)
+      : {}
+  const dimensionNamesForValidation = (
+    Array.isArray(loopRawForValidation['dimensions'])
+      ? (loopRawForValidation['dimensions'] as ImprovementDimension[])
+      : []
+  ).map((d) => d.name)
+
+  const stepValidationErrors: ParseError[] = []
+  const pipelinesForValidation = raw['pipelines'] as Record<string, unknown>
+  for (const [pipelineKey, pipelineVal] of Object.entries(pipelinesForValidation)) {
+    const pipeline = parsePipeline(pipelineVal)
+    for (const step of pipeline.steps) {
+      const label = step.name || '(unnamed step)'
+      if (step.type === 'invoke-model' && !(step as InvokeModelStep).model) {
+        stepValidationErrors.push({
+          line: 1,
+          column: 1,
+          message: `pipelines.${pipelineKey}.${label}: model is required`,
+          field: 'model'
+        })
+      } else if (step.type === 'custom' && !(step as CustomStep).exec) {
+        stepValidationErrors.push({
+          line: 1,
+          column: 1,
+          message: `pipelines.${pipelineKey}.${label}: exec is required`,
+          field: 'exec'
+        })
+      } else if (step.type === 'if-grade-below') {
+        const ifStep = step as IfGradeBelowStep
+        if (!ifStep.dimension || !ifStep.threshold) {
+          stepValidationErrors.push({
+            line: 1,
+            column: 1,
+            message: `pipelines.${pipelineKey}.${label}: dimension and threshold are required`,
+            field: 'dimension'
+          })
+        } else if (!dimensionNamesForValidation.includes(ifStep.dimension)) {
+          stepValidationErrors.push({
+            line: 1,
+            column: 1,
+            message: `pipelines.${pipelineKey}.${label}: dimension "${ifStep.dimension}" is not configured in improvement_loop.dimensions`,
+            field: 'dimension'
+          })
+        }
+      }
+      if (!step.name) {
+        stepValidationErrors.push({
+          line: 1,
+          column: 1,
+          message: `pipelines.${pipelineKey}: every step requires a name`,
+          field: 'name'
+        })
+      }
+    }
+  }
+  if (stepValidationErrors.length > 0) {
+    return { config: null, errors: stepValidationErrors }
   }
 
   // ---- Build config with defaults ---------------------------------------------

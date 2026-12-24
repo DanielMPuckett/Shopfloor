@@ -68,7 +68,8 @@ export async function generateChallenge(
   projectPath: string,
   globalDb: Database.Database,
   projectId: string,
-  runId: string
+  runId: string,
+  model?: string
 ): Promise<string | null> {
   // 1. Get git diff
   let diff: string
@@ -79,10 +80,11 @@ export async function generateChallenge(
   }
   if (!diff) return null
 
-  // 2. Find first online provider
+  // 2. Need a real model to call — without one there is nothing valid to invoke
+  if (!model) return null
+  const onlineName = model.includes('/') ? model.slice(0, model.indexOf('/')) : model
   const statuses = providerRegistry.getStatuses()
-  const onlineName = statuses.find((s) => s.online)?.name
-  if (!onlineName) return null
+  if (!statuses.find((s) => s.name === onlineName)?.online) return null
   const provider = providerRegistry.get(onlineName)
   if (!provider) return null
 
@@ -93,7 +95,7 @@ export async function generateChallenge(
       {
         name: 'critic',
         type: 'invoke-model',
-        model: `${onlineName}/default`,
+        model,
         system: SYSTEM_PROMPT,
         prompt: diff
       } as Parameters<typeof provider.execute>[0],

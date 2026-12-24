@@ -83,6 +83,15 @@ export function completeWaveStep(
   ).run(status, now, durationMs, inputTokens, outputTokens, waveStepId)
 }
 
+/**
+ * Marks a wave step as blocked — used by the human-gate executor while it's
+ * awaiting the developer's approve/reject decision. completeWaveStep() later
+ * transitions it to 'complete'/'failed' once the decision resolves.
+ */
+export function blockWaveStep(db: Database.Database, waveStepId: string): void {
+  db.prepare(`UPDATE wave_steps SET status = 'blocked' WHERE id = ?`).run(waveStepId)
+}
+
 export function getWaveSteps(db: Database.Database, runId: string): WaveStep[] {
   const rows = db
     .prepare('SELECT * FROM wave_steps WHERE run_id = ? ORDER BY started_at ASC')

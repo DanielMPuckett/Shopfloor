@@ -2,8 +2,21 @@ import { execFile } from 'child_process'
 import { promisify } from 'util'
 import type Database from 'better-sqlite3'
 import type { ShopfloorConfig } from '../../shared/pipeline-types'
+import { createPullRequest, GithubOutputError } from '../integrations/github'
 
 const execFileAsync = promisify(execFile)
+
+async function getDefaultBranch(projectPath: string): Promise<string> {
+  try {
+    const { stdout } = await execFileAsync('git', [
+      '-C', projectPath, 'symbolic-ref', 'refs/remotes/origin/HEAD'
+    ])
+    return stdout.trim().replace('refs/remotes/origin/', '')
+  } catch {
+    const { stdout } = await execFileAsync('git', ['-C', projectPath, 'rev-parse', '--abbrev-ref', 'HEAD'])
+    return stdout.trim()
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Public interfaces
@@ -17,6 +30,7 @@ export interface BranchOutputOptions {
   branchName: string
   config: ShopfloorConfig
   taskTitle: string
+  sourceIssueNumber?: number | null
 }
 
 export interface BranchOutputResult {
@@ -68,7 +82,7 @@ export function constructBranchUrl(remoteUrl: string, branchName: string): strin
 // ---------------------------------------------------------------------------
 
 export async function writeBranchOutput(opts: BranchOutputOptions): Promise<BranchOutputResult> {
-  const { db, projectPath, runId, worktreePath, branchName, config, taskTitle } = opts
+  const { db, projectPath, runId, worktreePath, branchName, config, taskTitle, sourceIssueNumber } = opts
   const mode = config.project.output.mode
 
   if (mode === 'local') {
@@ -121,27 +135,22 @@ export async function writeBranchOutput(opts: BranchOutputOptions): Promise<Bran
   }
 
   if (mode === 'pr') {
-    // Attempt to create a PR via GitHub CLI (graceful degradation if unavailable)
-    try {
-      const body = `Created by Shopfloor run ${runId}`
-      const { stdout } = await execFileAsync('gh', [
-        'pr',
-        'create',
-        '--title',
-        taskTitle,
-        '--body',
-        body,
-        '--head',
-        branchName
-      ])
-      // `gh pr create` outputs the PR URL on stdout
-      const url = stdout.trim()
-      if (url.startsWith('http')) {
-        prUrl = url
-      }
-    } catch {
-      // gh not available or PR creation failed — graceful degradation
+    const repo = config.integrations?.github?.repo
+    if (repo == null) {
+      throw new GithubOutputError(
+        'No GitHub repo is configured in shopfloor.yaml (integrations.github.repo). Set it in Settings.',
+        'no_repo_configured'
+      )
     }
+
+    const body =
+      sourceIssueNumber != null
+        ? `Created by Shopfloor run ${runId}\n\nCloses #${sourceIssueNumber}`
+        : `Created by Shopfloor run ${runId}`
+    const base = await getDefaultBranch(projectPath)
+
+    const pr = await createPullRequest({ repo, title: taskTitle, body, head: branchName, base })
+    prUrl = pr.url
   }
 
   // Persist to runs table

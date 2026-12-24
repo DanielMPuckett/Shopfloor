@@ -106,3 +106,8 @@ providerRegistry.register(new OllamaProvider({ baseUrl: ollamaBaseUrl }))
 providerRegistry.register(new AnthropicProvider())
 providerRegistry.register(new CodexProvider())
 providerRegistry.register(new CursorProvider())
+
+// Keep the status cache warm from app start — getStatuses() is read synchronously
+// (e.g. by the critic agent) and would otherwise stay empty until the renderer's
+// Settings page happened to trigger a ping-all.
+providerRegistry.startPolling()

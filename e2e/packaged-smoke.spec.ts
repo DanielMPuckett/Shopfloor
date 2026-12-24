@@ -1,0 +1,70 @@
+import { existsSync } from 'fs'
+import path from 'path'
+import { test, expect } from './fixtures/packaged-electron'
+import { createTempProject } from './fixtures/temp-project'
+
+const releaseDirExists = existsSync(path.join(process.cwd(), 'release'))
+
+// ---------------------------------------------------------------------------
+// Packaging smoke test — drives the ACTUAL electron-builder output (not the
+// dev build), per ticket #4's acceptance criteria: "app opens, a project can
+// be registered, a task can be submitted."
+//
+// Not run as part of the normal `pnpm test:e2e` suite — it requires a
+// `release/` build to exist first (`pnpm run package:win` etc.). Run via
+// `pnpm run smoke:packaged`.
+// ---------------------------------------------------------------------------
+
+test.describe('Packaged build smoke test', () => {
+  test.skip(!releaseDirExists, 'No release/ build found — run "pnpm run package:win" (or :mac / :linux) first')
+
+  test('app opens, a project can be registered, a task can be submitted', async ({ page, electronApp }) => {
+    // 1. App opens — empty state is visible
+    await expect(page.locator('[data-testid="empty-state"]')).toBeVisible({ timeout: 15000 })
+
+    // 2. Register a project
+    const { projectDir, cleanup } = await createTempProject()
+    // Project registration names the project after the folder's basename (see
+    // PROJECTS_REGISTER in src/main/ipc/handlers.ts), not shopfloor.yaml's
+    // project.name — the sidebar's data-testid slug follows that same name.
+    const slug = path.basename(projectDir).toLowerCase().replace(/\s+/g, '-')
+    try {
+      await page.evaluate(async (dir) => {
+        await window.shopfloor.projects.register(dir)
+        window.dispatchEvent(new CustomEvent('shopfloor:refresh-projects'))
+      }, projectDir)
+
+      await expect(page.getByTestId(`sidebar-project-${slug}`)).toBeVisible({ timeout: 10000 })
+      await page.getByTestId(`sidebar-project-${slug}`).click()
+
+      // 3. A task can be submitted. We stop short of asserting the pipeline
+      // actually runs — that requires a live Ollama server, out of scope for
+      // a packaging smoke test. The form clearing its fields on success
+      // (TaskSubmitForm.tsx's handleSubmit) is enough signal that
+      // tasks.create() round-tripped through the packaged app's IPC/DB layer.
+      await expect(page.getByTestId('task-title-input')).toBeVisible({ timeout: 5000 })
+      await page.getByTestId('task-title-input').fill('Packaging smoke test task')
+      await page.getByTestId('task-description-input').fill('Verify the packaged build works')
+      await page.getByTestId('task-description-input').press('Control+Enter')
+
+      await expect(page.getByTestId('task-title-input')).toHaveValue('', { timeout: 10000 })
+    } finally {
+      // Close the packaged app (and its SQLite handles, and any worktree git
+      // processes it spawned) before deleting the temp project dir — on
+      // Windows, the fixture's own teardown runs AFTER this finally block, so
+      // without this the files are still locked and cleanup() fails with
+      // EBUSY. Even after close(), Windows can hold a file handle open for a
+      // brief moment longer, so retry a few times before giving up.
+      await electronApp.close()
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        try {
+          await cleanup()
+          break
+        } catch (err) {
+          if (attempt === 5) throw err
+          await new Promise((resolve) => setTimeout(resolve, 500))
+        }
+      }
+    }
+  })
+})

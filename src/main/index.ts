@@ -2,6 +2,7 @@ import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { initHandlers } from './ipc/handlers'
+import { configureAutoUpdater } from './updater'
 
 // Enable Chromium DevTools Protocol for Playwright E2E tests.
 // When pnpm hoisting is active, this call may go through the compatibility
@@ -12,7 +13,7 @@ if (process.env['SHOPFLOOR_E2E']) {
 }
 
 
-function createWindow(): void {
+function createWindow(): BrowserWindow {
   const mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -43,6 +44,8 @@ function createWindow(): void {
   } else {
     void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
+
+  return mainWindow
 }
 
 void app.whenReady().then(() => {
@@ -55,7 +58,8 @@ void app.whenReady().then(() => {
   // Register all IPC handlers
   initHandlers()
 
-  createWindow()
+  const mainWindow = createWindow()
+  configureAutoUpdater(mainWindow)
 
   app.on('activate', function () {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

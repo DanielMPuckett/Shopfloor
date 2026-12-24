@@ -27,7 +27,9 @@ const pendingTask: Task = {
   description: 'Implement a theme switcher that persists user preference across sessions.',
   status: 'pending',
   createdAt: now - 60000,
-  updatedAt: now - 60000
+  updatedAt: now - 60000,
+  sourceIssueNumber: null,
+  sourceIssueUrl: null
 }
 
 const runningTask: Task = {
@@ -37,7 +39,9 @@ const runningTask: Task = {
   description: 'After login, users are redirected to /undefined instead of the dashboard.',
   status: 'running',
   createdAt: now - 30000,
-  updatedAt: now - 10000
+  updatedAt: now - 10000,
+  sourceIssueNumber: null,
+  sourceIssueUrl: null
 }
 
 const successTask: Task = {
@@ -47,7 +51,9 @@ const successTask: Task = {
   description: 'Add local dev setup, environment variables list, and testing instructions.',
   status: 'success',
   createdAt: now - 120000,
-  updatedAt: now - 90000
+  updatedAt: now - 90000,
+  sourceIssueNumber: null,
+  sourceIssueUrl: null
 }
 
 const failedTask: Task = {
@@ -57,7 +63,9 @@ const failedTask: Task = {
   description: 'Run Prisma migration for the new user preferences table.',
   status: 'failed',
   createdAt: now - 180000,
-  updatedAt: now - 170000
+  updatedAt: now - 170000,
+  sourceIssueNumber: null,
+  sourceIssueUrl: null
 }
 
 const activeRun: Run = {
@@ -143,13 +151,28 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
             description: input.description,
             status: 'pending' as const,
             createdAt: Date.now(),
-            updatedAt: Date.now()
+            updatedAt: Date.now(),
+            sourceIssueNumber: null,
+            sourceIssueUrl: null
           })),
-          list: overrides.tasksList ?? (async () => [])
+          list: overrides.tasksList ?? (async () => []),
+          getImages: async () => []
+        },
+        grading: {
+          runNow: async () => [],
+          getLatest: async () => null,
+          getHistory: async () => []
+        },
+        improvement: {
+          listNotifications: async () => [],
+          dismissNotification: async () => {},
+          onNotificationCreated: () => () => {}
         },
         runs: {
           submit: overrides.runsSubmit ?? (async () => ({ runId: `run-${Date.now()}` })),
-          get: overrides.runsGet ?? (async () => null)
+          get: overrides.runsGet ?? (async () => null),
+          resolveGate: async () => true,
+          getMessageImage: async () => ''
         },
         settings: {
           setTheme: async () => undefined,
@@ -157,6 +180,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
         },
         providers: {
           ping: async () => true,
+          testConnection: async () => true,
           listModels: async () => [],
           pingAll: async () => [],
           saveKey: async () => undefined,
@@ -189,6 +213,9 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           linkRun: async () => undefined,
           unlinkRun: async () => undefined
         },
+        bosses: {
+          list: async () => []
+        },
         mastery: {
           getChallenge: async () => null,
           list: async () => [],
@@ -201,6 +228,32 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           list: async () => [],
           dismiss: async () => undefined,
           onReady: () => () => undefined
+        },
+        github: {
+          status: async () => ({ connected: false }),
+          startDeviceFlow: async () => ({
+            deviceCode: '',
+            userCode: '',
+            verificationUri: '',
+            expiresIn: 0,
+            interval: 5
+          }),
+          pollDeviceFlow: async () => ({ status: 'pending' as const }),
+          disconnect: async () => undefined,
+          listIssues: async () => []
+        },
+        updater: {
+          check: async () => ({ available: false, currentVersion: '0.1.0', latestVersion: '0.1.0' }),
+          download: async () => undefined,
+          install: async () => undefined,
+          onDownloaded: () => () => undefined
+        },
+        techDebt: {
+          getTooling: async () => ({ tools: [] }),
+          saveTooling: async () => undefined
+        },
+        app: {
+          getVersion: async () => '0.1.0'
         }
       }
 

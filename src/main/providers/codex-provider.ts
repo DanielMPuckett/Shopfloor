@@ -3,12 +3,17 @@ import type { Provider, RunContext, AgentMessage } from '../../shared/provider-t
 import { ProviderError } from '../../shared/provider-types'
 import type { InvokeModelStep } from '../../shared/pipeline-types'
 import { spawnPtyAndStream } from './pty-utils'
+import { resolveAttachedMcpServers, writeCodexMcpConfig } from './mcp-config-files'
 
 export class CodexProvider implements Provider {
   readonly name = 'codex'
 
   async *execute(step: InvokeModelStep, context: RunContext): AsyncIterable<AgentMessage> {
     const prompt = buildPrompt(step, context)
+    const attachedServers = resolveAttachedMcpServers(step.mcp_servers, context.mcpServerDefinitions)
+    if (Object.keys(attachedServers).length > 0) {
+      await writeCodexMcpConfig(context.worktreePath, attachedServers)
+    }
     try {
       yield* spawnPtyAndStream({
         exe: 'codex',

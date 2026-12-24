@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+const mockBuildOcrFallbackText = vi.fn()
+vi.mock('../ocr/extract-text', () => ({
+  buildOcrFallbackText: (...args: unknown[]) => mockBuildOcrFallbackText(...args)
+}))
+
 import { OllamaProvider } from '../providers/ollama'
+import type { InvokeModelStep } from '@shared/pipeline-types'
+import type { RunContext, AgentMessage } from '@shared/provider-types'
 
 // ---------------------------------------------------------------------------
 // Helpers for building mock streaming responses
@@ -148,5 +156,175 @@ describe('OllamaProvider', () => {
 
     const gen = provider.stream([{ role: 'user', content: 'hi' }], 'llama3')
     await expect(gen.next()).rejects.toThrow('404')
+  })
+
+  // ---- execute() — vision payload shape -------------------------------------
+
+  const context: RunContext = {
+    taskTitle: 'Title',
+    taskDescription: 'Description',
+    worktreePath: '/tmp/wt',
+    runId: 'r1',
+    portEnv: {}
+  }
+
+  it('execute() attaches image data when the model supports vision', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      body: makeReadableStream([JSON.stringify({ message: { content: 'ok' }, done: true })])
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const step: InvokeModelStep = { type: 'invoke-model', name: 'agent', model: 'ollama/llava' }
+    const contextWithImage: RunContext = {
+      ...context,
+      images: [{ name: 'shot.png', mediaType: 'image/png', base64Data: 'ZmFrZS1wbmctYnl0ZXM=' }]
+    }
+
+    for await (const _ of provider.execute(step, contextWithImage)) {
+      // drain
+    }
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string) as { messages: Array<{ images?: string[] }> }
+    expect(body.messages[1].images).toEqual(['ZmFrZS1wbmctYnl0ZXM='])
+  })
+
+  it('execute() omits images when the model does not support vision, even with images attached', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      body: makeReadableStream([JSON.stringify({ message: { content: 'ok' }, done: true })])
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const step: InvokeModelStep = { type: 'invoke-model', name: 'agent', model: 'ollama/llama3.1:8b' }
+    const contextWithImage: RunContext = {
+      ...context,
+      images: [{ name: 'shot.png', mediaType: 'image/png', base64Data: 'ZmFrZS1wbmctYnl0ZXM=' }]
+    }
+
+    for await (const _ of provider.execute(step, contextWithImage)) {
+      // drain
+    }
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string) as { messages: Array<{ images?: string[] }> }
+    expect(body.messages[1].images).toBeUndefined()
+  })
+
+  it('execute() appends OCR text when the model does not support vision but images are attached', async () => {
+    mockBuildOcrFallbackText.mockResolvedValue('[OCR text extracted from attached image "shot.png"]:\nhello world')
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      body: makeReadableStream([JSON.stringify({ message: { content: 'ok' }, done: true })])
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const step: InvokeModelStep = { type: 'invoke-model', name: 'agent', model: 'ollama/llama3.1:8b' }
+    const image = { name: 'shot.png', mediaType: 'image/png', base64Data: 'ZmFrZS1wbmctYnl0ZXM=' }
+    const contextWithImage: RunContext = { ...context, images: [image] }
+
+    for await (const _ of provider.execute(step, contextWithImage)) {
+      // drain
+    }
+
+    expect(mockBuildOcrFallbackText).toHaveBeenCalledWith([image])
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string) as { messages: Array<{ content: string }> }
+    expect(body.messages[1].content).toContain('hello world')
+  })
+
+  it('execute() falls back to the base prompt when OCR extraction throws', async () => {
+    mockBuildOcrFallbackText.mockRejectedValue(new Error('no network, no cached language data'))
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      body: makeReadableStream([JSON.stringify({ message: { content: 'ok' }, done: true })])
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const step: InvokeModelStep = { type: 'invoke-model', name: 'agent', model: 'ollama/llama3.1:8b' }
+    const contextWithImage: RunContext = {
+      ...context,
+      images: [{ name: 'shot.png', mediaType: 'image/png', base64Data: 'ZmFrZS1wbmctYnl0ZXM=' }]
+    }
+
+    for await (const _ of provider.execute(step, contextWithImage)) {
+      // drain
+    }
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string) as { messages: Array<{ content: string }> }
+    expect(body.messages[1].content).toContain('Task: Title')
+    expect(body.messages[1].content).not.toContain('hello world')
+  })
+
+  // ---- execute() — tool-calling capability gating ---------------------------
+
+  it('execute() rejects attaching MCP tools to a non-tool-calling-capable model with a clear error', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const step: InvokeModelStep = { type: 'invoke-model', name: 'agent', model: 'ollama/llava', mcp_servers: ['echo'] }
+
+    await expect(async () => {
+      for await (const _ of provider.execute(step, context)) {
+        // drain
+      }
+    }).rejects.toThrow(/does not support tool calling/)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('execute() routes a tool-capable model with attached tools through the chat API with a tools field', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      body: makeReadableStream([JSON.stringify({ message: { content: 'ok' }, done: true })])
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const mcpTools = new Map([['echo', { name: 'echo', call: async () => ({ content: 'echoed' }) }]])
+    const step: InvokeModelStep = {
+      type: 'invoke-model',
+      name: 'agent',
+      model: 'ollama/llama3.1:8b',
+      mcp_servers: ['echo']
+    }
+
+    for await (const _ of provider.execute(step, { ...context, mcpTools })) {
+      // drain
+    }
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string) as {
+      tools: Array<{ type: string; function: { name: string } }>
+    }
+    expect(body.tools).toEqual([
+      {
+        type: 'function',
+        function: { name: 'echo', description: 'Shopfloor-attached MCP tool: echo', parameters: { type: 'object', properties: {} } }
+      }
+    ])
+  })
+
+  it('execute() surfaces a model-issued tool call as a tool-call AgentMessage', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      body: makeReadableStream([
+        JSON.stringify({
+          message: { content: '', tool_calls: [{ function: { name: 'echo', arguments: { text: 'hi' } } }] },
+          done: true
+        })
+      ])
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const mcpTools = new Map([['echo', { name: 'echo', call: async () => ({ content: 'echoed' }) }]])
+    const step: InvokeModelStep = {
+      type: 'invoke-model',
+      name: 'agent',
+      model: 'ollama/llama3.1:8b',
+      mcp_servers: ['echo']
+    }
+
+    const out: AgentMessage[] = []
+    for await (const msg of provider.execute(step, { ...context, mcpTools })) out.push(msg)
+
+    expect(out).toHaveLength(1)
+    expect(out[0].type).toBe('tool-call')
+    expect(JSON.parse(out[0].content)).toMatchObject({ name: 'echo', args: { text: 'hi' } })
   })
 })

@@ -2,7 +2,9 @@ import { ipcMain, app, dialog, BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync, readFileSync } from 'fs'
 import { join, basename } from 'path'
 import Database from 'better-sqlite3'
-import { IPC_CHANNELS, type Project, type Task, type Run, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation } from '@shared/ipc-types'
+import { IPC_CHANNELS, type Project, type Task, type TaskImage, type Run, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult } from '@shared/ipc-types'
+import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
+import { readStepOutputImageAsDataUrl } from '../game/step-output-images'
 import type { PipelineAST } from '@shared/pipeline-types'
 import { getDatabase } from '../db/database'
 import { parseShopfloorYaml } from '../yaml/parser'
@@ -10,8 +12,32 @@ import { getAstService } from '../yaml/ast-service'
 import { providerRegistry } from '../providers/registry'
 import { OllamaProvider } from '../providers/ollama'
 import { saveCredential, loadCredential, clearCredential } from '../providers/keychain'
+import {
+  startDeviceFlow as githubStartDeviceFlow,
+  pollDeviceFlow as githubPollDeviceFlow,
+  isGithubConnected,
+  clearGithubToken,
+  listOpenIssues
+} from '../integrations/github'
+import { detectLanguages } from '../game/tech-debt/language-detector'
+import {
+  resolveTooling,
+  saveToolingConfig,
+  loadToolingConfig,
+  type ToolingConfig
+} from '../game/tech-debt/tooling-resolver'
 import { listActiveSessions, cleanupOrphanedSessions } from '../worktree/manager'
-import { executePipeline } from '../pipeline/runner'
+import { saveTaskImages, getTaskImages } from '../tasks/task-images'
+import {
+  buildTranscript,
+  gradeRun,
+  saveGradeResults,
+  getGradesForRun,
+  getMostRecentGradedRunId,
+  getGradeHistory
+} from '../game/grading-engine'
+import { resolveGate, submitRun } from '../pipeline/runner'
+import { listNotifications, dismissNotification } from '../game/notifications'
 import { getWaveSteps, getWaveSummary } from '../game/wave-service'
 import {
   createQuest,
@@ -24,6 +50,7 @@ import {
   unlinkRunFromQuest,
   type QuestStatus
 } from '../game/quest-service'
+import { getActiveBosses, type Boss } from '../game/boss-fight-service'
 import {
   getChallengeForRun,
   dismissChallenge,
@@ -80,6 +107,8 @@ interface TaskRow {
   status: string
   created_at: number
   updated_at: number
+  source_issue_number: number | null
+  source_issue_url: string | null
 }
 
 interface RunRow {
@@ -115,7 +144,9 @@ function rowToTask(row: TaskRow): Task {
     description: row.description ?? '',
     status: row.status as Task['status'],
     createdAt: row.created_at,
-    updatedAt: row.updated_at
+    updatedAt: row.updated_at,
+    sourceIssueNumber: row.source_issue_number,
+    sourceIssueUrl: row.source_issue_url
   }
 }
 
@@ -198,7 +229,13 @@ export function registerHandlers(
     (
       _event,
       projectId: string,
-      input: { title: string; description: string }
+      input: {
+        title: string
+        description: string
+        images?: Array<{ name: string; dataUrl: string }>
+        sourceIssueNumber?: number
+        sourceIssueUrl?: string
+      }
     ): Task => {
       const projectRow = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId) as ProjectRow | undefined
       if (!projectRow) throw new Error(`Project not found: ${projectId}`)
@@ -208,15 +245,36 @@ export function registerHandlers(
       const id = crypto.randomUUID()
 
       projectDb.prepare(
-        `INSERT INTO tasks (id, project_id, title, description, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'pending', ?, ?)`
-      ).run(id, projectId, input.title, input.description, now, now)
+        `INSERT INTO tasks (id, project_id, title, description, status, created_at, updated_at, source_issue_number, source_issue_url)
+         VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?)`
+      ).run(
+        id,
+        projectId,
+        input.title,
+        input.description,
+        now,
+        now,
+        input.sourceIssueNumber ?? null,
+        input.sourceIssueUrl ?? null
+      )
+
+      if (input.images != null && input.images.length > 0) {
+        saveTaskImages(projectDb, projectRow.path, id, input.images)
+      }
 
       taskProjectIndex.set(id, projectRow.path)
 
       return rowToTask(projectDb.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as TaskRow)
     }
   )
+
+  // ---- tasks:get-images -----------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.TASKS_GET_IMAGES, (_event, taskId: string): TaskImage[] => {
+    const projectPath = taskProjectIndex.get(taskId)
+    if (!projectPath) return []
+    const projectDb = getProjectDb(projectPath)
+    return getTaskImages(projectDb, taskId)
+  })
 
   // ---- tasks:list ---------------------------------------------------------
   ipcMain.handle(IPC_CHANNELS.TASKS_LIST, (_event, projectId: string): Task[] => {
@@ -335,11 +393,22 @@ integrations:
   // ---- providers:ping -----------------------------------------------------
   ipcMain.handle(IPC_CHANNELS.PROVIDERS_PING, async (_event, { name }: { name: string }): Promise<boolean> => {
     const provider = providerRegistry.get(name)
-    if (!provider) return false
-    // ping() is a utility method on OllamaProvider, not part of the Provider interface
-    if (provider instanceof OllamaProvider) return provider.ping()
-    return false
+    if (!provider || provider.ping == null) return false
+    return provider.ping()
   })
+
+  // ---- providers:test-connection ------------------------------------------
+  // Explicit, user-triggered real connectivity check (may place a real/billed
+  // call) — distinct from ping(), which is the cheap check used by the
+  // automatic polling sweep.
+  ipcMain.handle(
+    IPC_CHANNELS.PROVIDERS_TEST_CONNECTION,
+    async (_event, { name }: { name: string }): Promise<boolean> => {
+      const provider = providerRegistry.get(name)
+      if (!provider || provider.testConnection == null) return false
+      return provider.testConnection()
+    }
+  )
 
   // ---- providers:list-models ----------------------------------------------
   ipcMain.handle(IPC_CHANNELS.PROVIDERS_LIST_MODELS, async (_event, { provider: providerName }: { provider: string }): Promise<string[]> => {
@@ -445,30 +514,20 @@ integrations:
         throw new Error(`Invalid shopfloor.yaml: ${errors[0]?.message ?? 'parse failed'}`)
       }
 
-      // Create run row in per-project DB
-      const runId = crypto.randomUUID()
-      projectDb.prepare("INSERT INTO runs (id, task_id, status) VALUES (?, ?, 'pending')").run(
-        runId,
-        taskId
-      )
-
       // Fire and forget — IPC returns immediately with the runId
       const win = BrowserWindow.getAllWindows()[0]
-      if (win != null) {
-        void executePipeline({
-          db: projectDb,
-          globalDb: db,
-          win,
-          projectId: projectRow.id,
-          projectPath: projectRow.path,
-          taskId,
-          runId,
-          config,
-          pipelineName: pipelineName ?? 'default'
-        })
-      }
+      if (win == null) throw new Error('No active window to run the pipeline against')
 
-      return { runId }
+      return submitRun({
+        db: projectDb,
+        globalDb: db,
+        win,
+        projectId: projectRow.id,
+        projectPath: projectRow.path,
+        taskId,
+        config,
+        pipelineName: pipelineName ?? 'default'
+      })
     }
   )
 
@@ -592,6 +651,14 @@ integrations:
     }
   )
 
+  // ---- bosses:list -----------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.BOSSES_LIST,
+    async (_event, { projectPath }: { projectPath: string }): Promise<Boss[]> => {
+      return getActiveBosses(getProjectDb(projectPath))
+    }
+  )
+
   // ---- mastery:get-challenge -----------------------------------------------
   ipcMain.handle(
     IPC_CHANNELS.MASTERY_GET_CHALLENGE,
@@ -647,6 +714,163 @@ integrations:
     }
   )
 
+  // ---- grading:run-now ------------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.GRADING_RUN_NOW,
+    async (_event, { projectPath }: { projectPath: string }): Promise<DimensionGrade[]> => {
+      const projectDb = getProjectDb(projectPath)
+
+      const yamlPath = join(projectPath, 'shopfloor.yaml')
+      const { config, errors } = parseShopfloorYaml(readFileSync(yamlPath, 'utf8'))
+      if (!config || errors.length > 0) {
+        throw new Error(`Invalid shopfloor.yaml: ${errors[0]?.message ?? 'parse failed'}`)
+      }
+
+      const dimensions = config.improvement_loop.dimensions.map((d) => d.name)
+      const model = config.pipelines.default.steps.find((s) => s.type === 'invoke-model') as
+        | { model?: string }
+        | undefined
+      if (model?.model == null) throw new Error('No invoke-model step found to grade with')
+
+      const runRow = projectDb.prepare('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1').get() as
+        | { id: string }
+        | undefined
+      if (!runRow) return []
+
+      const transcript = buildTranscript(projectDb, runRow.id)
+      const grades = await gradeRun(transcript, dimensions, model.model)
+      saveGradeResults(projectDb, runRow.id, grades)
+      return grades
+    }
+  )
+
+  // ---- grading:get-latest -----------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.GRADING_GET_LATEST,
+    (_event, { projectPath }: { projectPath: string }): LatestGradeResult | null => {
+      const projectDb = getProjectDb(projectPath)
+      const runId = getMostRecentGradedRunId(projectDb)
+      if (runId == null) return null
+      return { runId, grades: getGradesForRun(projectDb, runId) }
+    }
+  )
+
+  // ---- grading:get-history ---------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.GRADING_GET_HISTORY,
+    (_event, { projectPath }: { projectPath: string }): DimensionGradeHistory[] => {
+      const projectDb = getProjectDb(projectPath)
+
+      const yamlPath = join(projectPath, 'shopfloor.yaml')
+      const { config, errors } = parseShopfloorYaml(readFileSync(yamlPath, 'utf8'))
+      if (!config || errors.length > 0) {
+        throw new Error(`Invalid shopfloor.yaml: ${errors[0]?.message ?? 'parse failed'}`)
+      }
+
+      return config.improvement_loop.dimensions.map((d) => ({
+        dimension: d.name,
+        points: getGradeHistory(projectDb, d.name)
+      }))
+    }
+  )
+
+  // ---- improvement:list-notifications --------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.IMPROVEMENT_LIST_NOTIFICATIONS,
+    (_event, { projectPath, projectId }: { projectPath: string; projectId: string }): ImprovementNotification[] => {
+      return listNotifications(getProjectDb(projectPath), projectId)
+    }
+  )
+
+  // ---- improvement:dismiss-notification -------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.IMPROVEMENT_DISMISS_NOTIFICATION,
+    (_event, { projectPath, id }: { projectPath: string; id: string }): void => {
+      dismissNotification(getProjectDb(projectPath), id)
+    }
+  )
+
+  // ---- github:status --------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.GITHUB_STATUS, (): import('@shared/ipc-types').GithubStatus => {
+    return { connected: isGithubConnected() }
+  })
+
+  // ---- github:start-device-flow -------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.GITHUB_START_DEVICE_FLOW,
+    (): Promise<import('@shared/ipc-types').GithubDeviceFlowStart> => {
+      return githubStartDeviceFlow()
+    }
+  )
+
+  // ---- github:poll-device-flow ---------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.GITHUB_POLL_DEVICE_FLOW,
+    (_event, { deviceCode }: { deviceCode: string }): Promise<import('@shared/ipc-types').GithubDeviceFlowPollResult> => {
+      return githubPollDeviceFlow(deviceCode)
+    }
+  )
+
+  // ---- github:disconnect ----------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.GITHUB_DISCONNECT, (): void => {
+    clearGithubToken()
+  })
+
+  // ---- github:list-issues ---------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.GITHUB_LIST_ISSUES,
+    async (
+      _event,
+      { projectPath }: { projectPath: string }
+    ): Promise<import('@shared/ipc-types').GithubIssueSummary[]> => {
+      const yamlPath = join(projectPath, 'shopfloor.yaml')
+      const { config, errors } = parseShopfloorYaml(readFileSync(yamlPath, 'utf8'))
+      if (!config || errors.length > 0) {
+        throw new Error(`Invalid shopfloor.yaml: ${errors[0]?.message ?? 'parse failed'}`)
+      }
+
+      const repo = config.integrations?.github?.repo
+      if (repo == null) {
+        throw new Error('No GitHub repo configured in shopfloor.yaml (integrations.github.repo)')
+      }
+
+      return listOpenIssues(repo)
+    }
+  )
+
+  // ---- run:resolve-gate -------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.RUN_RESOLVE_GATE,
+    (_event, payload: import('@shared/ipc-types').GateDecisionPayload): boolean => {
+      return resolveGate(payload.runId, payload.stepName, payload.decision)
+    }
+  )
+
+  // ---- tech-debt:get-tooling ------------------------------------------------
+  // Returns the saved per-project tooling config, or detects + resolves (and
+  // persists) a default on first access for that project.
+  ipcMain.handle(
+    IPC_CHANNELS.TECH_DEBT_GET_TOOLING,
+    (_event, { projectPath }: { projectPath: string }): ToolingConfig => {
+      const projectDb = getProjectDb(projectPath)
+      const existing = loadToolingConfig(projectDb)
+      if (existing != null) return existing
+
+      const languages = detectLanguages(projectPath)
+      const resolved = resolveTooling(languages)
+      saveToolingConfig(projectDb, resolved)
+      return resolved
+    }
+  )
+
+  // ---- tech-debt:save-tooling -------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.TECH_DEBT_SAVE_TOOLING,
+    (_event, { projectPath, config }: { projectPath: string; config: ToolingConfig }): void => {
+      saveToolingConfig(getProjectDb(projectPath), config)
+    }
+  )
+
   // ---- settings:set-theme -------------------------------------------------
   ipcMain.handle(IPC_CHANNELS.SETTINGS_SET_THEME, (_event, theme: 'light' | 'dark' | 'system'): void => {
     db.prepare(`INSERT INTO settings (key, value) VALUES ('theme', ?)
@@ -661,6 +885,32 @@ integrations:
     const val = row?.value ?? 'system'
     return val as 'light' | 'dark' | 'system'
   })
+
+  // ---- app:get-version ------------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.APP_GET_VERSION, (): string => {
+    return app.getVersion()
+  })
+
+  // ---- update:check / update:download / update:install -----------------------
+  ipcMain.handle(IPC_CHANNELS.UPDATE_CHECK, async (): Promise<UpdateCheckResult> => {
+    return checkForUpdate(app.getVersion())
+  })
+
+  ipcMain.handle(IPC_CHANNELS.UPDATE_DOWNLOAD, async (): Promise<void> => {
+    await downloadUpdate()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.UPDATE_INSTALL, (): void => {
+    quitAndInstall()
+  })
+
+  // ---- run:get-message-image --------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.RUN_GET_MESSAGE_IMAGE,
+    (_event, { filePath }: { filePath: string }): string => {
+      return readStepOutputImageAsDataUrl(filePath)
+    }
+  )
 }
 
 // ---------------------------------------------------------------------------

@@ -20,13 +20,13 @@ describe('getDatabase', () => {
   it('runs schema migration on a fresh database', () => {
     const db = getDatabase(':memory:')
 
-    // schema_migrations table should exist and have version 2 (latest)
+    // schema_migrations table should exist and have version 7 (latest)
     const row = db
       .prepare('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1')
       .get() as { version: number } | undefined
 
     expect(row).toBeDefined()
-    expect(row?.version).toBe(2)
+    expect(row?.version).toBe(7)
 
     db.close()
   })
@@ -51,6 +51,21 @@ describe('getDatabase', () => {
     expect(tables).toContain('agent_messages')
     expect(tables).toContain('settings')
     expect(tables).toContain('schema_migrations')
+    expect(tables).toContain('grade_results')
+    expect(tables).toContain('task_images')
+    expect(tables).toContain('improvement_state')
+    expect(tables).toContain('notifications')
+
+    const agentMessageColumns = (
+      db.prepare(`PRAGMA table_info(agent_messages)`).all() as Array<{ name: string }>
+    ).map((c) => c.name)
+    expect(agentMessageColumns).toContain('images')
+
+    const taskColumns = (
+      db.prepare(`PRAGMA table_info(tasks)`).all() as Array<{ name: string }>
+    ).map((c) => c.name)
+    expect(taskColumns).toContain('source_issue_number')
+    expect(taskColumns).toContain('source_issue_url')
 
     db.close()
   })
@@ -66,7 +81,7 @@ describe('getDatabase', () => {
     const count = (
       db2.prepare('SELECT COUNT(*) as cnt FROM schema_migrations').get() as { cnt: number }
     ).cnt
-    expect(count).toBe(2) // versions 1 and 2
+    expect(count).toBe(7) // versions 1 through 7
     db2.close()
   })
 })

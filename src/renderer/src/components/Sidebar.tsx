@@ -1,6 +1,6 @@
 ﻿import * as React from 'react'
 import * as Tooltip from '@radix-ui/react-tooltip'
-import { FolderOpen, Moon, Sun, Monitor, ChevronRight, Plus, Settings } from 'lucide-react'
+import { FolderOpen, Moon, Sun, Monitor, ChevronRight, Plus, Settings, LineChart, Skull } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { cn } from '@renderer/lib/utils'
 import type { Project } from '@shared/ipc-types'
@@ -90,6 +90,36 @@ function QuestIndicator({ project }: { project: Project }): React.JSX.Element | 
           style={{ width: `${fillPct}%`, background: 'var(--color-accent)' }}
         />
       </div>
+    </button>
+  )
+}
+
+function GradeHistoryLink({ projectId }: { projectId: string }): React.JSX.Element {
+  const navigate = useNavigate()
+  const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
+
+  return (
+    <button
+      onClick={() => guardNavigate(() => navigate(`/projects/${projectId}/improvement`))}
+      className="flex items-center gap-2 w-full text-left px-3 py-1.5 text-xs text-text-muted hover:text-text hover:bg-bg-raised transition-colors rounded-sm"
+    >
+      <LineChart size={13} className="shrink-0" />
+      Grade History
+    </button>
+  )
+}
+
+function BossFightsLink({ projectId }: { projectId: string }): React.JSX.Element {
+  const navigate = useNavigate()
+  const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
+
+  return (
+    <button
+      onClick={() => guardNavigate(() => navigate(`/projects/${projectId}/bosses`))}
+      className="flex items-center gap-2 w-full text-left px-3 py-1.5 text-xs text-text-muted hover:text-text hover:bg-bg-raised transition-colors rounded-sm"
+    >
+      <Skull size={13} className="shrink-0" />
+      Boss Fights
     </button>
   )
 }
@@ -232,12 +262,14 @@ export function Sidebar({
           )}
         </div>
 
-        {/* Quest indicator — shown for active project when sidebar is expanded */}
+        {/* Quest indicator + grade history link — shown for active project when sidebar is expanded */}
         {!compact && activeProjectId && (() => {
           const activeProject = projects.find((p) => p.id === activeProjectId)
           return activeProject ? (
             <div className="px-1 py-1 border-b" style={{ borderColor: 'var(--color-border)' }}>
               <QuestIndicator project={activeProject} />
+              <BossFightsLink projectId={activeProject.id} />
+              <GradeHistoryLink projectId={activeProject.id} />
             </div>
           ) : null
         })()}

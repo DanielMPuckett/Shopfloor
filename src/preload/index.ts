@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { IPC_CHANNELS } from '../shared/ipc-types'
-import type { Project, Task, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary, Quest, MasteryChallenge, StoredRecommendation } from '../shared/ipc-types'
+import type { Project, Task, TaskImage, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary, Quest, Boss, MasteryChallenge, StoredRecommendation, GithubStatus, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueSummary, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult } from '../shared/ipc-types'
 import type { PipelineAST } from '../shared/pipeline-types'
 
 // Custom APIs for renderer — typed bridge
@@ -19,10 +19,20 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.PROJECT_CREATE_YAML, projectPath, config) as Promise<void>
   },
   tasks: {
-    create: (projectId: string, input: { title: string; description: string }) =>
-      ipcRenderer.invoke(IPC_CHANNELS.TASKS_CREATE, projectId, input) as Promise<Task>,
+    create: (
+      projectId: string,
+      input: {
+        title: string
+        description: string
+        images?: Array<{ name: string; dataUrl: string }>
+        sourceIssueNumber?: number
+        sourceIssueUrl?: string
+      }
+    ) => ipcRenderer.invoke(IPC_CHANNELS.TASKS_CREATE, projectId, input) as Promise<Task>,
     list: (projectId: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.TASKS_LIST, projectId) as Promise<Task[]>
+      ipcRenderer.invoke(IPC_CHANNELS.TASKS_LIST, projectId) as Promise<Task[]>,
+    getImages: (taskId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TASKS_GET_IMAGES, taskId) as Promise<TaskImage[]>
   },
   runs: {
     submit: (taskId: string, pipelineName = 'default') =>
@@ -30,7 +40,11 @@ const shopfloorAPI = {
         runId: string
       }>,
     get: (taskId: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.RUNS_GET, taskId) as Promise<Run | null>
+      ipcRenderer.invoke(IPC_CHANNELS.RUNS_GET, taskId) as Promise<Run | null>,
+    resolveGate: (payload: GateDecisionPayload) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RUN_RESOLVE_GATE, payload) as Promise<boolean>,
+    getMessageImage: (filePath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RUN_GET_MESSAGE_IMAGE, { filePath }) as Promise<string>
   },
   settings: {
     setTheme: (theme: 'light' | 'dark' | 'system') =>
@@ -41,6 +55,8 @@ const shopfloorAPI = {
   providers: {
     ping: (name: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.PROVIDERS_PING, { name }) as Promise<boolean>,
+    testConnection: (name: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROVIDERS_TEST_CONNECTION, { name }) as Promise<boolean>,
     listModels: (provider: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.PROVIDERS_LIST_MODELS, { provider }) as Promise<string[]>,
     pingAll: () =>
@@ -105,6 +121,9 @@ const shopfloorAPI = {
     unlinkRun: (projectPath: string, questId: string, runId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.QUESTS_UNLINK_RUN, { projectPath, questId, runId }) as Promise<void>
   },
+  bosses: {
+    list: (projectPath: string) => ipcRenderer.invoke(IPC_CHANNELS.BOSSES_LIST, { projectPath }) as Promise<Boss[]>
+  },
   mastery: {
     getChallenge: (runId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.MASTERY_GET_CHALLENGE, { runId }) as Promise<MasteryChallenge | null>,
@@ -131,6 +150,58 @@ const shopfloorAPI = {
       const handler = (_event: unknown, data: { projectId: string }): void => callback(data)
       ipcRenderer.on(IPC_CHANNELS.RECOMMENDATIONS_READY, handler)
       return (): void => { ipcRenderer.removeListener(IPC_CHANNELS.RECOMMENDATIONS_READY, handler) }
+    }
+  },
+  grading: {
+    runNow: (projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GRADING_RUN_NOW, { projectPath }) as Promise<DimensionGrade[]>,
+    getLatest: (projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GRADING_GET_LATEST, { projectPath }) as Promise<LatestGradeResult | null>,
+    getHistory: (projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GRADING_GET_HISTORY, { projectPath }) as Promise<DimensionGradeHistory[]>
+  },
+  improvement: {
+    listNotifications: (projectPath: string, projectId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.IMPROVEMENT_LIST_NOTIFICATIONS, { projectPath, projectId }) as Promise<
+        ImprovementNotification[]
+      >,
+    dismissNotification: (projectPath: string, id: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.IMPROVEMENT_DISMISS_NOTIFICATION, { projectPath, id }) as Promise<void>,
+    onNotificationCreated: (callback: (notification: ImprovementNotification) => void) => {
+      const handler = (_event: unknown, notification: ImprovementNotification): void => callback(notification)
+      ipcRenderer.on(IPC_CHANNELS.IMPROVEMENT_NOTIFICATION_CREATED, handler)
+      return (): void => {
+        ipcRenderer.removeListener(IPC_CHANNELS.IMPROVEMENT_NOTIFICATION_CREATED, handler)
+      }
+    }
+  },
+  github: {
+    status: () => ipcRenderer.invoke(IPC_CHANNELS.GITHUB_STATUS) as Promise<GithubStatus>,
+    startDeviceFlow: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.GITHUB_START_DEVICE_FLOW) as Promise<GithubDeviceFlowStart>,
+    pollDeviceFlow: (deviceCode: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GITHUB_POLL_DEVICE_FLOW, { deviceCode }) as Promise<GithubDeviceFlowPollResult>,
+    disconnect: () => ipcRenderer.invoke(IPC_CHANNELS.GITHUB_DISCONNECT) as Promise<void>,
+    listIssues: (projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GITHUB_LIST_ISSUES, { projectPath }) as Promise<GithubIssueSummary[]>
+  },
+  techDebt: {
+    getTooling: (projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TECH_DEBT_GET_TOOLING, { projectPath }) as Promise<ToolingConfig>,
+    saveTooling: (projectPath: string, config: ToolingConfig) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TECH_DEBT_SAVE_TOOLING, { projectPath, config }) as Promise<void>
+  },
+  app: {
+    getVersion: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_VERSION) as Promise<string>
+  },
+  updater: {
+    check: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_CHECK) as Promise<UpdateCheckResult>,
+    download: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_DOWNLOAD) as Promise<void>,
+    install: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_INSTALL) as Promise<void>,
+    onDownloaded: (callback: () => void) => {
+      const listener = (): void => callback()
+      ipcRenderer.on(IPC_CHANNELS.UPDATE_DOWNLOADED, listener)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.UPDATE_DOWNLOADED, listener)
     }
   }
 }

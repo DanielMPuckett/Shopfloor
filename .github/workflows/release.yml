@@ -1,0 +1,57 @@
+name: Release
+
+# Triggered by pushing a version tag (e.g. `v0.2.0`). Each OS runner builds
+# and publishes only its own platform's artifacts; electron-builder appends
+# them to the single GitHub Release matching the pushed tag (creating it as a
+# draft on first upload), so all three platforms end up on the same release.
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  release:
+    name: Build & publish (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+      fail-fast: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Release (Linux)
+        if: runner.os == 'Linux'
+        run: pnpm run release:linux
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Release (Windows)
+        if: runner.os == 'Windows'
+        run: pnpm run release:win
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Release (macOS)
+        if: runner.os == 'macOS'
+        run: pnpm run release:mac
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

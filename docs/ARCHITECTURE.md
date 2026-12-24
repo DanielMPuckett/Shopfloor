@@ -305,3 +305,58 @@ future plugin system. See the roadmap for v2 plans.
 | [ADR-004](adr/ADR-004-hybrid-agent-execution.md) | Hybrid agent execution model |
 | [ADR-005](adr/ADR-005-dynamic-port-isolation.md) | Dynamic port isolation for worktrees |
 | [ADR-006](adr/ADR-006-grade-driven-improvement.md) | Grade-driven self-improvement loop |
+| [ADR-007](adr/ADR-007-factory-game-gamification.md) | Factory Game gamification layer |
+
+---
+
+## 8. Factory Game Subsystem (Sprint 5)
+
+Sprint 5 added a gamification layer on top of the existing pipeline/run model (see
+[ADR-007](adr/ADR-007-factory-game-gamification.md) for the full rationale). It introduces no
+new execution model — every concept is a reframing or extension of what sections 1–3 already
+describe.
+
+### 8.1 New main-process modules — `src/main/game/`
+
+| Module | Responsibility |
+|---|---|
+| `quest-service.ts` | Quest CRUD, status transitions (Backlog / Active / Cleared), max-one-Active enforcement, auto-clear when all linked runs succeed |
+| `wave-service.ts` | Writes `wave_steps` rows on step start/complete/fail; computes per-run and per-wave power totals and the delta against the previous wave |
+| `recommendation-engine.ts` | Pure function — `WaveStep[] + pipeline config → Recommendation[]`. Three rules: model-tier swap, output caching, context-window reduction. Requires 3+ prior waves for a step before it can fire |
+| `critic-agent.ts` | Runs after any wave with a non-empty `git diff HEAD~1`; sends the diff to the project's configured provider and parses a structured Mastery Challenge |
+
+### 8.2 Database additions (migration version 2)
+
+The single shared `MIGRATIONS` array used by `getDatabase()` was split into
+`PROJECT_MIGRATIONS` and `GLOBAL_MIGRATIONS` (sharing a `V1_STATEMENTS` constant so existing
+databases of either flavor are unaffected). New tables:
+
+- **Per-project DB** (`<projectPath>/.shopfloor/state.db`): `quests`, `quest_runs`, `wave_steps`,
+  `recommendations`
+- **Global DB** (`userData/shopfloor.db`): `mastery_challenges`, `mastery_xp`
+
+Quest data is per-factory (per-project); Mastery XP is the developer's cross-factory skill
+level, so it lives in the global database rather than any single project's.
+
+### 8.3 Renderer additions
+
+| Component | Replaces / extends |
+|---|---|
+| `MissionHUD` | Replaces `RunOutput` entirely. Subscribes to the existing `RUN_STEP_STARTED` / `RUN_STEP_COMPLETED` / `RUN_MESSAGE` / `RUN_COMPLETED` / `RUN_FAILED` IPC events — no changes to the event contract — plus the new `waves:get-steps` channel for historical step data |
+| `WaveSummary` | New overlay rendered by `MissionHUD` on `RUN_COMPLETED`: power totals, per-machine breakdown, delta vs. previous wave |
+| `QuestBoard` (+ Sidebar indicator) | New per-project route (`/projects/:id/quests`) and a compact sidebar progress indicator for the Active quest |
+| `MasteryChallenge` (+ `/mastery` history) | New blocking-interstitial route and a history page for completed/dismissed challenges |
+
+### 8.4 Token capture
+
+`AgentMessage` (`src/shared/provider-types.ts`) gained optional `inputTokens?` / `outputTokens?`
+fields. Each provider's `execute()` populates them when its underlying API exposes them
+(Anthropic's response; Ollama's `prompt_eval_count` / `eval_count` on the final streamed chat
+line). Providers that cannot expose token counts leave them `null` — the HUD renders `—` rather
+than fabricating a number.
+
+### 8.5 Deferred
+
+Pillar 4 of the original gamification concept, "Tech-Debt Boss Fights," is explicitly out of
+scope for Sprint 5 pending static analysis / linting tooling that does not yet exist in the
+pipeline. It is tracked as remaining work, not abandoned.

@@ -25,6 +25,8 @@ interface TaskSubmitFormProps {
   onTaskCreated?: (taskId: string) => void
   /** Pre-populated images for Storybook / testing only */
   initialImages?: Array<{ name: string; dataUrl: string }>
+  /** Set (to a new object reference) to pre-fill the form from a GitHub issue */
+  prefill?: { title: string; description: string; sourceIssueNumber: number; sourceIssueUrl: string } | null
 }
 
 // ---------------------------------------------------------------------------
@@ -48,10 +50,20 @@ export function TaskSubmitForm({
   projectId,
   projectPath,
   onTaskCreated,
-  initialImages
+  initialImages,
+  prefill
 }: TaskSubmitFormProps): React.JSX.Element {
   const [title, setTitle] = React.useState('')
   const [description, setDescription] = React.useState('')
+  const [sourceIssue, setSourceIssue] = React.useState<{ number: number; url: string } | null>(null)
+
+  React.useEffect(() => {
+    if (prefill == null) return
+    setTitle(prefill.title)
+    setDescription(prefill.description)
+    setSourceIssue({ number: prefill.sourceIssueNumber, url: prefill.sourceIssueUrl })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefill])
   const [loading, setLoading] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [images, setImages] = React.useState<AttachedImage[]>(() =>
@@ -131,7 +143,9 @@ export function TaskSubmitForm({
       const task = await window.shopfloor.tasks.create(projectId, {
         title: title.trim(),
         description: description.trim(),
-        images: images.map(({ name, dataUrl }) => ({ name, dataUrl }))
+        images: images.map(({ name, dataUrl }) => ({ name, dataUrl })),
+        sourceIssueNumber: sourceIssue?.number,
+        sourceIssueUrl: sourceIssue?.url
       })
       const { runId } = await window.shopfloor.runs.submit(task.id)
       if (selectedQuestId !== '' && projectPath != null) {
@@ -140,6 +154,7 @@ export function TaskSubmitForm({
       setTitle('')
       setDescription('')
       setSelectedQuestId('')
+      setSourceIssue(null)
       revokePreviewUrls(images)
       setImages([])
       setImageError(null)
@@ -210,6 +225,39 @@ export function TaskSubmitForm({
       >
         New Task
       </h3>
+
+      {sourceIssue != null && (
+        <div
+          data-testid="source-issue-chip"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            fontSize: '0.75rem',
+            color: 'var(--color-text-muted)',
+            backgroundColor: 'var(--color-bg-subtle)',
+            border: '1px solid var(--color-border)',
+            borderRadius: '0.375rem',
+            padding: '0.375rem 0.625rem'
+          }}
+        >
+          <span>Linked to issue #{sourceIssue.number}</span>
+          <button
+            type="button"
+            onClick={(): void => setSourceIssue(null)}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: 'var(--color-text-muted)',
+              cursor: 'pointer',
+              fontSize: '0.75rem',
+              padding: 0
+            }}
+          >
+            Unlink
+          </button>
+        </div>
+      )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
         <label

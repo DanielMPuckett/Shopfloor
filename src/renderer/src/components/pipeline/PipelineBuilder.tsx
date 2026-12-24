@@ -116,6 +116,7 @@ export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps
           pipelineName={activePipeline}
           steps={currentSteps}
           pipelineNames={pipelineNames}
+          mcpServers={ast?.mcpServers}
           focusStep={focusStep}
           onReorder={(steps) => reorderSteps(activePipeline, steps)}
           onAddStep={(step) => addStep(activePipeline, step)}

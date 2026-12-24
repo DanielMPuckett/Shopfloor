@@ -1,0 +1,208 @@
+<!doctype html>
+<!-- PROTOTYPE, throwaway. The four layouts every screen is built from. Sample data, nothing saved. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shopfloor: layouts</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Stencil+Display:wght@800&family=Barlow+Semi+Condensed:wght@400;500;600;700&family=Martian+Mono:wght@300&display=swap">
+<style>
+:root { --ground:#2b3235; --side:#252b2e; --line:#414b4f; --ink:#e9ece7; --mute:#9eabaf;
+  --waiting:#7d898d; --running:#5aa9e6; --done:#4fb3a9; --you:#f2b705; --failed:#e4572e; }
+* { margin:0; padding:0; box-sizing:border-box; }
+html, body { height:100%; }
+body { display:grid; grid-template-rows:52px 56px minmax(0,1fr); background:var(--ground); color:var(--ink); font:400 17px/1.45 'Barlow Semi Condensed', sans-serif; }
+button, input, textarea { font:inherit; color:inherit; background:none; border:0; }
+button { cursor:pointer; text-align:left; }
+:focus-visible { outline:2px solid var(--running); outline-offset:2px; }
+.mono { font:300 13px/1.9 'Martian Mono', monospace; white-space:pre; }
+.mute { color:var(--mute); }
+
+/* Fixed on every screen */
+#bar { display:flex; align-items:stretch; gap:28px; padding:0 20px; background:var(--side); border-bottom:1px solid var(--line); }
+.brand { align-self:center; font:800 23px 'Big Shoulders Stencil Display', sans-serif; color:var(--you); }
+.project { align-self:center; color:var(--mute); }
+#bar nav { display:flex; margin-left:12px; }
+#bar nav button { padding:0 16px; color:var(--mute); border-bottom:3px solid transparent; font-weight:600; }
+#bar nav button[aria-current] { color:var(--ink); border-color:var(--ink); }
+.count { margin-left:6px; color:var(--you); }
+#title { display:flex; align-items:center; gap:24px; padding:0 20px; border-bottom:1px solid var(--line); }
+h1 { font-size:22px; font-weight:700; }
+.spacer { flex:1; }
+.act { font-weight:600; padding:4px 0; border-bottom:2px solid var(--ink); }
+.tab { color:var(--mute); } .tab[aria-pressed=true] { color:var(--ink); font-weight:600; }
+
+/* Regions, divided by lines only */
+#work { min-height:0; display:grid; }
+#work > * { min-height:0; overflow:auto; }
+.list-detail { grid-template-columns:minmax(260px,360px) minmax(0,1fr); }
+.review { grid-template-columns:220px minmax(0,1fr) 260px; }
+.cockpit { grid-template-columns:220px minmax(0,1fr) minmax(280px,30%); }
+.flow { grid-template-rows:auto minmax(280px,1fr) auto; }
+#work > * + * { border-left:1px solid var(--line); }
+#work.flow > * + * { border-left:0; border-top:1px solid var(--line); }
+.pad { padding:18px 20px; }
+.row { display:block; width:100%; padding:11px 20px; border-bottom:1px solid var(--line); }
+.row[aria-current] { background:#ffffff0d; }
+.state::before { content:''; display:inline-block; width:9px; height:9px; margin-right:9px; border-radius:50%; background:var(--c); }
+h2 { font-size:19px; margin-bottom:8px; }
+h3 { font-size:15px; font-weight:500; color:var(--mute); margin:18px 0 4px; }
+.actions { display:flex; gap:28px; margin-top:22px; flex-wrap:wrap; }
+
+.board { grid-template-columns:repeat(5, minmax(150px,1fr)); }
+.board h3 { padding:14px 14px 6px; margin:0; }
+.board .row { padding:10px 14px; }
+
+.add { background:#4fb3a91c; } .del { background:#e4572e1f; }
+.diff div { padding:0 20px; }
+.comment { padding:10px 20px !important; border-block:1px solid var(--line); white-space:normal; font:400 16px 'Barlow Semi Condensed', sans-serif; }
+
+.describe { display:flex; gap:20px; align-items:center; }
+.describe input { flex:1; border-bottom:1px solid var(--line); padding:4px 0; }
+svg { width:100%; height:100%; display:block; }
+svg text { fill:var(--ink); font:600 16px 'Barlow Semi Condensed', sans-serif; text-anchor:middle; }
+svg text.sub { fill:var(--mute); font-weight:400; font-size:13.5px; }
+.edge { fill:none; stroke:var(--line); stroke-width:3; }
+.edge.live { stroke:var(--running); stroke-dasharray:8 8; animation:flow .7s linear infinite; }
+@keyframes flow { to { stroke-dashoffset:-16; } }
+.node { cursor:pointer; }
+.node .shape { fill:var(--side); stroke:var(--c); stroke-width:3; }
+.node.sel .shape { fill:#404a4f; }
+.node .mark { fill:var(--c); }
+.inspect { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:24px; }
+.inspect h3 { margin-top:0; }
+@media (prefers-reduced-motion: reduce) { * { animation:none !important; } }
+</style>
+</head>
+<body>
+<header id="bar"></header>
+<div id="title"></div>
+<main id="work"></main>
+<script>
+const C = { waiting:'var(--waiting)', running:'var(--running)', done:'var(--done)', you:'var(--you)', failed:'var(--failed)' };
+const WORDS = { waiting:'Waiting', running:'Running', done:'Done', you:'Needs you', failed:'Failed' };
+const PLACES = { inbox:'Inbox', board:'Board', pipeline:'Pipelines', review:'Review', code:'Code' };
+const ui = { item:0, node:'build', beat:-1, verdict:'' };
+const $ = id => document.getElementById(id);
+const dot = (s, text) => `<span class="state" style="--c:${C[s]}">${text ?? WORDS[s]}</span>`;
+const esc = t => t.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+
+const INBOX = [
+  ['you', 'Approve the spec', 'Guest checkout · storefront-web', 'A guest can pay without an account. Email is required so a receipt can be sent.', ['Approve', 'Send back', 'Edit spec']],
+  ['you', 'Agent question', 'Currency support · storefront-web', 'Should totals be rounded per line or once at the end?', ['Per line', 'At the end', 'Answer in my words']],
+  ['failed', 'Tests failed after 3 loops', 'Slow search · billing-api', 'search.test.ts expects under 500 ms. The last attempt took 920 ms.', ['Open code', 'Guide the agent', 'Send back to plan']],
+  ['you', 'PR review requested', '#212 Retry webhooks · billing-api', 'Opened by a teammate. 4 files, all checks passed.', ['Review']],
+];
+const BOARD = {
+  Backlog: [['waiting','Currency support','Quest: International'], ['waiting','Tax by region','Quest: International']],
+  Running: [['running','Saved addresses','Quest: Checkout']],
+  'Needs you': [['you','Guest checkout','Quest: Checkout'], ['failed','Slow search','Quest: Performance']],
+  'In review': [['you','Retry webhooks','PR #212']],
+  Done: [['done','Cart rounding','PR #213']],
+};
+const NODES = {
+  spec:   { kind:'agent',    name:'Spec',      sub:'Planner',   x:90,   y:190, in:'Issue', out:'Spec', prompt:'Ask until no question is open.', rules:['Open questions must be empty'], tools:['Repo read'] },
+  ok:     { kind:'human',    name:'Approve',   sub:'You',       x:250,  y:190, in:'Spec', out:'Approved spec', prompt:'', rules:['Required before any code'], tools:[] },
+  build:  { kind:'agent',    name:'Build',     sub:'Developer', x:420,  y:190, in:'Approved spec', out:'Diff', prompt:'Small diffs. Tests first.', rules:['No new dependencies','No secrets'], tools:['Editor','Shell'] },
+  test:   { kind:'command',  name:'Test',      sub:'pnpm test', x:600,  y:110, in:'Diff', out:'Test result', prompt:'', rules:['Exit code 0'], tools:[] },
+  review: { kind:'agent',    name:'Security',  sub:'Reviewer',  x:600,  y:270, in:'Diff', out:'Findings', prompt:'Report, never edit.', rules:['Findings recorded as a list'], tools:['Scanner'] },
+  gate:   { kind:'decision', name:'All pass?', sub:'',          x:780,  y:190, in:'Test result, Findings', out:'Pass or rework', prompt:'', rules:['Wait for both branches','Fail: back to Build, 3 loops at most'], tools:[] },
+  pr:     { kind:'command',  name:'Open PR',   sub:'then Release pipeline', x:950, y:190, in:'Diff', out:'PR', prompt:'', rules:['Overrides listed in description'], tools:['GitHub'] },
+};
+const EDGES = [['spec','ok'],['ok','build'],['build','test'],['build','review'],['test','gate'],['review','gate'],['gate','pr']];
+// A short sample run, one frame per press of Run.
+const BEATS = [
+  { spec:'running' }, { spec:'done', ok:'you' }, { spec:'done', ok:'done', build:'running' },
+  { spec:'done', ok:'done', build:'done', test:'running', review:'running' },
+  { spec:'done', ok:'done', build:'done', test:'failed', review:'done', gate:'you' },
+  { spec:'done', ok:'done', build:'done', test:'done', review:'done', gate:'done', pr:'done' },
+];
+const SHAPES = {
+  agent:    '<circle class="shape" r="34"/><circle class="mark" r="9"/>',
+  command:  '<rect class="shape" x="-32" y="-32" width="64" height="64" rx="5"/><path class="mark" d="M-9 -12L13 0L-9 12z"/>',
+  decision: '<path class="shape" d="M0 -42L42 0L0 42L-42 0z"/><rect class="mark" x="-6" y="-6" width="12" height="12" transform="rotate(45)"/>',
+  human:    '<path class="shape" d="M-20 -34H20L40 0L20 34H-20L-40 0z"/><circle class="mark" cy="-7" r="8"/><path class="mark" d="M-15 17q15 -24 30 0z"/>',
+};
+
+const SCREENS = {
+  inbox() {
+    const it = INBOX[ui.item];
+    return ['list-detail', '<h1>Inbox</h1>',
+      `<div>${INBOX.map((r, i) => `<button class="row" data-item="${i}" ${i === ui.item ? 'aria-current="true"' : ''}>${dot(r[0], r[1])}<div class="mute">${r[2]}</div></button>`).join('')}</div>
+       <div class="pad"><h2>${it[1]}</h2><div class="mute">${it[2]}</div><p style="max-width:60ch;margin-top:18px">${it[3]}</p>
+       <div class="actions">${it[4].map(a => `<button class="act" data-go="${a === 'Review' ? 'review' : a === 'Open code' ? 'code' : ''}">${a}</button>`).join('')}</div></div>`];
+  },
+  board() {
+    return ['board', '<h1>Board</h1><button class="tab" aria-pressed="true">This project</button><button class="tab">All projects</button><span class="spacer"></span><button class="act">New quest</button>',
+      Object.entries(BOARD).map(([col, rows]) => `<div><h3>${col}</h3>${rows.map(r => `<button class="row" data-go="${r[0] === 'waiting' ? '' : 'inbox'}">${dot(r[0], r[1])}<div class="mute">${r[2]}</div></button>`).join('')}</div>`).join('')];
+  },
+  pipeline() {
+    const beat = BEATS[ui.beat] || {}, sel = NODES[ui.node];
+    const at = id => NODES[id], state = id => beat[id] || 'waiting';
+    const edges = EDGES.map(([a, b]) => { const p = at(a), q = at(b), m = (p.x + q.x) / 2;
+      return `<path class="edge ${state(b) === 'running' ? 'live' : ''}" d="M${p.x} ${p.y}C${m} ${p.y} ${m} ${q.y} ${q.x} ${q.y}"/>`; }).join('') +
+      '<path class="edge" d="M780 232V385H420V224" stroke-dasharray="3 7"/><text class="sub" x="600" y="405">fail: rework, 3 loops at most</text>';
+    const nodes = Object.entries(NODES).map(([id, n]) => `<g class="node ${id === ui.node ? 'sel' : ''}" data-node="${id}" tabindex="0" role="button" aria-label="${n.name}, ${WORDS[state(id)]}" style="--c:${C[state(id)]}" transform="translate(${n.x} ${n.y})">${SHAPES[n.kind]}<text y="62">${n.name}</text><text class="sub" y="80">${n.sub}</text></g>`).join('');
+    const col = (h, v) => `<div><h3>${h}</h3>${v}</div>`;
+    return ['flow', `<h1>Feature delivery</h1><span class="mute">Starts from: GitHub issue, or you</span><span class="spacer"></span><button class="act" data-run>${ui.beat < 0 ? 'Run' : ui.beat === BEATS.length - 1 ? 'Reset' : 'Next'}</button>`,
+      `<div class="pad describe"><input aria-label="Describe what this pipeline should do" placeholder="Describe what this pipeline should do"><button class="act">Draft pipeline</button></div>
+       <div><svg viewBox="0 0 1040 420">${edges}${nodes}</svg></div>
+       <div class="pad inspect">
+         ${col(sel.name, dot(state(ui.node)) + `<div class="mute">${sel.kind} node</div><div>${sel.prompt}</div>`)}
+         ${col('Rules', sel.rules.map(r => `<div>${r}</div>`).join('') + '<button class="act">Add a rule</button>')}
+         ${col('Accepts and produces', `<div>${sel.in}</div><div class="mute">to</div><div>${sel.out}</div>`)}
+         ${col('Tools', sel.tools.map(t => `<div>${t}</div>`).join('') || '<div class="mute">None</div>')}
+       </div>`];
+  },
+  review() {
+    const code = [['', 'export function placeOrder(cart, user, email) {'], ['del', '  const buyer = user.id'], ['add', '  const buyer = user?.id ?? guestId()'], ['add', '  if (!email) throw new MissingEmail()'], ['', '  const order = save({ buyer, cart })'], ['', '  sendReceipt(email, order)'], ['', '  return order'], ['', '}']];
+    return ['review', '<h1>#214 Guest checkout</h1><span class="mute">into main</span><span class="spacer"></span><button class="tab" aria-pressed="true">Changes</button><button class="tab" data-go="code">Preview</button>',
+      `<div>${['order.ts', 'GuestEmail.tsx', 'checkout.test.ts'].map((f, i) => `<button class="row" ${i === 0 ? 'aria-current="true"' : ''}>${f}</button>`).join('')}</div>
+       <div class="diff mono" style="padding-top:12px">${code.map(([k, l], i) => `<div class="${k}">${String(i + 12).padEnd(4)}${k === 'add' ? '+' : k === 'del' ? '-' : ' '} ${esc(l)}</div>` + (i === 2 ? '<div class="comment">Reviewer: guest ids can collide if two orders land in the same millisecond. <button class="act">Reply</button></div>' : '')).join('')}</div>
+       <div class="pad"><h3 style="margin-top:0">Checks</h3>${dot('done','Tests')}<br>${dot('done','No secrets')}<br>${dot('you','1 review comment')}
+       <h3>Before you approve</h3>Why does a guest need an id?<textarea rows="3" aria-label="Your answer" style="width:100%;border-bottom:1px solid var(--line)"></textarea>
+       <div class="actions" style="flex-direction:column;gap:14px;align-items:flex-start"><button class="act" data-verdict="Approved">Approve</button><button class="act" data-verdict="Changes requested">Request changes</button><button class="act" data-verdict="Merged">Merge</button></div>
+       <p style="margin-top:14px">${ui.verdict}</p></div>`];
+  },
+  code() {
+    return ['cockpit', '<h1>order.ts</h1><span class="mute">branch guest-checkout</span><span class="spacer"></span><button class="act" data-go="pipeline">Hand back to pipeline</button>',
+      `<div>${['src', '  checkout', '    GuestEmail.tsx', '    order.ts', '    checkout.test.ts', '  cart', 'package.json'].map(f => `<button class="row" style="border:0;padding-block:3px;padding-left:${20 + f.search(/\S/) * 8}px" ${f.trim() === 'order.ts' ? 'aria-current="true"' : ''}>${f.trim()}</button>`).join('')}</div>
+       <div style="display:grid;grid-template-rows:1fr auto"><div class="pad mono" contenteditable="true" spellcheck="false">export function placeOrder(cart, user, email) {
+  const buyer = user?.id ?? guestId()
+  if (!email) throw new MissingEmail()
+  const order = save({ buyer, cart })
+  sendReceipt(email, order)
+  return order
+}</div><div class="pad mono" style="border-top:1px solid var(--line)">$ pnpm test
+248 passed
+$ pnpm dev
+ready on http://localhost:5183</div></div>
+       <div class="pad"><h3 style="margin-top:0">Preview, localhost:5183</h3><div style="background:#f6f5f0;color:#1c2224;padding:24px"><h2>Checkout</h2><p>Where should the receipt go?</p><p style="border-bottom:1px solid #1c2224;margin:14px 0">sam@example.com</p><p style="background:#1c2224;color:#f6f5f0;text-align:center;padding:8px">Pay $48.00</p></div></div>`];
+  },
+};
+
+function render() {
+  const place = SCREENS[location.hash.slice(1)] ? location.hash.slice(1) : 'inbox';
+  $('bar').innerHTML = `<span class="brand">Shopfloor</span><button class="project">storefront-web &#9662;</button><nav>${Object.entries(PLACES).map(([k, n]) => `<button data-go="${k}" ${k === place ? 'aria-current="page"' : ''}>${n}${k === 'inbox' ? `<span class="count">${INBOX.length}</span>` : ''}</button>`).join('')}</nav>`;
+  const [layout, title, body] = SCREENS[place]();
+  $('title').innerHTML = title;
+  $('work').className = layout;
+  $('work').innerHTML = body;
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-go],[data-item],[data-node],[data-run],[data-verdict]');
+  if (!t) return;
+  if (t.dataset.go) { location.hash = t.dataset.go; return; }
+  if (t.dataset.item) ui.item = +t.dataset.item;
+  if (t.dataset.node) ui.node = t.dataset.node;
+  if (t.dataset.verdict) ui.verdict = t.dataset.verdict;
+  if ('run' in t.dataset) ui.beat = ui.beat === BEATS.length - 1 ? -1 : ui.beat + 1;
+  render();
+});
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset?.node) { e.preventDefault(); ui.node = e.target.dataset.node; render(); } });
+addEventListener('hashchange', render);
+render();
+</script>
+</body>
+</html>

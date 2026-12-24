@@ -1,0 +1,347 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import type { InvokeModelStep } from '@shared/pipeline-types'
+import type { RunContext, AgentMessage, McpTool } from '@shared/provider-types'
+
+// Mock the keychain layer so these tests don't depend on Electron's
+// safeStorage or real disk I/O.
+const store = new Map<string, string>()
+vi.mock('../providers/keychain', () => ({
+  saveCredential: vi.fn((key: string, value: string) => { store.set(key, value) }),
+  loadCredential: vi.fn((key: string) => store.get(key) ?? null),
+  clearCredential: vi.fn((key: string) => { store.delete(key) })
+}))
+
+const mockBuildOcrFallbackText = vi.fn()
+vi.mock('../ocr/extract-text', () => ({
+  buildOcrFallbackText: (...args: unknown[]) => mockBuildOcrFallbackText(...args)
+}))
+
+const mockQuery = vi.fn()
+vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
+  query: (...args: unknown[]) => mockQuery(...args),
+  tool: (name: string, description: string, inputSchema: unknown, handler: unknown) => ({
+    name,
+    description,
+    inputSchema,
+    handler
+  }),
+  createSdkMcpServer: (options: { name: string; version: string; tools: unknown[] }) => ({
+    type: 'sdk',
+    name: options.name,
+    instance: options
+  })
+}))
+
+import {
+  AnthropicProvider,
+  saveAnthropicApiKey,
+  clearAnthropicApiKey
+} from '../providers/anthropic'
+
+async function* messages(events: unknown[]): AsyncGenerator<unknown> {
+  for (const event of events) yield event
+}
+
+const step: InvokeModelStep = { type: 'invoke-model', name: 'agent', model: 'anthropic/claude-sonnet-5-5' }
+const context: RunContext = {
+  taskTitle: 'Title',
+  taskDescription: 'Description',
+  worktreePath: '/tmp/wt',
+  runId: 'r1',
+  portEnv: {}
+}
+
+describe('AnthropicProvider', () => {
+  beforeEach(() => {
+    store.clear()
+    mockQuery.mockReset()
+    mockBuildOcrFallbackText.mockReset()
+    mockBuildOcrFallbackText.mockResolvedValue('[OCR text extracted from attached image "shot.png"]:\nhello world')
+    delete process.env['ANTHROPIC_API_KEY']
+  })
+
+  it('execute() yields token messages for text content blocks', async () => {
+    mockQuery.mockReturnValue(
+      messages([
+        { type: 'assistant', message: { content: [{ type: 'text', text: 'hello' }] } },
+        { type: 'result', subtype: 'success' }
+      ])
+    )
+
+    const provider = new AnthropicProvider()
+    const out: AgentMessage[] = []
+    for await (const msg of provider.execute(step, context)) out.push(msg)
+
+    expect(out).toEqual([{ type: 'token', content: 'hello', timestamp: expect.any(Number) }])
+  })
+
+  it('execute() surfaces tool_use blocks as tool-call messages in the shared transcript shape', async () => {
+    mockQuery.mockReturnValue(
+      messages([
+        {
+          type: 'assistant',
+          message: { content: [{ type: 'tool_use', id: 'call_1', name: 'Bash', input: { command: 'ls' } }] }
+        },
+        { type: 'result', subtype: 'success' }
+      ])
+    )
+
+    const provider = new AnthropicProvider()
+    const out: AgentMessage[] = []
+    for await (const msg of provider.execute(step, context)) out.push(msg)
+
+    expect(out[0].type).toBe('tool-call')
+    expect(JSON.parse(out[0].content)).toEqual({ id: 'call_1', name: 'Bash', args: { command: 'ls' } })
+  })
+
+  it('execute() throws a ProviderError when the run does not succeed', async () => {
+    mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'error_max_turns' }]))
+
+    const provider = new AnthropicProvider()
+    await expect(async () => {
+      for await (const _ of provider.execute(step, context)) {
+        // drain
+      }
+    }).rejects.toThrow(/did not complete successfully/)
+  })
+
+  it('execute() passes ANTHROPIC_API_KEY through env when a key is configured', async () => {
+    saveAnthropicApiKey('sk-test-123')
+    mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))
+
+    const provider = new AnthropicProvider()
+    for await (const _ of provider.execute(step, context)) {
+      // drain
+    }
+
+    expect(mockQuery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        options: expect.objectContaining({ env: { ANTHROPIC_API_KEY: 'sk-test-123' } })
+      })
+    )
+  })
+
+  it('execute() omits env entirely when no key is configured (subscription OAuth fallback)', async () => {
+    clearAnthropicApiKey()
+    mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))
+
+    const provider = new AnthropicProvider()
+    for await (const _ of provider.execute(step, context)) {
+      // drain
+    }
+
+    const callArgs = mockQuery.mock.calls[0]?.[0] as { options?: Record<string, unknown> }
+    expect(callArgs.options).not.toHaveProperty('env')
+  })
+
+  it('execute() sends a multimodal prompt with image content blocks when the model supports vision', async () => {
+    mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))
+
+    const provider = new AnthropicProvider()
+    const contextWithImage: RunContext = {
+      ...context,
+      images: [{ name: 'shot.png', mediaType: 'image/png', base64Data: 'ZmFrZS1wbmctYnl0ZXM=' }]
+    }
+    for await (const _ of provider.execute(step, contextWithImage)) {
+      // drain
+    }
+
+    const callArgs = mockQuery.mock.calls[0]?.[0] as { prompt: AsyncIterable<unknown> }
+    expect(typeof callArgs.prompt).not.toBe('string')
+
+    const promptMessages: unknown[] = []
+    for await (const m of callArgs.prompt) promptMessages.push(m)
+
+    expect(promptMessages).toEqual([
+      {
+        type: 'user',
+        parent_tool_use_id: null,
+        message: {
+          role: 'user',
+          content: [
+            { type: 'text', text: expect.stringContaining('Task: Title') },
+            { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'ZmFrZS1wbmctYnl0ZXM=' } }
+          ]
+        }
+      }
+    ])
+  })
+
+  it('execute() sends a plain string prompt when the model does not support vision, even with images attached', async () => {
+    mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))
+
+    const nonVisionStep: InvokeModelStep = { type: 'invoke-model', name: 'agent', model: 'ollama/llama3.1:8b' }
+    const provider = new AnthropicProvider()
+    const contextWithImage: RunContext = {
+      ...context,
+      images: [{ name: 'shot.png', mediaType: 'image/png', base64Data: 'ZmFrZS1wbmctYnl0ZXM=' }]
+    }
+    for await (const _ of provider.execute(nonVisionStep, contextWithImage)) {
+      // drain
+    }
+
+    const callArgs = mockQuery.mock.calls[0]?.[0] as { prompt: unknown }
+    expect(typeof callArgs.prompt).toBe('string')
+  })
+
+  it('execute() appends OCR text when the model does not support vision but images are attached', async () => {
+    mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))
+
+    const nonVisionStep: InvokeModelStep = { type: 'invoke-model', name: 'agent', model: 'ollama/llama3.1:8b' }
+    const provider = new AnthropicProvider()
+    const image = { name: 'shot.png', mediaType: 'image/png', base64Data: 'ZmFrZS1wbmctYnl0ZXM=' }
+    const contextWithImage: RunContext = { ...context, images: [image] }
+    for await (const _ of provider.execute(nonVisionStep, contextWithImage)) {
+      // drain
+    }
+
+    expect(mockBuildOcrFallbackText).toHaveBeenCalledWith([image])
+    const callArgs = mockQuery.mock.calls[0]?.[0] as { prompt: string }
+    expect(callArgs.prompt).toContain('hello world')
+  })
+
+  it('execute() falls back to the base prompt when OCR extraction throws', async () => {
+    mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))
+    mockBuildOcrFallbackText.mockRejectedValue(new Error('no network, no cached language data'))
+
+    const nonVisionStep: InvokeModelStep = { type: 'invoke-model', name: 'agent', model: 'ollama/llama3.1:8b' }
+    const provider = new AnthropicProvider()
+    const contextWithImage: RunContext = {
+      ...context,
+      images: [{ name: 'shot.png', mediaType: 'image/png', base64Data: 'ZmFrZS1wbmctYnl0ZXM=' }]
+    }
+    for await (const _ of provider.execute(nonVisionStep, contextWithImage)) {
+      // drain
+    }
+
+    const callArgs = mockQuery.mock.calls[0]?.[0] as { prompt: string }
+    expect(callArgs.prompt).toContain('Task: Title')
+    expect(callArgs.prompt).not.toContain('hello world')
+  })
+
+  it('execute() wires attached MCP tools into the Agent SDK as a native in-process server, not when unattached', async () => {
+    mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))
+
+    const mcpTools = new Map<string, McpTool>([['echo', { name: 'echo', call: async () => ({ content: 'echoed' }) }]])
+    const stepWithTools: InvokeModelStep = { ...step, mcp_servers: ['echo'] }
+    const contextWithTools: RunContext = { ...context, mcpTools }
+
+    const provider = new AnthropicProvider()
+    for await (const _ of provider.execute(stepWithTools, contextWithTools)) {
+      // drain
+    }
+
+    const optionsWithTools = mockQuery.mock.calls[0]?.[0] as { options: { mcpServers?: Record<string, unknown> } }
+    expect(optionsWithTools.options.mcpServers).toHaveProperty('shopfloor')
+
+    mockQuery.mockClear()
+    mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))
+    for await (const _ of provider.execute(step, context)) {
+      // drain — no mcp_servers attached, no mcpTools in context
+    }
+    const optionsWithoutTools = mockQuery.mock.calls[0]?.[0] as { options: { mcpServers?: Record<string, unknown> } }
+    expect(optionsWithoutTools.options.mcpServers).toBeUndefined()
+  })
+
+  it('the SDK server tool handler calls through to the registered McpTool and shapes a CallToolResult', async () => {
+    mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))
+
+    const call = vi.fn().mockResolvedValue({
+      content: 'echoed',
+      images: [{ name: 'shot.png', dataUrl: 'data:image/png;base64,AAAA' }]
+    })
+    const mcpTools = new Map<string, McpTool>([['echo', { name: 'echo', call }]])
+    const stepWithTools: InvokeModelStep = { ...step, mcp_servers: ['echo'] }
+    const contextWithTools: RunContext = { ...context, mcpTools }
+
+    const provider = new AnthropicProvider()
+    for await (const _ of provider.execute(stepWithTools, contextWithTools)) {
+      // drain
+    }
+
+    const callArgs = mockQuery.mock.calls[0]?.[0] as {
+      options: { mcpServers: { shopfloor: { instance: { tools: Array<{ name: string; handler: () => Promise<unknown> }> } } } }
+    }
+    const echoTool = callArgs.options.mcpServers.shopfloor.instance.tools.find((t) => t.name === 'echo')
+    expect(echoTool).toBeDefined()
+    if (echoTool == null) throw new Error('unreachable')
+
+    const result = await echoTool.handler()
+    expect(call).toHaveBeenCalledWith({})
+    expect(result).toEqual({
+      content: [
+        { type: 'text', text: 'echoed' },
+        { type: 'image', data: 'AAAA', mimeType: 'image/png' }
+      ]
+    })
+  })
+
+  it('execute() maps a tool_use/tool_result turn into shared tool-call/tool-result transcript messages', async () => {
+    mockQuery.mockReturnValue(
+      messages([
+        {
+          type: 'assistant',
+          message: { content: [{ type: 'tool_use', id: 'call_1', name: 'echo', input: { text: 'hi' } }] }
+        },
+        {
+          type: 'user',
+          message: {
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: 'call_1',
+                content: [
+                  { type: 'text', text: 'echoed:hi' },
+                  { type: 'image', data: 'AAAA', mimeType: 'image/png' }
+                ]
+              }
+            ]
+          }
+        },
+        { type: 'result', subtype: 'success' }
+      ])
+    )
+
+    const mcpTools = new Map<string, McpTool>([['echo', { name: 'echo', call: async () => ({ content: 'echoed:hi' }) }]])
+    const stepWithTools: InvokeModelStep = { ...step, mcp_servers: ['echo'] }
+    const contextWithTools: RunContext = { ...context, mcpTools }
+
+    const provider = new AnthropicProvider()
+    const out: AgentMessage[] = []
+    for await (const msg of provider.execute(stepWithTools, contextWithTools)) out.push(msg)
+
+    const toolCall = out.find((m) => m.type === 'tool-call')
+    const toolResult = out.find((m) => m.type === 'tool-result')
+    expect(toolCall).toBeDefined()
+    expect(toolResult).toBeDefined()
+    if (toolResult == null) throw new Error('unreachable')
+    expect(JSON.parse(toolResult.content)).toEqual({ id: 'call_1', name: 'echo', content: 'echoed:hi' })
+    expect(toolResult.images).toEqual([{ name: 'image-0.png', dataUrl: 'data:image/png;base64,AAAA' }])
+  })
+
+  it('ping() is a cheap local check and never calls query()', async () => {
+    const provider = new AnthropicProvider()
+    await provider.ping()
+    expect(mockQuery).not.toHaveBeenCalled()
+  })
+
+  it('testConnection() returns true when the run reports success', async () => {
+    mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))
+    const provider = new AnthropicProvider()
+    expect(await provider.testConnection()).toBe(true)
+  })
+
+  it('testConnection() returns false when query() throws', async () => {
+    mockQuery.mockImplementation(() => {
+      throw new Error('not authenticated')
+    })
+    const provider = new AnthropicProvider()
+    expect(await provider.testConnection()).toBe(false)
+  })
+
+  it('listModels() returns anthropic/-prefixed model ids', () => {
+    const provider = new AnthropicProvider()
+    expect(provider.listModels()).toContain('anthropic/claude-sonnet-5-5')
+  })
+})

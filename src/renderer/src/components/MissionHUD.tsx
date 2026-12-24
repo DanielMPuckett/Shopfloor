@@ -2,14 +2,21 @@ import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
 import { IPC_CHANNELS } from '@shared/ipc-types'
 import type { AgentMessage, WaveStep, WaveSummary as WaveSummaryData, StoredRecommendation } from '@shared/ipc-types'
-import { Bot, Terminal, FlaskConical, Cpu, Zap } from 'lucide-react'
+import { Bot, Terminal, FlaskConical, Cpu, Zap, UserCheck } from 'lucide-react'
 import { WaveSummary } from './WaveSummary'
+import { toast } from './ui/Toast'
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
 type StepStatus = 'queued' | 'running' | 'complete' | 'failed' | 'blocked'
+
+interface GatePrompt {
+  prompt?: string
+  approveLabel?: string
+  rejectLabel?: string
+}
 
 interface CardState {
   stepName: string
@@ -19,7 +26,9 @@ interface CardState {
   outputTokens: number | null
   durationMs: number | null
   log: string[]
+  images: Array<{ name: string; filePath: string }>
   startedAt: number | null
+  gatePrompt?: GatePrompt
 }
 
 export interface MissionHUDProps {
@@ -56,6 +65,7 @@ function StepIcon({ type, size = 20 }: { type: string; size?: number }): React.J
     case 'invoke-model': return <Bot {...props} />
     case 'run-shell': return <Terminal {...props} />
     case 'run-tests': return <FlaskConical {...props} />
+    case 'human-gate': return <UserCheck {...props} />
     default: return <Cpu {...props} />
   }
 }
@@ -63,6 +73,26 @@ function StepIcon({ type, size = 20 }: { type: string; size?: number }): React.J
 function formatMs(ms: number): string {
   if (ms < 1000) return `${ms}ms`
   return `${(ms / 1000).toFixed(1)}s`
+}
+
+function StepOutputImage({ name, filePath }: { name: string; filePath: string }): React.JSX.Element {
+  const [dataUrl, setDataUrl] = React.useState<string | null>(null)
+
+  React.useEffect(() => {
+    let cancelled = false
+    void window.shopfloor.runs.getMessageImage(filePath).then((url) => {
+      if (!cancelled) setDataUrl(url)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [filePath])
+
+  if (dataUrl == null) {
+    return <p style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>Loading {name}…</p>
+  }
+
+  return <img src={dataUrl} alt={name} style={{ maxWidth: '100%', height: 'auto', borderRadius: 4, border: '1px solid var(--color-border)' }} />
 }
 
 function waveStepToCardState(ws: WaveStep): CardState {
@@ -74,6 +104,7 @@ function waveStepToCardState(ws: WaveStep): CardState {
     outputTokens: ws.outputTokens,
     durationMs: ws.durationMs,
     log: [],
+    images: [],
     startedAt: ws.startedAt,
   }
 }
@@ -227,17 +258,81 @@ function OptimizePanel({
 }
 
 // ---------------------------------------------------------------------------
+// GateControl — approve/reject buttons for a pending human-gate step
+// ---------------------------------------------------------------------------
+
+function GateControl({
+  runId, stepName, gatePrompt
+}: {
+  runId: string
+  stepName: string
+  gatePrompt: GatePrompt
+}): React.JSX.Element {
+  const [resolving, setResolving] = React.useState(false)
+
+  async function resolve(decision: 'approve' | 'reject'): Promise<void> {
+    setResolving(true)
+    try {
+      await window.shopfloor.runs.resolveGate({ runId, stepName, decision })
+    } finally {
+      setResolving(false)
+    }
+  }
+
+  return (
+    <div
+      style={{ padding: '0 16px 12px', borderTop: '1px solid var(--color-border)', paddingTop: 10 }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {gatePrompt.prompt != null && (
+        <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginBottom: 8 }}>{gatePrompt.prompt}</p>
+      )}
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button
+          data-testid="human-gate-approve"
+          disabled={resolving}
+          onClick={() => { void resolve('approve') }}
+          style={{
+            fontSize: 11, fontWeight: 700, padding: '4px 12px', borderRadius: 4,
+            background: 'var(--color-success)', color: '#fff', border: 'none',
+            cursor: resolving ? 'wait' : 'pointer', opacity: resolving ? 0.6 : 1,
+          }}
+        >
+          {gatePrompt.approveLabel ?? 'Approve'}
+        </button>
+        <button
+          data-testid="human-gate-reject"
+          disabled={resolving}
+          onClick={() => { void resolve('reject') }}
+          style={{
+            fontSize: 11, fontWeight: 700, padding: '4px 12px', borderRadius: 4,
+            background: 'none', border: '1px solid var(--color-error)', color: 'var(--color-error)',
+            cursor: resolving ? 'wait' : 'pointer', opacity: resolving ? 0.6 : 1,
+          }}
+        >
+          {gatePrompt.rejectLabel ?? 'Reject'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // MissionCard (Variant C — Mission Dashboard style)
 // ---------------------------------------------------------------------------
 
 function MissionCard({
-  card, isRunning, projectPath, projectId
+  card, isRunning, projectPath, projectId, runId
 }: {
   card: CardState
   isRunning: boolean
   projectPath: string
   projectId: string
+  runId: string
 }): React.JSX.Element {
+  const pendingGatePrompt =
+    card.stepType === 'human-gate' && card.status === 'blocked' ? card.gatePrompt : undefined
+  const awaitingGate = pendingGatePrompt != null
   const [expanded, setExpanded] = React.useState(false)
   const [showOptimize, setShowOptimize] = React.useState(false)
   const liveRunning = isRunning && card.status === 'running'
@@ -287,8 +382,8 @@ function MissionCard({
               fontSize: 14, fontWeight: 700, color: 'var(--color-text)',
               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               marginBottom: 3,
-              textDecoration: card.status === 'blocked' ? 'line-through' : 'none',
-              opacity: card.status === 'blocked' ? 0.5 : 1,
+              textDecoration: card.status === 'blocked' && !awaitingGate ? 'line-through' : 'none',
+              opacity: card.status === 'blocked' && !awaitingGate ? 0.5 : 1,
             }}
           >
             {card.stepName}
@@ -324,7 +419,7 @@ function MissionCard({
             <span style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>{formatMs(card.durationMs)}</span>
           )}
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-            {card.log.length > 0 && (
+            {(card.log.length > 0 || card.images.length > 0) && (
               <span
                 onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v) }}
                 style={{ fontSize: 10, color: 'var(--color-text-faint)', cursor: 'pointer' }}
@@ -368,6 +463,15 @@ function MissionCard({
         </div>
       )}
 
+      {/* Image artifacts from tool-call results (e.g. a Playwright MCP screenshot) */}
+      {expanded && card.images.length > 0 && (
+        <div style={{ padding: '0 16px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {card.images.map((img) => (
+            <StepOutputImage key={img.filePath} name={img.name} filePath={img.filePath} />
+          ))}
+        </div>
+      )}
+
       {/* Optimize panel */}
       {showOptimize && (
         <OptimizePanel
@@ -376,6 +480,11 @@ function MissionCard({
           stepName={card.stepName}
           onClose={() => setShowOptimize(false)}
         />
+      )}
+
+      {/* Human-gate approve/reject control */}
+      {pendingGatePrompt != null && (
+        <GateControl runId={runId} stepName={card.stepName} gatePrompt={pendingGatePrompt} />
       )}
     </div>
   )
@@ -481,6 +590,7 @@ function EmptyState(): React.JSX.Element {
 // ---------------------------------------------------------------------------
 
 export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', taskTitle = 'Production Line' }: MissionHUDProps): React.JSX.Element {
+  const navigate = useNavigate()
   const [cards, setCards] = React.useState<Map<string, CardState>>(new Map())
   const [waveStatus, setWaveStatus] = React.useState<'idle' | 'running' | 'complete' | 'failed'>('idle')
   const [showSummary, setShowSummary] = React.useState(false)
@@ -542,11 +652,29 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
           next.set(stepName, {
             stepName, stepType: p.stepType ?? 'unknown',
             status: 'running', inputTokens: null, outputTokens: null,
-            durationMs: null, log: [], startedAt: Date.now(),
+            durationMs: null, log: [], images: [], startedAt: Date.now(),
           })
         } else {
           const existing = next.get(stepName)!
           next.set(stepName, { ...existing, status: 'running' })
+        }
+        return next
+      })
+    })
+
+    const cleanupGatePending = ipc.on(IPC_CHANNELS.RUN_GATE_PENDING, (_e: unknown, payload: unknown) => {
+      const p = payload as { runId?: string; stepName?: string; prompt?: string; approveLabel?: string; rejectLabel?: string }
+      if (p.runId !== runId) return
+      const stepName = p.stepName ?? '(unknown)'
+      setCards((prev) => {
+        const next = new Map(prev)
+        const card = next.get(stepName)
+        if (card != null) {
+          next.set(stepName, {
+            ...card,
+            status: 'blocked',
+            gatePrompt: { prompt: p.prompt, approveLabel: p.approveLabel, rejectLabel: p.rejectLabel },
+          })
         }
         return next
       })
@@ -559,7 +687,11 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
         const next = new Map(prev)
         const card = next.get(msg.stepName)
         if (card != null) {
-          next.set(msg.stepName, { ...card, log: [...card.log, msg.content] })
+          next.set(msg.stepName, {
+            ...card,
+            log: [...card.log, msg.content],
+            images: msg.images != null && msg.images.length > 0 ? [...card.images, ...msg.images] : card.images
+          })
         }
         return next
       })
@@ -587,9 +719,16 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
     })
 
     const cleanupRunCompleted = ipc.on(IPC_CHANNELS.RUN_COMPLETED, (_e: unknown, payload: unknown) => {
-      const p = payload as { runId?: string }
+      const p = payload as { runId?: string; outputError?: { message: string; reason: string } | null }
       if (p.runId !== runId) return
       setWaveStatus('complete')
+
+      if (p.outputError != null) {
+        toast.error('Could not create the pull request', {
+          description: p.outputError.message,
+          action: { label: 'Open Settings', onClick: () => navigate('/settings') }
+        })
+      }
       // Fetch summary and check for challenge
       Promise.all([
         window.shopfloor.waves.getSummary(runId, projectPath, projectId, pipelineName),
@@ -622,6 +761,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
 
     return () => {
       if (typeof cleanupStarted === 'function') cleanupStarted()
+      if (typeof cleanupGatePending === 'function') cleanupGatePending()
       if (typeof cleanupMessage === 'function') cleanupMessage()
       if (typeof cleanupCompleted === 'function') cleanupCompleted()
       if (typeof cleanupRunCompleted === 'function') cleanupRunCompleted()
@@ -694,7 +834,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
           </div>
         )}
         {cardList.map((card) => (
-          <MissionCard key={card.stepName} card={card} isRunning={isLive} projectPath={projectPath} projectId={projectId} />
+          <MissionCard key={card.stepName} card={card} isRunning={isLive} projectPath={projectPath} projectId={projectId} runId={runId} />
         ))}
       </div>
     </div>

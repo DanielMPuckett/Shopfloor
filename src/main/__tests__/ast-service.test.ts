@@ -85,6 +85,61 @@ describe('AstService', () => {
     expect(written).toContain('implement-changed')
   })
 
+  it('extracts the top-level mcp_servers dict for the tool-attachment picker', () => {
+    const yamlWithServers = `${SAMPLE_YAML}
+mcp_servers:
+  playwright:
+    command: npx
+    args: ['-y', '@playwright/mcp']
+`
+    writeFileSync(join(tmpDir, 'shopfloor.yaml'), yamlWithServers, 'utf8')
+    svc = new AstService(tmpDir, () => undefined)
+    const ast = svc.load()
+
+    expect(ast.mcpServers).toEqual({ playwright: { command: 'npx', args: ['-y', '@playwright/mcp'] } })
+  })
+
+  it('omits mcpServers when shopfloor.yaml has no mcp_servers dict', () => {
+    writeFileSync(join(tmpDir, 'shopfloor.yaml'), SAMPLE_YAML, 'utf8')
+    svc = new AstService(tmpDir, () => undefined)
+    const ast = svc.load()
+
+    expect(ast.mcpServers).toBeUndefined()
+  })
+
+  it('preserves mcp_servers untouched when the pipeline builder saves a step change', async () => {
+    const yamlWithServers = `${SAMPLE_YAML}
+mcp_servers:
+  playwright:
+    command: npx
+    args: ['-y', '@playwright/mcp']
+`
+    writeFileSync(join(tmpDir, 'shopfloor.yaml'), yamlWithServers, 'utf8')
+    svc = new AstService(tmpDir, () => undefined)
+    const ast = svc.load()
+
+    svc.update({
+      ...ast,
+      pipelines: {
+        default: {
+          steps: [
+            { type: 'invoke-model', name: 'implement', model: 'anthropic/claude-sonnet-5-5', mcp_servers: ['playwright'] },
+            { type: 'run-tests', name: 'verify' }
+          ]
+        }
+      }
+    })
+    await svc.destroy()
+    svc = null
+
+    const reloaded = new AstService(tmpDir, () => undefined)
+    const reloadedAst = reloaded.load()
+    await reloaded.destroy()
+
+    expect(reloadedAst.mcpServers).toEqual({ playwright: { command: 'npx', args: ['-y', '@playwright/mcp'] } })
+    expect(reloadedAst.pipelines['default']?.steps[0]).toMatchObject({ mcp_servers: ['playwright'] })
+  })
+
   it('returns default AST when shopfloor.yaml is missing', () => {
     svc = new AstService(tmpDir, () => undefined)
     const ast = svc.load()

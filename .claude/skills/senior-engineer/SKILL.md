@@ -82,6 +82,9 @@ A good handoff answers:
 ## Tickets
 <list the ticket IDs and titles that this specialist owns>
 
+## Acceptance Criteria (copied verbatim from the ticket)
+<paste the ticket's full Acceptance Criteria list word-for-word, unedited>
+
 ## What to build
 <specific, concrete description>
 
@@ -97,6 +100,20 @@ A good handoff answers:
 ## Blockers
 <any questions that need answering before starting — route to PM>
 ```
+
+**The Acceptance Criteria section is mandatory and must be a literal copy, not a paraphrase.**
+Sprint 5's S5-03 handoff paraphrased the ticket's "drag-to-reorder within column; cross-column
+drag changes status" AC into "use Move buttons" implementation guidance, and silently dropped
+the max-1-active-quest and TaskSubmitForm-quest-link ACs entirely — QA caught both only after
+full implementation, costing a second round-trip. Pasting the AC list verbatim at the top of
+the handoff makes this class of drop visually obvious before the handoff is sent, and gives the
+specialist something to tick off directly instead of working from your summary of it.
+
+If you deliberately choose an implementation that satisfies an AC differently than the ticket's
+wording suggests (e.g. buttons instead of drag-and-drop), that is a decision to flag explicitly
+under a "## Deviation from AC" heading with your reasoning — never a silent substitution inside
+"What to build." The reader should never have to diff your handoff against the ticket to find
+a dropped requirement.
 
 #### Documentation handoffs: enumerate, don't summarize
 
@@ -129,6 +146,27 @@ Pass each specialist:
 - Their handoff file path
 - The spec path (for full context)
 - Instructions to write their completion summary to the right path
+
+#### File-ownership check before parallelizing
+
+Before spawning two or more specialists in the same message, check each handoff's "Where to
+build it" paths against the others. If two handoffs name the same file (a shared route table
+like `App.tsx`, a shared type file like `ipc-types.ts` or `index.d.ts`, a shared component each
+is meant to extend), you have two options — pick one explicitly, don't default to parallel and
+hope:
+
+1. **Sequence them instead** — run the one with fewer shared-file edits first, then the other,
+   so the second specialist edits a file that's already settled.
+2. **Keep them parallel but partition the file** — tell each specialist exactly which section/
+   export of the shared file is theirs to touch, and warn both that the other is editing the
+   same file concurrently so they read-before-write rather than assuming their copy is current.
+
+In Sprint 5, S5-03/S5-04 and later the S5-03-fix/focusStep/nav-guard trio all wrote to
+overlapping files (`App.tsx`, `MissionHUD.tsx`, `index.d.ts`) while running in parallel. Every
+round happened to converge cleanly — each fork committed before the next one's commit, so later
+commits picked up earlier uncommitted work instead of clobbering it — but that was commit-timing
+luck, not a designed guarantee. Don't rely on it recurring; apply one of the two options above
+whenever a file-path overlap is visible at handoff-writing time.
 
 ### Step 6: Handle blockers
 

@@ -4,7 +4,9 @@ import { useAppStore } from '@stores/appStore'
 import type { Task, Run } from '@shared/ipc-types'
 import { TaskList } from '@components/TaskList'
 import { TaskSubmitForm } from '@components/TaskSubmitForm'
+import { GithubIssuePicker } from '@components/GithubIssuePicker'
 import { MissionHUD } from '@components/MissionHUD'
+import type { GithubIssueSummary } from '@shared/ipc-types'
 
 const POLL_INTERVAL_MS = 2000
 
@@ -17,6 +19,12 @@ export function ProjectTasks(): React.JSX.Element {
   const [runs, setRuns] = React.useState<Record<string, Run | null>>({})
   const [selectedTaskId, setSelectedTaskId] = React.useState<string | null>(null)
   const [loadError, setLoadError] = React.useState<string | null>(null)
+  const [issuePrefill, setIssuePrefill] = React.useState<{
+    title: string
+    description: string
+    sourceIssueNumber: number
+    sourceIssueUrl: string
+  } | null>(null)
 
   // Fetch tasks on mount / projectId change
   React.useEffect(() => {
@@ -222,11 +230,27 @@ export function ProjectTasks(): React.JSX.Element {
             onTaskSelect={setSelectedTaskId}
           />
 
+          {/* Import from GitHub issue */}
+          <div style={{ padding: '0.75rem 1rem 0', display: 'flex', justifyContent: 'flex-end' }}>
+            <GithubIssuePicker
+              projectPath={project.path}
+              onIssueSelected={(issue: GithubIssueSummary): void => {
+                setIssuePrefill({
+                  title: issue.title,
+                  description: issue.body ?? '',
+                  sourceIssueNumber: issue.number,
+                  sourceIssueUrl: issue.url
+                })
+              }}
+            />
+          </div>
+
           {/* Submit form */}
           <TaskSubmitForm
             projectId={projectId}
             projectPath={project.path}
             onTaskCreated={handleTaskCreated}
+            prefill={issuePrefill}
           />
         </div>
 

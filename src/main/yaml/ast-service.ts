@@ -1,8 +1,8 @@
 import { readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { parseDocument, Document, YAMLMap, YAMLSeq, Scalar } from 'yaml'
-import { watch, type FSWatcher } from 'chokidar'
-import type { PipelineAST, PipelineStep, PipelineData } from '@shared/pipeline-types'
+import type { FSWatcher } from 'chokidar'
+import type { PipelineAST, PipelineStep, PipelineData, McpServerDefinition } from '@shared/pipeline-types'
 
 // ---------------------------------------------------------------------------
 // AST extraction helpers
@@ -22,17 +22,37 @@ function stepToPlain(node: unknown): PipelineStep {
     return typeof obj[key] === 'string' ? (obj[key]) : ''
   }
 
+  const getBool = (key: string): boolean => {
+    if (node instanceof YAMLMap) {
+      return node.get(key) === true
+    }
+    const obj = node as Record<string, unknown>
+    return obj[key] === true
+  }
+
+  const getStrArray = (key: string): string[] | undefined => {
+    const val = node instanceof YAMLMap ? node.get(key) : (node as Record<string, unknown>)[key]
+    if (!(val instanceof YAMLSeq) && !Array.isArray(val)) return undefined
+    const items = val instanceof YAMLSeq ? val.items : val
+    const strs = items.filter((v: unknown): v is string => typeof v === 'string')
+    return strs.length > 0 ? strs : undefined
+  }
+
   const type = getStr('type')
   const name = getStr('name')
 
   switch (type) {
-    case 'invoke-model':
+    case 'invoke-model': {
+      const mcpServers = getStrArray('mcp_servers')
       return {
         type,
         name,
         model: getStr('model'),
-        ...(getStr('system_prompt') ? { system_prompt: getStr('system_prompt') } : {})
+        ...(getStr('system_prompt') ? { system_prompt: getStr('system_prompt') } : {}),
+        ...(getBool('cache_output') ? { cache_output: true } : {}),
+        ...(mcpServers ? { mcp_servers: mcpServers } : {})
       }
+    }
     case 'run-shell':
       return { type, name, command: getStr('command') }
     case 'run-tests':
@@ -54,8 +74,24 @@ function stepToPlain(node: unknown): PipelineStep {
         ...(getStr('then_pipeline') ? { then_pipeline: getStr('then_pipeline') } : {}),
         ...(getStr('else_pipeline') ? { else_pipeline: getStr('else_pipeline') } : {})
       }
-    case 'custom':
-      return { type, name, exec: getStr('exec') }
+    case 'custom': {
+      const getNum = (key: string): number | undefined => {
+        const val = node instanceof YAMLMap ? node.get(key) : (node as Record<string, unknown>)[key]
+        return typeof val === 'number' ? val : undefined
+      }
+      const inputs = getStrArray('inputs')
+      const outputs = getStrArray('outputs')
+      const timeout = getNum('timeout')
+      return {
+        type,
+        name,
+        exec: getStr('exec'),
+        ...(inputs ? { inputs } : {}),
+        ...(outputs ? { outputs } : {}),
+        ...(timeout !== undefined ? { timeout } : {}),
+        ...(getBool('continue_on_error') ? { continue_on_error: true } : {})
+      }
+    }
     default:
       return { type, name }
   }
@@ -87,7 +123,27 @@ function extractAST(doc: Document): PipelineAST {
     pipelines['default'] = { steps: [] }
   }
 
-  return { projectName, pipelines, activePipeline: 'default' }
+  const mcpServersRaw =
+    root['mcp_servers'] != null && typeof root['mcp_servers'] === 'object'
+      ? (root['mcp_servers'] as Record<string, unknown>)
+      : {}
+  const mcpServers: Record<string, McpServerDefinition> = {}
+  for (const [name, val] of Object.entries(mcpServersRaw)) {
+    if (val == null || typeof val !== 'object') continue
+    const def = val as Record<string, unknown>
+    if (typeof def['command'] !== 'string') continue
+    mcpServers[name] = {
+      command: def['command'],
+      ...(Array.isArray(def['args']) ? { args: def['args'].filter((a): a is string => typeof a === 'string') } : {})
+    }
+  }
+
+  return {
+    projectName,
+    pipelines,
+    activePipeline: 'default',
+    ...(Object.keys(mcpServers).length > 0 ? { mcpServers } : {})
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -215,30 +271,34 @@ export class AstService {
   private _ignoreNextChange = false
 
   private startWatcher(): void {
-    this.watcher = watch(this.yamlPath, { persistent: false, ignoreInitial: true })
-    this.watcher.on('change', () => {
-      if (this._ignoreNextChange) {
-        this._ignoreNextChange = false
-        return
-      }
+    // chokidar v6 is ESM-only; this main-process module is CJS, so it must
+    // be loaded via dynamic import rather than a static `require`.
+    import('chokidar').then(({ watch }) => {
+      this.watcher = watch(this.yamlPath, { persistent: false, ignoreInitial: true })
+      this.watcher.on('change', () => {
+        if (this._ignoreNextChange) {
+          this._ignoreNextChange = false
+          return
+        }
 
-      let newContent = ''
-      try {
-        newContent = readFileSync(this.yamlPath, 'utf8')
-      } catch {
-        return
-      }
+        let newContent = ''
+        try {
+          newContent = readFileSync(this.yamlPath, 'utf8')
+        } catch {
+          return
+        }
 
-      const newDoc = parseDocument(newContent, { keepSourceTokens: true })
-      const diskAST = extractAST(newDoc)
+        const newDoc = parseDocument(newContent, { keepSourceTokens: true })
+        const diskAST = extractAST(newDoc)
 
-      if (this.pendingAST != null) {
-        this.emitter('conflict', { disk: diskAST, ui: this.pendingAST })
-        return
-      }
+        if (this.pendingAST != null) {
+          this.emitter('conflict', { disk: diskAST, ui: this.pendingAST })
+          return
+        }
 
-      this.doc = newDoc
-      this.emitter('updated', diskAST)
+        this.doc = newDoc
+        this.emitter('updated', diskAST)
+      })
     })
   }
 }

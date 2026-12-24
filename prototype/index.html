@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- PROTOTYPE, throwaway. Three directions for the whole app, ?variant=A|B|C. No real data, nothing saved. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shopfloor prototype</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Stencil+Display:wght@600;800&family=Barlow+Semi+Condensed:wght@400;500;700&family=Martian+Mono:wght@300;500&family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&family=Bricolage+Grotesque:wght@500;800&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<nav id="nav" aria-label="Places"></nav>
+<main id="stage"></main>
+<div id="switch">
+  <button data-step="-1" aria-label="Previous direction">&#8249;</button>
+  <span id="switch-label"></span>
+  <button data-step="1" aria-label="Next direction">&#8250;</button>
+</div>
+<script src="shared.js"></script>
+<script src="floor.js"></script>
+<script src="signal.js"></script>
+<script src="manual.js"></script>
+<script>start();</script>
+</body>
+</html>
