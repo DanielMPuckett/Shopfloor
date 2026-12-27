@@ -16,8 +16,10 @@ smokeTest.describe('Walking Skeleton', () => {
     await expect(page.getByText(/no projects registered yet/i)).toBeVisible({ timeout: 5000 })
   })
 
-  smokeTest('sidebar renders with correct structure', async ({ page }) => {
-    await expect(page.locator('[data-testid="sidebar"]')).toBeVisible({ timeout: 10000 })
+  smokeTest('app rail renders with correct structure', async ({ page }) => {
+    // M3-06: Sidebar.tsx was replaced by the always-visible AppRail
+    // (vertical icon rail) + the per-project ProjectBar.
+    await expect(page.locator('[data-testid="app-rail"]')).toBeVisible({ timeout: 10000 })
   })
 
   smokeTest('app-shell root element is present', async ({ page }) => {

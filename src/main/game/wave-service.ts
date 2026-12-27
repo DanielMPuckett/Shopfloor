@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import type { WaveStep, WaveSummary } from '../../shared/ipc-types'
+import type { WaveStep, WaveSummary, StepRunCount } from '../../shared/ipc-types'
 
 // ---------------------------------------------------------------------------
 // Row types
@@ -120,6 +120,39 @@ export function getRecentWaveStepsForProject(
     )
     .all(projectId, limit * 20) as WaveStepRow[] // over-fetch; caller gets steps for last N runs
   return rows.map(rowToWaveStep)
+}
+
+/**
+ * M3-02: which non-terminal runs of `taskId` are currently at or past
+ * `stepName` — i.e. that step's own `wave_steps` row has actually started
+ * for them (`started_at IS NOT NULL`), regardless of whether it's still
+ * running or has already completed/failed/blocked for that run. This is
+ * the read-side data a Hub-style view needs to show "N runs" on a step when
+ * the same pipeline is running concurrently (M3-02's AC) — it doesn't
+ * decide how that's rendered, just what the underlying counts/run ids are.
+ * Scoped by `taskId` (not projectId): "the same pipeline running twice
+ * concurrently" is multiple runs of the same task, resubmitted — a step
+ * count across every run of every task in the project would conflate
+ * unrelated pipelines that just happen to share a step name.
+ */
+export function getActiveRunsAtOrPastStep(
+  db: Database.Database,
+  taskId: string,
+  stepName: string
+): StepRunCount[] {
+  const rows = db
+    .prepare(
+      `SELECT ws.run_id as run_id, ws.status as status
+       FROM wave_steps ws
+       JOIN runs r ON r.id = ws.run_id
+       WHERE r.task_id = ?
+         AND ws.step_name = ?
+         AND ws.started_at IS NOT NULL
+         AND r.status IN ('pending', 'running')
+       ORDER BY ws.started_at ASC`
+    )
+    .all(taskId, stepName) as Array<{ run_id: string; status: string }>
+  return rows.map((row) => ({ runId: row.run_id, status: row.status as WaveStep['status'] }))
 }
 
 export function getWaveSummary(

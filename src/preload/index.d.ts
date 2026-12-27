@@ -1,6 +1,6 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { Project, Task, TaskImage, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary, Quest, Boss, MasteryChallenge, StoredRecommendation, GithubStatus, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueSummary, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult } from '../shared/ipc-types'
-import type { PipelineAST } from '../shared/pipeline-types'
+import type { Project, Task, TaskImage, Run, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, Quest, Boss, MasteryChallenge, StoredRecommendation, GithubStatus, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, PostPullRequestReviewCommentParams, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride } from '../shared/ipc-types'
+import type { PipelineAST, Rule, RuleDraft } from '../shared/pipeline-types'
 
 declare global {
   interface Window {
@@ -10,6 +10,8 @@ declare global {
         register: (path: string) => Promise<Project>
         list: () => Promise<Project[]>
         openDialog: () => Promise<Project | null>
+        clone: (repoUrl: string) => Promise<Project>
+        createNew: (name: string) => Promise<Project>
         createYaml: (
           projectPath: string,
           config: { name: string; maxWorktrees: number; outputMode: 'pr' | 'branch' | 'local' }
@@ -30,19 +32,57 @@ declare global {
         getImages: (taskId: string) => Promise<TaskImage[]>
       }
       runs: {
-        submit: (taskId: string, pipelineName?: string) => Promise<{ runId: string }>
+        submit: (taskId: string, pipelineName?: string, modelOverride?: string) => Promise<{ runId: string }>
         get: (taskId: string) => Promise<Run | null>
         resolveGate: (payload: GateDecisionPayload) => Promise<boolean>
         getMessageImage: (filePath: string) => Promise<string>
+        manualTakeover: (runId: string, nodeId: string) => Promise<void>
+        getActivePauses: (projectId: string, projectPath: string) => Promise<RunPause[]>
+        getLimit: (projectPath: string) => Promise<number>
+        setLimit: (projectPath: string, limit: number) => Promise<void>
+        listMerged: (projectPath: string) => Promise<MergedRunSummary[]>
+        flagHeldAfterMerge: (projectPath: string, runId: string, rationale?: string) => Promise<HeldAfterMergeFlag>
+      }
+      heldAfterMerge: {
+        listPending: (projectPath: string) => Promise<PendingMergeAttributionSuggestion[]>
+        confirm: (projectPath: string, id: string) => Promise<void>
+        reject: (projectPath: string, id: string) => Promise<void>
+      }
+      // Post-milestone-5 rule-override display ticket.
+      ruleOverrides: {
+        listForRun: (projectPath: string, runId: string) => Promise<RuleOverride[]>
+      }
+      // M5-10: the `rewrite_skill` approval-gate queue.
+      rewriteSkillProposals: {
+        list: (projectPath: string, projectId: string) => Promise<RewriteSkillProposal[]>
+        approve: (projectPath: string, id: string) => Promise<RewriteSkillProposal>
+        reject: (projectPath: string, id: string) => Promise<RewriteSkillProposal>
+        onCreated: (callback: (proposal: RewriteSkillProposal) => void) => () => void
+      }
+      metrics: {
+        getPipeline: (projectPath: string, projectId: string, pipelineName: string) => Promise<PipelineMetrics>
+      }
+      // M5-09: the evaluation matrix — runs a pipeline once per selected
+      // model and reports quality/time/usage per model.
+      evaluation: {
+        run: (
+          projectPath: string,
+          projectId: string,
+          pipelineName: string,
+          models: string[]
+        ) => Promise<EvaluationRunResult>
       }
       settings: {
         setTheme: (theme: 'light' | 'dark' | 'system') => Promise<void>
         getTheme: () => Promise<'light' | 'dark' | 'system'>
+        setExperienceLevel: (level: ExperienceLevel) => Promise<void>
+        getExperienceLevel: () => Promise<ExperienceLevel | null>
       }
       providers: {
         ping: (name: string) => Promise<boolean>
         testConnection: (name: string) => Promise<boolean>
         listModels: (provider: string) => Promise<string[]>
+        listEvaluationModels: () => Promise<EvaluationProviderGroup[]>
         pingAll: () => Promise<ProviderStatus[]>
         saveKey: (key: string, value: string) => Promise<void>
         hasKey: (key: string) => Promise<boolean>
@@ -54,6 +94,7 @@ declare global {
       worktrees: {
         listSessions: (projectId: string) => Promise<WorktreeSession[]>
         cleanupOrphans: (projectId: string, projectPath: string) => Promise<void>
+        getForRun: (projectId: string, runId: string) => Promise<WorktreeSession | null>
       }
       pipeline: {
         load: (projectPath: string) => Promise<PipelineAST>
@@ -61,10 +102,12 @@ declare global {
         resolveConflict: (projectPath: string, ast: PipelineAST) => Promise<void>
         onUpdated: (callback: (ast: PipelineAST) => void) => () => void
         onConflict: (callback: (conflict: { disk: PipelineAST; ui: PipelineAST }) => void) => () => void
+        generateFromDescription: (projectPath: string, description: string) => Promise<GeneratePipelineResult>
       }
       waves: {
         getSteps: (runId: string, projectPath: string) => Promise<WaveStep[]>
         getSummary: (runId: string, projectPath: string, projectId: string, pipelineName: string) => Promise<WaveSummary>
+        getStepRunCounts: (taskId: string, stepName: string, projectPath: string) => Promise<StepRunCount[]>
       }
       quests: {
         create: (projectPath: string, projectId: string, input: Omit<Quest, 'id' | 'createdAt' | 'completedAt' | 'status'>) => Promise<Quest>
@@ -106,6 +149,39 @@ declare global {
         pollDeviceFlow: (deviceCode: string) => Promise<GithubDeviceFlowPollResult>
         disconnect: () => Promise<void>
         listIssues: (projectPath: string) => Promise<GithubIssueSummary[]>
+        listPullRequests: (projectPath: string) => Promise<GithubPullRequestSummary[]>
+        getPullRequestDiff: (projectPath: string, prNumber: number) => Promise<GithubPullRequestFile[]>
+        postReviewComment: (
+          projectPath: string,
+          prNumber: number,
+          comment: PostPullRequestReviewCommentParams
+        ) => Promise<GithubReviewComment>
+        submitReview: (
+          projectPath: string,
+          prNumber: number,
+          review: SubmitPullRequestReviewParams
+        ) => Promise<GithubReviewResult>
+        mergePullRequest: (
+          projectPath: string,
+          prNumber: number,
+          params?: MergePullRequestParams,
+          headRef?: string
+        ) => Promise<GithubMergeResult>
+        getCheckRuns: (projectPath: string, ref: string) => Promise<GithubCheckRun[]>
+        getDeploymentStatuses: (projectPath: string, ref: string) => Promise<GithubDeploymentStatus[]>
+        getPullRequestChecksSummary: (
+          projectPath: string,
+          prNumber: number
+        ) => Promise<GithubPullRequestChecksSummary>
+        generateComprehensionQuestion: (
+          projectPath: string,
+          prNumber: number,
+          prTitle: string
+        ) => Promise<GeneratePrComprehensionQuestionResult>
+        checkComprehensionAnswer: (
+          questionId: string,
+          choiceId: string
+        ) => Promise<CheckPrComprehensionAnswerResult>
       }
       techDebt: {
         getTooling: (projectPath: string) => Promise<ToolingConfig>
@@ -114,11 +190,80 @@ declare global {
       app: {
         getVersion: () => Promise<string>
       }
+      rules: {
+        draftFromText: (nodeId: string, sentence: string) => Promise<RuleDraft>
+        saveDraft: (
+          projectPath: string,
+          pipelineName: string,
+          nodeId: string,
+          draft: RuleDraft
+        ) => Promise<Rule>
+        override: (runId: string, stepName: string, reason: string) => Promise<boolean>
+      }
       updater: {
         check: () => Promise<UpdateCheckResult>
         download: () => Promise<void>
         install: () => Promise<void>
         onDownloaded: (callback: () => void) => () => void
+      }
+      library: {
+        listItems: (kind?: LibraryItemKind) => Promise<LibraryItem[]>
+        getItem: (id: string) => Promise<LibraryItem | null>
+        createItem: (input: CreateLibraryItemInput) => Promise<LibraryItem>
+        listLocalCopies: (projectPath: string, kind?: LibraryItemKind) => Promise<LocalLibraryCopy[]>
+        getLocalCopy: (projectPath: string, copyId: string) => Promise<LocalLibraryCopy | null>
+        copyItemIntoProject: (projectPath: string, itemId: string) => Promise<LocalLibraryCopy>
+        updateLocalCopy: (projectPath: string, copyId: string, content: string) => Promise<LocalLibraryCopy>
+        publishLocalCopyBack: (
+          projectPath: string,
+          copyId: string
+        ) => Promise<{ item: LibraryItem; copy: LocalLibraryCopy }>
+        pickImportDirectory: () => Promise<string | null>
+        importClaudeDirectory: (dirPath: string) => Promise<ConfigImportDraft[]>
+        importCursorDirectory: (dirPath: string) => Promise<ConfigImportDraft[]>
+        commitImport: (
+          items: ConfigImportCommitInput[],
+          targetProjectPath?: string
+        ) => Promise<ConfigImportCommitResult>
+        suggestContent: (
+          kind: LibraryItemKind,
+          currentContent: string,
+          instruction: string,
+          projectPath?: string
+        ) => Promise<SuggestLibraryContentResult>
+      }
+      terminal: {
+        open: (cwd: string, cols?: number, rows?: number) => Promise<TerminalOpenResult>
+        write: (sessionId: string, data: string) => Promise<void>
+        resize: (sessionId: string, cols: number, rows: number) => Promise<void>
+        close: (sessionId: string) => Promise<void>
+        onData: (callback: (event: TerminalDataEvent) => void) => () => void
+        onExit: (callback: (event: TerminalExitEvent) => void) => () => void
+      }
+      files: {
+        list: (rootPath: string) => Promise<FileTreeNode[]>
+        read: (rootPath: string, path: string) => Promise<FileReadResult>
+        readAtHead: (rootPath: string, path: string) => Promise<FileHeadReadResult>
+        write: (rootPath: string, path: string, content: string) => Promise<void>
+        create: (rootPath: string, path: string, kind: FileCreateKind) => Promise<void>
+        delete: (rootPath: string, path: string) => Promise<void>
+        rename: (rootPath: string, oldPath: string, newPath: string) => Promise<void>
+        watch: (rootPath: string, path: string) => Promise<void>
+        unwatch: (rootPath: string, path: string) => Promise<void>
+        onChanged: (callback: (event: FileChangedEvent) => void) => () => void
+      }
+      // M4-08: dev-server stdout/stderr streaming for the Code pane's Logs
+      // view — see `src/main/worktree/dev-server.ts`.
+      devServer: {
+        getOutput: (worktreeSessionId: string) => Promise<DevServerOutputEvent[]>
+        watch: (worktreeSessionId: string) => Promise<void>
+        unwatch: (worktreeSessionId: string) => Promise<void>
+        onData: (callback: (event: DevServerOutputEvent) => void) => () => void
+        getStatus: (projectPath: string, worktreeSessionId: string) => Promise<DevServerStatus | null>
+        // QA fix round: the Preview pane's actual Start/Stop control.
+        start: (projectPath: string, worktreeSessionId: string) => Promise<DevServerStartResult>
+        stop: (projectPath: string, worktreeSessionId: string) => Promise<void>
+        hasStartScript: (projectPath: string) => Promise<boolean>
       }
     }
   }

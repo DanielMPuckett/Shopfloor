@@ -29,6 +29,19 @@ function setupMocks(history: DimensionGradeHistory[], notifications: Improvement
     dismissNotification: async () => {},
     onNotificationCreated: () => () => {}
   }
+  // M5-10: RewriteSkillProposalsPanel (rendered unconditionally by
+  // GradeHistory) calls these on mount — stub so every story here still
+  // renders without crashing. No story simulates a pending proposal today.
+  sf.rewriteSkillProposals = {
+    list: async () => [],
+    approve: async () => {
+      throw new Error('not used in this story')
+    },
+    reject: async () => {
+      throw new Error('not used in this story')
+    },
+    onCreated: () => () => {}
+  }
 }
 
 interface StoryProps {

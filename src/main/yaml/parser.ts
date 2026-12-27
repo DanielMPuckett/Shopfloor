@@ -15,6 +15,7 @@ import type {
   ImprovementDimension,
   CustomAgent
 } from '@shared/pipeline-types'
+import { decodeNode, decodeEdge, decodeEntryPoint } from '@shared/pipeline-graph'
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -32,7 +33,11 @@ function unknownToPlain(value: unknown): unknown {
   return out
 }
 
-function parseStep(raw: unknown): PipelineStep {
+// Exported for pipeline-generator.ts (M2-06): the one existing "decode a
+// step from a plain-JS object" function, reused there to decode an LLM's
+// generated nodes through the exact same path hand-authored YAML goes
+// through, rather than a second parallel decoder.
+export function parseStep(raw: unknown): PipelineStep {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { type: 'unknown', name: '<invalid>' }
   }
@@ -64,6 +69,8 @@ function parseStep(raw: unknown): PipelineStep {
       }
       if (typeof obj['continue_on_error'] === 'boolean')
         step.continue_on_error = obj['continue_on_error']
+      if (Array.isArray(obj['touches_files']))
+        step.touches_files = obj['touches_files'].filter((v) => typeof v === 'string')
       return step
     }
     case 'run-tests': {
@@ -104,6 +111,8 @@ function parseStep(raw: unknown): PipelineStep {
       if (typeof obj['timeout'] === 'number') step.timeout = obj['timeout']
       if (typeof obj['continue_on_error'] === 'boolean')
         step.continue_on_error = obj['continue_on_error']
+      if (Array.isArray(obj['touches_files']))
+        step.touches_files = obj['touches_files'].filter((v) => typeof v === 'string')
       return step
     }
     default: {
@@ -122,6 +131,19 @@ function parsePipeline(raw: unknown): Pipeline {
     return { steps: [] }
   }
   const obj = raw as Record<string, unknown>
+
+  if (Array.isArray(obj['nodes'])) {
+    // Graph-shaped pipeline (Milestone 1) — decode nodes/edges/entryPoints
+    // directly; `steps` is left as the node order's steps so any consumer
+    // that only reads `steps` still sees something sensible.
+    const nodes = obj['nodes'].map((n: unknown) => decodeNode(n, parseStep))
+    const edges = Array.isArray(obj['edges']) ? obj['edges'].map((e: unknown) => decodeEdge(e)) : []
+    const entryPoints = Array.isArray(obj['entryPoints'])
+      ? obj['entryPoints'].map((e: unknown) => decodeEntryPoint(e))
+      : []
+    return { steps: nodes.map((n) => n.step), nodes, edges, entryPoints }
+  }
+
   const steps = Array.isArray(obj['steps']) ? obj['steps'].map(parseStep) : []
   return { steps }
 }
@@ -392,6 +414,18 @@ export function parseShopfloorYaml(content: string): ParseResult {
       teardown:
         envRaw['teardown'] != null && typeof envRaw['teardown'] === 'object'
           ? (envRaw['teardown'])
+          : undefined,
+      // QA fix round (M4): `start` (M4-01/M4-06's `environment.start` dev
+      // server launch command) was never mapped here at all — only
+      // `ports`/`setup`/`teardown` were. Every config built directly in a
+      // test (`makeConfig` helpers, etc.) sets `environment.start` by hand,
+      // so no test ever caught that a config loaded from a *real*
+      // shopfloor.yaml on disk always lost it, silently making
+      // `startDevServer` a permanent no-op for every real project. Same
+      // read pattern as `setup`/`teardown` immediately above.
+      start:
+        envRaw['start'] != null && typeof envRaw['start'] === 'object'
+          ? (envRaw['start'])
           : undefined
     },
     improvement_loop: {

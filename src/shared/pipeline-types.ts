@@ -24,6 +24,12 @@ export interface ShopfloorConfig {
     ports: Array<{ name: string }>
     setup?: { unix?: string; windows?: string }
     teardown?: { unix?: string; windows?: string }
+    // M4-01: long-running dev-server launch command, distinct from the
+    // one-shot setup/teardown scripts above. Not wired into
+    // createWorktree's env-building step by this ticket — see
+    // src/main/worktree/env-conventions.ts for why, and M4-06 for the
+    // actual spawn/stop lifecycle that consumes it.
+    start?: { unix?: string; windows?: string }
   }
   improvement_loop: {
     dimensions: ImprovementDimension[]
@@ -54,6 +60,159 @@ export interface McpServerDefinition {
 
 export interface Pipeline {
   steps: PipelineStep[]
+  // Graph model (Milestone 1) — optional, additive. A pipeline that has been
+  // migrated to (or authored as) a graph carries these fields alongside
+  // `steps`; existing consumers that only read `steps` are unaffected.
+  // `migratePipelineToGraph` (src/shared/pipeline-graph.ts) is the pure
+  // function that derives these from `steps` with no field loss.
+  nodes?: GraphNode[]
+  edges?: Edge[]
+  entryPoints?: EntryPoint[]
+}
+
+// ---------------------------------------------------------------------------
+// Graph model (Milestone 1) — nodes with typed multi-item ports, edges,
+// per-node rules (branch/loop/fallback), and entry points. Built on top of
+// the flat step types above: a graph node wraps one `PipelineStep` (its
+// "kind"); the step's own fields are untouched.
+// ---------------------------------------------------------------------------
+
+// Built-in port types, plus any user-defined string (e.g. a custom item
+// kind the developer names). 'any' is a wildcard that is compatible with
+// every other type — used for the single generic port a migrated flat step
+// gets, so old pipelines keep working without the developer typing ports.
+export type PortType = 'text' | 'image' | 'pr' | 'agent-output' | 'any' | (string & {})
+
+export interface Port {
+  id: string
+  type: PortType
+  // Minimum/maximum number of items this port must/can hold before a node
+  // depending on it is considered satisfied. `maxItems: null` means
+  // unbounded. Defaults applied by `migratePipelineToGraph`: minItems 1,
+  // maxItems null for a normal port; a graph's very first node may have
+  // minItems 0 since nothing upstream ever feeds it.
+  minItems: number
+  maxItems: number | null
+  // When true, this single port may hold several items of different types
+  // together (e.g. a GitHub issue + a screenshot + the user's initial
+  // prompt, delivered as one bundle). When false, all items on the port
+  // must share `type`.
+  allowsMixedTypes: boolean
+}
+
+export interface GraphNode {
+  id: string
+  name: string
+  step: PipelineStep
+  inputPorts: Port[]
+  outputPorts: Port[]
+  rules: Rule[]
+  // M1-07 stop-gate mechanism, per-node flags (not rules — no condition to
+  // evaluate, just a trigger). `riskyAction` always pauses before the node
+  // runs; deciding *which* real actions are risky is a later ticket, this is
+  // just the marker. `budgetLimitTokens` pauses before the node runs once
+  // the run's total token usage so far (input+output across its wave_steps)
+  // reaches the limit.
+  riskyAction?: boolean
+  budgetLimitTokens?: number
+}
+
+export interface Edge {
+  id: string
+  sourceNodeId: string
+  sourcePortId: string
+  targetNodeId: string
+  targetPortId: string
+}
+
+export type EntryPointKind = 'manual' | 'pipeline' | 'event' | 'schedule'
+
+export interface PortItem {
+  type: PortType
+  value: unknown
+}
+
+export interface EntryPoint {
+  id: string
+  kind: EntryPointKind
+  // Which node this entry point feeds when the pipeline is started from it.
+  targetNodeId: string
+  // Which of that node's input ports receives `defaultInputItems`. Defaults
+  // to the node's first input port when omitted.
+  targetPortId?: string
+  defaultInputItems?: PortItem[]
+}
+
+// 'judgment-call' (M1-05): the developer's plain-English sentence couldn't be
+// turned into an automated check — the rule carries this kind instead of a
+// fabricated condition, as an explicit marker that a human reviewer must
+// judge it. No condition/edges are required for this kind (see
+// `validateRule` in pipeline-graph.ts); M1-07 builds the actual pause/resume
+// node that acts on it.
+export type RuleKind = 'branch' | 'loop' | 'fallback' | 'judgment-call'
+export type RuleTier = 'locked' | 'overridable' | 'recommended'
+// Whether a rule governs agent-authored changes, the developer's own edits,
+// or both. Per the Milestone 1 spec (open decision #6), defaults to 'both'
+// until the developer configures otherwise.
+export type RuleGovernanceScope = 'agent' | 'human' | 'both'
+
+// A condition a rule evaluates — reads only recorded results (a grade, an
+// exit code, a pass/fail check) produced by the node's own run. Deliberately
+// cannot reference an agent's own claim about what it did.
+export interface RuleCondition {
+  source: 'grade' | 'exit-code' | 'check'
+  // 'grade' source
+  dimension?: string
+  threshold?: string
+  // 'exit-code' source
+  expectedExitCode?: number
+  // 'check' source
+  // (the check's pass/fail is read from the node's recorded run result;
+  // no extra fields needed beyond `source`)
+}
+
+export interface Rule {
+  id: string
+  kind: RuleKind
+  tier: RuleTier
+  governanceScope: RuleGovernanceScope
+  condition?: RuleCondition
+  // 'branch': which outbound edge fires depending on the condition.
+  thenEdgeId?: string
+  elseEdgeId?: string
+  // 'loop': edge back to an earlier node, and the mandatory iteration cap.
+  // A loop rule with no limit must be rejected at authoring time — see
+  // `validateRule` in pipeline-graph.ts.
+  loopBackEdgeId?: string
+  maxIterations?: number
+  // 'fallback': edge to take only on a recorded failure (run error or
+  // failed check) — never on an agent's unprompted claim of failure.
+  fallbackEdgeId?: string
+}
+
+// ---------------------------------------------------------------------------
+// Plain-English rule authoring (M1-05) — the draft shape `rules:draft-from-text`
+// returns and `rules:save-draft` accepts. `DraftCheck` is a `Rule` minus `id`
+// (assigned at save time) and minus edge-wiring (filled in from the node's
+// real edges at save time, not draft time) — deliberately not a parallel
+// schema: its fields map 1:1 onto `Rule`'s own. See
+// src/main/pipeline/rule-authoring.ts for the classification/build logic.
+// ---------------------------------------------------------------------------
+
+export interface DraftCheck {
+  kind: RuleKind
+  tier: RuleTier
+  governanceScope: RuleGovernanceScope
+  condition: RuleCondition
+}
+
+export interface RuleDraft {
+  /** Appended to the node's agent prompt — the plain-English sentence itself. */
+  instructionText: string
+  /** A concrete enforced check, or null when none could be derived (routes to judgment call). */
+  check: DraftCheck | null
+  /** Why the classifier decided what it did — shown to the developer, never a black box. */
+  reasoning: string
 }
 
 export type PipelineStep =
@@ -63,6 +222,8 @@ export type PipelineStep =
   | HumanGateStep
   | IfGradeBelowStep
   | CustomStep
+  | HandoffStep
+  | PerItemStep
   | UnknownStep
 
 export interface InvokeModelStep {
@@ -76,6 +237,37 @@ export interface InvokeModelStep {
   // model for this step. Only invoke-model steps support tool attachment —
   // custom/human-gate/if-grade-below steps deliberately do not.
   mcp_servers?: string[]
+  // M2-09: marks this step as a "planner" whose raw output is parsed as
+  // structured JSON (the same "ask for bare JSON, strip markdown fences,
+  // JSON.parse, decode defensively" convention `pipeline-generator.ts`'s
+  // `generatePipelineFromDescription` already established for a
+  // structured-JSON-response provider call — reused here, not reinvented)
+  // into a `PlannerOutput`: a named task list whose each task's
+  // `dependsOn: string[]` references other task names in the same list,
+  // never inferred from free text. A `per-item` node elsewhere in the same
+  // pipeline can read this step's validated output by name
+  // (`PerItemStep.plannerStepName`) to govern both how many sub-pipeline
+  // runs it dispatches and the order they start in (see runner.ts's
+  // `dispatchPlannerOrderedRuns`). Whether a malformed/missing structured
+  // output blocks the run is governed by this node's own rules — see
+  // `PerItemStep.plannerStepName`'s doc comment for why no new `RuleKind`
+  // was needed for this.
+  plannerOutput?: boolean
+}
+
+// M2-09: a planner step's structured dependency output. `dependsOn` names
+// other tasks in the same `tasks` list by their `name` field — a reference,
+// never a substring/keyword scan over free text. See `validatePlannerOutput`
+// in pipeline-graph.ts for the shape checks (unique names, dependsOn targets
+// exist, no cycle) and runner.ts's `tryStorePlannerOutput`/
+// `dispatchPlannerOrderedRuns` for how a planner step produces/consumes this.
+export interface PlannerTask {
+  name: string
+  dependsOn: string[]
+}
+
+export interface PlannerOutput {
+  tasks: PlannerTask[]
 }
 
 export interface RunShellStep {
@@ -83,6 +275,16 @@ export interface RunShellStep {
   name: string
   command: string
   continue_on_error?: boolean
+  // M3-02: file paths (relative to the run's worktree) this step is
+  // expected to write to. There's no real filesystem-write interception in
+  // this app today — this is the developer's own declaration, the only way
+  // the file-overlap auto-pause (runner.ts) can know what a step is "about
+  // to touch" before an arbitrary shell command actually runs. Snake-cased
+  // (not `touchesFiles`) to match every other step-level YAML field here
+  // (`continue_on_error`, `mcp_servers`, ...) — ast-service.ts round-trips a
+  // step's own field names directly into YAML keys with no case conversion,
+  // so a camelCase field would silently fail to round-trip.
+  touches_files?: string[]
 }
 
 export interface RunTestsStep {
@@ -118,6 +320,74 @@ export interface CustomStep {
   outputs?: string[]
   timeout?: number
   continue_on_error?: boolean
+  // M3-02 — see RunShellStep.touches_files above for why this is a
+  // developer declaration (and snake_cased) rather than real write
+  // interception.
+  touches_files?: string[]
+}
+
+// M1-08: hands a run off to another pipeline — same project or a different
+// one — as its own fresh run (own run id, own task row), not a nested
+// branch-pipeline call like `if-grade-below` (see runner.ts's
+// `startHandoffRun`). The receiving project's own shopfloor.yaml/rules
+// govern the handed-off run; the sender's config is never carried across.
+export interface HandoffStep {
+  type: 'handoff'
+  name: string
+  targetPipelineName: string
+  // Omit for a same-project handoff (hands off to another pipeline in this
+  // same shopfloor.yaml).
+  targetProjectPath?: string
+  // Which entry point the new run starts from; omit to use the target
+  // pipeline's default (no-inbound-edge) seeding.
+  targetEntryPointId?: string
+  // When true, pauses (through the same stop-gate mechanism as human-gate)
+  // before the second pipeline starts; when false/omitted it starts
+  // automatically.
+  humanStop?: boolean
+  continue_on_error?: boolean
+}
+
+// M2-08: runs its attached sub-pipeline (a named pipeline in this same
+// config, same convention as `IfGradeBelowStep.then_pipeline`/`else_pipeline`
+// — not a different-project handoff like `HandoffStep`) once per item
+// delivered to the node's input port(s) — see runner.ts's `runGraph` for how
+// the item count a node received is computed, and its 'per-item' branch of
+// `executeStep` for dispatch.
+//
+// `waitForAll: true` builds on the graph executor's own `deliveredEdges`
+// join semantics ("a node with several inbound edges waits for every one of
+// them") applied across per-item sub-pipeline runs instead of across edges:
+// this node's own output only fires once every dispatched run has completed.
+//
+// `waitForAll: false` fires this node's own output immediately after
+// dispatching every per-item run, without waiting for any of them to
+// finish — documented explicitly (not "doesn't crash" ambiguous) because the
+// ticket calls out that the non-waiting behavior must be a deliberate,
+// stated choice. This mirrors the existing fire-and-forget idiom
+// `startHandoffRun`/`submitRun` already use elsewhere in runner.ts for
+// "start other work and move on" rather than inventing a second idiom for
+// the same idea (fire-on-first-completion was the other option considered;
+// rejected because "first" is non-deterministic across concurrent runs and
+// would make behavior flaky under test).
+export interface PerItemStep {
+  type: 'per-item'
+  name: string
+  subPipelineName: string
+  waitForAll: boolean
+  continue_on_error?: boolean
+  // M2-09: the name of an earlier `invoke-model` step in this same pipeline
+  // whose `plannerOutput: true` structured task list governs this node's
+  // dispatch — one sub-pipeline run per task, started only once every task it
+  // `dependsOn` has completed (see runner.ts's `dispatchPlannerOrderedRuns`),
+  // instead of the flat "one run per raw port item, no ordering" dispatch
+  // below. Omitted, or the named step's output never validated (no rule
+  // attached, or the rule didn't block it) — falls back to that flat
+  // dispatch unchanged, exactly as before this field existed. No keyword/
+  // text scanning is ever involved in picking up this reference: it's a
+  // plain step-name lookup, the same mechanism `IfGradeBelowStep.dimension`/
+  // `then_pipeline` already use to name another part of the config by field.
+  plannerStepName?: string
 }
 
 export interface UnknownStep {
@@ -155,6 +425,9 @@ export interface PipelineAST {
 
 export interface PipelineData {
   steps: PipelineStep[]
+  nodes?: GraphNode[]
+  edges?: Edge[]
+  entryPoints?: EntryPoint[]
 }
 
 export interface PipelineConflict {

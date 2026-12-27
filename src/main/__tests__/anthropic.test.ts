@@ -94,6 +94,39 @@ describe('AnthropicProvider', () => {
     expect(JSON.parse(out[0].content)).toEqual({ id: 'call_1', name: 'Bash', args: { command: 'ls' } })
   })
 
+  it('execute() reports non-null token usage from the final result event', async () => {
+    mockQuery.mockReturnValue(
+      messages([
+        { type: 'assistant', message: { content: [{ type: 'text', text: 'hello' }] } },
+        { type: 'result', subtype: 'success', usage: { input_tokens: 123, output_tokens: 45 } }
+      ])
+    )
+
+    const provider = new AnthropicProvider()
+    const out: AgentMessage[] = []
+    for await (const msg of provider.execute(step, context)) out.push(msg)
+
+    const usageMessage = out.find((m) => m.inputTokens != null || m.outputTokens != null)
+    expect(usageMessage).toBeDefined()
+    expect(usageMessage?.inputTokens).toBe(123)
+    expect(usageMessage?.outputTokens).toBe(45)
+  })
+
+  it('execute() does not fabricate usage when the result event carries none', async () => {
+    mockQuery.mockReturnValue(
+      messages([
+        { type: 'assistant', message: { content: [{ type: 'text', text: 'hello' }] } },
+        { type: 'result', subtype: 'success' }
+      ])
+    )
+
+    const provider = new AnthropicProvider()
+    const out: AgentMessage[] = []
+    for await (const msg of provider.execute(step, context)) out.push(msg)
+
+    expect(out.every((m) => m.inputTokens == null && m.outputTokens == null)).toBe(true)
+  })
+
   it('execute() throws a ProviderError when the run does not succeed', async () => {
     mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'error_max_turns' }]))
 

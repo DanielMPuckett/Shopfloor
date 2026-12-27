@@ -63,6 +63,17 @@ The QA notes from the ticket are the most important thing to verify. For each QA
 - Run the test case or manually trace through the code path
 - Record what you found — pass, fail, or uncertain
 
+**When a QA note names a specific positive scenario** (e.g. "verify X is enforced when condition
+Y holds" — a concrete case, not just "X is enforced"), check that the implementation's test
+suite actually contains a test exercising that exact scenario in the positive direction, by name
+or by reading the assertion. Don't accept "the negative case is covered and the logic looks
+symmetric" as equivalent — in Milestone 1's M1-08 ticket, the QA note called out exactly this
+positive case, but the specialist's tests only covered the negative direction and both the
+specialist and the Senior Engineer's review read the AC as satisfied "by construction" without
+checking for the literal test. If a QA note gives you a specific case to check, find the test
+that checks that case, or write one yourself to verify behavior directly — don't reason about
+whether it's "probably" covered by symmetry with a different test.
+
 ### Step 6: Write the QA report
 
 Write `.context/qa/report.md`:

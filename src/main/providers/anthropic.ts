@@ -220,12 +220,30 @@ export class AnthropicProvider implements Provider {
               ...(resultImages.length > 0 ? { images: resultImages } : {})
             }
           }
-        } else if (event.type === 'result' && event.subtype !== 'success') {
-          throw new ProviderError(
-            `Claude Agent SDK run did not complete successfully: ${event.subtype}`,
-            'anthropic',
-            'Check the Claude CLI session (subscription login or ANTHROPIC_API_KEY) and retry'
-          )
+        } else if (event.type === 'result') {
+          if (event.subtype !== 'success') {
+            throw new ProviderError(
+              `Claude Agent SDK run did not complete successfully: ${event.subtype}`,
+              'anthropic',
+              'Check the Claude CLI session (subscription login or ANTHROPIC_API_KEY) and retry'
+            )
+          }
+          // The final `result` event carries the turn's total usage (main-loop
+          // only — see NonNullableUsage in the SDK's types). No earlier event
+          // on this stream carries it, so it's reported here as its own
+          // (empty-content) token message, consistent with runner.ts's
+          // executeStep taking the last non-null inputTokens/outputTokens seen
+          // across the whole stream. Guarded on `usage` actually being present
+          // — never fabricate a number the SDK didn't report.
+          if (event.usage != null) {
+            yield {
+              type: 'token',
+              content: '',
+              timestamp: Date.now(),
+              inputTokens: event.usage.input_tokens,
+              outputTokens: event.usage.output_tokens
+            }
+          }
         }
       }
     } catch (err) {

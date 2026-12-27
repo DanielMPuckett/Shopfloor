@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react'
 import Editor, { type Monaco } from '@monaco-editor/react'
+import { BASE_EDITOR_OPTIONS } from '../code/monacoOptions'
 
 const SCHEMA_URI = 'shopfloor://shopfloor-yaml.schema.json'
 
@@ -71,15 +72,8 @@ export function YamlEditor({ value, theme, readOnly, onChange, onSave }: YamlEdi
         value={value}
         theme={theme === 'dark' ? 'vs-dark' : 'vs'}
         options={{
-          readOnly,
-          minimap: { enabled: false },
-          fontSize: 13,
-          lineNumbers: 'on',
-          scrollBeyondLastLine: false,
-          wordWrap: 'on',
-          tabSize: 2,
-          insertSpaces: true,
-          automaticLayout: true
+          ...BASE_EDITOR_OPTIONS,
+          readOnly
         }}
         onChange={(v) => { if (v != null) onChange?.(v) }}
         beforeMount={handleBeforeMount}

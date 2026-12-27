@@ -11,6 +11,8 @@
     "strict": true,
     "composite": true,
     "moduleResolution": "bundler",
+    "outDir": "out/.tsc-out/web",
+    "tsBuildInfoFile": "out/.tsc-out/web.tsbuildinfo",
     "paths": {
       "@renderer/*": ["./src/renderer/src/*"],
       "@shared/*": ["./src/shared/*"],

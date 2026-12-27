@@ -1,0 +1,248 @@
+import { create } from 'zustand'
+import type { Project, Task } from '@shared/ipc-types'
+
+// ---------------------------------------------------------------------------
+// hubStore — M3-07. Aggregates the cross-project "needs you" list the Hub
+// page (Hub.tsx) renders and the AppRail's Hub badge count reads, so both can
+// share one fan-out instead of each re-fetching independently.
+//
+// Fan-out pattern: same reasoning as CrossProjectBoard.tsx (M3-08) — there is
+// no cross-project aggregation channel in the main process, so this fans out
+// N parallel calls across `useAppStore().projects` using the existing,
+// already-exposed IPC surface and merges the results here. No new IPC
+// channels, handlers, or preload methods are added for this.
+//
+// Per project, four independently-best-effort fetches (one project's
+// failure never blocks another's, and one kind of data's failure never
+// blocks the others for the same project):
+//   1. Queued runs — tasks:list(projectId) for pending/running tasks, then
+//      runs:get(taskId) per task (M3-02's run-concurrency-service sets a
+//      run's *persisted* `status` to 'queued' when it's over the project's
+//      run limit — see run-concurrency-service.ts).
+//   2. Open PRs — github:list-pull-requests(projectPath) (M3-04). Projects
+//      without a configured GitHub repo reject here (resolveGithubRepo
+//      throws in the main process) — caught and treated as "nothing to
+//      show" for that project, not a failure worth a warning banner.
+//   3. Failing CI/deploy — github:get-pull-request-checks-summary(projectPath,
+//      prNumber) per open PR (M3-05), surfaced only when `hasFailure`.
+//   4. Paused runs (M3-07b) — run:get-active-pauses(projectId, projectPath),
+//      backed by the persisted `run_pauses` table (run-concurrency-service.ts),
+//      now wired into every pause/resolve path in runner.ts. Unlike queued
+//      runs, this survives an app restart — it's the durable counterpart to
+//      the in-memory `RUN_GATE_PENDING` event GraphCanvas.tsx listens to live.
+//      Attribution to a task (for the title + `?taskId=` link) reuses the
+//      same tasks:list + runs:get fan-out as the queued-run fetch above,
+//      matching active pauses' `runId` against each task's own run.
+// ---------------------------------------------------------------------------
+
+export type AttentionItemKind = 'queued-run' | 'open-pr' | 'failing-ci' | 'paused-run'
+
+export interface AttentionItem {
+  /** Stable, unique across the whole merged list. */
+  id: string
+  projectId: string
+  projectName: string
+  kind: AttentionItemKind
+  title: string
+  detail: string
+  /** Route to navigate to via guardNavigate. */
+  to: string
+}
+
+interface HubState {
+  items: AttentionItem[]
+  loading: boolean
+  /** Project names where the queued-run fetch itself failed (a real error,
+   *  not just "no GitHub repo configured") — shown as a quiet warning, same
+   *  spirit as CrossProjectBoard's `failedProjects` banner. */
+  failedProjectNames: string[]
+  refresh: (projects: Project[]) => Promise<void>
+}
+
+/** Sort weight within a project — most urgent first. A paused run ranks
+ *  above everything else: it's not just waiting its turn (queued-run) or
+ *  something that can be reviewed whenever (open-pr/failing-ci) — the run
+ *  itself is blocked mid-flight and makes zero further progress until a
+ *  human resolves the gate, so it's the most actionable item in the list. */
+const KIND_PRIORITY: Record<AttentionItemKind, number> = {
+  'paused-run': 0,
+  'failing-ci': 1,
+  'open-pr': 2,
+  'queued-run': 3
+}
+
+interface ProjectAttentionResult {
+  items: AttentionItem[]
+  /** True when the queued-run fetch or the paused-run fetch (both reuse
+   *  tasks:list/runs:get) threw — not when a project simply has no GitHub
+   *  repo configured. */
+  taskFetchFailed: boolean
+}
+
+async function loadQueuedRunItems(project: Project): Promise<{ items: AttentionItem[]; failed: boolean }> {
+  try {
+    const tasks = await window.shopfloor.tasks.list(project.id)
+    const candidates = tasks.filter((t) => t.status === 'pending' || t.status === 'running')
+    const runResults = await Promise.allSettled(candidates.map((t) => window.shopfloor.runs.get(t.id)))
+
+    const items: AttentionItem[] = []
+    runResults.forEach((result, i) => {
+      if (result.status !== 'fulfilled' || result.value == null) return
+      if (result.value.status !== 'queued') return
+      const task = candidates[i]
+      items.push({
+        id: `run:${result.value.id}`,
+        projectId: project.id,
+        projectName: project.name,
+        kind: 'queued-run',
+        title: task.title,
+        detail: 'Queued — waiting for a free run slot',
+        to: `/projects/${project.id}/tasks?taskId=${task.id}`
+      })
+    })
+    return { items, failed: false }
+  } catch {
+    return { items: [], failed: true }
+  }
+}
+
+/** Human-readable label for a paused run's `gateKind` — keys mirror
+ *  `StopGateKind` (shared/ipc-types.ts); an unrecognized/future kind falls
+ *  back to the raw string rather than hiding the item. */
+const GATE_KIND_LABELS: Partial<Record<string, string>> = {
+  'human-gate': 'Human gate',
+  'judgment-call': 'Judgment call',
+  'rule-override': 'Rule override',
+  'budget-exceeded': 'Budget exceeded',
+  'stuck-retry': 'Stuck — retry limit reached',
+  'risky-action': 'Risky action',
+  'manual-takeover': 'Manual takeover',
+  'handoff-stop': 'Handoff stop',
+  'file-overlap': 'File overlap with another run'
+}
+
+async function loadPausedRunItems(project: Project): Promise<{ items: AttentionItem[]; failed: boolean }> {
+  try {
+    const pauses = await window.shopfloor.runs.getActivePauses(project.id, project.path)
+    if (pauses.length === 0) return { items: [], failed: false }
+
+    const tasks = await window.shopfloor.tasks.list(project.id)
+    const candidates = tasks.filter((t) => t.status === 'pending' || t.status === 'running')
+    const runResults = await Promise.allSettled(candidates.map((t) => window.shopfloor.runs.get(t.id)))
+
+    const taskByRunId = new Map<string, Task>()
+    runResults.forEach((result, i) => {
+      if (result.status === 'fulfilled' && result.value != null) {
+        taskByRunId.set(result.value.id, candidates[i])
+      }
+    })
+
+    const items: AttentionItem[] = []
+    for (const pause of pauses) {
+      const task = taskByRunId.get(pause.runId)
+      // A pause whose task isn't found (e.g. the task already finished some
+      // other way) has nothing sensible to link to — skip it rather than
+      // show a dead link.
+      if (task == null) continue
+      items.push({
+        id: `pause:${pause.id}`,
+        projectId: project.id,
+        projectName: project.name,
+        kind: 'paused-run',
+        title: task.title,
+        detail: `Paused — ${GATE_KIND_LABELS[pause.gateKind] ?? pause.gateKind} needs your attention`,
+        to: `/projects/${project.id}/tasks?taskId=${task.id}`
+      })
+    }
+    return { items, failed: false }
+  } catch {
+    return { items: [], failed: true }
+  }
+}
+
+async function loadGithubItems(project: Project): Promise<AttentionItem[]> {
+  try {
+    const prs = await window.shopfloor.github.listPullRequests(project.path)
+    if (prs.length === 0) return []
+
+    const items: AttentionItem[] = prs.map((pr) => ({
+      id: `pr:${project.id}:${pr.number}`,
+      projectId: project.id,
+      projectName: project.name,
+      kind: 'open-pr',
+      title: `#${pr.number} ${pr.title}`,
+      detail: pr.draft ? 'Draft PR' : `Open PR by ${pr.author}`,
+      to: `/projects/${project.id}/review`
+    }))
+
+    const checksResults = await Promise.allSettled(
+      prs.map((pr) => window.shopfloor.github.getPullRequestChecksSummary(project.path, pr.number))
+    )
+    checksResults.forEach((result, i) => {
+      if (result.status !== 'fulfilled' || !result.value.hasFailure) return
+      const pr = prs[i]
+      items.push({
+        id: `ci:${project.id}:${pr.number}`,
+        projectId: project.id,
+        projectName: project.name,
+        kind: 'failing-ci',
+        title: `#${pr.number} ${pr.title}`,
+        detail: 'CI or deploy failing',
+        to: `/projects/${project.id}/review`
+      })
+    })
+    return items
+  } catch {
+    // No GitHub repo configured for this project, or an API error — either
+    // way, nothing to surface for it. Not treated as a load failure: most
+    // projects won't have GitHub configured, and warning about that on
+    // every Hub load would be noise, not signal.
+    return []
+  }
+}
+
+async function loadProjectAttention(project: Project): Promise<ProjectAttentionResult> {
+  const [queued, githubItems, paused] = await Promise.all([
+    loadQueuedRunItems(project),
+    loadGithubItems(project),
+    loadPausedRunItems(project)
+  ])
+  return {
+    items: [...queued.items, ...githubItems, ...paused.items],
+    taskFetchFailed: queued.failed || paused.failed
+  }
+}
+
+export const useHubStore = create<HubState>((set) => ({
+  items: [],
+  loading: false,
+  failedProjectNames: [],
+
+  refresh: async (projects) => {
+    if (projects.length === 0) {
+      set({ items: [], failedProjectNames: [], loading: false })
+      return
+    }
+
+    set({ loading: true })
+    const results = await Promise.allSettled(projects.map(loadProjectAttention))
+
+    const items: AttentionItem[] = []
+    const failedProjectNames: string[] = []
+    results.forEach((result, i) => {
+      if (result.status === 'fulfilled') {
+        items.push(...result.value.items)
+        if (result.value.taskFetchFailed) failedProjectNames.push(projects[i].name)
+      } else {
+        failedProjectNames.push(projects[i].name)
+      }
+    })
+
+    items.sort((a, b) => {
+      if (a.projectName !== b.projectName) return a.projectName.localeCompare(b.projectName)
+      return KIND_PRIORITY[a.kind] - KIND_PRIORITY[b.kind]
+    })
+
+    set({ items, failedProjectNames, loading: false })
+  }
+}))

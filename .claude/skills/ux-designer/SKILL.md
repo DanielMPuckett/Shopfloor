@@ -38,6 +38,13 @@ Before designing anything, map the user's journey through the feature:
 Write this flow as a simple numbered list in your design file — it anchors every design
 decision you make.
 
+If the flow involves editing or saving shared/mutable data (not just displaying it), skim the
+actual storage/service-layer code behind it, not just the existing UI — you don't need to design
+around its internals, but a real latent issue there (e.g. a missing concurrency check) is often
+easiest to spot while you're the one asking "what happens if two of these happen at once?" for
+the UI. M2's library-editor design review caught a real race condition in
+`publishLocalCopyBack` this way, before any backend work had started on it.
+
 ### Step 2: Prototype in Storybook
 
 Create throwaway Storybook stories for each screen/state. These should be:

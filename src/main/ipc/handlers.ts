@@ -2,23 +2,35 @@ import { ipcMain, app, dialog, BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync, readFileSync } from 'fs'
 import { join, basename } from 'path'
 import Database from 'better-sqlite3'
-import { IPC_CHANNELS, type Project, type Task, type TaskImage, type Run, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult } from '@shared/ipc-types'
+import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult } from '@shared/ipc-types'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
 import { readStepOutputImageAsDataUrl } from '../game/step-output-images'
-import type { PipelineAST } from '@shared/pipeline-types'
+import type { PipelineAST, Rule, RuleDraft } from '@shared/pipeline-types'
+import { classifyRuleText, buildRuleFromDraft, mergeInstructionIntoStep } from '../pipeline/rule-authoring'
+import { generatePipelineFromDescription } from '../pipeline/pipeline-generator'
 import { getDatabase } from '../db/database'
 import { parseShopfloorYaml } from '../yaml/parser'
 import { getAstService } from '../yaml/ast-service'
 import { providerRegistry } from '../providers/registry'
 import { OllamaProvider } from '../providers/ollama'
+import { ANTHROPIC_MODELS } from '../providers/anthropic'
 import { saveCredential, loadCredential, clearCredential } from '../providers/keychain'
 import {
   startDeviceFlow as githubStartDeviceFlow,
   pollDeviceFlow as githubPollDeviceFlow,
   isGithubConnected,
   clearGithubToken,
-  listOpenIssues
+  listOpenIssues,
+  listOpenPullRequests,
+  getPullRequestDiff,
+  postPullRequestReviewComment,
+  submitPullRequestReview,
+  mergePullRequest,
+  getCommitCheckRuns,
+  getDeploymentStatuses,
+  getPullRequestChecksSummary
 } from '../integrations/github'
+import { generatePrComprehensionQuestion, checkPrComprehensionAnswer } from '../integrations/pr-comprehension'
 import { detectLanguages } from '../game/tech-debt/language-detector'
 import {
   resolveTooling,
@@ -26,7 +38,14 @@ import {
   loadToolingConfig,
   type ToolingConfig
 } from '../game/tech-debt/tooling-resolver'
-import { listActiveSessions, cleanupOrphanedSessions } from '../worktree/manager'
+import {
+  listActiveSessions,
+  cleanupOrphanedSessions,
+  getSessionForRun,
+  getWorktreeSessionById
+} from '../worktree/manager'
+import { DB_PATH_ENV_VAR, dbPathForWorktree } from '../worktree/env-conventions'
+import { cloneProject, scaffoldNewProject } from '../projects/project-creation'
 import { saveTaskImages, getTaskImages } from '../tasks/task-images'
 import {
   buildTranscript,
@@ -36,9 +55,11 @@ import {
   getMostRecentGradedRunId,
   getGradeHistory
 } from '../game/grading-engine'
-import { resolveGate, submitRun } from '../pipeline/runner'
+import { resolveGate, submitRun, requestManualTakeover } from '../pipeline/runner'
+import { getRuleOverridesForRun } from '../pipeline/rule-override-service'
+import { getActivePausesForProject, getRunLimit, setRunLimit } from '../pipeline/run-concurrency-service'
 import { listNotifications, dismissNotification } from '../game/notifications'
-import { getWaveSteps, getWaveSummary } from '../game/wave-service'
+import { getWaveSteps, getWaveSummary, getActiveRunsAtOrPastStep } from '../game/wave-service'
 import {
   createQuest,
   listQuestsForProject,
@@ -52,6 +73,23 @@ import {
 } from '../game/quest-service'
 import { getActiveBosses, type Boss } from '../game/boss-fight-service'
 import {
+  recordRunMerge,
+  getRunIdForBranch,
+  listMergedRuns,
+  getHeldAfterMergeFlags,
+  flagHeldAfterMergeManually,
+  getPendingSuggestions,
+  confirmSuggestedFlag,
+  rejectSuggestedFlag
+} from '../game/held-after-merge'
+import {
+  listRewriteSkillProposals,
+  approveRewriteSkillProposal,
+  rejectRewriteSkillProposal
+} from '../game/rewrite-skill-proposals'
+import { getPipelineMetrics } from '../pipeline/metrics-service'
+import { runEvaluation } from '../pipeline/evaluation-service'
+import {
   getChallengeForRun,
   dismissChallenge,
   listChallenges,
@@ -62,6 +100,39 @@ import {
   listRecommendations,
   dismissRecommendation
 } from '../game/recommendation-engine'
+import {
+  createLibraryItem,
+  getLibraryItem,
+  listLibraryItems,
+  copyLibraryItemIntoProject,
+  getLocalCopy,
+  listLocalCopies,
+  updateLocalCopy,
+  publishLocalCopyBack
+} from '../library/library-service'
+import { importClaudeDirectory, importCursorDirectory } from '../library/config-import'
+import { suggestLibraryContent } from '../library/content-assistant'
+import { openSession, writeToSession, resizeSession, closeSession } from '../terminal/interactive-session'
+import {
+  getDevServerOutputBuffer,
+  watchDevServerOutput,
+  unwatchDevServerOutput,
+  getDevServerStatus,
+  startDevServer,
+  stopDevServer,
+  type DevServerOutputChunk
+} from '../worktree/dev-server'
+import {
+  listTree,
+  readFile as readScopedFile,
+  readFileAtHead,
+  writeFile as writeScopedFile,
+  createFile as createScopedFile,
+  deleteFile as deleteScopedFile,
+  renameFile as renameScopedFile,
+  watchFile,
+  unwatchFile
+} from '../files/file-service'
 
 // ---------------------------------------------------------------------------
 // Per-project database management
@@ -161,6 +232,88 @@ function rowToRun(row: RunRow): Run {
     completedAt: row.completed_at,
     error: row.error
   }
+}
+
+// ---------------------------------------------------------------------------
+// Library IPC input validation (M2-03)
+//
+// library-service.ts's functions throw plain `Error`s for not-found cases
+// ("Library item not found", etc.) — that's this app's existing convention
+// (no response-envelope wrapping; see GithubOutputError for the one place a
+// typed subclass is used, and even that is thrown directly, not wrapped). On
+// writes we validate *before* calling the service so a malformed request
+// never reaches better-sqlite3's CHECK constraint — the schema-level check
+// is a backstop, not the validation layer.
+// ---------------------------------------------------------------------------
+
+function assertValidLibraryItemKind(kind: unknown): asserts kind is LibraryItemKind {
+  if (typeof kind !== 'string' || !LIBRARY_ITEM_KINDS.includes(kind as LibraryItemKind)) {
+    throw new Error(
+      `Invalid library item kind: ${JSON.stringify(kind)}. Must be one of: ${LIBRARY_ITEM_KINDS.join(', ')}`
+    )
+  }
+}
+
+function assertNonEmptyString(value: unknown, field: string): asserts value is string {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new Error(`${field} must be a non-empty string`)
+  }
+}
+
+/**
+ * Resolves a project's configured GitHub `owner/repo` string from its
+ * shopfloor.yaml. Shared by every github:* handler that takes a
+ * `projectPath` (the renderer never has the raw repo string itself).
+ */
+function resolveGithubRepo(projectPath: string): string {
+  const yamlPath = join(projectPath, 'shopfloor.yaml')
+  const { config, errors } = parseShopfloorYaml(readFileSync(yamlPath, 'utf8'))
+  if (!config || errors.length > 0) {
+    throw new Error(`Invalid shopfloor.yaml: ${errors[0]?.message ?? 'parse failed'}`)
+  }
+
+  const repo = config.integrations?.github?.repo
+  if (repo == null) {
+    throw new Error('No GitHub repo configured in shopfloor.yaml (integrations.github.repo)')
+  }
+  return repo
+}
+
+/** 'ollama' -> 'Ollama'. Every current provider's `.name` is already a plain
+ *  lowercase word, so this is the whole of "display label for a provider". */
+function capitalizeProviderName(providerName: string): string {
+  return providerName.charAt(0).toUpperCase() + providerName.slice(1)
+}
+
+/**
+ * Shapes one provider's raw `listModels()` ids into the evaluation picker's
+ * display entries (`providers:list-evaluation-models`). Each provider's
+ * `listModels()` has its own id convention (see provider-types.ts's
+ * `Provider.listModels` doc and each provider's own implementation) — this
+ * is the one place that knowledge is centralized, rather than the renderer
+ * having to know it too.
+ */
+function buildEvaluationModelEntries(
+  providerName: string,
+  rawIds: string[]
+): import('@shared/ipc-types').EvaluationModelEntry[] {
+  return rawIds.map((rawId) => {
+    if (providerName === 'anthropic') {
+      // AnthropicProvider.listModels() already returns 'anthropic/<model-id>'.
+      const modelKey = rawId.startsWith('anthropic/') ? rawId.slice('anthropic/'.length) : rawId
+      return { id: rawId, label: ANTHROPIC_MODELS[modelKey] ?? modelKey }
+    }
+    if (providerName === 'ollama') {
+      // OllamaProvider.listModels() returns bare model names (its own
+      // /api/tags response, no provider prefix) — add the `{provider}/{model}`
+      // id convention the picker (and ModelDropdown before it) expects.
+      return { id: `ollama/${rawId}`, label: rawId }
+    }
+    // Codex/Cursor (and any future single-placeholder provider):
+    // listModels() returns [providerName] itself — one fixed row, labeled
+    // with the provider's own display name rather than its raw id.
+    return { id: rawId, label: capitalizeProviderName(providerName) }
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -282,8 +435,15 @@ export function registerHandlers(
     if (!projectRow) return []
 
     const projectDb = getProjectDb(projectRow.path)
+    // M5-09/follow-up: evaluation runs' synthetic tasks are deliberately
+    // excluded here — this is the one query every Hub/Board screen goes
+    // through to list a project's tasks, so excluding it here excludes it
+    // everywhere (verified by reading every other tasks-listing call site
+    // before adding this filter; none exist outside this handler). Filters
+    // on the real `tasks.is_evaluation` column (migration v16) rather than
+    // the title-prefix convention it replaced.
     const rows = projectDb
-      .prepare('SELECT * FROM tasks WHERE project_id = ? ORDER BY created_at DESC')
+      .prepare('SELECT * FROM tasks WHERE project_id = ? AND is_evaluation = 0 ORDER BY created_at DESC')
       .all(projectId) as TaskRow[]
     return rows.map(rowToTask)
   })
@@ -339,6 +499,56 @@ export function registerHandlers(
     }
 
     return project
+  })
+
+  // ---- shared helper for projects:clone / projects:create-new ------------
+  // Same "create .shopfloor/, insert DB row" shape as PROJECTS_REGISTER /
+  // DIALOG_OPEN_PROJECT above — kept local rather than factored into those
+  // existing handlers so this ticket doesn't touch working "open folder"
+  // code.
+  function registerNewProjectRow(projectPath: string, name: string): Project {
+    const shopfloorDir = join(projectPath, '.shopfloor')
+    mkdirSync(shopfloorDir, { recursive: true })
+
+    const now = Date.now()
+    const id = crypto.randomUUID()
+
+    db.prepare(
+      'INSERT INTO projects (id, name, path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)'
+    ).run(id, name, projectPath, now, now)
+    const project = rowToProject(
+      db.prepare('SELECT * FROM projects WHERE id = ?').get(id) as ProjectRow
+    )
+
+    const projectDb = getProjectDb(projectPath)
+    const existsInProjectDb = projectDb
+      .prepare('SELECT id FROM projects WHERE path = ?')
+      .get(projectPath)
+    if (!existsInProjectDb) {
+      projectDb.prepare(
+        'INSERT INTO projects (id, name, path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)'
+      ).run(project.id, project.name, projectPath, project.createdAt, project.updatedAt)
+    }
+
+    return project
+  }
+
+  // ---- projects:clone ------------------------------------------------------
+  // Clones a git repo into the projects root (src/main/projects/project-creation.ts)
+  // and registers it the same way open-folder does. On clone failure, the
+  // service already cleans up any partial clone directory — no DB row is
+  // inserted here unless the clone itself succeeded.
+  ipcMain.handle(IPC_CHANNELS.PROJECTS_CLONE, async (_event, repoUrl: string): Promise<Project> => {
+    const { path, name } = await cloneProject(repoUrl)
+    return registerNewProjectRow(path, name)
+  })
+
+  // ---- projects:create-new --------------------------------------------------
+  // Scaffolds a brand-new, empty project directory (minimal .shopfloor/ +
+  // shopfloor.yaml with zero pipelines) and registers it.
+  ipcMain.handle(IPC_CHANNELS.PROJECTS_CREATE_NEW, (_event, name: string): Project => {
+    const { path, name: dirName } = scaffoldNewProject(name)
+    return registerNewProjectRow(path, dirName)
   })
 
   // ---- project:create-shopfloor-yaml --------------------------------------
@@ -419,6 +629,47 @@ integrations:
     throw new Error(`Provider "${providerName}" does not support listing models`)
   })
 
+  // ---- providers:list-evaluation-models -----------------------------------
+  // The evaluation picker's data source (M5-08): every provider
+  // `getStatuses()` currently reports online, with that provider's
+  // `listModels()` result shaped for display. Offline/never-configured
+  // providers are excluded server-side — the renderer never sees them, so
+  // there's nothing for the picker to flag or filter on its own (AC #6).
+  ipcMain.handle(
+    IPC_CHANNELS.PROVIDERS_LIST_EVALUATION_MODELS,
+    async (): Promise<import('@shared/ipc-types').EvaluationProviderGroup[]> => {
+      const groups: import('@shared/ipc-types').EvaluationProviderGroup[] = []
+
+      for (const status of providerRegistry.getStatuses()) {
+        if (!status.online) continue
+        const provider = providerRegistry.get(status.name)
+        if (!provider || provider.listModels == null) continue
+
+        let rawIds: string[]
+        try {
+          // Isolated per provider: Ollama's listModels() is a live network
+          // call (`/api/tags`) that can fail independently of its cheap
+          // ping() — one provider's failure here must not drop every other
+          // online provider's models from the response.
+          rawIds = await provider.listModels()
+        } catch {
+          continue
+        }
+        if (rawIds.length === 0) continue
+
+        const models = buildEvaluationModelEntries(status.name, rawIds)
+        groups.push({
+          id: status.name,
+          label: capitalizeProviderName(status.name),
+          singleModel: models.length === 1,
+          models
+        })
+      }
+
+      return groups
+    }
+  )
+
   // ---- providers:ping-all -------------------------------------------------
   ipcMain.handle(IPC_CHANNELS.PROVIDERS_PING_ALL, async (): Promise<import('@shared/ipc-types').ProviderStatus[]> => {
     return providerRegistry.pingAll()
@@ -484,10 +735,28 @@ integrations:
       cleanupOrphanedSessions(getProjectDb(projectPath), projectPath)
   )
 
+  // ---- worktree:get-session-for-run (M4-09) --------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.WORKTREE_GET_SESSION_FOR_RUN,
+    (_event, { projectId, runId }: { projectId: string; runId: string }): WorktreeSession | null => {
+      const projectRow = db.prepare('SELECT path FROM projects WHERE id = ?').get(projectId) as { path: string } | undefined
+      if (!projectRow) return null
+      return getSessionForRun(getProjectDb(projectRow.path), runId)
+    }
+  )
+
   // ---- runs:submit --------------------------------------------------------
   ipcMain.handle(
     IPC_CHANNELS.RUNS_SUBMIT,
-    async (_event, taskId: string, pipelineName: string): Promise<{ runId: string }> => {
+    async (
+      _event,
+      taskId: string,
+      pipelineName: string,
+      // M5-07: execution-time-only per-run model override, never persisted —
+      // optional so every pre-existing caller (which only ever passes
+      // taskId/pipelineName) is unaffected.
+      modelOverride?: string
+    ): Promise<{ runId: string }> => {
       // Look up which project owns this task
       const projectPath = taskProjectIndex.get(taskId)
       if (!projectPath) throw new Error(`Task not found: ${taskId}`)
@@ -526,7 +795,51 @@ integrations:
         projectPath: projectRow.path,
         taskId,
         config,
-        pipelineName: pipelineName ?? 'default'
+        pipelineName: pipelineName ?? 'default',
+        modelOverride
+      })
+    }
+  )
+
+  // ---- evaluation:run -------------------------------------------------------
+  // M5-09: runs `pipelineName` once per selected model (2+), each genuinely
+  // overridden, through the same submitRun/run-limit/queue machinery as
+  // runs:submit above — same project lookup/yaml-parse shape as that handler,
+  // deliberately not deduplicated into a shared helper since the two
+  // channels' input shapes (taskId vs. projectId+pipelineName+models) differ
+  // enough that sharing would obscure more than it'd save.
+  ipcMain.handle(
+    IPC_CHANNELS.EVALUATION_RUN,
+    async (
+      _event,
+      {
+        projectPath,
+        projectId,
+        pipelineName,
+        models
+      }: { projectPath: string; projectId: string; pipelineName: string; models: string[] }
+    ): Promise<EvaluationRunResult> => {
+      const projectDb = getProjectDb(projectPath)
+
+      const yamlPath = join(projectPath, 'shopfloor.yaml')
+      const yamlContent = readFileSync(yamlPath, 'utf8')
+      const { config, errors } = parseShopfloorYaml(yamlContent)
+      if (!config || errors.length > 0) {
+        throw new Error(`Invalid shopfloor.yaml: ${errors[0]?.message ?? 'parse failed'}`)
+      }
+
+      const win = BrowserWindow.getAllWindows()[0]
+      if (win == null) throw new Error('No active window to run the evaluation against')
+
+      return runEvaluation({
+        db: projectDb,
+        globalDb: db,
+        win,
+        projectId,
+        projectPath,
+        config,
+        pipelineName: pipelineName ?? 'default',
+        models
       })
     }
   )
@@ -565,6 +878,41 @@ integrations:
     }
   )
 
+  // ---- pipeline:generate-from-description ----------------------------------
+  // M2-06: never throws back to the renderer — `generatePipelineFromDescription`
+  // itself catches every failure mode (no provider configured, the call
+  // failing, invalid output) and always resolves with a `{ ok, message }`
+  // result instead.
+  ipcMain.handle(
+    IPC_CHANNELS.PIPELINE_GENERATE_FROM_DESCRIPTION,
+    async (
+      _event,
+      { projectPath, description }: { projectPath: string; description: string }
+    ): Promise<GeneratePipelineResult> => {
+      // Resolve a model to generate with the same way the critic/grading
+      // engines already do elsewhere (runner.ts's `maybeRunAutomaticGrading`/
+      // `generateChallenge` callers): the active project's own config, the
+      // first invoke-model step's model across any of its pipelines —
+      // falling back to a reasonable default for a brand new project that
+      // hasn't authored any steps yet.
+      let model = 'anthropic/claude-sonnet-5-5'
+      try {
+        const yamlContent = readFileSync(join(projectPath, 'shopfloor.yaml'), 'utf8')
+        const { config } = parseShopfloorYaml(yamlContent)
+        const found = config
+          ? (Object.values(config.pipelines)
+              .flatMap((p) => p.steps)
+              .find((s) => s.type === 'invoke-model') as { model?: string } | undefined)
+          : undefined
+        if (found?.model) model = found.model
+      } catch {
+        // No shopfloor.yaml yet, or it's invalid — fall back to the default model.
+      }
+
+      return generatePipelineFromDescription(description, model)
+    }
+  )
+
   // ---- waves:get-steps ----------------------------------------------------
   ipcMain.handle(IPC_CHANNELS.WAVES_GET_STEPS, async (_event, { runId, projectPath }: { runId: string; projectPath: string }) => {
     return getWaveSteps(getProjectDb(projectPath), runId)
@@ -574,6 +922,14 @@ integrations:
   ipcMain.handle(IPC_CHANNELS.WAVES_GET_SUMMARY, async (_event, { runId, projectPath, projectId, pipelineName }: { runId: string; projectPath: string; projectId: string; pipelineName: string }) => {
     return getWaveSummary(getProjectDb(projectPath), runId, projectId, pipelineName)
   })
+
+  // ---- waves:get-step-run-counts (M3-02) -----------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.WAVES_GET_STEP_RUN_COUNTS,
+    async (_event, { taskId, stepName, projectPath }: { taskId: string; stepName: string; projectPath: string }) => {
+      return getActiveRunsAtOrPastStep(getProjectDb(projectPath), taskId, stepName)
+    }
+  )
 
   // ---- quests:create -------------------------------------------------------
   ipcMain.handle(
@@ -767,9 +1123,17 @@ integrations:
         throw new Error(`Invalid shopfloor.yaml: ${errors[0]?.message ?? 'parse failed'}`)
       }
 
+      // Post-milestone-5 rule-override display ticket: enrich each point
+      // with its run's override count here, in the handler, rather than in
+      // `getGradeHistory` itself — that function's own `GradeHistoryPoint`
+      // (grading-engine.ts) stays untouched since this handler is the only
+      // producer of the shared-type shape the renderer actually sees.
       return config.improvement_loop.dimensions.map((d) => ({
         dimension: d.name,
-        points: getGradeHistory(projectDb, d.name)
+        points: getGradeHistory(projectDb, d.name).map((p) => ({
+          ...p,
+          overrideCount: getRuleOverridesForRun(projectDb, p.runId).length
+        }))
       }))
     }
   )
@@ -823,18 +1187,325 @@ integrations:
       _event,
       { projectPath }: { projectPath: string }
     ): Promise<import('@shared/ipc-types').GithubIssueSummary[]> => {
-      const yamlPath = join(projectPath, 'shopfloor.yaml')
-      const { config, errors } = parseShopfloorYaml(readFileSync(yamlPath, 'utf8'))
-      if (!config || errors.length > 0) {
-        throw new Error(`Invalid shopfloor.yaml: ${errors[0]?.message ?? 'parse failed'}`)
+      return listOpenIssues(resolveGithubRepo(projectPath))
+    }
+  )
+
+  // ---- github:list-pull-requests -------------------------------------------
+  // M3-04: all of the PR-review handlers below resolve `repo` from the
+  // calling project's shopfloor.yaml the same way github:list-issues always
+  // has — the renderer only ever has a projectPath, never the raw
+  // "owner/repo" string, and the integration layer itself stays
+  // project-agnostic (it only knows about a `repo` string + a PR number).
+  ipcMain.handle(
+    IPC_CHANNELS.GITHUB_LIST_PULL_REQUESTS,
+    async (
+      _event,
+      { projectPath }: { projectPath: string }
+    ): Promise<import('@shared/ipc-types').GithubPullRequestSummary[]> => {
+      return listOpenPullRequests(resolveGithubRepo(projectPath))
+    }
+  )
+
+  // ---- github:get-pull-request-diff -----------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.GITHUB_GET_PULL_REQUEST_DIFF,
+    async (
+      _event,
+      { projectPath, prNumber }: { projectPath: string; prNumber: number }
+    ): Promise<import('@shared/ipc-types').GithubPullRequestFile[]> => {
+      return getPullRequestDiff(resolveGithubRepo(projectPath), prNumber)
+    }
+  )
+
+  // ---- github:post-review-comment --------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.GITHUB_POST_REVIEW_COMMENT,
+    async (
+      _event,
+      {
+        projectPath,
+        prNumber,
+        comment
+      }: {
+        projectPath: string
+        prNumber: number
+        comment: import('@shared/ipc-types').PostPullRequestReviewCommentParams
+      }
+    ): Promise<import('@shared/ipc-types').GithubReviewComment> => {
+      return postPullRequestReviewComment(resolveGithubRepo(projectPath), prNumber, comment)
+    }
+  )
+
+  // ---- github:submit-review ---------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.GITHUB_SUBMIT_REVIEW,
+    async (
+      _event,
+      {
+        projectPath,
+        prNumber,
+        review
+      }: {
+        projectPath: string
+        prNumber: number
+        review: import('@shared/ipc-types').SubmitPullRequestReviewParams
+      }
+    ): Promise<import('@shared/ipc-types').GithubReviewResult> => {
+      return submitPullRequestReview(resolveGithubRepo(projectPath), prNumber, review)
+    }
+  )
+
+  // ---- github:merge-pull-request -----------------------------------------------
+  // M5-02: resolves the run that produced this PR from its head branch name
+  // (via `getRunIdForBranch` — `runs.branch_name` already carries the same
+  // `shopfloor/run-<id prefix>` convention a worktree's branch is created
+  // with) and, on a successful merge, persists the real merge SHA against
+  // that run (`run_merges`). `headRef` is optional and a no-op when absent
+  // or unmatched (e.g. a PR this app didn't open) — merging still succeeds,
+  // it just isn't attributed to a run.
+  ipcMain.handle(
+    IPC_CHANNELS.GITHUB_MERGE_PULL_REQUEST,
+    async (
+      _event,
+      {
+        projectPath,
+        prNumber,
+        params,
+        headRef
+      }: {
+        projectPath: string
+        prNumber: number
+        params?: import('@shared/ipc-types').MergePullRequestParams
+        headRef?: string
+      }
+    ): Promise<import('@shared/ipc-types').GithubMergeResult> => {
+      const result = await mergePullRequest(resolveGithubRepo(projectPath), prNumber, params ?? {})
+
+      let runId: string | null = null
+      if (result.merged && headRef != null) {
+        runId = getRunIdForBranch(getProjectDb(projectPath), headRef)
+        if (runId != null) {
+          recordRunMerge(getProjectDb(projectPath), runId, result.sha)
+        }
       }
 
-      const repo = config.integrations?.github?.repo
-      if (repo == null) {
-        throw new Error('No GitHub repo configured in shopfloor.yaml (integrations.github.repo)')
+      return { ...result, runId }
+    }
+  )
+
+  // ---- runs:list-merged ----------------------------------------------------
+  // M5-02: every run with a persisted merge SHA, plus its current
+  // held-after-merge flags (manual and/or suggested) — backs the manual
+  // "flag as reverted" UI.
+  ipcMain.handle(
+    IPC_CHANNELS.RUNS_LIST_MERGED,
+    (_event, { projectPath }: { projectPath: string }): import('@shared/ipc-types').MergedRunSummary[] => {
+      const projectDb = getProjectDb(projectPath)
+      return listMergedRuns(projectDb).map((run) => ({
+        ...run,
+        flags: getHeldAfterMergeFlags(projectDb, run.runId)
+      }))
+    }
+  )
+
+  // ---- runs:flag-held-after-merge -------------------------------------------
+  // M5-02: the manual "flag this merged PR as reverted/fixed later" action —
+  // takes effect immediately (source='manual', status='active'), distinct
+  // from the git-blame-derived suggested path which requires confirmation.
+  ipcMain.handle(
+    IPC_CHANNELS.RUNS_FLAG_HELD_AFTER_MERGE,
+    (
+      _event,
+      { projectPath, runId, rationale }: { projectPath: string; runId: string; rationale?: string }
+    ): import('@shared/ipc-types').HeldAfterMergeFlag => {
+      return flagHeldAfterMergeManually(getProjectDb(projectPath), runId, rationale ?? null)
+    }
+  )
+
+  // ---- held-after-merge:list-pending -----------------------------------------
+  // M5-02: suggested attributions still awaiting developer confirm/reject.
+  ipcMain.handle(
+    IPC_CHANNELS.HELD_AFTER_MERGE_LIST_PENDING,
+    (_event, { projectPath }: { projectPath: string }): import('@shared/ipc-types').PendingMergeAttributionSuggestion[] => {
+      return getPendingSuggestions(getProjectDb(projectPath))
+    }
+  )
+
+  // ---- rule-overrides:list-for-run --------------------------------------
+  // Post-milestone-5 rule-override display ticket: read-only surface for
+  // every override recorded against a run — survives reload (reads the DB,
+  // not the in-session `overrideNotes` map `GraphCanvas.tsx` keeps live).
+  ipcMain.handle(
+    IPC_CHANNELS.RULE_OVERRIDES_LIST_FOR_RUN,
+    (
+      _event,
+      { projectPath, runId }: { projectPath: string; runId: string }
+    ): import('@shared/ipc-types').RuleOverride[] => {
+      return getRuleOverridesForRun(getProjectDb(projectPath), runId)
+    }
+  )
+
+  // ---- held-after-merge:confirm ----------------------------------------------
+  // M5-02: developer confirms a suggested attribution — moves it to
+  // 'confirmed', now counted as held by every metric read path.
+  ipcMain.handle(
+    IPC_CHANNELS.HELD_AFTER_MERGE_CONFIRM,
+    (_event, { projectPath, id }: { projectPath: string; id: string }): void => {
+      confirmSuggestedFlag(getProjectDb(projectPath), id)
+    }
+  )
+
+  // ---- held-after-merge:reject -----------------------------------------------
+  // M5-02: developer rejects a suggested attribution — discarded, not
+  // applied. Kept as status='rejected' for audit, excluded from every metric
+  // read path (see held-after-merge.ts's isHeldAfterMerge).
+  ipcMain.handle(
+    IPC_CHANNELS.HELD_AFTER_MERGE_REJECT,
+    (_event, { projectPath, id }: { projectPath: string; id: string }): void => {
+      rejectSuggestedFlag(getProjectDb(projectPath), id)
+    }
+  )
+
+  // ---- rewrite-skill-proposals:list ------------------------------------------
+  // M5-10: every proposal for the project (most recent first) — the
+  // approval-gate UI's full list, pending ones shown first by the renderer.
+  ipcMain.handle(
+    IPC_CHANNELS.REWRITE_SKILL_PROPOSALS_LIST,
+    (
+      _event,
+      { projectPath, projectId }: { projectPath: string; projectId: string }
+    ): import('@shared/ipc-types').RewriteSkillProposal[] => {
+      return listRewriteSkillProposals(getProjectDb(projectPath), projectId)
+    }
+  )
+
+  // ---- rewrite-skill-proposals:approve ---------------------------------------
+  // M5-10: writes the proposed `newContent` to `targetPath` and marks the
+  // proposal resolved — the only place this file write happens.
+  ipcMain.handle(
+    IPC_CHANNELS.REWRITE_SKILL_PROPOSALS_APPROVE,
+    (
+      _event,
+      { projectPath, id }: { projectPath: string; id: string }
+    ): import('@shared/ipc-types').RewriteSkillProposal => {
+      return approveRewriteSkillProposal(getProjectDb(projectPath), id)
+    }
+  )
+
+  // ---- rewrite-skill-proposals:reject ----------------------------------------
+  // M5-10: discards the proposal — status='rejected', nothing written.
+  ipcMain.handle(
+    IPC_CHANNELS.REWRITE_SKILL_PROPOSALS_REJECT,
+    (
+      _event,
+      { projectPath, id }: { projectPath: string; id: string }
+    ): import('@shared/ipc-types').RewriteSkillProposal => {
+      return rejectRewriteSkillProposal(getProjectDb(projectPath), id)
+    }
+  )
+
+  // ---- metrics:get-pipeline ---------------------------------------------
+  // M5-03: effectiveness/efficiency metrics, per pipeline and per node
+  // within it. See `metrics-service.ts`'s top comment for the "which
+  // pipeline produced this run" proxy caveat (project-wide proxy, not a true
+  // per-pipeline filter, pending a schema fix — see
+  // .context/questions/2026-12-24T02-00-backend-to-pm-pipeline-attribution.md).
+  ipcMain.handle(
+    IPC_CHANNELS.METRICS_GET_PIPELINE,
+    (
+      _event,
+      { projectPath, projectId, pipelineName }: { projectPath: string; projectId: string; pipelineName: string }
+    ): import('@shared/ipc-types').PipelineMetrics => {
+      return getPipelineMetrics(getProjectDb(projectPath), projectId, pipelineName)
+    }
+  )
+
+  // ---- github:get-check-runs -------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.GITHUB_GET_CHECK_RUNS,
+    async (
+      _event,
+      { projectPath, ref }: { projectPath: string; ref: string }
+    ): Promise<import('@shared/ipc-types').GithubCheckRun[]> => {
+      return getCommitCheckRuns(resolveGithubRepo(projectPath), ref)
+    }
+  )
+
+  // ---- github:get-deployment-statuses -----------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.GITHUB_GET_DEPLOYMENT_STATUSES,
+    async (
+      _event,
+      { projectPath, ref }: { projectPath: string; ref: string }
+    ): Promise<import('@shared/ipc-types').GithubDeploymentStatus[]> => {
+      return getDeploymentStatuses(resolveGithubRepo(projectPath), ref)
+    }
+  )
+
+  // ---- github:get-pull-request-checks-summary -----------------------------------
+  // M3-05: built for the Hub's (M3-07) "needs you" list — one call that
+  // resolves the PR's head SHA once and returns checks + deploys together
+  // with a pre-computed `hasFailure`, so the Hub can query every open PR
+  // cheaply instead of making two calls per PR and re-deriving the failure
+  // rule in the renderer.
+  ipcMain.handle(
+    IPC_CHANNELS.GITHUB_GET_PULL_REQUEST_CHECKS_SUMMARY,
+    async (
+      _event,
+      { projectPath, prNumber }: { projectPath: string; prNumber: number }
+    ): Promise<import('@shared/ipc-types').GithubPullRequestChecksSummary> => {
+      return getPullRequestChecksSummary(resolveGithubRepo(projectPath), prNumber)
+    }
+  )
+
+  // ---- github:generate-pr-comprehension-question -----------------------------
+  // M3-09: like `pipeline:generate-from-description`/`library:suggest-content`,
+  // never throws back to the renderer — `generatePrComprehensionQuestion`
+  // itself catches every failure mode and always resolves with a
+  // `{ ok, message }`-shaped result. `prTitle` comes from the renderer's
+  // already-fetched `GithubPullRequestSummary` rather than re-fetching it
+  // here, since the only other way to get a PR's title is the same lookup
+  // `listOpenPullRequests` already did for the caller.
+  ipcMain.handle(
+    IPC_CHANNELS.GITHUB_GENERATE_PR_COMPREHENSION_QUESTION,
+    async (
+      _event,
+      {
+        projectPath,
+        prNumber,
+        prTitle
+      }: { projectPath: string; prNumber: number; prTitle: string }
+    ): Promise<import('@shared/ipc-types').GeneratePrComprehensionQuestionResult> => {
+      // Same model resolution as `pipeline:generate-from-description`/
+      // `library:suggest-content`: the active project's own config if we
+      // have one to read, falling back to a reasonable default.
+      let model = 'anthropic/claude-sonnet-5-5'
+      try {
+        const yamlContent = readFileSync(join(projectPath, 'shopfloor.yaml'), 'utf8')
+        const { config } = parseShopfloorYaml(yamlContent)
+        const found = config
+          ? (Object.values(config.pipelines)
+              .flatMap((p) => p.steps)
+              .find((s) => s.type === 'invoke-model') as { model?: string } | undefined)
+          : undefined
+        if (found?.model) model = found.model
+      } catch {
+        // No shopfloor.yaml yet, or it's invalid — fall back to the default model.
       }
 
-      return listOpenIssues(repo)
+      return generatePrComprehensionQuestion(resolveGithubRepo(projectPath), prNumber, prTitle, model)
+    }
+  )
+
+  // ---- github:check-pr-comprehension-answer -----------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.GITHUB_CHECK_PR_COMPREHENSION_ANSWER,
+    (
+      _event,
+      { questionId, choiceId }: { questionId: string; choiceId: string }
+    ): import('@shared/ipc-types').CheckPrComprehensionAnswerResult => {
+      return checkPrComprehensionAnswer(questionId, choiceId)
     }
   )
 
@@ -842,7 +1513,36 @@ integrations:
   ipcMain.handle(
     IPC_CHANNELS.RUN_RESOLVE_GATE,
     (_event, payload: import('@shared/ipc-types').GateDecisionPayload): boolean => {
-      return resolveGate(payload.runId, payload.stepName, payload.decision)
+      return resolveGate(payload.runId, payload.stepName, payload.decision, {
+        reason: payload.reason,
+        redirectEdgeId: payload.redirectEdgeId,
+        humanResolvedPassed: payload.humanResolvedPassed
+      })
+    }
+  )
+
+  // ---- run:get-active-pauses (M3-07b) --------------------------------------
+  // Read-only, project-scoped — every currently-active (unresolved) pause
+  // across the project's runs, for the Hub's "needs you" list.
+  ipcMain.handle(
+    IPC_CHANNELS.RUN_GET_ACTIVE_PAUSES,
+    (_event, { projectId, projectPath }: { projectId: string; projectPath: string }): import('@shared/ipc-types').RunPause[] => {
+      return getActivePausesForProject(getProjectDb(projectPath), projectId)
+    }
+  )
+
+  // ---- runs:get-limit ---------------------------------------------------
+  // M3 Phase G: pure wiring over run-concurrency-service's getRunLimit — no
+  // new business logic here (see that module for the storage/default logic).
+  ipcMain.handle(IPC_CHANNELS.RUNS_GET_LIMIT, (_event, { projectPath }: { projectPath: string }): number => {
+    return getRunLimit(getProjectDb(projectPath))
+  })
+
+  // ---- runs:set-limit ---------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.RUNS_SET_LIMIT,
+    (_event, { projectPath, limit }: { projectPath: string; limit: number }): void => {
+      setRunLimit(getProjectDb(projectPath), limit)
     }
   )
 
@@ -886,6 +1586,31 @@ integrations:
     return val as 'light' | 'dark' | 'system'
   })
 
+  // ---- settings:set-experience-level ---------------------------------------
+  // Global (not per-project) — see M2-05. Reuses the same `settings` key/value
+  // table as theme rather than a dedicated table, since it's a single scalar.
+  ipcMain.handle(
+    IPC_CHANNELS.SETTINGS_SET_EXPERIENCE_LEVEL,
+    (_event, level: import('@shared/ipc-types').ExperienceLevel): void => {
+      db.prepare(`INSERT INTO settings (key, value) VALUES ('experience_level', ?)
+                  ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(level)
+    }
+  )
+
+  // ---- settings:get-experience-level ---------------------------------------
+  // Returns null (not a default level) when unanswered — ProjectSetupWizard
+  // uses null specifically to decide whether to show the question at all, so
+  // collapsing "unanswered" into the skip-default here would break that.
+  ipcMain.handle(
+    IPC_CHANNELS.SETTINGS_GET_EXPERIENCE_LEVEL,
+    (): import('@shared/ipc-types').ExperienceLevel | null => {
+      const row = db.prepare('SELECT value FROM settings WHERE key = ?').get('experience_level') as
+        | { value: string }
+        | undefined
+      return (row?.value as import('@shared/ipc-types').ExperienceLevel | undefined) ?? null
+    }
+  )
+
   // ---- app:get-version ------------------------------------------------------
   ipcMain.handle(IPC_CHANNELS.APP_GET_VERSION, (): string => {
     return app.getVersion()
@@ -909,6 +1634,577 @@ integrations:
     IPC_CHANNELS.RUN_GET_MESSAGE_IMAGE,
     (_event, { filePath }: { filePath: string }): string => {
       return readStepOutputImageAsDataUrl(filePath)
+    }
+  )
+
+  // ---- rules:draft-from-text -----------------------------------------------
+  // Pattern-matching classification only (M1-05) — no LLM call. Pure, so no
+  // project/pipeline lookup needed; the node id is accepted for future,
+  // more context-aware classification (see rule-authoring.ts).
+  ipcMain.handle(
+    IPC_CHANNELS.RULES_DRAFT_FROM_TEXT,
+    (_event, { nodeId, sentence }: { nodeId: string; sentence: string }): RuleDraft => {
+      return classifyRuleText(sentence, { nodeId })
+    }
+  )
+
+  // ---- rules:save-draft ------------------------------------------------------
+  // The explicit approval gate: the only path that writes a `Rule` onto a
+  // node. Goes through AstService.update() like every other graph mutation
+  // — no second write path.
+  ipcMain.handle(
+    IPC_CHANNELS.RULES_SAVE_DRAFT,
+    (
+      _event,
+      {
+        projectPath,
+        pipelineName,
+        nodeId,
+        draft
+      }: { projectPath: string; pipelineName: string; nodeId: string; draft: RuleDraft }
+    ): Rule => {
+      const svc = getAstService(projectPath, () => undefined)
+      const ast = svc.load()
+      const pipeline = ast.pipelines[pipelineName]
+      if (pipeline == null) throw new Error(`Unknown pipeline "${pipelineName}"`)
+
+      const nodes = pipeline.nodes ?? []
+      const node = nodes.find((n) => n.id === nodeId)
+      if (node == null) throw new Error(`Unknown node "${nodeId}" in pipeline "${pipelineName}"`)
+
+      const rule = buildRuleFromDraft(draft.check, node, pipeline.edges ?? [])
+      node.rules = [...node.rules, rule]
+      node.step = mergeInstructionIntoStep(node.step, draft.instructionText)
+
+      svc.update(ast)
+      return rule
+    }
+  )
+
+  // ---- rules:override --------------------------------------------------
+  // M1-06: the only path that can bypass an *overridable* rule's recorded
+  // failure. Thin on purpose — `resolveGate` (runner.ts) is the one place
+  // that actually enforces "locked never bypassable, reason mandatory", so
+  // a direct call here can't do anything a direct `run:resolve-gate` call
+  // couldn't also be refused for; this just reads better for the bypass
+  // case specifically and keeps `reason` a named, required field.
+  ipcMain.handle(
+    IPC_CHANNELS.RULES_OVERRIDE,
+    (
+      _event,
+      { runId, stepName, reason }: { runId: string; stepName: string; reason: string }
+    ): boolean => {
+      return resolveGate(runId, stepName, 'approve', { reason })
+    }
+  )
+
+  // ---- run:manual-takeover ------------------------------------------------
+  // M1-07: pauses an arbitrary node mid-run the next time it's about to
+  // start — not only nodes a rule marked as a gate. Resolved like any other
+  // stop gate, through `run:resolve-gate`.
+  ipcMain.handle(
+    IPC_CHANNELS.RUN_MANUAL_TAKEOVER,
+    (_event, { runId, nodeId }: { runId: string; nodeId: string }): void => {
+      requestManualTakeover(runId, nodeId)
+    }
+  )
+
+  // ---- library:list-items --------------------------------------------------
+  // Global library (skills/rules/prompts/personas/tools) — reads the app-level
+  // registry DB (`db`), never a per-project DB.
+  ipcMain.handle(
+    IPC_CHANNELS.LIBRARY_LIST_ITEMS,
+    (_event, { kind }: { kind?: LibraryItemKind } = {}): LibraryItem[] => {
+      if (kind !== undefined) assertValidLibraryItemKind(kind)
+      return listLibraryItems(db, kind)
+    }
+  )
+
+  // ---- library:get-item -----------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.LIBRARY_GET_ITEM,
+    (_event, { id }: { id: string }): LibraryItem | null => {
+      return getLibraryItem(db, id) ?? null
+    }
+  )
+
+  // ---- library:create-item --------------------------------------------------
+  // Validates `kind`/`name`/`content` before ever reaching
+  // `createLibraryItem` — the DB's CHECK constraint and unique (kind, name)
+  // index are backstops, not this validation layer.
+  ipcMain.handle(
+    IPC_CHANNELS.LIBRARY_CREATE_ITEM,
+    (_event, { input }: { input: CreateLibraryItemInput }): LibraryItem => {
+      assertValidLibraryItemKind(input?.kind)
+      assertNonEmptyString(input?.name, 'name')
+      assertNonEmptyString(input?.content, 'content')
+      return createLibraryItem(db, { kind: input.kind, name: input.name, content: input.content })
+    }
+  )
+
+  // ---- library:list-local-copies ----------------------------------------------
+  // Project-scoped: reads a project's own `library_item_copies`. Never
+  // touches the global item or any other project's copies (AC #1).
+  ipcMain.handle(
+    IPC_CHANNELS.LIBRARY_LIST_LOCAL_COPIES,
+    (
+      _event,
+      { projectPath, kind }: { projectPath: string; kind?: LibraryItemKind }
+    ): LocalLibraryCopy[] => {
+      if (kind !== undefined) assertValidLibraryItemKind(kind)
+      return listLocalCopies(getProjectDb(projectPath), kind)
+    }
+  )
+
+  // ---- library:get-local-copy -------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.LIBRARY_GET_LOCAL_COPY,
+    (_event, { projectPath, copyId }: { projectPath: string; copyId: string }): LocalLibraryCopy | null => {
+      return getLocalCopy(getProjectDb(projectPath), copyId) ?? null
+    }
+  )
+
+  // ---- library:copy-item-into-project ------------------------------------------
+  // Takes a snapshot of the global item at its current version into this
+  // project's own copy. Reads the global item but only ever writes to the
+  // calling project's DB.
+  ipcMain.handle(
+    IPC_CHANNELS.LIBRARY_COPY_ITEM_INTO_PROJECT,
+    (_event, { projectPath, itemId }: { projectPath: string; itemId: string }): LocalLibraryCopy => {
+      return copyLibraryItemIntoProject(db, getProjectDb(projectPath), itemId)
+    }
+  )
+
+  // ---- library:update-local-copy -----------------------------------------------
+  // Edits only this project's local copy — never the global item or any
+  // other project's copy (AC #1). Non-empty content is validated here before
+  // the write; the service marks the copy dirty.
+  ipcMain.handle(
+    IPC_CHANNELS.LIBRARY_UPDATE_LOCAL_COPY,
+    (
+      _event,
+      { projectPath, copyId, content }: { projectPath: string; copyId: string; content: string }
+    ): LocalLibraryCopy => {
+      assertNonEmptyString(content, 'content')
+      return updateLocalCopy(getProjectDb(projectPath), copyId, content)
+    }
+  )
+
+  // ---- library:publish-local-copy-back ------------------------------------------
+  // The only path that pushes a local edit back to the global item — never
+  // triggered implicitly by `library:update-local-copy` (AC #2). Bumps the
+  // global item's version and clears this copy's dirty flag.
+  ipcMain.handle(
+    IPC_CHANNELS.LIBRARY_PUBLISH_LOCAL_COPY_BACK,
+    (
+      _event,
+      { projectPath, copyId }: { projectPath: string; copyId: string }
+    ): { item: LibraryItem; copy: LocalLibraryCopy } => {
+      return publishLocalCopyBack(db, getProjectDb(projectPath), copyId)
+    }
+  )
+
+  // ---- library:pick-import-directory ---------------------------------------
+  // A plain folder chooser for config import (M2-04) — unlike
+  // dialog:open-project, this never registers a Project row. Just returns
+  // the chosen path, or null if the dialog was cancelled.
+  ipcMain.handle(IPC_CHANNELS.LIBRARY_PICK_IMPORT_DIRECTORY, async (): Promise<string | null> => {
+    const result = await dialog.showOpenDialog({ properties: ['openDirectory'] })
+    if (result.canceled || result.filePaths.length === 0) return null
+    return result.filePaths[0]
+  })
+
+  // ---- library:import-claude-directory --------------------------------------
+  // Parses a `.claude/` directory into draft items for review only — never
+  // calls library:create-item itself (AC: nothing is kept without developer
+  // review). A malformed/unreadable file inside it is skipped with a reason
+  // by config-import.ts, not a hard failure of the whole import (AC #2).
+  ipcMain.handle(
+    IPC_CHANNELS.LIBRARY_IMPORT_CLAUDE_DIRECTORY,
+    (_event, { dirPath }: { dirPath: string }): ConfigImportDraft[] => {
+      assertNonEmptyString(dirPath, 'dirPath')
+      return importClaudeDirectory(dirPath)
+    }
+  )
+
+  // ---- library:import-cursor-directory ---------------------------------------
+  // Same draft-only contract as above, for `.cursor/rules/*` + `.cursorrules`.
+  ipcMain.handle(
+    IPC_CHANNELS.LIBRARY_IMPORT_CURSOR_DIRECTORY,
+    (_event, { dirPath }: { dirPath: string }): ConfigImportDraft[] => {
+      assertNonEmptyString(dirPath, 'dirPath')
+      return importCursorDirectory(dirPath)
+    }
+  )
+
+  // ---- library:commit-import -----------------------------------------------
+  // The only path that actually lands config-import drafts anywhere: called
+  // explicitly, after developer review, with only the checked items. Loops
+  // each through the existing M2-03 library:create-item logic (and
+  // library:copy-item-into-project's logic too, when a target project is
+  // given) directly against the service layer. One item failing (e.g. a
+  // duplicate (kind, name)) is recorded in `failed` and does not abort the
+  // rest — the same "one bad one doesn't sink the batch" rule as import.
+  ipcMain.handle(
+    IPC_CHANNELS.LIBRARY_COMMIT_IMPORT,
+    (
+      _event,
+      { items, targetProjectPath }: { items: ConfigImportCommitInput[]; targetProjectPath?: string }
+    ): ConfigImportCommitResult => {
+      const committed: ConfigImportCommitResult['committed'] = []
+      const failed: ConfigImportCommitResult['failed'] = []
+
+      for (const draft of items ?? []) {
+        try {
+          assertValidLibraryItemKind(draft?.kind)
+          assertNonEmptyString(draft?.name, 'name')
+          assertNonEmptyString(draft?.content, 'content')
+          const item = createLibraryItem(db, { kind: draft.kind, name: draft.name, content: draft.content })
+          const copy = targetProjectPath
+            ? copyLibraryItemIntoProject(db, getProjectDb(targetProjectPath), item.id)
+            : undefined
+          committed.push({ name: draft.name, kind: draft.kind, item, copy })
+        } catch (err) {
+          failed.push({
+            name: typeof draft?.name === 'string' ? draft.name : '(unknown)',
+            kind: typeof draft?.kind === 'string' ? draft.kind : '(unknown)',
+            reason: err instanceof Error ? err.message : String(err)
+          })
+        }
+      }
+
+      return { committed, failed }
+    }
+  )
+
+  // ---- library:suggest-content ----------------------------------------------
+  // M2-10: the library editor's writing assistant. Like
+  // `pipeline:generate-from-description`, this never throws back to the
+  // renderer — `suggestLibraryContent` itself catches every failure mode and
+  // always resolves with a `{ ok, message }`-shaped result. It only ever
+  // *proposes* content; nothing is saved here (AC: an assistant suggestion is
+  // never applied without an explicit developer approval step — that gate
+  // lives in the renderer, which calls `library:update-local-copy` itself,
+  // only on an explicit "Apply").
+  ipcMain.handle(
+    IPC_CHANNELS.LIBRARY_SUGGEST_CONTENT,
+    async (
+      _event,
+      {
+        kind,
+        currentContent,
+        instruction,
+        projectPath
+      }: { kind: LibraryItemKind; currentContent: string; instruction: string; projectPath?: string }
+    ): Promise<SuggestLibraryContentResult> => {
+      assertValidLibraryItemKind(kind)
+      assertNonEmptyString(instruction, 'instruction')
+
+      // Same model resolution as `pipeline:generate-from-description`: the
+      // active project's own config if we have one to read, falling back to
+      // a reasonable default (the editor can be opened on a global item with
+      // no project context at all).
+      let model = 'anthropic/claude-sonnet-5-5'
+      if (projectPath) {
+        try {
+          const yamlContent = readFileSync(join(projectPath, 'shopfloor.yaml'), 'utf8')
+          const { config } = parseShopfloorYaml(yamlContent)
+          const found = config
+            ? (Object.values(config.pipelines)
+                .flatMap((p) => p.steps)
+                .find((s) => s.type === 'invoke-model') as { model?: string } | undefined)
+            : undefined
+          if (found?.model) model = found.model
+        } catch {
+          // No shopfloor.yaml yet, or it's invalid — fall back to the default model.
+        }
+      }
+
+      return suggestLibraryContent(kind, currentContent ?? '', instruction, model)
+    }
+  )
+
+  // ---- terminal:open ---------------------------------------------------
+  // M4-04: opens one independent PTY session, scoped to whatever `cwd` the
+  // renderer passes in (a run's worktree path, or the project's main
+  // checkout — the renderer's `TerminalPane` decides which, this handler
+  // just spawns there). Streams output back over TERMINAL_DATA, keyed by
+  // the returned sessionId, same per-chunk `webContents.send` pattern as
+  // RUN_MESSAGE.
+  ipcMain.handle(
+    IPC_CHANNELS.TERMINAL_OPEN,
+    (
+      event,
+      { cwd, cols, rows }: { cwd: string; cols?: number; rows?: number }
+    ): { sessionId: string } => {
+      const win = BrowserWindow.fromWebContents(event.sender) ?? BrowserWindow.getAllWindows()[0]
+
+      const sessionId = openSession({
+        cwd,
+        cols,
+        rows,
+        onData: (data) => {
+          win?.webContents.send(IPC_CHANNELS.TERMINAL_DATA, { sessionId, data })
+        },
+        onExit: (exitCode) => {
+          win?.webContents.send(IPC_CHANNELS.TERMINAL_EXIT, { sessionId, exitCode })
+        }
+      })
+
+      return { sessionId }
+    }
+  )
+
+  // ---- terminal:write -----------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.TERMINAL_WRITE,
+    (_event, { sessionId, data }: { sessionId: string; data: string }): void => {
+      writeToSession(sessionId, data)
+    }
+  )
+
+  // ---- terminal:resize ------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.TERMINAL_RESIZE,
+    (_event, { sessionId, cols, rows }: { sessionId: string; cols: number; rows: number }): void => {
+      resizeSession(sessionId, cols, rows)
+    }
+  )
+
+  // ---- terminal:close -----------------------------------------------------
+  // Kills only this session's own PTY — every other open terminal (its own
+  // independent process, per the module's design) is unaffected.
+  ipcMain.handle(
+    IPC_CHANNELS.TERMINAL_CLOSE,
+    (_event, { sessionId }: { sessionId: string }): void => {
+      closeSession(sessionId)
+    }
+  )
+
+  // ---- files:list -----------------------------------------------------
+  // M4-05: file tree for the in-app code editor, scoped to `rootPath` (a
+  // run's worktree, or the project's main checkout — the renderer decides
+  // which). See `file-service.ts`'s header comment for the scoping/conflict
+  // design.
+  ipcMain.handle(
+    IPC_CHANNELS.FILES_LIST,
+    (_event, { rootPath }: { rootPath: string }): FileTreeNode[] => {
+      return listTree(rootPath)
+    }
+  )
+
+  // ---- files:read -----------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.FILES_READ,
+    (_event, { rootPath, path }: { rootPath: string; path: string }): FileReadResult => {
+      return readScopedFile(rootPath, path)
+    }
+  )
+
+  // ---- files:read-at-head -----------------------------------------------
+  // Resolves the design doc's flagged-open "diff source" question: the
+  // DiffEditor's left/original side is this file's content at the worktree's
+  // git HEAD, via `git show HEAD:<path>` (same git-shell-out convention as
+  // `worktree/manager.ts`). `content: null` means the file isn't tracked at
+  // HEAD (new/untracked) — the renderer treats that as "everything is an
+  // addition" rather than an error.
+  ipcMain.handle(
+    IPC_CHANNELS.FILES_READ_AT_HEAD,
+    async (_event, { rootPath, path }: { rootPath: string; path: string }): Promise<FileHeadReadResult> => {
+      const content = await readFileAtHead(rootPath, path)
+      return { content }
+    }
+  )
+
+  // ---- files:write ------------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.FILES_WRITE,
+    (_event, { rootPath, path, content }: { rootPath: string; path: string; content: string }): void => {
+      writeScopedFile(rootPath, path, content)
+    }
+  )
+
+  // ---- files:create -------------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.FILES_CREATE,
+    (_event, { rootPath, path, kind }: { rootPath: string; path: string; kind: FileCreateKind }): void => {
+      createScopedFile(rootPath, path, kind)
+    }
+  )
+
+  // ---- files:delete -------------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.FILES_DELETE,
+    (_event, { rootPath, path }: { rootPath: string; path: string }): void => {
+      deleteScopedFile(rootPath, path)
+    }
+  )
+
+  // ---- files:rename -------------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.FILES_RENAME,
+    (_event, { rootPath, oldPath, newPath }: { rootPath: string; oldPath: string; newPath: string }): void => {
+      renameScopedFile(rootPath, oldPath, newPath)
+    }
+  )
+
+  // ---- files:watch / files:unwatch -----------------------------------------
+  // Watches one open file for external disk changes (an agent run touching
+  // it, a teammate's edit, etc.) and streams FILES_CHANGED back — the
+  // renderer decides whether that's a silent refresh (no local unsaved
+  // edits) or a conflict (reusing `PipelineBuilder.tsx`'s disk-conflict
+  // banner pattern, generalized for an arbitrary path).
+  ipcMain.handle(
+    IPC_CHANNELS.FILES_WATCH,
+    (event, { rootPath, path }: { rootPath: string; path: string }): void => {
+      const win = BrowserWindow.fromWebContents(event.sender) ?? BrowserWindow.getAllWindows()[0]
+      watchFile(rootPath, path, (watchedRoot, watchedPath, content) => {
+        win?.webContents.send(IPC_CHANNELS.FILES_CHANGED, { rootPath: watchedRoot, path: watchedPath, content })
+      })
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.FILES_UNWATCH,
+    (_event, { rootPath, path }: { rootPath: string; path: string }): void => {
+      unwatchFile(rootPath, path)
+    }
+  )
+
+  // ---- dev-server:get-output ----------------------------------------------
+  // M4-08: scrollback buffer for a dev-server session's stdout/stderr (see
+  // `dev-server.ts`'s own bounded-buffer note) — lets a Logs pane opened
+  // after output has already started show everything still buffered, not
+  // only chunks that arrive after it watches.
+  ipcMain.handle(
+    IPC_CHANNELS.DEV_SERVER_GET_OUTPUT,
+    (_event, { worktreeSessionId }: { worktreeSessionId: string }): DevServerOutputChunk[] => {
+      return getDevServerOutputBuffer(worktreeSessionId)
+    }
+  )
+
+  // ---- dev-server:watch / dev-server:unwatch -------------------------------
+  // Streams new stdout/stderr chunks over DEV_SERVER_DATA as they arrive,
+  // keyed by worktreeSessionId — same watch/unwatch + streamed-event pattern
+  // as files:watch/files:unwatch/files:changed, since the dev server's own
+  // lifecycle is independent of whether a Logs pane is open watching it.
+  ipcMain.handle(
+    IPC_CHANNELS.DEV_SERVER_WATCH,
+    (event, { worktreeSessionId }: { worktreeSessionId: string }): void => {
+      const win = BrowserWindow.fromWebContents(event.sender) ?? BrowserWindow.getAllWindows()[0]
+      watchDevServerOutput(worktreeSessionId, (chunk) => {
+        win?.webContents.send(IPC_CHANNELS.DEV_SERVER_DATA, { worktreeSessionId, ...chunk })
+      })
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.DEV_SERVER_UNWATCH,
+    (_event, { worktreeSessionId }: { worktreeSessionId: string }): void => {
+      unwatchDevServerOutput(worktreeSessionId)
+    }
+  )
+
+  // ---- dev-server:get-status -----------------------------------------------
+  // M4-07: live-preview pane's status query — port + running/not for a
+  // worktree's dev server, wrapping `getDevServerStatus` (new in dev-server.ts
+  // for this ticket; `getDevServerSession` already existed from M4-06 but
+  // doesn't expose `status`, which the preview pane needs to know whether the
+  // iframe should load at all). Keyed by `projectPath` + `worktreeSessionId`
+  // like the other per-project-db handlers in this file (e.g.
+  // `projects:register`'s `getProjectDb(projectPath)` call above).
+  ipcMain.handle(
+    IPC_CHANNELS.DEV_SERVER_GET_STATUS,
+    (
+      _event,
+      { projectPath, worktreeSessionId }: { projectPath: string; worktreeSessionId: string }
+    ): DevServerStatus | null => {
+      const projectDb = getProjectDb(projectPath)
+      return getDevServerStatus(projectDb, worktreeSessionId)
+    }
+  )
+
+  // ---- dev-server:start (QA fix round) -------------------------------------
+  // `startDevServer`/`stopDevServer` (M4-06) were correct and unit-tested but
+  // never wired to anything reachable from the shipped app — only the
+  // get-output/watch/unwatch/get-status channels above existed, so
+  // `dev_server_sessions.status` could never actually become 'running'
+  // outside a test. This is the Preview pane's missing Start control.
+  //
+  // `startDevServer` needs `config` and `baseEnv`, neither of which is
+  // persisted anywhere keyed by `worktreeSessionId` — `createWorktree`
+  // builds both once, at worktree-creation time, then discards them. Rather
+  // than invent new storage, both are re-derived the same way `createWorktree`
+  // itself builds them: `config` by re-reading the project's shopfloor.yaml
+  // (same read-then-parse pattern every other handler in this file already
+  // uses, e.g. `runs:submit` above), `baseEnv` from the worktree session's
+  // own already-persisted `port_assignments` column (`getWorktreeSessionById`)
+  // plus `dbPathForWorktree` — the exact two pieces `createWorktree`'s own
+  // step 6 combines into the same env vars.
+  ipcMain.handle(
+    IPC_CHANNELS.DEV_SERVER_START,
+    (
+      _event,
+      { projectPath, worktreeSessionId }: { projectPath: string; worktreeSessionId: string }
+    ): DevServerStartResult => {
+      const projectDb = getProjectDb(projectPath)
+      const session = getWorktreeSessionById(projectDb, worktreeSessionId)
+      if (!session) throw new Error(`No worktree session: ${worktreeSessionId}`)
+
+      const yamlPath = join(projectPath, 'shopfloor.yaml')
+      const { config, errors } = parseShopfloorYaml(readFileSync(yamlPath, 'utf8'))
+      if (!config || errors.length > 0) {
+        throw new Error(`Invalid shopfloor.yaml: ${errors[0]?.message ?? 'parse failed'}`)
+      }
+
+      const baseEnv: Record<string, string> = {}
+      for (const [name, port] of Object.entries(session.portAssignments)) {
+        baseEnv[`SHOPFLOOR_PORT_${name.toUpperCase()}`] = String(port)
+      }
+      baseEnv[DB_PATH_ENV_VAR] = dbPathForWorktree(session.path)
+
+      const handle = startDevServer({
+        db: projectDb,
+        worktreeSessionId,
+        worktreePath: session.path,
+        config,
+        baseEnv
+      })
+      return handle ? { started: true, port: handle.port } : { started: false, port: null }
+    }
+  )
+
+  // ---- dev-server:stop (QA fix round) ---------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.DEV_SERVER_STOP,
+    (
+      _event,
+      { projectPath, worktreeSessionId }: { projectPath: string; worktreeSessionId: string }
+    ): void => {
+      stopDevServer(getProjectDb(projectPath), worktreeSessionId)
+    }
+  )
+
+  // ---- dev-server:has-start-script (QA fix round) ---------------------------
+  // Lets the Preview pane disable its Start control up front instead of
+  // inviting a click that `startDevServer` itself would just no-op on (no
+  // `environment.start` for this platform). Duplicates that one-line check
+  // rather than calling `startDevServer` speculatively, since probing by
+  // actually starting (then needing to stop) would be a much heavier way to
+  // answer the same yes/no question.
+  ipcMain.handle(
+    IPC_CHANNELS.DEV_SERVER_HAS_START_SCRIPT,
+    (_event, { projectPath }: { projectPath: string }): boolean => {
+      try {
+        const yamlPath = join(projectPath, 'shopfloor.yaml')
+        const { config, errors } = parseShopfloorYaml(readFileSync(yamlPath, 'utf8'))
+        if (!config || errors.length > 0) return false
+        const startScript =
+          process.platform === 'win32' ? config.environment?.start?.windows : config.environment?.start?.unix
+        return Boolean(startScript)
+      } catch {
+        return false
+      }
     }
   )
 }

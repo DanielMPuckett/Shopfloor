@@ -1,5 +1,7 @@
 // Shared IPC types — used by both main process and renderer via preload bridge
 
+import type { PipelineData } from './pipeline-types'
+
 export interface Project {
   id: string
   name: string
@@ -26,6 +28,11 @@ export interface GithubIssueSummary {
   body: string
   url: string
 }
+
+// How much Shopfloor explains itself to the developer — asked once, during the
+// first add-project flow (ProjectSetupWizard step 1), stored globally (a
+// property of the developer, not of any one project). See M2-05.
+export type ExperienceLevel = 'new' | 'familiar' | 'regular'
 
 export interface UpdateCheckResult {
   available: boolean
@@ -56,6 +63,13 @@ export interface GradeHistoryPoint {
   runId: string
   grade: string
   createdAt: number
+  // Post-milestone-5 rule-override display ticket: how many rule-override
+  // events were recorded against this point's run — enriched only by
+  // `GRADING_GET_HISTORY`'s handler (see handlers.ts), never by
+  // `grading-engine.ts`'s own `getGradeHistory`, which has no knowledge of
+  // overrides. Optional so every other producer/consumer of this shape is
+  // unaffected.
+  overrideCount?: number
 }
 
 export interface DimensionGradeHistory {
@@ -75,7 +89,9 @@ export interface ImprovementNotification {
 export interface Run {
   id: string
   taskId: string
-  status: 'pending' | 'running' | 'success' | 'failed'
+  // 'queued' (M3-02): over the project's run-limit at submit time — sits
+  // here until a freed slot auto-starts it (see run-concurrency-service.ts).
+  status: 'pending' | 'running' | 'queued' | 'success' | 'failed'
   branchName: string | null
   branchUrl: string | null
   startedAt: number | null
@@ -97,7 +113,169 @@ export interface AgentMessage {
 export interface GateDecisionPayload {
   runId: string
   stepName: string
-  decision: 'approve' | 'reject'
+  // M3-03b: 'human-resolved' is a third 'manual-takeover'-only resolution —
+  // "I did this node's work myself" — alongside the existing approve/
+  // reject(+redirect). See GateResolutionExtra's own doc comment in
+  // runner.ts for what it does to the node's recorded result.
+  decision: 'approve' | 'reject' | 'human-resolved'
+  // 'rule-override' gates only: required, non-empty, to bypass an
+  // overridable rule — validated server-side (see resolveGate in runner.ts).
+  reason?: string
+  // 'manual-takeover' gates only: forces the node to forward through this
+  // edge instead of its normal rule-based routing once resolved.
+  redirectEdgeId?: string
+  // 'manual-takeover' gates resolved 'human-resolved' only: whether the
+  // developer's own work on this node should be recorded as passing the
+  // node's check — defaults to true (passed) when omitted, the simplest
+  // input for the common "I did it, it's done" case.
+  humanResolvedPassed?: boolean
+}
+
+// M1-07: every stop point a run can pause at shares this one pause/resume
+// mechanism (`pendingGates`/`resolveGate` in runner.ts) — `kind` says why
+// this particular pause happened, not which plumbing it goes through.
+export type StopGateKind =
+  | 'human-gate'
+  | 'judgment-call'
+  | 'rule-override'
+  | 'budget-exceeded'
+  | 'stuck-retry'
+  | 'risky-action'
+  | 'manual-takeover'
+  | 'handoff-stop'
+  // M3-02: a step about to write a file an in-flight *other* run already
+  // touched (per `run_file_touches`) pauses here instead of writing — the
+  // same stop-gate mechanism as every other pause, not a new parallel path.
+  | 'file-overlap'
+
+export interface RunGatePendingPayload {
+  runId: string
+  stepName: string
+  kind: StopGateKind
+  prompt?: string
+  approveLabel?: string
+  rejectLabel?: string
+  nodeId?: string
+  ruleId?: string
+  budgetLimit?: number
+  budgetUsed?: number
+  consecutiveFailures?: number
+  // 'file-overlap' gates only.
+  filePath?: string
+}
+
+// M3-07b: a persisted record of a run pausing at a stop gate (`run_pauses`
+// table, written/read by `run-concurrency-service.ts`) — the durable
+// counterpart to the in-memory `RunGatePendingPayload` event above, so a
+// paused run still shows up (e.g. on the Hub) after an app restart, when
+// nothing is listening for `RUN_GATE_PENDING` anymore.
+export interface RunPause {
+  id: string
+  runId: string
+  stepName: string
+  gateKind: StopGateKind
+  /** Opaque JSON blob — whatever extra payload the pause was raised with
+   *  (e.g. `filePath` for 'file-overlap', `nodeId` for 'manual-takeover').
+   *  Callers that need the parsed shape are responsible for `JSON.parse`ing
+   *  this themselves. */
+  contextJson: string
+  createdAt: number
+  /** `null` while the pause is still active. */
+  resolvedAt: number | null
+}
+
+// M4-04: an interactive PTY session for the human developer's own in-app
+// terminal — distinct from `AgentMessage`'s one-shot `spawnPtyAndStream`
+// (`src/main/providers/pty-utils.ts`), which streams a single command's
+// output and never takes further input. Each terminal the developer opens
+// is its own independent PTY (`src/main/terminal/interactive-session.ts`) —
+// no shared session, ever, so closing one never touches another's process.
+export interface TerminalOpenParams {
+  /** Worktree path for a run-scoped terminal, or the project's main checkout
+   *  path for one opened from project nav — the caller decides which. */
+  cwd: string
+  cols?: number
+  rows?: number
+}
+
+export interface TerminalOpenResult {
+  sessionId: string
+}
+
+export interface TerminalDataEvent {
+  sessionId: string
+  data: string
+}
+
+export interface TerminalExitEvent {
+  sessionId: string
+  exitCode: number | null
+}
+
+// ---------------------------------------------------------------------------
+// M4-05: general file operations for the in-app code editor, scoped to a
+// worktree/checkout root path (see `src/main/files/file-service.ts`).
+// ---------------------------------------------------------------------------
+
+export interface FileTreeNode {
+  name: string
+  /** Forward-slash relative path from the scoped root, e.g. "src/main/index.ts". */
+  path: string
+  kind: 'file' | 'folder'
+  /** Present (possibly empty) only for `kind: 'folder'`. */
+  children?: FileTreeNode[]
+}
+
+export interface FileReadResult {
+  /** `null` when `binary` is true — the caller shows a read-only notice instead. */
+  content: string | null
+  binary: boolean
+}
+
+export interface FileHeadReadResult {
+  /** `null` when the path doesn't exist at HEAD (untracked/new file) — the
+   *  diff view treats this as "everything is an addition". */
+  content: string | null
+}
+
+export type FileCreateKind = 'file' | 'folder'
+
+export interface FileChangedEvent {
+  rootPath: string
+  path: string
+  content: string
+}
+
+// M4-08: one stdout/stderr chunk from a dev server, streamed over
+// DEV_SERVER_DATA — see `src/main/worktree/dev-server.ts`.
+export interface DevServerOutputEvent {
+  worktreeSessionId: string
+  stream: 'stdout' | 'stderr'
+  data: string
+  at: number
+}
+
+// M4-07: current dev-server status for a worktree, for the live-preview
+// pane — `null` means no dev server has ever been started for this
+// worktree session (e.g. `environment.start` isn't configured).
+export interface DevServerStatus {
+  port: number
+  pid: number
+  /** True once the tracked process has a pid — matches `dev-server.ts`'s
+   *  own "has a pid" == "running" convention; not an HTTP-level readiness
+   *  probe (see that file's header comment). */
+  running: boolean
+}
+
+// QA fix round (M4): result of `dev-server:start` — wraps `startDevServer`'s
+// `DevServerHandle | null` (defined in `src/main/worktree/dev-server.ts`,
+// not shared) in a shape the renderer doesn't need the full internal handle
+// for. `started: false` mirrors `startDevServer`'s own no-op return (no
+// `environment.start` configured for this platform) — not an error, since
+// not every project runs a dev server.
+export interface DevServerStartResult {
+  started: boolean
+  port: number | null
 }
 
 export interface WorktreeSession {
@@ -127,22 +305,47 @@ export const IPC_CHANNELS = {
   RUN_FAILED: 'run:failed',
   RUN_GATE_PENDING: 'run:gate-pending',
   RUN_RESOLVE_GATE: 'run:resolve-gate',
+  // M3-07b: read-only, project-scoped — every currently-active (unresolved)
+  // pause across the project's runs, for the Hub's "needs you" list.
+  RUN_GET_ACTIVE_PAUSES: 'run:get-active-pauses',
+  // M3 Phase G: exposes the already-written run-concurrency-service
+  // getRunLimit/setRunLimit (M3-01/M3-02) through IPC so a developer can
+  // actually change a project's run-limit setting from the app's own UI.
+  RUNS_GET_LIMIT: 'runs:get-limit',
+  RUNS_SET_LIMIT: 'runs:set-limit',
   SETTINGS_SET_THEME: 'settings:set-theme',
   SETTINGS_GET_THEME: 'settings:get-theme',
+  SETTINGS_SET_EXPERIENCE_LEVEL: 'settings:set-experience-level',
+  SETTINGS_GET_EXPERIENCE_LEVEL: 'settings:get-experience-level',
   DIALOG_OPEN_PROJECT: 'dialog:open-project',
+  PROJECTS_CLONE: 'projects:clone',
+  PROJECTS_CREATE_NEW: 'projects:create-new',
   PROJECT_CREATE_YAML: 'project:create-shopfloor-yaml',
   YAML_PARSE: 'yaml:parse',
   PROVIDERS_PING: 'providers:ping',
   PROVIDERS_TEST_CONNECTION: 'providers:test-connection',
   PROVIDERS_LIST_MODELS: 'providers:list-models',
+  // M5-08: the evaluation picker's data source — every *online* provider's
+  // listModels() result, grouped and labeled for display. Distinct from
+  // PROVIDERS_LIST_MODELS above (which takes one provider name and returns
+  // its raw model ids, online or not) — this channel takes no arguments,
+  // checks getStatuses() itself, and omits offline/never-configured
+  // providers entirely rather than returning them disabled. See
+  // EvaluationProviderGroup below.
+  PROVIDERS_LIST_EVALUATION_MODELS: 'providers:list-evaluation-models',
   WORKTREE_LIST_SESSIONS: 'worktree:list-sessions',
   WORKTREE_CLEANUP_ORPHANS: 'worktree:cleanup-orphans',
+  // M4-09: resolves a specific run's worktree (if any) — the Code screen's
+  // run-scoped route uses this to decide between a worktree path and the
+  // project's main checkout.
+  WORKTREE_GET_SESSION_FOR_RUN: 'worktree:get-session-for-run',
   RUNS_SUBMIT: 'runs:submit',
   PIPELINE_LOAD: 'pipeline:load',
   PIPELINE_UPDATE: 'pipeline:update',
   PIPELINE_UPDATED: 'pipeline:updated',
   PIPELINE_CONFLICT: 'pipeline:conflict',
   PIPELINE_RESOLVE_CONFLICT: 'pipeline:resolve-conflict',
+  PIPELINE_GENERATE_FROM_DESCRIPTION: 'pipeline:generate-from-description',
   PROVIDERS_PING_ALL: 'providers:ping-all',
   PROVIDERS_STATUS_CHANGED: 'providers:status-changed',
   PROVIDERS_SAVE_KEY: 'providers:save-key',
@@ -152,6 +355,7 @@ export const IPC_CHANNELS = {
   PROVIDERS_SAVE_CONFIG: 'providers:save-config',
   WAVES_GET_STEPS: 'waves:get-steps',
   WAVES_GET_SUMMARY: 'waves:get-summary',
+  WAVES_GET_STEP_RUN_COUNTS: 'waves:get-step-run-counts',
   QUESTS_CREATE: 'quests:create',
   QUESTS_LIST: 'quests:list',
   QUESTS_UPDATE: 'quests:update',
@@ -179,6 +383,51 @@ export const IPC_CHANNELS = {
   GITHUB_POLL_DEVICE_FLOW: 'github:poll-device-flow',
   GITHUB_DISCONNECT: 'github:disconnect',
   GITHUB_LIST_ISSUES: 'github:list-issues',
+  GITHUB_LIST_PULL_REQUESTS: 'github:list-pull-requests',
+  GITHUB_GET_PULL_REQUEST_DIFF: 'github:get-pull-request-diff',
+  GITHUB_POST_REVIEW_COMMENT: 'github:post-review-comment',
+  GITHUB_SUBMIT_REVIEW: 'github:submit-review',
+  GITHUB_MERGE_PULL_REQUEST: 'github:merge-pull-request',
+  GITHUB_GET_CHECK_RUNS: 'github:get-check-runs',
+  GITHUB_GET_DEPLOYMENT_STATUSES: 'github:get-deployment-statuses',
+  GITHUB_GET_PULL_REQUEST_CHECKS_SUMMARY: 'github:get-pull-request-checks-summary',
+  // M3-09: PR comprehension gate — generates a diff-grounded multiple-choice
+  // question for the Full explanation level's approve flow, and grades an
+  // answer against it. See `src/main/integrations/pr-comprehension.ts`.
+  GITHUB_GENERATE_PR_COMPREHENSION_QUESTION: 'github:generate-pr-comprehension-question',
+  GITHUB_CHECK_PR_COMPREHENSION_ANSWER: 'github:check-pr-comprehension-answer',
+  // M5-02: merge-commit attribution + "held after merge" status.
+  // RUNS_LIST_MERGED backs the manual-flag UI (every run with a persisted
+  // merge SHA, plus its current flags). RUNS_FLAG_HELD_AFTER_MERGE is the
+  // manual "flag as reverted" action (takes effect immediately, no confirm
+  // step). The HELD_AFTER_MERGE_* trio is the automatic/suggested path's
+  // confirm/reject UI — list-pending only ever returns `status='pending'`
+  // rows; confirm/reject move a row out of that list permanently.
+  RUNS_LIST_MERGED: 'runs:list-merged',
+  RUNS_FLAG_HELD_AFTER_MERGE: 'runs:flag-held-after-merge',
+  HELD_AFTER_MERGE_LIST_PENDING: 'held-after-merge:list-pending',
+  HELD_AFTER_MERGE_CONFIRM: 'held-after-merge:confirm',
+  HELD_AFTER_MERGE_REJECT: 'held-after-merge:reject',
+  // Post-milestone-5 rule-override display ticket: read-only, run-scoped —
+  // every recorded override for a run (see `rule-override-service.ts`'s
+  // `getRuleOverridesForRun`). Same "list records for a run" family as
+  // RUNS_LIST_MERGED/HELD_AFTER_MERGE_LIST_PENDING above.
+  RULE_OVERRIDES_LIST_FOR_RUN: 'rule-overrides:list-for-run',
+  // M5-10: the `rewrite_skill` approval gate. LIST returns every proposal
+  // for a project (pending first); APPROVE writes the file and resolves the
+  // proposal; REJECT discards it without writing anything. CREATED is the
+  // streamed push event `trigger-orchestrator.ts`'s `rewriteSkill` sends the
+  // moment a new pending proposal is inserted — same pattern as
+  // IMPROVEMENT_NOTIFICATION_CREATED.
+  REWRITE_SKILL_PROPOSALS_LIST: 'rewrite-skill-proposals:list',
+  REWRITE_SKILL_PROPOSALS_APPROVE: 'rewrite-skill-proposals:approve',
+  REWRITE_SKILL_PROPOSALS_REJECT: 'rewrite-skill-proposals:reject',
+  REWRITE_SKILL_PROPOSAL_CREATED: 'rewrite-skill-proposals:created',
+  // M5-03: effectiveness/efficiency metrics, per pipeline and per node within
+  // a pipeline. See `src/main/pipeline/metrics-service.ts`'s top comment for
+  // the "which pipeline produced this run" proxy caveat — a known schema gap,
+  // not a bug.
+  METRICS_GET_PIPELINE: 'metrics:get-pipeline',
   TECH_DEBT_GET_TOOLING: 'tech-debt:get-tooling',
   TECH_DEBT_SAVE_TOOLING: 'tech-debt:save-tooling',
   APP_GET_VERSION: 'app:get-version',
@@ -187,9 +436,104 @@ export const IPC_CHANNELS = {
   UPDATE_INSTALL: 'update:install',
   UPDATE_DOWNLOADED: 'update:downloaded',
   RUN_GET_MESSAGE_IMAGE: 'run:get-message-image',
+  RULES_DRAFT_FROM_TEXT: 'rules:draft-from-text',
+  RULES_SAVE_DRAFT: 'rules:save-draft',
+  RULES_OVERRIDE: 'rules:override',
+  RUN_MANUAL_TAKEOVER: 'run:manual-takeover',
+  LIBRARY_LIST_ITEMS: 'library:list-items',
+  LIBRARY_GET_ITEM: 'library:get-item',
+  LIBRARY_CREATE_ITEM: 'library:create-item',
+  LIBRARY_LIST_LOCAL_COPIES: 'library:list-local-copies',
+  LIBRARY_GET_LOCAL_COPY: 'library:get-local-copy',
+  LIBRARY_COPY_ITEM_INTO_PROJECT: 'library:copy-item-into-project',
+  LIBRARY_UPDATE_LOCAL_COPY: 'library:update-local-copy',
+  LIBRARY_PUBLISH_LOCAL_COPY_BACK: 'library:publish-local-copy-back',
+  LIBRARY_PICK_IMPORT_DIRECTORY: 'library:pick-import-directory',
+  LIBRARY_IMPORT_CLAUDE_DIRECTORY: 'library:import-claude-directory',
+  LIBRARY_IMPORT_CURSOR_DIRECTORY: 'library:import-cursor-directory',
+  LIBRARY_COMMIT_IMPORT: 'library:commit-import',
+  LIBRARY_SUGGEST_CONTENT: 'library:suggest-content',
+  // M4-04: human-facing interactive terminal sessions (see TerminalOpenParams
+  // above). TERMINAL_DATA/TERMINAL_EXIT are streamed events, one per chunk,
+  // keyed by sessionId — same `webContents.send` pattern as RUN_MESSAGE.
+  TERMINAL_OPEN: 'terminal:open',
+  TERMINAL_WRITE: 'terminal:write',
+  TERMINAL_RESIZE: 'terminal:resize',
+  TERMINAL_CLOSE: 'terminal:close',
+  TERMINAL_DATA: 'terminal:data',
+  TERMINAL_EXIT: 'terminal:exit',
+  // M4-05: general file operations for the in-app code editor, scoped to a
+  // worktree/checkout root path. FILES_CHANGED is a streamed event (like
+  // TERMINAL_DATA/PIPELINE_UPDATED) for a path the renderer has watched via
+  // FILES_WATCH, fired when that file changes on disk from something other
+  // than this app's own FILES_WRITE call.
+  FILES_LIST: 'files:list',
+  FILES_READ: 'files:read',
+  FILES_READ_AT_HEAD: 'files:read-at-head',
+  FILES_WRITE: 'files:write',
+  FILES_CREATE: 'files:create',
+  FILES_DELETE: 'files:delete',
+  FILES_RENAME: 'files:rename',
+  FILES_WATCH: 'files:watch',
+  FILES_UNWATCH: 'files:unwatch',
+  FILES_CHANGED: 'files:changed',
+  // M4-08: dev-server stdout/stderr streaming for the Code pane's Logs view
+  // (`LogsPane.tsx`) — same watch/unwatch + streamed-event pattern as
+  // FILES_WATCH/FILES_UNWATCH/FILES_CHANGED, since a dev server's own
+  // lifecycle (M4-06) is independent of whether a Logs pane happens to be
+  // open watching it. Keyed by worktreeSessionId, same as `dev-server.ts`'s
+  // own `liveProcesses` map.
+  DEV_SERVER_GET_OUTPUT: 'dev-server:get-output',
+  DEV_SERVER_WATCH: 'dev-server:watch',
+  DEV_SERVER_UNWATCH: 'dev-server:unwatch',
+  DEV_SERVER_DATA: 'dev-server:data',
+  // M4-07: live-preview status query (port/pid/running), wrapping
+  // `getDevServerSession` — see `src/main/worktree/dev-server.ts`.
+  DEV_SERVER_GET_STATUS: 'dev-server:get-status',
+  // QA fix round (M4): the actually-missing wiring — `startDevServer`/
+  // `stopDevServer` (M4-06) were correct and unit-tested but never reachable
+  // from the shipped app. These are the Preview pane's Start/Stop control.
+  DEV_SERVER_START: 'dev-server:start',
+  DEV_SERVER_STOP: 'dev-server:stop',
+  // Cheap up-front check so the Start control can be disabled rather than
+  // invite a click that `startDevServer` itself would just no-op on.
+  DEV_SERVER_HAS_START_SCRIPT: 'dev-server:has-start-script',
+  // M5-09: the evaluation matrix — runs a pipeline once per selected model
+  // (M5-08's picker), each genuinely overridden (M5-07), through the real
+  // submitRun/run-limit/queue machinery, and reports quality/time/usage per
+  // model. See `src/main/pipeline/evaluation-service.ts`'s top comment for
+  // the disposable-worktree guarantee (reuses `executePipeline`'s own
+  // per-run worktree + cleanup, unchanged) and the Hub/Board-exclusion
+  // mechanism (a reserved task-title marker, pending a real schema column —
+  // see the filed question).
+  EVALUATION_RUN: 'evaluation:run',
 } as const
 
 export type IpcChannelName = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
+
+// M2-06: result of `pipeline:generate-from-description`. Always resolves
+// (never rejects) — `ok: false` covers every fallback case (no provider
+// configured, the call failing, the model's output failing graph
+// validation), each carrying a developer-visible `message` instead of a
+// crash or a blocked project.
+export interface GeneratePipelineResult {
+  ok: boolean
+  pipeline?: PipelineData
+  message?: string
+}
+
+// M2-10: result of `library:suggest-content` (the library editor's writing
+// assistant). Same never-throws-to-the-renderer shape as
+// `GeneratePipelineResult` above — `ok: false` covers every fallback case,
+// each carrying a developer-visible `message`. The assistant only ever
+// *proposes* `content`; nothing is saved until the developer explicitly
+// applies it via `library:update-local-copy` (AC: never applied without
+// approval).
+export interface SuggestLibraryContentResult {
+  ok: boolean
+  content?: string
+  message?: string
+}
 
 export interface ProviderStatus {
   name: string
@@ -200,6 +544,45 @@ export interface ProviderStatus {
 export interface ProviderConfig {
   /** e.g. 'http://localhost:11434' for Ollama; undefined for key-based providers */
   baseUrl?: string
+}
+
+// M5-08: `providers:list-evaluation-models` response shapes — mirrors the
+// UX prototype's `EvalModelEntry`/`EvalProviderGroup`
+// (`src/stories/EvaluationModelPicker.stories.tsx`) exactly, since that
+// prototype is the approved interaction model this type backs.
+export interface EvaluationModelEntry {
+  id: string
+  label: string
+}
+
+export interface EvaluationProviderGroup {
+  id: string
+  label: string
+  /** true for a provider with exactly one (placeholder) model — e.g.
+   *  Codex/Cursor — rendered as a single fixed checkable row, never an
+   *  expandable group with a redundant "select all". */
+  singleModel: boolean
+  models: EvaluationModelEntry[]
+}
+
+// M5-09: `evaluation:run`'s response shape — mirrors
+// `evaluation-service.ts`'s `EvaluationModelResult`/`EvaluationRunResult`
+// exactly. `grades` reuses the existing `DimensionGrade` shape
+// (dimension/grade/rationale) `grading:get-latest` already returns.
+export interface EvaluationModelResult {
+  model: string
+  runId: string
+  status: 'success' | 'failed'
+  error: string | null
+  durationMs: number | null
+  inputTokens: number | null
+  outputTokens: number | null
+  grades: DimensionGrade[]
+}
+
+export interface EvaluationRunResult {
+  pipelineName: string
+  results: EvaluationModelResult[]
 }
 
 export interface WaveStep {
@@ -213,6 +596,14 @@ export interface WaveStep {
   durationMs: number | null
   startedAt: number | null
   completedAt: number | null
+}
+
+// M3-02: how many non-terminal runs of the same task are currently at or past
+// a given step — surfaced so the (later, M3-07) Hub screen can show "N runs"
+// on a step and list them, when the same pipeline is running concurrently.
+export interface StepRunCount {
+  runId: string
+  status: WaveStep['status']
 }
 
 export type QuestStatus = 'backlog' | 'active' | 'cleared'
@@ -307,6 +698,303 @@ export type GithubDeviceFlowPollResult =
   | { status: 'success' }
   | { status: 'expired' }
   | { status: 'error'; message: string }
+
+// ---------------------------------------------------------------------------
+// PR review (M3-04) — mirrors `src/main/integrations/github.ts`'s shapes
+// exactly, for the same reason as GithubIssueSummary above: shared/ is the
+// renderer-visible boundary, main-process-only modules are not importable
+// from preload/renderer code.
+// ---------------------------------------------------------------------------
+
+export interface GithubPullRequestSummary {
+  number: number
+  title: string
+  body: string
+  url: string
+  author: string
+  draft: boolean
+  headRef: string
+  headSha: string
+  baseRef: string
+}
+
+export interface GithubPullRequestFile {
+  filename: string
+  status: string
+  additions: number
+  deletions: number
+  changes: number
+  patch: string | null
+}
+
+export interface PostPullRequestReviewCommentParams {
+  path: string
+  line: number
+  body: string
+}
+
+export interface GithubReviewComment {
+  id: number
+  url: string
+  path: string
+  line: number
+  body: string
+}
+
+export interface SubmitPullRequestReviewParams {
+  event: 'APPROVE' | 'REQUEST_CHANGES'
+  body?: string
+}
+
+export interface GithubReviewResult {
+  id: number
+  state: string
+  url: string
+}
+
+export interface MergePullRequestParams {
+  method?: 'merge' | 'squash' | 'rebase'
+}
+
+export interface GithubMergeResult {
+  merged: boolean
+  sha: string
+  message: string
+  // M5-02: the run that produced this PR, resolved server-side from the
+  // merged branch's name against `runs.branch_name` (same
+  // `shopfloor/run-<id prefix>` convention `worktree/manager.ts` already
+  // uses) — null if no run's branch matches (e.g. a PR not opened by this
+  // app). Present so a successful merge can also persist the merge SHA
+  // against that run (`run_merges`) without any extra round trip.
+  runId: string | null
+}
+
+// M5-02 — "held after merge" status. See
+// `src/main/game/held-after-merge.ts` for the metric-read invariant: a
+// 'rejected' suggestion must never count as held, and a 'pending' one
+// doesn't count until confirmed.
+export type HeldAfterMergeSource = 'manual' | 'suggested'
+export type HeldAfterMergeStatus = 'active' | 'pending' | 'confirmed' | 'rejected'
+
+export interface HeldAfterMergeFlag {
+  id: string
+  runId: string
+  source: HeldAfterMergeSource
+  status: HeldAfterMergeStatus
+  rationale: string | null
+  createdAt: number
+  resolvedAt: number | null
+}
+
+// Post-milestone-5 rule-override display ticket. Mirrors
+// `src/main/pipeline/rule-override-service.ts`'s own `RuleOverride`
+// exactly, same reason as `MergedRunSummary`/`HeldAfterMergeFlag` above:
+// shared/ is the renderer-visible boundary, main-process-only modules are
+// not importable from preload/renderer code.
+export interface RuleOverride {
+  id: string
+  runId: string
+  nodeId: string
+  ruleId: string
+  overriddenBy: string
+  reason: string
+  createdAt: number
+}
+
+export interface MergedRunSummary {
+  runId: string
+  taskTitle: string
+  mergeCommitSha: string
+  mergedAt: number
+  flags: HeldAfterMergeFlag[]
+}
+
+export interface PendingMergeAttributionSuggestion extends HeldAfterMergeFlag {
+  taskTitle: string
+  mergeCommitSha: string
+}
+
+// M5-10: the `rewrite_skill` approval-gate queue. Mirrors
+// `src/main/game/rewrite-skill-proposals.ts`'s `RewriteSkillProposal`
+// exactly — see that module for the "never writes `targetPath` until
+// approved" invariant.
+export type RewriteSkillProposalStatus = 'pending' | 'approved' | 'rejected'
+
+export interface RewriteSkillProposal {
+  id: string
+  projectId: string
+  dimension: string
+  targetPath: string
+  oldContent: string | null
+  newContent: string
+  rationale: string
+  status: RewriteSkillProposalStatus
+  createdAt: number
+  resolvedAt: number | null
+}
+
+// M5-03: effectiveness/efficiency metrics. Mirrors
+// `src/main/pipeline/metrics-service.ts`'s types exactly — see that module's
+// top comment for the "which pipeline produced this run" proxy caveat.
+export interface EffectivenessMetrics {
+  runCount: number
+  noReworkRate: number | null
+  mergedCount: number
+  heldRate: number | null
+  flaggedRate: number | null
+}
+
+export interface EfficiencyMetrics {
+  runCount: number
+  avgDurationMs: number | null
+  totalDurationMs: number | null
+  totalInputTokens: number | null
+  totalOutputTokens: number | null
+}
+
+export interface NodeMetrics {
+  stepName: string
+  effectiveness: EffectivenessMetrics
+  efficiency: EfficiencyMetrics
+}
+
+export interface PipelineMetrics {
+  pipelineName: string
+  runCount: number
+  effectiveness: EffectivenessMetrics
+  efficiency: EfficiencyMetrics
+  nodes: NodeMetrics[]
+}
+
+// ---------------------------------------------------------------------------
+// CI check-runs + deploy status (M3-05) — mirrors
+// `src/main/integrations/github.ts`'s shapes exactly, same reason as the rest
+// of this file's Github* types.
+// ---------------------------------------------------------------------------
+
+export interface GithubCheckRun {
+  name: string
+  status: string
+  conclusion: string | null
+}
+
+export interface GithubDeploymentStatus {
+  environment: string
+  state: string
+}
+
+export interface GithubPullRequestChecksSummary {
+  headSha: string
+  checkRuns: GithubCheckRun[]
+  deploymentStatuses: GithubDeploymentStatus[]
+  hasFailure: boolean
+}
+
+// ---------------------------------------------------------------------------
+// PR comprehension gate (M3-09) — mirrors
+// `src/main/integrations/pr-comprehension.ts`'s shapes, same reason as the
+// rest of this file's Github* types. `correctId` deliberately never appears
+// here: grading happens in the main process (`checkPrComprehensionAnswer`),
+// keyed by `questionId`, so the renderer only ever sees the question it
+// should ask, never the answer.
+// ---------------------------------------------------------------------------
+
+export interface PrComprehensionChoice {
+  id: string
+  text: string
+}
+
+export interface PrComprehensionQuestion {
+  questionId: string
+  prompt: string
+  choices: PrComprehensionChoice[]
+}
+
+export interface GeneratePrComprehensionQuestionResult {
+  ok: boolean
+  question?: PrComprehensionQuestion
+  message?: string
+}
+
+export interface CheckPrComprehensionAnswerResult {
+  ok: boolean
+  correct?: boolean
+  message?: string
+}
+
+// ---------------------------------------------------------------------------
+// Library (M2-02/M2-03) — global items + per-project local copies.
+// Shapes mirror `src/main/library/library-service.ts`'s `LibraryItem` /
+// `LocalLibraryCopy` exactly; duplicated here (rather than imported) because
+// shared/ is the boundary preload/renderer code is allowed to import from —
+// main-process-only modules are not.
+// ---------------------------------------------------------------------------
+
+export type LibraryItemKind = 'skill' | 'rule' | 'prompt' | 'persona' | 'tool'
+
+export const LIBRARY_ITEM_KINDS: readonly LibraryItemKind[] = [
+  'skill',
+  'rule',
+  'prompt',
+  'persona',
+  'tool'
+]
+
+export interface LibraryItem {
+  id: string
+  kind: LibraryItemKind
+  name: string
+  content: string
+  version: number
+  createdAt: number
+  updatedAt: number
+}
+
+export interface LocalLibraryCopy {
+  id: string
+  originItemId: string
+  originVersion: number
+  kind: LibraryItemKind
+  name: string
+  content: string
+  isDirty: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface CreateLibraryItemInput {
+  kind: LibraryItemKind
+  name: string
+  content: string
+}
+
+// ---------------------------------------------------------------------------
+// Config import (M2-04) — draft items parsed from a `.claude/` directory or a
+// Cursor rules source, before developer review. Shape mirrors
+// `src/main/library/config-import.ts`'s `ConfigImportDraft` (duplicated here
+// for the same reason as `LibraryItem`/`LocalLibraryCopy` above: shared/ is
+// the renderer-visible boundary).
+// ---------------------------------------------------------------------------
+
+export interface ConfigImportDraft {
+  kind: LibraryItemKind
+  name: string
+  content: string
+  sourcePath: string
+  skipped: boolean
+  skipReason?: string
+}
+
+export interface ConfigImportCommitInput {
+  kind: LibraryItemKind
+  name: string
+  content: string
+}
+
+export interface ConfigImportCommitResult {
+  committed: Array<{ name: string; kind: LibraryItemKind; item: LibraryItem; copy?: LocalLibraryCopy }>
+  failed: Array<{ name: string; kind: string; reason: string }>
+}
 
 export interface StoredRecommendation {
   id: string

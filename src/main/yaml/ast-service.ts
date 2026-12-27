@@ -3,6 +3,15 @@ import { join } from 'path'
 import { parseDocument, Document, YAMLMap, YAMLSeq, Scalar } from 'yaml'
 import type { FSWatcher } from 'chokidar'
 import type { PipelineAST, PipelineStep, PipelineData, McpServerDefinition } from '@shared/pipeline-types'
+import {
+  migratePipelineToGraph,
+  flattenGraphToSteps,
+  decodeNode,
+  decodeEdge,
+  decodeEntryPoint,
+  validateGraphEdges,
+  validateGraphRules
+} from '@shared/pipeline-graph'
 
 // ---------------------------------------------------------------------------
 // AST extraction helpers
@@ -53,8 +62,10 @@ function stepToPlain(node: unknown): PipelineStep {
         ...(mcpServers ? { mcp_servers: mcpServers } : {})
       }
     }
-    case 'run-shell':
-      return { type, name, command: getStr('command') }
+    case 'run-shell': {
+      const touchesFiles = getStrArray('touches_files')
+      return { type, name, command: getStr('command'), ...(touchesFiles ? { touches_files: touchesFiles } : {}) }
+    }
     case 'run-tests':
       return { type, name, ...(getStr('command') ? { command: getStr('command') } : {}) }
     case 'human-gate':
@@ -81,6 +92,7 @@ function stepToPlain(node: unknown): PipelineStep {
       }
       const inputs = getStrArray('inputs')
       const outputs = getStrArray('outputs')
+      const touchesFiles = getStrArray('touches_files')
       const timeout = getNum('timeout')
       return {
         type,
@@ -88,6 +100,7 @@ function stepToPlain(node: unknown): PipelineStep {
         exec: getStr('exec'),
         ...(inputs ? { inputs } : {}),
         ...(outputs ? { outputs } : {}),
+        ...(touchesFiles ? { touches_files: touchesFiles } : {}),
         ...(timeout !== undefined ? { timeout } : {}),
         ...(getBool('continue_on_error') ? { continue_on_error: true } : {})
       }
@@ -115,8 +128,24 @@ function extractAST(doc: Document): PipelineAST {
   for (const [key, val] of Object.entries(pipelinesRaw)) {
     const pipelineObj =
       val != null && typeof val === 'object' ? (val as Record<string, unknown>) : {}
-    const stepsRaw = Array.isArray(pipelineObj['steps']) ? pipelineObj['steps'] : []
-    pipelines[key] = { steps: stepsRaw.map((s: unknown) => stepToPlain(s)) }
+
+    if (Array.isArray(pipelineObj['nodes'])) {
+      // Already graph-shaped on disk — decode directly, no migration needed.
+      const nodes = pipelineObj['nodes'].map((n: unknown) => decodeNode(n, stepToPlain))
+      const edges = Array.isArray(pipelineObj['edges']) ? pipelineObj['edges'].map((e: unknown) => decodeEdge(e)) : []
+      const entryPoints = Array.isArray(pipelineObj['entryPoints'])
+        ? pipelineObj['entryPoints'].map((e: unknown) => decodeEntryPoint(e))
+        : []
+      pipelines[key] = { steps: flattenGraphToSteps(nodes), nodes, edges, entryPoints }
+    } else {
+      // Old flat shape — auto-migrate to a graph on load (M1-02). `steps`
+      // stays populated too, so the pre-existing flat-step builder UI keeps
+      // working against it unchanged.
+      const stepsRaw = Array.isArray(pipelineObj['steps']) ? pipelineObj['steps'] : []
+      const steps = stepsRaw.map((s: unknown) => stepToPlain(s))
+      const { nodes, edges, entryPoints } = migratePipelineToGraph({ steps })
+      pipelines[key] = { steps, nodes, edges, entryPoints }
+    }
   }
 
   if (!('default' in pipelines)) {
@@ -154,21 +183,47 @@ function applyAST(doc: Document, ast: PipelineAST): void {
   const root = doc.contents as YAMLMap | null
   if (root == null) return
 
+  // Resolve + validate every pipeline's graph *before* mutating the document
+  // at all, so an invalid edit (incompatible port types, an invalid rule) is
+  // refused atomically rather than partially applied.
+  const resolved = Object.entries(ast.pipelines).map(([pipelineName, pipelineData]) => {
+    const { nodes, edges, entryPoints } =
+      pipelineData.nodes != null
+        ? { nodes: pipelineData.nodes, edges: pipelineData.edges ?? [], entryPoints: pipelineData.entryPoints ?? [] }
+        : migratePipelineToGraph({ steps: pipelineData.steps })
+
+    // Data-layer validation, refused at edit time: incompatible port types
+    // on an edge, or a rule that fails its own invariants (e.g. a loop rule
+    // with no iteration limit).
+    validateGraphEdges(nodes, edges)
+    const ruleErrors = validateGraphRules(nodes)
+    if (ruleErrors.length > 0) {
+      throw new Error(`Invalid rule(s) in pipeline "${pipelineName}": ${ruleErrors.join('; ')}`)
+    }
+
+    return { pipelineName, nodes, edges, entryPoints }
+  })
+
   let pipelinesNode = root.get('pipelines', true) as unknown as YAMLMap | null
   if (!(pipelinesNode instanceof YAMLMap)) {
     pipelinesNode = doc.createNode({})
     root.set('pipelines', pipelinesNode)
   }
 
-  for (const [pipelineName, pipelineData] of Object.entries(ast.pipelines)) {
+  for (const { pipelineName, nodes, edges, entryPoints } of resolved) {
     let pipelineNode = pipelinesNode.get(pipelineName, true) as unknown as YAMLMap | null
     if (!(pipelineNode instanceof YAMLMap)) {
-      pipelineNode = doc.createNode({ steps: [] })
+      pipelineNode = doc.createNode({})
       pipelinesNode.set(pipelineName, pipelineNode)
     }
 
-    const stepsNode = doc.createNode(pipelineData.steps) as YAMLSeq
-    pipelineNode.set('steps', stepsNode)
+    // Always write graph-shaped YAML (nodes/edges/entryPoints), migrating
+    // from `steps` first if the in-memory AST hasn't been migrated yet —
+    // this is what makes saving a flat pipeline produce valid graph YAML.
+    pipelineNode.delete('steps')
+    pipelineNode.set('nodes', doc.createNode(nodes))
+    pipelineNode.set('edges', doc.createNode(edges))
+    pipelineNode.set('entryPoints', doc.createNode(entryPoints))
   }
 
   // Remove pipelines deleted from the AST
@@ -219,10 +274,13 @@ export class AstService {
   }
 
   update(ast: PipelineAST): void {
-    this.pendingAST = ast
+    // applyAST validates before mutating anything (incompatible port types,
+    // an invalid rule) — if it throws, the edit is refused and neither the
+    // document nor `pendingAST` is touched.
     if (this.doc != null) {
       applyAST(this.doc, ast)
     }
+    this.pendingAST = ast
     this.scheduleWrite()
   }
 

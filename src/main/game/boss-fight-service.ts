@@ -147,6 +147,14 @@ export interface SyncResult {
  * Diffs the current findings set against the project's active bosses:
  * resolved findings defeat their boss (awarding Power/XP), new findings
  * spawn new bosses, and unchanged findings leave their boss untouched.
+ *
+ * M5-02: whoever wires this into a real pipeline run should, right after
+ * calling this, pass the returned `spawned` bosses (via
+ * `bossToBlameableFinding`) to `held-after-merge.ts`'s
+ * `recordMergeAttributionSuggestions(db, projectPath, findings)` — that
+ * git-blames each newly-spawned finding's line back to its introducing
+ * commit and, if that commit matches a merged run, creates a *suggested*
+ * (pending, never auto-applied) "held after merge" attribution.
  */
 export function syncBossesForProject(
   db: Database.Database,

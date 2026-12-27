@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { useAppStore } from '@stores/appStore'
 import type { Task, Run } from '@shared/ipc-types'
 import { TaskList } from '@components/TaskList'
@@ -12,6 +12,7 @@ const POLL_INTERVAL_MS = 2000
 
 export function ProjectTasks(): React.JSX.Element {
   const { id: projectId } = useParams<{ id: string }>()
+  const [searchParams] = useSearchParams()
   const projects = useAppStore((s) => s.projects)
   const project = projects.find((p) => p.id === projectId)
 
@@ -39,10 +40,20 @@ export function ProjectTasks(): React.JSX.Element {
       .list(projectId)
       .then((fetched) => {
         setTasks(fetched)
+        // M3-07: Hub deep-links here via `?taskId=<id>` ("link each item
+        // straight to the thing that needs the developer"). Read once, from
+        // the initial list load only — deliberately excluded from this
+        // effect's deps so the URL's query string never fights a later,
+        // user-driven selection change.
+        const deepLinkTaskId = searchParams.get('taskId')
+        if (deepLinkTaskId != null && fetched.some((t) => t.id === deepLinkTaskId)) {
+          setSelectedTaskId(deepLinkTaskId)
+        }
       })
       .catch((err: unknown) => {
         setLoadError(err instanceof Error ? err.message : 'Failed to load tasks')
       })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId])
 
   // Poll run status for active/selected task
@@ -71,12 +82,18 @@ export function ProjectTasks(): React.JSX.Element {
           return next
         })
 
-        // Update task statuses from run results
+        // Update task statuses from run results. A run's own status can be
+        // 'queued' (M3-02, over the project's run-limit) — Task.status has
+        // no such state (a queued run just hasn't started from the task's
+        // point of view yet), so it maps onto 'pending' here rather than
+        // widening Task.status to a run-only concept.
         setTasks((prev) =>
           prev.map((t) => {
             const result = results.find((r) => r.taskId === t.id)
-            if (result?.run != null && result.run.status !== t.status) {
-              return { ...t, status: result.run.status }
+            if (result?.run == null) return t
+            const taskStatus = result.run.status === 'queued' ? 'pending' : result.run.status
+            if (taskStatus !== t.status) {
+              return { ...t, status: taskStatus }
             }
             return t
           })

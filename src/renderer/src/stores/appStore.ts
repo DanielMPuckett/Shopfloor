@@ -8,6 +8,11 @@ interface AppState {
   theme: Theme
   persistedTheme: PersistedTheme
   projects: Project[]
+  // M3-07: lets RootRedirect (App.tsx) tell "no projects yet" apart from
+  // "haven't loaded the project list yet" — without this it would always
+  // redirect to /empty on the very first render, since `projects` starts as
+  // `[]` until `initialize()`'s async projects.list() call resolves.
+  projectsLoaded: boolean
   activeProjectId: string | null
   commandPaletteOpen: boolean
 }
@@ -42,6 +47,7 @@ export const useAppStore = create<AppStore>((set) => ({
   theme: 'light',
   persistedTheme: 'system',
   projects: [],
+  projectsLoaded: false,
   activeProjectId: null,
   commandPaletteOpen: false,
 
@@ -80,10 +86,17 @@ export const useAppStore = create<AppStore>((set) => ({
     if (typeof window !== 'undefined' && window.shopfloor?.projects != null) {
       try {
         const projects = await window.shopfloor.projects.list()
-        set({ projects })
+        set({ projects, projectsLoaded: true })
       } catch {
-        // Projects not available yet — keep empty
+        // Projects not available yet — keep empty, but still mark as
+        // "loaded" so RootRedirect doesn't wait forever on a call that
+        // already failed.
+        set({ projectsLoaded: true })
       }
+    } else {
+      // No preload bridge at all (e.g. a renderer-only test harness) —
+      // nothing to wait for.
+      set({ projectsLoaded: true })
     }
   }
 }))

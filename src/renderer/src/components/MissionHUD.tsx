@@ -4,6 +4,7 @@ import { IPC_CHANNELS } from '@shared/ipc-types'
 import type { AgentMessage, WaveStep, WaveSummary as WaveSummaryData, StoredRecommendation } from '@shared/ipc-types'
 import { Bot, Terminal, FlaskConical, Cpu, Zap, UserCheck } from 'lucide-react'
 import { WaveSummary } from './WaveSummary'
+import { RuleOverridesPanel } from './RuleOverridesPanel'
 import { toast } from './ui/Toast'
 
 // ---------------------------------------------------------------------------
@@ -16,6 +17,10 @@ interface GatePrompt {
   prompt?: string
   approveLabel?: string
   rejectLabel?: string
+  // M3-03b: which stop-gate kind this is — only 'manual-takeover' renders
+  // the third 'human-resolved' option; every other kind keeps the plain
+  // approve/reject control, unchanged.
+  kind?: string
 }
 
 interface CardState {
@@ -269,8 +274,9 @@ function GateControl({
   gatePrompt: GatePrompt
 }): React.JSX.Element {
   const [resolving, setResolving] = React.useState(false)
+  const isManualTakeover = gatePrompt.kind === 'manual-takeover'
 
-  async function resolve(decision: 'approve' | 'reject'): Promise<void> {
+  async function resolve(decision: 'approve' | 'reject' | 'human-resolved'): Promise<void> {
     setResolving(true)
     try {
       await window.shopfloor.runs.resolveGate({ runId, stepName, decision })
@@ -298,8 +304,25 @@ function GateControl({
             cursor: resolving ? 'wait' : 'pointer', opacity: resolving ? 0.6 : 1,
           }}
         >
-          {gatePrompt.approveLabel ?? 'Approve'}
+          {gatePrompt.approveLabel ?? (isManualTakeover ? 'Let the agent run it' : 'Approve')}
         </button>
+        {/* M3-03b: manual-takeover's third resolution — "I did this node's
+            work myself" — recorded as human-produced (default: passed) so a
+            governanceScope rule has a real human-produced result to check. */}
+        {isManualTakeover && (
+          <button
+            data-testid="manual-takeover-human-resolved"
+            disabled={resolving}
+            onClick={() => { void resolve('human-resolved') }}
+            style={{
+              fontSize: 11, fontWeight: 700, padding: '4px 12px', borderRadius: 4,
+              background: 'var(--color-accent)', color: '#fff', border: 'none',
+              cursor: resolving ? 'wait' : 'pointer', opacity: resolving ? 0.6 : 1,
+            }}
+          >
+            I did this myself
+          </button>
+        )}
         <button
           data-testid="human-gate-reject"
           disabled={resolving}
@@ -330,8 +353,13 @@ function MissionCard({
   projectId: string
   runId: string
 }): React.JSX.Element {
+  // M3-03b: a manual takeover can pause *any* step type, not only
+  // 'human-gate' — gate on the gate's own `kind` (carried on `gatePrompt`,
+  // set from RUN_GATE_PENDING's payload) rather than the node's step type.
   const pendingGatePrompt =
-    card.stepType === 'human-gate' && card.status === 'blocked' ? card.gatePrompt : undefined
+    card.status === 'blocked' && (card.stepType === 'human-gate' || card.gatePrompt?.kind === 'manual-takeover')
+      ? card.gatePrompt
+      : undefined
   const awaitingGate = pendingGatePrompt != null
   const [expanded, setExpanded] = React.useState(false)
   const [showOptimize, setShowOptimize] = React.useState(false)
@@ -495,7 +523,7 @@ function MissionCard({
 // ---------------------------------------------------------------------------
 
 function HUDHeader({
-  taskTitle, totalIn, totalOut, stepsComplete, stepsTotal, waveStatus,
+  taskTitle, totalIn, totalOut, stepsComplete, stepsTotal, waveStatus, projectId, runId,
 }: {
   taskTitle: string
   totalIn: number
@@ -503,7 +531,10 @@ function HUDHeader({
   stepsComplete: number
   stepsTotal: number
   waveStatus: 'idle' | 'running' | 'complete' | 'failed'
+  projectId: string
+  runId: string | null
 }): React.JSX.Element {
+  const navigate = useNavigate()
   const pct = stepsTotal > 0 ? (stepsComplete / stepsTotal) * 100 : 0
   const totalTokens = totalIn + totalOut
   const isActive = waveStatus === 'running'
@@ -536,6 +567,23 @@ function HUDHeader({
             <div style={{ fontSize: 11, color: 'var(--color-error)', marginTop: 2 }}>
               Wave failed
             </div>
+          )}
+          {/* M4-09: this run's Code screen — resolves its actual worktree
+              (not the main checkout) via the new run-scoped route. Only
+              shown once a run actually exists; a task with no run yet has
+              nothing to scope a worktree to. */}
+          {runId !== null && (
+            <button
+              type="button"
+              onClick={() => navigate(`/projects/${projectId}/runs/${runId}/code`)}
+              style={{
+                display: 'block', marginTop: 4, background: 'none', border: 'none',
+                cursor: 'pointer', fontSize: 11, fontWeight: 600,
+                color: 'var(--color-accent)', padding: '2px 0',
+              }}
+            >
+              Open code →
+            </button>
           )}
         </div>
         <div style={{ textAlign: 'right', flexShrink: 0 }}>
@@ -663,7 +711,14 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
     })
 
     const cleanupGatePending = ipc.on(IPC_CHANNELS.RUN_GATE_PENDING, (_e: unknown, payload: unknown) => {
-      const p = payload as { runId?: string; stepName?: string; prompt?: string; approveLabel?: string; rejectLabel?: string }
+      const p = payload as {
+        runId?: string
+        stepName?: string
+        prompt?: string
+        approveLabel?: string
+        rejectLabel?: string
+        kind?: string
+      }
       if (p.runId !== runId) return
       const stepName = p.stepName ?? '(unknown)'
       setCards((prev) => {
@@ -673,7 +728,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
           next.set(stepName, {
             ...card,
             status: 'blocked',
-            gatePrompt: { prompt: p.prompt, approveLabel: p.approveLabel, rejectLabel: p.rejectLabel },
+            gatePrompt: { prompt: p.prompt, approveLabel: p.approveLabel, rejectLabel: p.rejectLabel, kind: p.kind },
           })
         }
         return next
@@ -821,6 +876,8 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
         stepsComplete={stepsComplete}
         stepsTotal={cardList.length}
         waveStatus={waveStatus}
+        projectId={projectId}
+        runId={runId}
       />
       <div
         style={{
@@ -836,6 +893,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
         {cardList.map((card) => (
           <MissionCard key={card.stepName} card={card} isRunning={isLive} projectPath={projectPath} projectId={projectId} runId={runId} />
         ))}
+        <RuleOverridesPanel projectPath={projectPath} runId={runId} />
       </div>
     </div>
   )

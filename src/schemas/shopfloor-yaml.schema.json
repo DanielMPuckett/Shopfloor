@@ -123,6 +123,15 @@
             "unix": { "type": "string" },
             "windows": { "type": "string" }
           }
+        },
+        "start": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Long-running dev-server launch command, distinct from the one-shot setup/teardown scripts (M4-01).",
+          "properties": {
+            "unix": { "type": "string" },
+            "windows": { "type": "string" }
+          }
         }
       }
     },
@@ -210,12 +219,113 @@
   "definitions": {
     "pipeline": {
       "type": "object",
-      "required": ["steps"],
       "additionalProperties": false,
       "properties": {
         "steps": {
           "type": "array",
           "items": { "$ref": "#/definitions/step" }
+        },
+        "nodes": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/node" }
+        },
+        "edges": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/edge" }
+        },
+        "entryPoints": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/entryPoint" }
+        }
+      },
+      "anyOf": [{ "required": ["steps"] }, { "required": ["nodes"] }]
+    },
+    "port": {
+      "type": "object",
+      "required": ["id", "type", "minItems", "maxItems", "allowsMixedTypes"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string" },
+        "minItems": { "type": "integer", "minimum": 0 },
+        "maxItems": { "oneOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }] },
+        "allowsMixedTypes": { "type": "boolean" }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "required": ["id", "kind", "tier", "governanceScope"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "type": "string", "enum": ["branch", "loop", "fallback", "judgment-call"] },
+        "tier": { "type": "string", "enum": ["locked", "overridable", "recommended"] },
+        "governanceScope": { "type": "string", "enum": ["agent", "human", "both"] },
+        "condition": {
+          "type": "object",
+          "required": ["source"],
+          "additionalProperties": false,
+          "properties": {
+            "source": { "type": "string", "enum": ["grade", "exit-code", "check"] },
+            "dimension": { "type": "string" },
+            "threshold": { "type": "string" },
+            "expectedExitCode": { "type": "integer" }
+          }
+        },
+        "thenEdgeId": { "type": "string" },
+        "elseEdgeId": { "type": "string" },
+        "loopBackEdgeId": { "type": "string" },
+        "maxIterations": { "type": "integer", "minimum": 1 },
+        "fallbackEdgeId": { "type": "string" }
+      },
+      "if": { "properties": { "kind": { "const": "loop" } }, "required": ["kind"] },
+      "then": { "required": ["maxIterations", "loopBackEdgeId"] }
+    },
+    "node": {
+      "type": "object",
+      "required": ["id", "name", "step", "inputPorts", "outputPorts"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "step": { "$ref": "#/definitions/step" },
+        "inputPorts": { "type": "array", "items": { "$ref": "#/definitions/port" } },
+        "outputPorts": { "type": "array", "items": { "$ref": "#/definitions/port" } },
+        "rules": { "type": "array", "items": { "$ref": "#/definitions/rule" } }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "required": ["id", "sourceNodeId", "sourcePortId", "targetNodeId", "targetPortId"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "sourceNodeId": { "type": "string" },
+        "sourcePortId": { "type": "string" },
+        "targetNodeId": { "type": "string" },
+        "targetPortId": { "type": "string" }
+      }
+    },
+    "entryPoint": {
+      "type": "object",
+      "required": ["id", "kind", "targetNodeId"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "type": "string", "enum": ["manual", "pipeline", "event", "schedule"] },
+        "targetNodeId": { "type": "string" },
+        "targetPortId": { "type": "string" },
+        "defaultInputItems": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type", "value"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "type": "string" },
+              "value": {}
+            }
+          }
         }
       }
     },

@@ -20,13 +20,13 @@ describe('getDatabase', () => {
   it('runs schema migration on a fresh database', () => {
     const db = getDatabase(':memory:')
 
-    // schema_migrations table should exist and have version 7 (latest)
+    // schema_migrations table should exist and have version 16 (latest)
     const row = db
       .prepare('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1')
       .get() as { version: number } | undefined
 
     expect(row).toBeDefined()
-    expect(row?.version).toBe(7)
+    expect(row?.version).toBe(16)
 
     db.close()
   })
@@ -55,6 +55,17 @@ describe('getDatabase', () => {
     expect(tables).toContain('task_images')
     expect(tables).toContain('improvement_state')
     expect(tables).toContain('notifications')
+    expect(tables).toContain('bosses')
+    expect(tables).toContain('rule_overrides')
+    expect(tables).toContain('library_item_copies')
+    expect(tables).toContain('run_file_touches')
+    expect(tables).toContain('run_pauses')
+    expect(tables).toContain('dev_server_sessions')
+    expect(tables).toContain('pr_review_events')
+    expect(tables).toContain('if_grade_branch_routes')
+    expect(tables).toContain('run_merges')
+    expect(tables).toContain('held_after_merge_flags')
+    expect(tables).toContain('rewrite_skill_proposals')
 
     const agentMessageColumns = (
       db.prepare(`PRAGMA table_info(agent_messages)`).all() as Array<{ name: string }>
@@ -66,6 +77,89 @@ describe('getDatabase', () => {
     ).map((c) => c.name)
     expect(taskColumns).toContain('source_issue_number')
     expect(taskColumns).toContain('source_issue_url')
+
+    const runFileTouchColumns = (
+      db.prepare(`PRAGMA table_info(run_file_touches)`).all() as Array<{ name: string }>
+    ).map((c) => c.name)
+    expect(runFileTouchColumns).toEqual(['id', 'run_id', 'file_path', 'touched_at'])
+
+    const runPausesColumns = (
+      db.prepare(`PRAGMA table_info(run_pauses)`).all() as Array<{ name: string }>
+    ).map((c) => c.name)
+    expect(runPausesColumns).toEqual([
+      'id',
+      'run_id',
+      'step_name',
+      'gate_kind',
+      'context_json',
+      'created_at',
+      'resolved_at',
+      'decision'
+    ])
+
+    const devServerSessionColumns = (
+      db.prepare(`PRAGMA table_info(dev_server_sessions)`).all() as Array<{ name: string }>
+    ).map((c) => c.name)
+    expect(devServerSessionColumns).toEqual([
+      'id',
+      'worktree_session_id',
+      'pid',
+      'port_assignments',
+      'status',
+      'started_at',
+      'stopped_at'
+    ])
+
+    const prReviewEventColumns = (
+      db.prepare(`PRAGMA table_info(pr_review_events)`).all() as Array<{ name: string }>
+    ).map((c) => c.name)
+    expect(prReviewEventColumns).toEqual(['id', 'run_id', 'decision', 'created_at'])
+
+    const ifGradeBranchRouteColumns = (
+      db.prepare(`PRAGMA table_info(if_grade_branch_routes)`).all() as Array<{ name: string }>
+    ).map((c) => c.name)
+    expect(ifGradeBranchRouteColumns).toEqual([
+      'id',
+      'run_id',
+      'step_name',
+      'dimension',
+      'branch',
+      'created_at'
+    ])
+
+    const runMergeColumns = (
+      db.prepare(`PRAGMA table_info(run_merges)`).all() as Array<{ name: string }>
+    ).map((c) => c.name)
+    expect(runMergeColumns).toEqual(['run_id', 'merge_commit_sha', 'merged_at'])
+
+    const heldAfterMergeFlagColumns = (
+      db.prepare(`PRAGMA table_info(held_after_merge_flags)`).all() as Array<{ name: string }>
+    ).map((c) => c.name)
+    expect(heldAfterMergeFlagColumns).toEqual([
+      'id',
+      'run_id',
+      'source',
+      'status',
+      'rationale',
+      'created_at',
+      'resolved_at'
+    ])
+
+    const rewriteSkillProposalColumns = (
+      db.prepare(`PRAGMA table_info(rewrite_skill_proposals)`).all() as Array<{ name: string }>
+    ).map((c) => c.name)
+    expect(rewriteSkillProposalColumns).toEqual([
+      'id',
+      'project_id',
+      'dimension',
+      'target_path',
+      'old_content',
+      'new_content',
+      'rationale',
+      'status',
+      'created_at',
+      'resolved_at'
+    ])
 
     db.close()
   })
@@ -81,8 +175,32 @@ describe('getDatabase', () => {
     const count = (
       db2.prepare('SELECT COUNT(*) as cnt FROM schema_migrations').get() as { cnt: number }
     ).cnt
-    expect(count).toBe(7) // versions 1 through 7
+    expect(count).toBe(16) // versions 1 through 16
     db2.close()
+  })
+})
+
+describe('getDatabase (global flavor)', () => {
+  it('runs the global migration set and creates library_items', () => {
+    const db = getDatabase(':memory:', 'global')
+
+    const row = db
+      .prepare('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1')
+      .get() as { version: number } | undefined
+    expect(row?.version).toBe(4)
+
+    const tables = (
+      db
+        .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
+        .all() as Array<{ name: string }>
+    ).map((r) => r.name)
+
+    expect(tables).toContain('mastery_challenges')
+    expect(tables).toContain('boss_xp')
+    expect(tables).toContain('library_items')
+    expect(tables).not.toContain('library_item_copies')
+
+    db.close()
   })
 })
 

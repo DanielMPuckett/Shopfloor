@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { sep } from 'path'
 import { getDatabase } from '../db/database'
-import type { ImprovementDimension } from '../../shared/pipeline-types'
+import type { ImprovementDimension, ShopfloorConfig, Rule } from '../../shared/pipeline-types'
 import type { DimensionGrade } from '../../shared/ipc-types'
 
 vi.mock('electron', () => ({
@@ -10,7 +10,9 @@ vi.mock('electron', () => ({
 
 vi.mock('fs', () => ({
   mkdirSync: vi.fn(),
-  writeFileSync: vi.fn()
+  writeFileSync: vi.fn(),
+  readFileSync: vi.fn(),
+  existsSync: vi.fn(() => false)
 }))
 
 vi.mock('../providers/registry', () => ({
@@ -29,6 +31,7 @@ import {
   recordRunCompleted,
   recordAutoGrade,
   dispatchTriggerActions,
+  LockedRewriteTargetError,
   type ImprovementState,
   type TriggerActionContext
 } from '../game/trigger-orchestrator'
@@ -36,6 +39,36 @@ import {
 const mockMkdirSync = vi.mocked(mkdirSync)
 const mockWriteFileSync = vi.mocked(writeFileSync)
 const mockGetProvider = vi.mocked(providerRegistry.get)
+
+// A minimal-but-real-shaped ShopfloorConfig — only the fields
+// `isDimensionGovernedByLockedRule`/`maybeRunAutomaticGrading` actually read
+// (`pipelines[*].nodes[*].rules`) are populated with real values; the rest
+// are present only to satisfy the type.
+function makeConfig(rules: Rule[] = []): ShopfloorConfig {
+  return {
+    version: 1,
+    project: { name: 'p', max_worktrees: 1, output: { mode: 'local' } },
+    pipelines: {
+      default: {
+        steps: [],
+        nodes: [
+          {
+            id: 'n1',
+            name: 'n1',
+            step: { type: 'run-shell', name: 'n1', command: 'true' },
+            inputPorts: [],
+            outputPorts: [],
+            rules
+          }
+        ],
+        edges: []
+      }
+    },
+    gates: {},
+    environment: { ports: [] },
+    improvement_loop: { dimensions: [], triggers: {} }
+  }
+}
 
 function makeProvider(response: string) {
   return {
@@ -155,6 +188,7 @@ describe('dispatchTriggerActions', () => {
       runId: 'run-1',
       taskId: 'task-1',
       model: 'llama3',
+      config: makeConfig(),
       resubmitRun: vi.fn().mockResolvedValue({ runId: 'run-2' }),
       ...overrides
     }
@@ -181,20 +215,66 @@ describe('dispatchTriggerActions', () => {
     ctx.db.close()
   })
 
-  it('rewrite_skill writes the skill file to disk under .claude/skills', async () => {
+  it('rewrite_skill creates a pending proposal instead of writing the skill file directly (M5-10)', async () => {
     mockGetProvider.mockReturnValue(makeProvider('# Rewritten skill\n\nBe more precise.'))
     const ctx = makeCtx({ resubmitRun: vi.fn().mockResolvedValue({ runId: 'run-2' }) })
     await dispatchTriggerActions(ctx, dimensions, grades)
 
-    expect(mockMkdirSync).toHaveBeenCalledWith(
-      expect.stringContaining(`${sep}.claude${sep}skills`),
-      { recursive: true }
+    // No direct file write — that only happens once a proposal is approved.
+    expect(mockMkdirSync).not.toHaveBeenCalled()
+    expect(mockWriteFileSync).not.toHaveBeenCalled()
+
+    const row = ctx.db
+      .prepare('SELECT * FROM rewrite_skill_proposals WHERE project_id = ?')
+      .get('proj-1') as
+      | { dimension: string; target_path: string; new_content: string; rationale: string; status: string }
+      | undefined
+    expect(row).toBeDefined()
+    expect(row?.dimension).toBe('spec_adherence')
+    expect(row?.target_path).toContain(`${sep}.claude${sep}skills`)
+    expect(row?.target_path).toContain('SKILL.md')
+    expect(row?.new_content).toBe('# Rewritten skill\n\nBe more precise.')
+    expect(row?.rationale).toBe('missed AC')
+    expect(row?.status).toBe('pending')
+
+    // The pending proposal is pushed to the renderer the same way
+    // IMPROVEMENT_NOTIFICATION_CREATED already does.
+    expect(ctx.win.webContents.send).toHaveBeenCalledWith(
+      'rewrite-skill-proposals:created',
+      expect.objectContaining({ dimension: 'spec_adherence', status: 'pending' })
     )
-    expect(mockWriteFileSync).toHaveBeenCalledWith(
-      expect.stringContaining('SKILL.md'),
-      '# Rewritten skill\n\nBe more precise.',
-      'utf8'
-    )
+    ctx.db.close()
+  })
+
+  it('rewrite_skill hard-refuses (throws) when the dimension is governed by a locked rule, and never creates a proposal', async () => {
+    mockGetProvider.mockReturnValue(makeProvider('# Rewritten skill\n\nBe more precise.'))
+    const lockedRule: Rule = {
+      id: 'locked-1',
+      kind: 'fallback',
+      tier: 'locked',
+      governanceScope: 'both',
+      condition: { source: 'grade', dimension: 'spec_adherence', threshold: 'C' },
+      fallbackEdgeId: 'e1'
+    }
+    const ctx = makeCtx({ config: makeConfig([lockedRule]) })
+
+    await expect(dispatchTriggerActions(ctx, dimensions, grades)).rejects.toThrow(LockedRewriteTargetError)
+
+    expect(mockMkdirSync).not.toHaveBeenCalled()
+    expect(mockWriteFileSync).not.toHaveBeenCalled()
+
+    const row = ctx.db.prepare('SELECT * FROM rewrite_skill_proposals WHERE project_id = ?').get('proj-1')
+    expect(row).toBeUndefined()
+
+    // Made visible via the existing notifications channel, not just an
+    // exception nobody sees — maybeRunAutomaticGrading's caller swallows the
+    // throw as non-fatal to the run, so this is what the developer actually
+    // sees.
+    const notification = ctx.db
+      .prepare('SELECT * FROM notifications WHERE run_id = ?')
+      .get('run-1') as { suggested_action: string } | undefined
+    expect(notification?.suggested_action).toContain('locked')
+
     ctx.db.close()
   })
 

@@ -12,6 +12,8 @@
     "composite": true,
     "moduleResolution": "bundler",
     "types": ["electron-vite/node"],
+    "outDir": "out/.tsc-out/node",
+    "tsBuildInfoFile": "out/.tsc-out/node.tsbuildinfo",
     "paths": {
       "@shared/*": ["./src/shared/*"]
     }

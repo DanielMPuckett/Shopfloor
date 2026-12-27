@@ -1,8 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { IPC_CHANNELS } from '../shared/ipc-types'
-import type { Project, Task, TaskImage, Run, WorktreeSession, ProviderStatus, ProviderConfig, WaveStep, WaveSummary, Quest, Boss, MasteryChallenge, StoredRecommendation, GithubStatus, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueSummary, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult } from '../shared/ipc-types'
-import type { PipelineAST } from '../shared/pipeline-types'
+import type { Project, Task, TaskImage, Run, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, Quest, Boss, MasteryChallenge, StoredRecommendation, GithubStatus, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, PostPullRequestReviewCommentParams, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride } from '../shared/ipc-types'
+import type { PipelineAST, Rule, RuleDraft } from '../shared/pipeline-types'
 
 // Custom APIs for renderer — typed bridge
 const shopfloorAPI = {
@@ -12,6 +12,10 @@ const shopfloorAPI = {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_LIST) as Promise<Project[]>,
     openDialog: () =>
       ipcRenderer.invoke(IPC_CHANNELS.DIALOG_OPEN_PROJECT) as Promise<Project | null>,
+    clone: (repoUrl: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_CLONE, repoUrl) as Promise<Project>,
+    createNew: (name: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_CREATE_NEW, name) as Promise<Project>,
     createYaml: (
       projectPath: string,
       config: { name: string; maxWorktrees: number; outputMode: 'pr' | 'branch' | 'local' }
@@ -35,8 +39,11 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.TASKS_GET_IMAGES, taskId) as Promise<TaskImage[]>
   },
   runs: {
-    submit: (taskId: string, pipelineName = 'default') =>
-      ipcRenderer.invoke(IPC_CHANNELS.RUNS_SUBMIT, taskId, pipelineName) as Promise<{
+    // M5-07: modelOverride is execution-time-only and never persisted —
+    // optional, so every existing caller (which passes only taskId, or
+    // taskId + pipelineName) is unaffected.
+    submit: (taskId: string, pipelineName = 'default', modelOverride?: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RUNS_SUBMIT, taskId, pipelineName, modelOverride) as Promise<{
         runId: string
       }>,
     get: (taskId: string) =>
@@ -44,13 +51,90 @@ const shopfloorAPI = {
     resolveGate: (payload: GateDecisionPayload) =>
       ipcRenderer.invoke(IPC_CHANNELS.RUN_RESOLVE_GATE, payload) as Promise<boolean>,
     getMessageImage: (filePath: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.RUN_GET_MESSAGE_IMAGE, { filePath }) as Promise<string>
+      ipcRenderer.invoke(IPC_CHANNELS.RUN_GET_MESSAGE_IMAGE, { filePath }) as Promise<string>,
+    manualTakeover: (runId: string, nodeId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RUN_MANUAL_TAKEOVER, { runId, nodeId }) as Promise<void>,
+    getActivePauses: (projectId: string, projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RUN_GET_ACTIVE_PAUSES, { projectId, projectPath }) as Promise<RunPause[]>,
+    getLimit: (projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RUNS_GET_LIMIT, { projectPath }) as Promise<number>,
+    setLimit: (projectPath: string, limit: number) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RUNS_SET_LIMIT, { projectPath, limit }) as Promise<void>,
+    // M5-02
+    listMerged: (projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RUNS_LIST_MERGED, { projectPath }) as Promise<MergedRunSummary[]>,
+    flagHeldAfterMerge: (projectPath: string, runId: string, rationale?: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RUNS_FLAG_HELD_AFTER_MERGE, { projectPath, runId, rationale }) as Promise<
+        HeldAfterMergeFlag
+      >
+  },
+  heldAfterMerge: {
+    // M5-02: the git-blame-derived suggested path's confirm/reject UI.
+    listPending: (projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HELD_AFTER_MERGE_LIST_PENDING, { projectPath }) as Promise<
+        PendingMergeAttributionSuggestion[]
+      >,
+    confirm: (projectPath: string, id: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HELD_AFTER_MERGE_CONFIRM, { projectPath, id }) as Promise<void>,
+    reject: (projectPath: string, id: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.HELD_AFTER_MERGE_REJECT, { projectPath, id }) as Promise<void>
+  },
+  // Post-milestone-5 rule-override display ticket.
+  ruleOverrides: {
+    listForRun: (projectPath: string, runId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RULE_OVERRIDES_LIST_FOR_RUN, { projectPath, runId }) as Promise<
+        RuleOverride[]
+      >
+  },
+  // M5-10: the `rewrite_skill` approval-gate queue.
+  rewriteSkillProposals: {
+    list: (projectPath: string, projectId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.REWRITE_SKILL_PROPOSALS_LIST, { projectPath, projectId }) as Promise<
+        RewriteSkillProposal[]
+      >,
+    approve: (projectPath: string, id: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.REWRITE_SKILL_PROPOSALS_APPROVE, { projectPath, id }) as Promise<
+        RewriteSkillProposal
+      >,
+    reject: (projectPath: string, id: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.REWRITE_SKILL_PROPOSALS_REJECT, { projectPath, id }) as Promise<
+        RewriteSkillProposal
+      >,
+    onCreated: (callback: (proposal: RewriteSkillProposal) => void) => {
+      const handler = (_event: unknown, proposal: RewriteSkillProposal): void => callback(proposal)
+      ipcRenderer.on(IPC_CHANNELS.REWRITE_SKILL_PROPOSAL_CREATED, handler)
+      return (): void => {
+        ipcRenderer.removeListener(IPC_CHANNELS.REWRITE_SKILL_PROPOSAL_CREATED, handler)
+      }
+    }
+  },
+  // M5-03: effectiveness/efficiency metrics, per pipeline and per node.
+  metrics: {
+    getPipeline: (projectPath: string, projectId: string, pipelineName: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.METRICS_GET_PIPELINE, { projectPath, projectId, pipelineName }) as Promise<
+        PipelineMetrics
+      >
+  },
+  // M5-09: the evaluation matrix — runs a pipeline once per selected model
+  // and reports quality/time/usage per model.
+  evaluation: {
+    run: (projectPath: string, projectId: string, pipelineName: string, models: string[]) =>
+      ipcRenderer.invoke(IPC_CHANNELS.EVALUATION_RUN, {
+        projectPath,
+        projectId,
+        pipelineName,
+        models
+      }) as Promise<EvaluationRunResult>
   },
   settings: {
     setTheme: (theme: 'light' | 'dark' | 'system') =>
       ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SET_THEME, theme) as Promise<void>,
     getTheme: () =>
-      ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET_THEME) as Promise<'light' | 'dark' | 'system'>
+      ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET_THEME) as Promise<'light' | 'dark' | 'system'>,
+    setExperienceLevel: (level: ExperienceLevel) =>
+      ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SET_EXPERIENCE_LEVEL, level) as Promise<void>,
+    getExperienceLevel: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET_EXPERIENCE_LEVEL) as Promise<ExperienceLevel | null>
   },
   providers: {
     ping: (name: string) =>
@@ -59,6 +143,8 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.PROVIDERS_TEST_CONNECTION, { name }) as Promise<boolean>,
     listModels: (provider: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.PROVIDERS_LIST_MODELS, { provider }) as Promise<string[]>,
+    listEvaluationModels: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROVIDERS_LIST_EVALUATION_MODELS) as Promise<EvaluationProviderGroup[]>,
     pingAll: () =>
       ipcRenderer.invoke(IPC_CHANNELS.PROVIDERS_PING_ALL) as Promise<ProviderStatus[]>,
     saveKey: (key: string, value: string) =>
@@ -81,7 +167,13 @@ const shopfloorAPI = {
     listSessions: (projectId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.WORKTREE_LIST_SESSIONS, { projectId }) as Promise<WorktreeSession[]>,
     cleanupOrphans: (projectId: string, projectPath: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.WORKTREE_CLEANUP_ORPHANS, { projectId, projectPath }) as Promise<void>
+      ipcRenderer.invoke(IPC_CHANNELS.WORKTREE_CLEANUP_ORPHANS, { projectId, projectPath }) as Promise<void>,
+    // M4-09: resolves the worktree (if any) for a specific run — used by the
+    // Code screen's run-scoped route to decide worktree-vs-main-checkout.
+    getForRun: (projectId: string, runId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.WORKTREE_GET_SESSION_FOR_RUN, { projectId, runId }) as Promise<
+        WorktreeSession | null
+      >
   },
   pipeline: {
     load: (projectPath: string) =>
@@ -99,13 +191,22 @@ const shopfloorAPI = {
       const handler = (_event: unknown, conflict: { disk: PipelineAST; ui: PipelineAST }): void => callback(conflict)
       ipcRenderer.on(IPC_CHANNELS.PIPELINE_CONFLICT, handler)
       return (): void => { ipcRenderer.removeListener(IPC_CHANNELS.PIPELINE_CONFLICT, handler) }
-    }
+    },
+    generateFromDescription: (projectPath: string, description: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PIPELINE_GENERATE_FROM_DESCRIPTION, {
+        projectPath,
+        description
+      }) as Promise<GeneratePipelineResult>
   },
   waves: {
     getSteps: (runId: string, projectPath: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.WAVES_GET_STEPS, { runId, projectPath }) as Promise<WaveStep[]>,
     getSummary: (runId: string, projectPath: string, projectId: string, pipelineName: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.WAVES_GET_SUMMARY, { runId, projectPath, projectId, pipelineName }) as Promise<WaveSummary>
+      ipcRenderer.invoke(IPC_CHANNELS.WAVES_GET_SUMMARY, { runId, projectPath, projectId, pipelineName }) as Promise<WaveSummary>,
+    getStepRunCounts: (taskId: string, stepName: string, projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.WAVES_GET_STEP_RUN_COUNTS, { taskId, stepName, projectPath }) as Promise<
+        StepRunCount[]
+      >
   },
   quests: {
     create: (projectPath: string, projectId: string, input: Omit<Quest, 'id' | 'createdAt' | 'completedAt' | 'status'>) =>
@@ -183,7 +284,54 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.GITHUB_POLL_DEVICE_FLOW, { deviceCode }) as Promise<GithubDeviceFlowPollResult>,
     disconnect: () => ipcRenderer.invoke(IPC_CHANNELS.GITHUB_DISCONNECT) as Promise<void>,
     listIssues: (projectPath: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.GITHUB_LIST_ISSUES, { projectPath }) as Promise<GithubIssueSummary[]>
+      ipcRenderer.invoke(IPC_CHANNELS.GITHUB_LIST_ISSUES, { projectPath }) as Promise<GithubIssueSummary[]>,
+    listPullRequests: (projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GITHUB_LIST_PULL_REQUESTS, { projectPath }) as Promise<
+        GithubPullRequestSummary[]
+      >,
+    getPullRequestDiff: (projectPath: string, prNumber: number) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GITHUB_GET_PULL_REQUEST_DIFF, { projectPath, prNumber }) as Promise<
+        GithubPullRequestFile[]
+      >,
+    postReviewComment: (projectPath: string, prNumber: number, comment: PostPullRequestReviewCommentParams) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GITHUB_POST_REVIEW_COMMENT, {
+        projectPath,
+        prNumber,
+        comment
+      }) as Promise<GithubReviewComment>,
+    submitReview: (projectPath: string, prNumber: number, review: SubmitPullRequestReviewParams) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GITHUB_SUBMIT_REVIEW, { projectPath, prNumber, review }) as Promise<
+        GithubReviewResult
+      >,
+    // M5-02: `headRef` (the PR's head branch name) is optional — pass it so
+    // the main process can resolve and persist the merge SHA against the run
+    // that produced the PR (see handlers.ts's GITHUB_MERGE_PULL_REQUEST).
+    mergePullRequest: (projectPath: string, prNumber: number, params?: MergePullRequestParams, headRef?: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GITHUB_MERGE_PULL_REQUEST, { projectPath, prNumber, params, headRef }) as Promise<
+        GithubMergeResult
+      >,
+    getCheckRuns: (projectPath: string, ref: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GITHUB_GET_CHECK_RUNS, { projectPath, ref }) as Promise<GithubCheckRun[]>,
+    getDeploymentStatuses: (projectPath: string, ref: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GITHUB_GET_DEPLOYMENT_STATUSES, { projectPath, ref }) as Promise<
+        GithubDeploymentStatus[]
+      >,
+    getPullRequestChecksSummary: (projectPath: string, prNumber: number) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GITHUB_GET_PULL_REQUEST_CHECKS_SUMMARY, {
+        projectPath,
+        prNumber
+      }) as Promise<GithubPullRequestChecksSummary>,
+    generateComprehensionQuestion: (projectPath: string, prNumber: number, prTitle: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GITHUB_GENERATE_PR_COMPREHENSION_QUESTION, {
+        projectPath,
+        prNumber,
+        prTitle
+      }) as Promise<GeneratePrComprehensionQuestionResult>,
+    checkComprehensionAnswer: (questionId: string, choiceId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GITHUB_CHECK_PR_COMPREHENSION_ANSWER, {
+        questionId,
+        choiceId
+      }) as Promise<CheckPrComprehensionAnswerResult>
   },
   techDebt: {
     getTooling: (projectPath: string) =>
@@ -194,6 +342,19 @@ const shopfloorAPI = {
   app: {
     getVersion: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_VERSION) as Promise<string>
   },
+  rules: {
+    draftFromText: (nodeId: string, sentence: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RULES_DRAFT_FROM_TEXT, { nodeId, sentence }) as Promise<RuleDraft>,
+    saveDraft: (projectPath: string, pipelineName: string, nodeId: string, draft: RuleDraft) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RULES_SAVE_DRAFT, {
+        projectPath,
+        pipelineName,
+        nodeId,
+        draft
+      }) as Promise<Rule>,
+    override: (runId: string, stepName: string, reason: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RULES_OVERRIDE, { runId, stepName, reason }) as Promise<boolean>
+  },
   updater: {
     check: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_CHECK) as Promise<UpdateCheckResult>,
     download: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_DOWNLOAD) as Promise<void>,
@@ -203,6 +364,139 @@ const shopfloorAPI = {
       ipcRenderer.on(IPC_CHANNELS.UPDATE_DOWNLOADED, listener)
       return () => ipcRenderer.removeListener(IPC_CHANNELS.UPDATE_DOWNLOADED, listener)
     }
+  },
+  library: {
+    listItems: (kind?: LibraryItemKind) =>
+      ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_LIST_ITEMS, { kind }) as Promise<LibraryItem[]>,
+    getItem: (id: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_GET_ITEM, { id }) as Promise<LibraryItem | null>,
+    createItem: (input: CreateLibraryItemInput) =>
+      ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_CREATE_ITEM, { input }) as Promise<LibraryItem>,
+    listLocalCopies: (projectPath: string, kind?: LibraryItemKind) =>
+      ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_LIST_LOCAL_COPIES, { projectPath, kind }) as Promise<
+        LocalLibraryCopy[]
+      >,
+    getLocalCopy: (projectPath: string, copyId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_GET_LOCAL_COPY, { projectPath, copyId }) as Promise<
+        LocalLibraryCopy | null
+      >,
+    copyItemIntoProject: (projectPath: string, itemId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_COPY_ITEM_INTO_PROJECT, {
+        projectPath,
+        itemId
+      }) as Promise<LocalLibraryCopy>,
+    updateLocalCopy: (projectPath: string, copyId: string, content: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_UPDATE_LOCAL_COPY, {
+        projectPath,
+        copyId,
+        content
+      }) as Promise<LocalLibraryCopy>,
+    publishLocalCopyBack: (projectPath: string, copyId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_PUBLISH_LOCAL_COPY_BACK, {
+        projectPath,
+        copyId
+      }) as Promise<{ item: LibraryItem; copy: LocalLibraryCopy }>,
+    pickImportDirectory: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_PICK_IMPORT_DIRECTORY) as Promise<string | null>,
+    importClaudeDirectory: (dirPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_IMPORT_CLAUDE_DIRECTORY, { dirPath }) as Promise<
+        ConfigImportDraft[]
+      >,
+    importCursorDirectory: (dirPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_IMPORT_CURSOR_DIRECTORY, { dirPath }) as Promise<
+        ConfigImportDraft[]
+      >,
+    commitImport: (items: ConfigImportCommitInput[], targetProjectPath?: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_COMMIT_IMPORT, { items, targetProjectPath }) as Promise<
+        ConfigImportCommitResult
+      >,
+    suggestContent: (kind: LibraryItemKind, currentContent: string, instruction: string, projectPath?: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.LIBRARY_SUGGEST_CONTENT, {
+        kind,
+        currentContent,
+        instruction,
+        projectPath
+      }) as Promise<SuggestLibraryContentResult>
+  },
+  terminal: {
+    open: (cwd: string, cols?: number, rows?: number) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_OPEN, { cwd, cols, rows }) as Promise<TerminalOpenResult>,
+    write: (sessionId: string, data: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_WRITE, { sessionId, data }) as Promise<void>,
+    resize: (sessionId: string, cols: number, rows: number) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_RESIZE, { sessionId, cols, rows }) as Promise<void>,
+    close: (sessionId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_CLOSE, { sessionId }) as Promise<void>,
+    onData: (callback: (event: TerminalDataEvent) => void) => {
+      const handler = (_event: unknown, payload: TerminalDataEvent): void => callback(payload)
+      ipcRenderer.on(IPC_CHANNELS.TERMINAL_DATA, handler)
+      return (): void => { ipcRenderer.removeListener(IPC_CHANNELS.TERMINAL_DATA, handler) }
+    },
+    onExit: (callback: (event: TerminalExitEvent) => void) => {
+      const handler = (_event: unknown, payload: TerminalExitEvent): void => callback(payload)
+      ipcRenderer.on(IPC_CHANNELS.TERMINAL_EXIT, handler)
+      return (): void => { ipcRenderer.removeListener(IPC_CHANNELS.TERMINAL_EXIT, handler) }
+    }
+  },
+  // M4-05: general file operations for the in-app code editor, scoped to a
+  // worktree/checkout root path — see `src/main/files/file-service.ts`.
+  files: {
+    list: (rootPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.FILES_LIST, { rootPath }) as Promise<FileTreeNode[]>,
+    read: (rootPath: string, path: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.FILES_READ, { rootPath, path }) as Promise<FileReadResult>,
+    readAtHead: (rootPath: string, path: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.FILES_READ_AT_HEAD, { rootPath, path }) as Promise<FileHeadReadResult>,
+    write: (rootPath: string, path: string, content: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.FILES_WRITE, { rootPath, path, content }) as Promise<void>,
+    create: (rootPath: string, path: string, kind: FileCreateKind) =>
+      ipcRenderer.invoke(IPC_CHANNELS.FILES_CREATE, { rootPath, path, kind }) as Promise<void>,
+    delete: (rootPath: string, path: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.FILES_DELETE, { rootPath, path }) as Promise<void>,
+    rename: (rootPath: string, oldPath: string, newPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.FILES_RENAME, { rootPath, oldPath, newPath }) as Promise<void>,
+    watch: (rootPath: string, path: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.FILES_WATCH, { rootPath, path }) as Promise<void>,
+    unwatch: (rootPath: string, path: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.FILES_UNWATCH, { rootPath, path }) as Promise<void>,
+    onChanged: (callback: (event: FileChangedEvent) => void) => {
+      const handler = (_event: unknown, payload: FileChangedEvent): void => callback(payload)
+      ipcRenderer.on(IPC_CHANNELS.FILES_CHANGED, handler)
+      return (): void => { ipcRenderer.removeListener(IPC_CHANNELS.FILES_CHANGED, handler) }
+    }
+  },
+  // M4-08: dev-server stdout/stderr streaming for the Code pane's Logs view
+  // — see `src/main/worktree/dev-server.ts`.
+  devServer: {
+    getOutput: (worktreeSessionId: string) =>
+      ipcRenderer
+        .invoke(IPC_CHANNELS.DEV_SERVER_GET_OUTPUT, { worktreeSessionId })
+        .then((chunks: Array<{ stream: 'stdout' | 'stderr'; data: string; at: number }>) =>
+          chunks.map((c) => ({ worktreeSessionId, ...c }))
+        ) as Promise<DevServerOutputEvent[]>,
+    watch: (worktreeSessionId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.DEV_SERVER_WATCH, { worktreeSessionId }) as Promise<void>,
+    unwatch: (worktreeSessionId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.DEV_SERVER_UNWATCH, { worktreeSessionId }) as Promise<void>,
+    onData: (callback: (event: DevServerOutputEvent) => void) => {
+      const handler = (_event: unknown, payload: DevServerOutputEvent): void => callback(payload)
+      ipcRenderer.on(IPC_CHANNELS.DEV_SERVER_DATA, handler)
+      return (): void => { ipcRenderer.removeListener(IPC_CHANNELS.DEV_SERVER_DATA, handler) }
+    },
+    // M4-07: live-preview pane's status query.
+    getStatus: (projectPath: string, worktreeSessionId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.DEV_SERVER_GET_STATUS, { projectPath, worktreeSessionId }) as Promise<
+        DevServerStatus | null
+      >,
+    // QA fix round: the Preview pane's actual Start/Stop control.
+    start: (projectPath: string, worktreeSessionId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.DEV_SERVER_START, { projectPath, worktreeSessionId }) as Promise<
+        DevServerStartResult
+      >,
+    stop: (projectPath: string, worktreeSessionId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.DEV_SERVER_STOP, { projectPath, worktreeSessionId }) as Promise<void>,
+    hasStartScript: (projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.DEV_SERVER_HAS_START_SCRIPT, { projectPath }) as Promise<boolean>
   }
 }
 

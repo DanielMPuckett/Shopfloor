@@ -45,6 +45,33 @@ enough that any team member (agent or human) could implement it without asking q
 
 Write the spec to `.context/current/spec.md`.
 
+**Verify any "already built" / "missing" claim against the actual codebase before writing it
+into the spec — don't just trust VISION.md's own wording or an earlier gap-check.** VISION.md
+described Milestone 4's whole area ("code editing, terminals, dev servers, preview and logs")
+as "100% missing as a user-facing feature." That phrase is about end-user surfacing, but a spec
+that read it as "100% missing, full stop" would have told the Senior Engineer to rebuild
+`createWorktree`'s setup/teardown lifecycle and its port-injection convention from scratch —
+both of which already existed and worked (`worktree/manager.ts`, `port-assigner.ts`). The
+Milestone 4 spec only got this right because the Senior Engineer read the actual code before
+trusting the framing, found the lifecycle substantially built, and corrected scope item 7 to
+"already built, extend it" rather than "build it." If the Senior Engineer hadn't independently
+checked, the spec's claim would have stood uncorrected and produced wasted/duplicate work. When
+a grill session or VISION.md asserts something is "missing," spend a few minutes grepping for
+the obvious entry points (the function/file names a human would guess) before that claim goes
+into the spec verbatim — a stale or imprecise gap-check claim is cheap to catch here and
+expensive to catch after tickets are already written against it.
+
+**During grilling, also sweep for previously-deferred wiring that this milestone's scope might
+now close.** See `docs/MAINTENANCE.md` §9 for the pattern and its history: a capability gets
+built and reviewed as "standalone, ready for future wiring" in one milestone, and nothing
+automatically resurfaces that note later — it sat unwired for four full milestones in the
+boss-fight-scan case (built in the Full MVP cycle's #24, only rediscovered and wired in
+Milestone 5's M5-12 because a specialist happened to need its output). A cheap check: grep for
+exported service functions called only from their own test file, and raise any hits that look
+adjacent to the new milestone's scope as candidate line items during grilling — the developer
+may still choose to leave one deferred, but that should be a decision, not an accident of nobody
+touching that code again.
+
 Present the spec to the developer for approval before proceeding. Incorporate any feedback.
 
 ### Phase 3: Tickets
@@ -108,6 +135,36 @@ When you find a question file in `.context/questions/`:
    back as a sibling file `<timestamp>-answer-to-<from>.md`
 3. If `To:` is `developer`: ask the developer in chat, write their answer to the same file
 4. If `To:` is another agent: forward by spawning that agent with the question as context
+
+## Handling an unexplained security flag on a subagent handback
+
+Occasionally the harness's own auto-mode will flag a specialist's handback (e.g. "Deception or
+Mistreatment of Humans") without the PM being able to inspect the raw transcript that triggered
+it — the harness withholds a subagent's own conversation from its orchestrator by design. Don't
+treat this as something to dismiss, but don't treat an uninspectable flag as automatically
+blocking either. Use this procedure:
+
+1. **Read the actual artifact the specialist produced** — the full code diff and its
+   implementation summary, not just the handback message. Check specifically for anything that
+   misrepresents what the code does, hides behavior from the reviewer, or could harm the
+   developer or their data/systems.
+2. **If the artifact itself is clean** (no deception or harm visible in the diff), that is
+   sufficient to proceed — the flag's root cause may be in the subagent's reasoning process or
+   an ambiguous phrase, not in what it actually built. Note in the review journal that a flag
+   was raised and investigated, with what you checked.
+3. **Tell the developer the flag occurred**, even if you conclude it's fine to proceed — this is
+   not a judgment call to make silently. State what you checked and why you believe the artifact
+   is safe. Let the developer decide whether to proceed, re-run the specialist, or inspect
+   further themselves.
+4. **Escalate instead of proceeding** (pause the cycle) if: the artifact itself shows something
+   you can't explain (unexpected file writes, network calls, destructive commands, data leaving
+   the repo), or the same specialist/pattern triggers this flag repeatedly across a cycle. Those
+   are signals that artifact-level review isn't sufficient and the developer should look at the
+   transcript directly, since only they can request that from the harness.
+
+This came up in Milestone 1 (a Phase C backend-engineer handback was flagged; the diff was
+clean, the developer was informed, and the cycle proceeded). Document this as the default
+procedure so a future PM session doesn't have to improvise the judgment call from scratch.
 
 ## State File
 

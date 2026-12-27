@@ -60,7 +60,19 @@ export class ProviderRegistry {
   async pingAll(): Promise<ProviderStatus[]> {
     const results = await Promise.all(
       this.list().map(async (p): Promise<ProviderStatus> => {
-        const online = p.ping != null ? await p.ping() : false
+        // Each provider's ping is isolated: a throw or rejection from one provider (e.g. a
+        // safeStorage/keychain failure) must not reject this Promise.all and, since
+        // startPolling() calls pingAll() with `void` (fire-and-forget), must not become an
+        // unhandled rejection that can crash the process/test worker. This was a real
+        // pre-existing gap (no per-provider error isolation) behind the recurring
+        // safeStorage/keychain Vitest worker-crash flake documented across M2-03, M2-04,
+        // M2-11 and the M2 QA report — see .context/retrospectives/milestone-2-authoring.md.
+        let online = false
+        try {
+          online = p.ping != null ? await p.ping() : false
+        } catch {
+          online = false
+        }
         const status: ProviderStatus = { name: p.name, online, checkedAt: Date.now() }
         this.statusCache.set(p.name, status)
         return status
@@ -76,6 +88,14 @@ export class ProviderRegistry {
     this.pollInterval = setInterval(() => {
       void this.pingAll()
     }, intervalMs)
+    // .unref() so this interval never keeps a Node process (or a Vitest worker) alive by
+    // itself. Without this, any test file that imports registry.ts (directly or transitively)
+    // starts a real, un-awaited setInterval that outlives the test run — the documented
+    // recurring cause of the safeStorage/keychain-adjacent worker-crash flake flagged across
+    // M2-03, M2-04, M2-11, and the M2 QA report (see .context/retrospectives/
+    // milestone-2-authoring.md). Production behavior is unaffected: unref only changes whether
+    // the interval alone keeps the event loop open, not whether it still fires.
+    this.pollInterval.unref?.()
   }
 
   stopPolling(): void {

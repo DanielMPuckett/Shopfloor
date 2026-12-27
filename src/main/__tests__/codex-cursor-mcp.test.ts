@@ -13,9 +13,13 @@ vi.mock('../providers/pty-utils', () => ({
 async function* emptyStream(): AsyncGenerator<never> {}
 
 import { CodexProvider } from '../providers/codex-provider'
-import { CursorProvider } from '../providers/cursor-provider'
 
-describe('CodexProvider / CursorProvider — MCP server config passthrough', () => {
+// CursorProvider's MCP-passthrough behavior moved to
+// src/main/__tests__/cursor-provider.test.ts when M5-06 changed its
+// invocation from a PTY-driven `cursor --background` to a one-shot
+// `cursor-agent -p --output-format json` call — it no longer shares
+// spawnPtyAndStream with CodexProvider, so it no longer fits this file.
+describe('CodexProvider — MCP server config passthrough', () => {
   const worktreePath = join(tmpdir(), `sf-codex-cursor-mcp-${Date.now()}`)
   const baseContext: RunContext = {
     taskTitle: 'Title',
@@ -67,46 +71,5 @@ describe('CodexProvider / CursorProvider — MCP server config passthrough', () 
     }
 
     await expect(readFile(join(worktreePath, '.codex', 'config.toml'), 'utf-8')).rejects.toThrow()
-  })
-
-  it('CursorProvider writes .cursor/mcp.json and adds --approve-mcps when tools are attached', async () => {
-    mockSpawnPtyAndStream.mockReturnValue(emptyStream())
-    const step: InvokeModelStep = {
-      type: 'invoke-model',
-      name: 'agent',
-      model: 'cursor',
-      mcp_servers: ['playwright']
-    }
-    const context: RunContext = {
-      ...baseContext,
-      mcpServerDefinitions: { playwright: { command: 'npx', args: ['-y', '@playwright/mcp'] } }
-    }
-
-    const provider = new CursorProvider()
-    for await (const _ of provider.execute(step, context)) {
-      // drain
-    }
-
-    const json = await readFile(join(worktreePath, '.cursor', 'mcp.json'), 'utf-8')
-    expect(JSON.parse(json)).toEqual({ mcpServers: { playwright: { command: 'npx', args: ['-y', '@playwright/mcp'] } } })
-
-    expect(mockSpawnPtyAndStream).toHaveBeenCalledWith(
-      expect.objectContaining({ exe: 'cursor', args: expect.arrayContaining(['--background', '--approve-mcps']) })
-    )
-  })
-
-  it('CursorProvider omits --approve-mcps and writes no config file when no tools are attached', async () => {
-    mockSpawnPtyAndStream.mockReturnValue(emptyStream())
-    const step: InvokeModelStep = { type: 'invoke-model', name: 'agent', model: 'cursor' }
-
-    const provider = new CursorProvider()
-    for await (const _ of provider.execute(step, baseContext)) {
-      // drain
-    }
-
-    await expect(readFile(join(worktreePath, '.cursor', 'mcp.json'), 'utf-8')).rejects.toThrow()
-    expect(mockSpawnPtyAndStream).toHaveBeenCalledWith(
-      expect.objectContaining({ args: ['--background'] })
-    )
   })
 })

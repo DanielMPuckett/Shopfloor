@@ -4,7 +4,13 @@ import { resolve } from 'path'
 export default defineConfig({
   test: {
     environment: 'node',
-    pool: 'forks',
+    // 'threads' instead of the default 'forks': this Windows dev box hits a
+    // native better-sqlite3/tinypool worker-crash flake under 'forks'
+    // ("Worker exited unexpectedly") that never reproduced under 'threads'
+    // across repeated verification during Milestone 4 (docs/MAINTENANCE.md
+    // §8) — confirmed as the actual root cause of that flake, not just a
+    // workaround to retry with.
+    pool: 'threads',
     include: ['src/**/*.{test,spec}.{ts,tsx}', 'src/**/__tests__/**/*.{ts,tsx}'],
     exclude: ['e2e/**', 'node_modules/**', 'out/**', 'dist/**'],
     alias: {

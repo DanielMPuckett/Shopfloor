@@ -6,14 +6,35 @@ import { getDatabase } from '../db/database'
 import type Database from 'better-sqlite3'
 import type { AgentMessage } from '../../shared/ipc-types'
 import { IPC_CHANNELS } from '../../shared/ipc-types'
+import { recordRunMerge, getPendingSuggestions } from '../game/held-after-merge'
+import { saveToolingConfig } from '../game/tech-debt/tooling-resolver'
 
 // ---------------------------------------------------------------------------
 // Hoist mock handles so they can be referenced inside vi.mock factories
 // ---------------------------------------------------------------------------
-const { mockCleanup, mockExecute, mockSpawn } = vi.hoisted(() => ({
+const {
+  mockCleanup,
+  mockExecute,
+  mockSpawn,
+  mockExecFile,
+  mockWriteBranchOutput,
+  mockCheckAndAutoClearQuestsForRun,
+  mockGenerateChallenge,
+  mockSyncBossesForProject
+} = vi.hoisted(() => ({
   mockCleanup: vi.fn().mockResolvedValue(undefined),
   mockExecute: vi.fn(),
-  mockSpawn: vi.fn()
+  mockSpawn: vi.fn(),
+  mockExecFile: vi.fn(),
+  mockWriteBranchOutput: vi.fn().mockResolvedValue({
+    mode: 'local',
+    branchName: 'shopfloor/run-abc',
+    branchUrl: null,
+    prUrl: null
+  }),
+  mockCheckAndAutoClearQuestsForRun: vi.fn(),
+  mockGenerateChallenge: vi.fn().mockResolvedValue(null),
+  mockSyncBossesForProject: vi.fn()
 }))
 
 // ---------------------------------------------------------------------------
@@ -53,20 +74,60 @@ vi.mock('../providers/registry', () => ({
 // ---------------------------------------------------------------------------
 vi.mock('child_process', () => ({
   spawn: (...args: unknown[]) => mockSpawn(...args),
-  execFile: vi.fn()
+  execFile: (...args: unknown[]) => mockExecFile(...args)
 }))
 
 // ---------------------------------------------------------------------------
 // Mock branch-output so pipeline tests don't perform real git/gh calls
 // ---------------------------------------------------------------------------
 vi.mock('../output/branch-output', () => ({
-  writeBranchOutput: vi.fn().mockResolvedValue({
-    mode: 'local',
-    branchName: 'shopfloor/run-abc',
-    branchUrl: null,
-    prUrl: null
-  })
+  writeBranchOutput: (...args: unknown[]) => mockWriteBranchOutput(...args)
 }))
+
+// ---------------------------------------------------------------------------
+// Mock quest-service / critic-agent — M5-09 changes-requested fix: these must
+// NOT fire for an evaluation run (see `isEvaluation` gating tests below), and
+// spying on them (rather than letting the real implementations run against
+// the in-memory db) is what lets the regression test assert zero calls.
+// ---------------------------------------------------------------------------
+vi.mock('../game/quest-service', () => ({
+  checkAndAutoClearQuestsForRun: (...args: unknown[]) => mockCheckAndAutoClearQuestsForRun(...args)
+}))
+vi.mock('../game/critic-agent', () => ({
+  generateChallenge: (...args: unknown[]) => mockGenerateChallenge(...args)
+}))
+
+// ---------------------------------------------------------------------------
+// Spy-wrap (not replace) syncBossesForProject — M5-12's evaluation-exclusion
+// test needs to assert call count, but the real-completion-path test needs
+// the real implementation to actually spawn a boss into the test db, so this
+// delegates to the real function while still recording calls.
+// ---------------------------------------------------------------------------
+vi.mock('../game/boss-fight-service', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../game/boss-fight-service')>()
+  return {
+    ...actual,
+    syncBossesForProject: (...args: Parameters<typeof actual.syncBossesForProject>) => {
+      mockSyncBossesForProject(...args)
+      return actual.syncBossesForProject(...args)
+    }
+  }
+})
+
+/** Configures mockExecFile to respond to `git blame --porcelain` with a fixed introducing sha. */
+function setupGitBlameMock(sha: string | null): void {
+  mockExecFile.mockImplementation((...args: unknown[]) => {
+    const callback = args[args.length - 1] as (
+      err: Error | null,
+      out?: { stdout: string; stderr: string }
+    ) => void
+    if (sha == null) {
+      callback(new Error('git blame failed'))
+    } else {
+      callback(null, { stdout: `${sha} 1 5 1\n`, stderr: '' })
+    }
+  })
+}
 
 // Helper: build a fake ChildProcess with proper Readable streams
 function makeFakeChild(exitCode = 0, stdoutLines: string[] = [], stderrLines: string[] = []) {
@@ -168,10 +229,26 @@ describe('executePipeline', () => {
     seedProject(db, projectId)
     seedTask(db, taskId, projectId)
     seedRun(db, runId, taskId)
+    // M5-12: pre-seed an empty tooling config by default so the boss-fight
+    // scan's fallback (`detectLanguages`, real synchronous fs access against
+    // this fixture's non-existent '/tmp/test-project' path) is never
+    // exercised by tests that don't care about it — only the two tests that
+    // specifically target the scan override this with their own config.
+    saveToolingConfig(db, { tools: [] })
     win = makeMockWin()
     mockCleanup.mockReset().mockResolvedValue(undefined)
     mockSpawn.mockReset()
     mockExecute.mockReset()
+    mockWriteBranchOutput.mockReset().mockResolvedValue({
+      mode: 'local',
+      branchName: 'shopfloor/run-abc',
+      branchUrl: null,
+      prUrl: null
+    })
+    mockCheckAndAutoClearQuestsForRun.mockReset()
+    mockGenerateChallenge.mockReset().mockResolvedValue(null)
+    mockSyncBossesForProject.mockReset()
+    mockExecFile.mockReset()
   })
 
   afterEach(() => {
@@ -198,6 +275,147 @@ describe('executePipeline', () => {
     expect(row.status).toBe('success')
     expect(row.started_at).toBeGreaterThan(0)
     expect(row.completed_at).toBeGreaterThan(0)
+  })
+
+  // M5-09 changes-requested fix: evaluation runs must not trigger real-world
+  // side effects (branch/PR push, quest XP, mastery challenge). Regression
+  // check in both directions — see the companion 'isEvaluation: false' test
+  // right below for the normal-run side.
+  it('does NOT call writeBranchOutput/checkAndAutoClearQuestsForRun/generateChallenge for an evaluation run', async () => {
+    await executePipeline({
+      db,
+      globalDb: db,
+      win: win as never,
+      projectId,
+      projectPath: '/tmp/test-project',
+      taskId,
+      runId,
+      config: makeConfig(),
+      pipelineName: 'default',
+      isEvaluation: true
+    })
+
+    const row = db.prepare('SELECT status FROM runs WHERE id = ?').get(runId) as { status: string }
+    expect(row.status).toBe('success')
+
+    expect(mockWriteBranchOutput).not.toHaveBeenCalled()
+    expect(mockCheckAndAutoClearQuestsForRun).not.toHaveBeenCalled()
+    expect(mockGenerateChallenge).not.toHaveBeenCalled()
+  })
+
+  it('still calls writeBranchOutput/checkAndAutoClearQuestsForRun/generateChallenge for a normal (non-evaluation) run', async () => {
+    await executePipeline({
+      db,
+      globalDb: db,
+      win: win as never,
+      projectId,
+      projectPath: '/tmp/test-project',
+      taskId,
+      runId,
+      config: makeConfig(),
+      pipelineName: 'default'
+      // isEvaluation omitted, same as every real caller today
+    })
+
+    const row = db.prepare('SELECT status FROM runs WHERE id = ?').get(runId) as { status: string }
+    expect(row.status).toBe('success')
+
+    expect(mockWriteBranchOutput).toHaveBeenCalledOnce()
+    expect(mockCheckAndAutoClearQuestsForRun).toHaveBeenCalledOnce()
+    expect(mockGenerateChallenge).toHaveBeenCalledOnce()
+  })
+
+  // M5-12: the boss-fight static-analysis scan is gated the same way as the
+  // other external-world post-run side effects — an evaluation run must not
+  // trigger it.
+  it('does NOT run the boss-fight static-analysis scan for an evaluation run', async () => {
+    await executePipeline({
+      db,
+      globalDb: db,
+      win: win as never,
+      projectId,
+      projectPath: '/tmp/test-project',
+      taskId,
+      runId,
+      config: makeConfig(),
+      pipelineName: 'default',
+      isEvaluation: true
+    })
+
+    expect(mockSyncBossesForProject).not.toHaveBeenCalled()
+  })
+
+  it('runs the boss-fight static-analysis scan exactly once for a normal (non-evaluation) run', async () => {
+    saveToolingConfig(db, { tools: [] })
+    mockSpawn.mockReturnValue(makeFakeChild(0))
+
+    await executePipeline({
+      db,
+      globalDb: db,
+      win: win as never,
+      projectId,
+      projectPath: '/tmp/test-project',
+      taskId,
+      runId,
+      config: makeConfig(),
+      pipelineName: 'default'
+    })
+
+    expect(mockSyncBossesForProject).toHaveBeenCalledOnce()
+  })
+
+  // M5-12: real completion-path test — a real run through `executePipeline`
+  // produces a static-analysis finding that blames back to a line last
+  // touched by a known merged run, and a real suggested attribution appears
+  // via `getPendingSuggestions`, reached only through the live
+  // `executePipeline` -> `syncBossesForProject` -> `recordMergeAttributionSuggestions`
+  // chain — never by calling `recordMergeAttributionSuggestions` directly.
+  it('produces a real suggested merge attribution via the live completion path', async () => {
+    // A separate, already-merged run whose merge commit is the one the new
+    // finding's git-blame will resolve to.
+    const mergedTaskId = crypto.randomUUID()
+    const mergedRunId = crypto.randomUUID()
+    seedTask(db, mergedTaskId, projectId)
+    seedRun(db, mergedRunId, mergedTaskId)
+    const introducingSha = 'a'.repeat(40)
+    recordRunMerge(db, mergedRunId, introducingSha)
+
+    // A pre-resolved tooling config so the scan doesn't need real disk
+    // language-detection for a project path that doesn't exist on disk.
+    saveToolingConfig(db, {
+      tools: [{ language: 'javascript', command: 'npx eslint . --format json' }]
+    })
+
+    // The lint tool's stdout: one real finding at src/app.ts:5.
+    const eslintOutput = JSON.stringify([
+      {
+        filePath: 'src/app.ts',
+        messages: [{ line: 5, severity: 2, ruleId: 'no-unused-vars', message: 'x is unused' }]
+      }
+    ])
+    mockSpawn.mockReturnValue(makeFakeChild(0, [eslintOutput]))
+
+    // git blame on that line resolves to the merged run's commit sha.
+    setupGitBlameMock(introducingSha)
+
+    await executePipeline({
+      db,
+      globalDb: db,
+      win: win as never,
+      projectId,
+      projectPath: '/tmp/test-project',
+      taskId,
+      runId,
+      config: makeConfig(),
+      pipelineName: 'default'
+    })
+
+    expect(mockSyncBossesForProject).toHaveBeenCalledOnce()
+
+    const pending = getPendingSuggestions(db)
+    expect(pending).toHaveLength(1)
+    expect(pending[0].runId).toBe(mergedRunId)
+    expect(pending[0].mergeCommitSha).toBe(introducingSha)
   })
 
   it('calls cleanup even when a step throws', async () => {
@@ -439,7 +657,7 @@ describe('executePipeline', () => {
     })
 
     it('routes a tool-call through the tool loop and records tool-call/tool-result messages', async () => {
-      registerMcpTool({
+      registerMcpTool('echo', {
         name: 'echo',
         call: async (args) => ({ content: `echoed:${String(args.text)}` })
       })
@@ -475,7 +693,7 @@ describe('executePipeline', () => {
     })
 
     it('carries images through on an image-bearing tool result', async () => {
-      registerMcpTool({
+      registerMcpTool('screenshot', {
         name: 'screenshot',
         call: async () => ({
           content: 'done',
@@ -535,6 +753,60 @@ describe('executePipeline', () => {
         .prepare(`SELECT * FROM agent_messages WHERE run_id = ? AND step_name = ?`)
         .all(runId, 'agent3') as AgentMessage[]
       expect(messages.every((m) => m.type === 'token')).toBe(true)
+    })
+
+    it('only exposes tools whose server the step declared, even when other servers are registered', async () => {
+      // Two tools under two different server names; the step below only
+      // declares one of them.
+      registerMcpTool('serverA', {
+        name: 'toolA',
+        call: async () => ({ content: 'from-a' })
+      })
+      registerMcpTool('serverB', {
+        name: 'toolB',
+        call: async () => ({ content: 'from-b' })
+      })
+
+      async function* fakeExecute() {
+        yield {
+          type: 'tool-call' as const,
+          content: JSON.stringify({ id: '1', name: 'toolA', args: {} }),
+          timestamp: Date.now()
+        }
+        yield {
+          type: 'tool-call' as const,
+          content: JSON.stringify({ id: '2', name: 'toolB', args: {} }),
+          timestamp: Date.now()
+        }
+      }
+      mockExecute.mockImplementation(fakeExecute)
+
+      const config = makeConfig([
+        { type: 'invoke-model', name: 'agent4', model: 'llama3', mcp_servers: ['serverA'] }
+      ] as never)
+
+      await executePipeline({
+        db, globalDb: db, win: win as never, projectId,
+        projectPath: '/tmp/test-project', taskId, runId, config, pipelineName: 'default'
+      })
+
+      const messages = db
+        .prepare(`SELECT * FROM agent_messages WHERE run_id = ? AND step_name = ? ORDER BY timestamp ASC`)
+        .all(runId, 'agent4') as AgentMessage[]
+
+      const resultForA = messages.find((m) => m.type === 'tool-result' && JSON.parse(m.content).id === '1')
+      const errorForB = messages.find((m) => m.type === 'error')
+
+      expect(resultForA).toBeDefined()
+      if (resultForA == null) throw new Error('unreachable')
+      expect(JSON.parse(resultForA.content)).toMatchObject({ id: '1', name: 'toolA', content: 'from-a' })
+
+      expect(errorForB).toBeDefined()
+      if (errorForB == null) throw new Error('unreachable')
+      expect(errorForB.content).toBe('No MCP tool named "toolB" is attached to this step')
+
+      // toolB must never have been called despite being globally registered.
+      expect(messages.some((m) => m.type === 'tool-result' && JSON.parse(m.content).name === 'toolB')).toBe(false)
     })
   })
 
@@ -671,6 +943,113 @@ describe('executePipeline', () => {
 
       const notification = db.prepare('SELECT * FROM notifications WHERE run_id = ?').get(runId)
       expect(notification).toBeUndefined()
+    })
+  })
+
+  // -------------------------------------------------------------------------
+  // M1-10 — migration regression sweep. Every pipeline above is authored as a
+  // flat `steps: [...]` array (pre-Milestone-1 shape) and reaches the runner
+  // through `executePipeline` -> `runGraph`, which auto-migrates it to a
+  // graph via `ensureGraph`/`migratePipelineToGraph` before executing it —
+  // same path as every test in this file. These three additionally pin down
+  // the one behavior the rest of the file never isolated on its own: that a
+  // *3+ step purely sequential* flat pipeline still runs in declared order,
+  // still stops on a step failure (propagating pass/fail identically to the
+  // pre-graph `runSteps` walk), and still honors `continue_on_error` to reach
+  // every subsequent step when a step fails.
+  // -------------------------------------------------------------------------
+  describe('M1-10 migration regression sweep — flat multi-step order/outcome', () => {
+    function stepStartedOrder(): string[] {
+      return (win.webContents.send.mock.calls as [string, { stepName: string }][])
+        .filter(([ch]) => ch === IPC_CHANNELS.RUN_STEP_STARTED)
+        .map(([, payload]) => payload.stepName)
+    }
+
+    function stepCompletedOutcomes(): Array<{ stepName: string; success: boolean }> {
+      return (win.webContents.send.mock.calls as [string, { stepName: string; success: boolean }][])
+        .filter(([ch]) => ch === IPC_CHANNELS.RUN_STEP_COMPLETED)
+        .map(([, payload]) => ({ stepName: payload.stepName, success: payload.success }))
+    }
+
+    it('runs a 3-step flat run-shell pipeline in declared order after auto-migration', async () => {
+      mockSpawn.mockImplementation(() => makeFakeChild(0))
+
+      const config = makeConfig([
+        { type: 'run-shell', name: 'step1', command: 'echo one' },
+        { type: 'run-shell', name: 'step2', command: 'echo two' },
+        { type: 'run-shell', name: 'step3', command: 'echo three' }
+      ] as never)
+
+      await executePipeline({
+        db, globalDb: db, win: win as never, projectId,
+        projectPath: '/tmp/test-project', taskId, runId, config, pipelineName: 'default'
+      })
+
+      expect(stepStartedOrder()).toEqual(['step1', 'step2', 'step3'])
+      expect(stepCompletedOutcomes()).toEqual([
+        { stepName: 'step1', success: true },
+        { stepName: 'step2', success: true },
+        { stepName: 'step3', success: true }
+      ])
+
+      const row = db.prepare('SELECT status FROM runs WHERE id = ?').get(runId) as { status: string }
+      expect(row.status).toBe('success')
+    })
+
+    it('stops before any step after a failing one, same as the pre-graph flat executor', async () => {
+      mockSpawn.mockImplementation((command: unknown) =>
+        makeFakeChild(String(command).includes('two') ? 1 : 0)
+      )
+
+      const config = makeConfig([
+        { type: 'run-shell', name: 'step1', command: 'echo one' },
+        { type: 'run-shell', name: 'step2', command: 'echo two' },
+        { type: 'run-shell', name: 'step3', command: 'echo three' }
+      ] as never)
+
+      await executePipeline({
+        db, globalDb: db, win: win as never, projectId,
+        projectPath: '/tmp/test-project', taskId, runId, config, pipelineName: 'default'
+      })
+
+      // step3 must never have started — the failure on step2 halts forward
+      // propagation along the migrated graph's linear edge chain exactly as
+      // the old flat loop would have stopped at step2.
+      expect(stepStartedOrder()).toEqual(['step1', 'step2'])
+      expect(stepCompletedOutcomes()).toEqual([
+        { stepName: 'step1', success: true },
+        { stepName: 'step2', success: false }
+      ])
+
+      const row = db.prepare('SELECT status FROM runs WHERE id = ?').get(runId) as { status: string }
+      expect(row.status).toBe('failed')
+    })
+
+    it('continue_on_error on the failing step still reaches every subsequent step in order', async () => {
+      mockSpawn.mockImplementation((command: unknown) =>
+        makeFakeChild(String(command).includes('two') ? 1 : 0)
+      )
+
+      const config = makeConfig([
+        { type: 'run-shell', name: 'step1', command: 'echo one' },
+        { type: 'run-shell', name: 'step2', command: 'echo two', continue_on_error: true },
+        { type: 'run-shell', name: 'step3', command: 'echo three' }
+      ] as never)
+
+      await executePipeline({
+        db, globalDb: db, win: win as never, projectId,
+        projectPath: '/tmp/test-project', taskId, runId, config, pipelineName: 'default'
+      })
+
+      expect(stepStartedOrder()).toEqual(['step1', 'step2', 'step3'])
+      expect(stepCompletedOutcomes()).toEqual([
+        { stepName: 'step1', success: true },
+        { stepName: 'step2', success: true },
+        { stepName: 'step3', success: true }
+      ])
+
+      const row = db.prepare('SELECT status FROM runs WHERE id = ?').get(runId) as { status: string }
+      expect(row.status).toBe('success')
     })
   })
 })

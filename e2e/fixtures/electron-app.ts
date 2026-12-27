@@ -3,7 +3,7 @@ import { test as base, _electron as electron } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import path from 'path'
 import { startMockOllama } from './mock-ollama'
-import type { MockOllamaHandle } from './mock-ollama'
+import type { MockOllamaServer } from './mock-ollama'
 
 // A test fixture that launches the built Electron app with a mock Ollama
 // server injected via OLLAMA_BASE_URL.  Use this fixture for integration /
@@ -12,7 +12,7 @@ import type { MockOllamaHandle } from './mock-ollama'
 // The `use` parameter here is Playwright's fixture `use`, not a React hook —
 // the react-hooks/rules-of-hooks rule is disabled for this file.
 export const test = base.extend<{
-  mockOllama: MockOllamaHandle
+  mockOllama: MockOllamaServer
   electronApp: ElectronApplication
   page: Page
 }>({

@@ -342,6 +342,74 @@ describe('writeBranchOutput', () => {
     )
   })
 
+  // ---- rule overrides in the PR body (post-milestone-5 ticket AC #2) ------
+
+  it('PR body includes a rule-overrides section when the run has recorded overrides', async () => {
+    setupExecFileMockSequence([
+      { stdout: '' },
+      { error: new Error('exit code 1') },
+      { stdout: '' },
+      { stdout: '' },
+      { stdout: 'git@github.com:owner/repo.git\n' },
+      { stdout: 'refs/remotes/origin/main\n' }
+    ])
+    mockCreatePullRequest.mockResolvedValue({ url: 'https://github.com/owner/repo/pull/9', number: 9 })
+
+    db.prepare(
+      `INSERT INTO rule_overrides (id, run_id, node_id, rule_id, overridden_by, reason, created_at)
+       VALUES (?, ?, 'implement', 'no-console-log', 'human', 'Needed for debugging this release', ?)`
+    ).run(crypto.randomUUID(), runId, Date.now())
+
+    await writeBranchOutput({
+      db,
+      projectPath: '/tmp/proj',
+      runId,
+      worktreePath: '/tmp/wt',
+      branchName: 'shopfloor/run-overrides',
+      config: makeConfig('pr'),
+      taskTitle: 'A Task With An Override'
+    })
+
+    expect(mockCreatePullRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.stringContaining(
+          '## Rule overrides\n- `no-console-log` at `implement` — overridden by human: Needed for debugging this release'
+        )
+      })
+    )
+  })
+
+  it('PR body has no rule-overrides section when the run has none', async () => {
+    setupExecFileMockSequence([
+      { stdout: '' },
+      { error: new Error('exit code 1') },
+      { stdout: '' },
+      { stdout: '' },
+      { stdout: 'git@github.com:owner/repo.git\n' },
+      { stdout: 'refs/remotes/origin/main\n' }
+    ])
+    mockCreatePullRequest.mockResolvedValue({ url: 'https://github.com/owner/repo/pull/10', number: 10 })
+
+    await writeBranchOutput({
+      db,
+      projectPath: '/tmp/proj',
+      runId,
+      worktreePath: '/tmp/wt',
+      branchName: 'shopfloor/run-no-overrides',
+      config: makeConfig('pr'),
+      taskTitle: 'A Task Without An Override'
+    })
+
+    expect(mockCreatePullRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: `Created by Shopfloor run ${runId}`
+      })
+    )
+    expect(mockCreatePullRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ body: expect.not.stringContaining('Rule overrides') })
+    )
+  })
+
   it('throws a specific error when GitHub is not connected, instead of falling back silently', async () => {
     setupExecFileMockSequence([
       { stdout: '' },

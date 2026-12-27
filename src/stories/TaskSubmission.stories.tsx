@@ -141,6 +141,8 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           register: async (path: string) => ({ ...sampleProject, path }),
           list: async () => [sampleProject],
           openDialog: async () => sampleProject,
+          clone: async () => sampleProject,
+          createNew: async () => sampleProject,
           createYaml: async () => undefined
         },
         tasks: {
@@ -172,16 +174,68 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           submit: overrides.runsSubmit ?? (async () => ({ runId: `run-${Date.now()}` })),
           get: overrides.runsGet ?? (async () => null),
           resolveGate: async () => true,
-          getMessageImage: async () => ''
+          getMessageImage: async () => '',
+          manualTakeover: async () => undefined,
+          getActivePauses: async () => [],
+          getLimit: async () => 1,
+          setLimit: async () => undefined,
+          listMerged: async () => [],
+          flagHeldAfterMerge: async () => ({
+            id: 'flag-1',
+            runId: '',
+            source: 'manual' as const,
+            status: 'active' as const,
+            rationale: null,
+            createdAt: Date.now(),
+            resolvedAt: null
+          })
+        },
+        rules: {
+          draftFromText: async () => ({ instructionText: '', check: null, reasoning: '' }),
+          saveDraft: async () => ({ id: '', kind: 'judgment-call', tier: 'overridable', governanceScope: 'both' }),
+          override: async () => true
+        },
+        heldAfterMerge: {
+          listPending: async () => [],
+          confirm: async () => undefined,
+          reject: async () => undefined
+        },
+        ruleOverrides: {
+          listForRun: async () => []
+        },
+        rewriteSkillProposals: {
+          list: async () => [],
+          approve: async () => {
+            throw new Error('not used in this story')
+          },
+          reject: async () => {
+            throw new Error('not used in this story')
+          },
+          onCreated: () => () => undefined
+        },
+        metrics: {
+          getPipeline: async () => ({
+            pipelineName: 'default',
+            runCount: 0,
+            effectiveness: { runCount: 0, noReworkRate: null, mergedCount: 0, heldRate: null, flaggedRate: null },
+            efficiency: { runCount: 0, avgDurationMs: null, totalDurationMs: null, totalInputTokens: null, totalOutputTokens: null },
+            nodes: []
+          })
+        },
+        evaluation: {
+          run: async () => ({ pipelineName: 'default', results: [] })
         },
         settings: {
           setTheme: async () => undefined,
-          getTheme: async () => 'system' as const
+          getTheme: async () => 'system' as const,
+          setExperienceLevel: async () => undefined,
+          getExperienceLevel: async () => 'familiar' as const
         },
         providers: {
           ping: async () => true,
           testConnection: async () => true,
           listModels: async () => [],
+          listEvaluationModels: async () => [],
           pingAll: async () => [],
           saveKey: async () => undefined,
           hasKey: async () => false,
@@ -192,18 +246,21 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
         },
         worktrees: {
           listSessions: async () => [],
-          cleanupOrphans: async () => undefined
+          cleanupOrphans: async () => undefined,
+          getForRun: async () => null
         },
         pipeline: {
           load: async () => ({ projectName: '', pipelines: { default: { steps: [] } }, activePipeline: 'default' }),
           update: async () => undefined,
           resolveConflict: async () => undefined,
           onUpdated: () => () => undefined,
-          onConflict: () => () => undefined
+          onConflict: () => () => undefined,
+          generateFromDescription: async () => ({ ok: false, message: 'not available in this story' })
         },
         waves: {
           getSteps: async () => [],
-          getSummary: async () => ({ runId: '', totalInputTokens: null, totalOutputTokens: null, steps: [], previousWave: null })
+          getSummary: async () => ({ runId: '', totalInputTokens: null, totalOutputTokens: null, steps: [], previousWave: null }),
+          getStepRunCounts: async () => []
         },
         quests: {
           create: async () => ({ id: '', projectId: '', title: '', description: '', source: null, criteria: null, status: 'backlog' as const, xpReward: 100, createdAt: 0, completedAt: null }),
@@ -240,7 +297,28 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           }),
           pollDeviceFlow: async () => ({ status: 'pending' as const }),
           disconnect: async () => undefined,
-          listIssues: async () => []
+          listIssues: async () => [],
+          listPullRequests: async () => [],
+          getPullRequestDiff: async () => [],
+          postReviewComment: async (_projectPath, _prNumber, comment) => ({
+            id: 1,
+            url: '',
+            path: comment.path,
+            line: comment.line,
+            body: comment.body
+          }),
+          submitReview: async () => ({ id: 1, state: 'APPROVED', url: '' }),
+          mergePullRequest: async () => ({ merged: true, sha: '', message: '', runId: null }),
+          getCheckRuns: async () => [],
+          getDeploymentStatuses: async () => [],
+          getPullRequestChecksSummary: async () => ({
+            headSha: '',
+            checkRuns: [],
+            deploymentStatuses: [],
+            hasFailure: false
+          }),
+          generateComprehensionQuestion: async () => ({ ok: false, message: 'Not available in this story' }),
+          checkComprehensionAnswer: async () => ({ ok: false, message: 'Not available in this story' })
         },
         updater: {
           check: async () => ({ available: false, currentVersion: '0.1.0', latestVersion: '0.1.0' }),
@@ -254,6 +332,100 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
         },
         app: {
           getVersion: async () => '0.1.0'
+        },
+        library: {
+          listItems: async () => [],
+          getItem: async () => null,
+          createItem: async (input) => ({
+            id: 'lib-item-1',
+            kind: input.kind,
+            name: input.name,
+            content: input.content,
+            version: 1,
+            createdAt: Date.now(),
+            updatedAt: Date.now()
+          }),
+          listLocalCopies: async () => [],
+          getLocalCopy: async () => null,
+          copyItemIntoProject: async () => ({
+            id: 'lib-copy-1',
+            originItemId: '',
+            originVersion: 1,
+            kind: 'rule' as const,
+            name: '',
+            content: '',
+            isDirty: false,
+            createdAt: Date.now(),
+            updatedAt: Date.now()
+          }),
+          updateLocalCopy: async () => ({
+            id: 'lib-copy-1',
+            originItemId: '',
+            originVersion: 1,
+            kind: 'rule' as const,
+            name: '',
+            content: '',
+            isDirty: true,
+            createdAt: Date.now(),
+            updatedAt: Date.now()
+          }),
+          publishLocalCopyBack: async () => ({
+            item: {
+              id: 'lib-item-1',
+              kind: 'rule' as const,
+              name: '',
+              content: '',
+              version: 2,
+              createdAt: Date.now(),
+              updatedAt: Date.now()
+            },
+            copy: {
+              id: 'lib-copy-1',
+              originItemId: 'lib-item-1',
+              originVersion: 2,
+              kind: 'rule' as const,
+              name: '',
+              content: '',
+              isDirty: false,
+              createdAt: Date.now(),
+              updatedAt: Date.now()
+            }
+          }),
+          pickImportDirectory: async () => null,
+          importClaudeDirectory: async () => [],
+          importCursorDirectory: async () => [],
+          commitImport: async () => ({ committed: [], failed: [] }),
+          suggestContent: async () => ({ ok: false as const, message: 'Not wired in this story.' })
+        },
+        terminal: {
+          open: async () => ({ sessionId: 'mock-terminal-1' }),
+          write: async () => undefined,
+          resize: async () => undefined,
+          close: async () => undefined,
+          onData: () => () => undefined,
+          onExit: () => () => undefined
+        },
+        files: {
+          list: async () => [],
+          read: async () => ({ content: '', binary: false }),
+          readAtHead: async () => ({ content: null }),
+          write: async () => undefined,
+          create: async () => undefined,
+          delete: async () => undefined,
+          rename: async () => undefined,
+          watch: async () => undefined,
+          unwatch: async () => undefined,
+          onChanged: () => () => undefined
+        },
+        devServer: {
+          getOutput: async () => [],
+          watch: async () => undefined,
+          unwatch: async () => undefined,
+          onData: () => () => undefined,
+          getStatus: async () => null,
+          start: async () => ({ started: false, port: null }),
+          stop: async () => undefined,
+          hasStartScript: async () => false
         }
       }
 

@@ -2,6 +2,8 @@ import * as React from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useAppStore } from '@stores/appStore'
 import type { DimensionGradeHistory, ImprovementNotification } from '@shared/ipc-types'
+import { RewriteSkillProposalsPanel } from '@components/RewriteSkillProposalsPanel'
+import { hasAnyOverride, computeTotalOverrideCount } from './grade-history-overrides'
 
 // ---------------------------------------------------------------------------
 // Grade helpers
@@ -65,6 +67,7 @@ function Sparkline({ points }: { points: DimensionGradeHistory['points'] }): Rea
 
 function DimensionCard({ history }: { history: DimensionGradeHistory }): React.JSX.Element {
   const latest = history.points[history.points.length - 1]
+  const overridden = hasAnyOverride(history.points)
 
   return (
     <div
@@ -73,14 +76,26 @@ function DimensionCard({ history }: { history: DimensionGradeHistory }): React.J
     >
       <div className="flex items-center justify-between mb-2">
         <span className="text-sm font-medium text-text">{history.dimension}</span>
-        {latest != null && (
-          <span
-            className="text-xs font-bold px-1.5 py-0.5 rounded"
-            style={{ color: gradeColor(latest.grade), background: 'rgba(0,0,0,0.05)' }}
-          >
-            {latest.grade}
-          </span>
-        )}
+        <div className="flex items-center gap-1.5">
+          {overridden && (
+            <span
+              data-testid={`override-indicator-${history.dimension}`}
+              className="text-xs font-bold px-1.5 py-0.5 rounded"
+              title="At least one graded run in this dimension had a recorded rule override"
+              style={{ color: 'var(--color-warning, #eab308)', background: 'rgba(0,0,0,0.05)' }}
+            >
+              ⚠ override
+            </span>
+          )}
+          {latest != null && (
+            <span
+              className="text-xs font-bold px-1.5 py-0.5 rounded"
+              style={{ color: gradeColor(latest.grade), background: 'rgba(0,0,0,0.05)' }}
+            >
+              {latest.grade}
+            </span>
+          )}
+        </div>
       </div>
       {history.points.length === 0 ? (
         <p className="text-xs text-text-muted">No runs graded yet for this dimension</p>
@@ -136,6 +151,8 @@ export function GradeHistory(): React.JSX.Element {
   const [history, setHistory] = React.useState<DimensionGradeHistory[]>([])
   const [notifications, setNotifications] = React.useState<ImprovementNotification[]>([])
   const [loadError, setLoadError] = React.useState<string | null>(null)
+
+  const totalOverrideCount = React.useMemo(() => computeTotalOverrideCount(history), [history])
 
   const refresh = React.useCallback(() => {
     if (project == null || projectId == null) return
@@ -201,6 +218,11 @@ export function GradeHistory(): React.JSX.Element {
       )}
 
       <div className="flex-1 overflow-auto p-5 space-y-6">
+        {totalOverrideCount > 0 && (
+          <p className="text-xs text-text-muted" data-testid="override-summary-line">
+            {totalOverrideCount} rule override{totalOverrideCount === 1 ? '' : 's'} across graded runs
+          </p>
+        )}
         {history.length === 0 ? (
           <p className="text-sm text-text-muted" data-testid="grade-history-empty">
             No runs graded yet. Run the self-improvement loop from Project Settings to get started.
@@ -223,6 +245,10 @@ export function GradeHistory(): React.JSX.Element {
             </div>
           </div>
         )}
+
+        {/* M5-10: rewrite_skill approval gate — pending proposals (old/new
+            content + rationale) awaiting developer approve/reject. */}
+        <RewriteSkillProposalsPanel projectPath={project.path} projectId={project.id} />
       </div>
     </div>
   )

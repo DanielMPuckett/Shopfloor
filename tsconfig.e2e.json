@@ -1,10 +1,12 @@
 {
   "extends": "@electron-toolkit/tsconfig/tsconfig.node.json",
-  "include": ["e2e/**/*", "playwright.config.*"],
+  "include": ["e2e/**/*", "playwright.config.*", "src/preload/index.d.ts"],
   "compilerOptions": {
     "strict": true,
     "composite": true,
     "types": ["node"],
+    "outDir": "out/.tsc-out/e2e",
+    "tsBuildInfoFile": "out/.tsc-out/e2e.tsbuildinfo",
     "paths": {}
   }
 }

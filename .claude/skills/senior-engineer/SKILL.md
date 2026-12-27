@@ -173,6 +173,19 @@ whenever a file-path overlap is visible at handoff-writing time.
 If any handoff has blockers, write a question file to `.context/questions/` before spawning
 that specialist, and wait for the PM to route an answer.
 
+This applies even when you have a reasonable-looking default and a clear preference of your
+own. Milestone 5's M5-02 found that a prior milestone's boss-fight static-analysis scan had
+never been wired into any production call site — unrelated to M5's own tickets. Closing that
+gap now (new scope, touching a different milestone's code) vs. documenting it as a known,
+accepted gap and shipping M5 as scoped were both defensible; the deciding factor was "will the
+developer actually be able to see a suggested attribution in the real app," which is a product
+call, not an implementation detail. The question
+(`.context/questions/2026-12-24-senior-to-pm-boss-fight-wiring.md`) named both options, a
+leaning, and explicitly said "a product call... is the developer's/PM's to make, not mine" —
+and routed it up rather than picking one. This is the correct use of this step even under time
+pressure near a milestone's close: a reasonable-sounding default is not a substitute for a
+decision that is genuinely the developer's to make.
+
 Format: `.context/questions/<timestamp>-senior-to-pm.md`
 
 ```markdown
@@ -195,6 +208,48 @@ For every specialist, check:
 - **Spec alignment** — does it match the spec, or did the specialist drift?
 - **Interactions** — does it compose correctly with other specialists' work (e.g., does the
   backend call the API contract the API Manager defined)?
+- **Reachability, checked across tickets, not within one** — if this ticket (or an earlier one
+  in the same milestone) builds storage or business logic for a developer-facing setting or
+  feature, does *some* ticket in the milestone actually expose it through IPC and UI? A ticket
+  whose own AC is "persists and is readable" and a second ticket whose own AC is "enforces the
+  value" can each be individually correct and reviewed clean while the feature itself stays
+  unreachable by a real developer — this is exactly what happened in Milestone 3 (M3-01/M3-02's
+  run-limit setting had correct storage and correct enforcement, but no IPC channel or UI field
+  anywhere, so it silently defaulted to 1 forever; QA caught it, not phase review, costing a
+  whole extra fix round). When you approve a ticket that stores or enforces a setting, check the
+  plan/spec for whether anything else in the milestone was supposed to surface it — if nothing
+  did, flag it before approving rather than assuming a later ticket covers it.
+  **Don't accept a later integration ticket's own prose as proof the gap is closed — grep for
+  the actual wiring.** Milestone 4's M4-09 (Code pane integration) ticket text explicitly named
+  "dev server controls" and "terminal tabs" (plural) as in scope, which reads like it covers
+  the M4-06 dev-server-start and M4-04 multi-terminal capabilities. It didn't: `grep -rn
+  "startDevServer|stopDevServer" src` would have shown zero IPC channels and zero UI controls
+  calling either function outside test files, and reading `CodeScreen.tsx` would have shown
+  exactly one hardcoded `<TerminalPane>` with no "+"/tab-array anywhere. Both were approved at
+  review and only caught by QA reading the actual shipped files. When an integration ticket's
+  own description promises a capability in plural or active-verb language ("controls", "tabs",
+  "start/stop"), grep for the concrete IPC channel name and the UI element before approving —
+  the ticket's prose having the right words is not evidence the code has the right wiring.
+- **A ticket's own tests calling the underlying function directly are not proof the capability
+  is reachable — check what actually invokes it in the shipped app.** M4-06's `dev-server.test.ts`
+  called `startDevServer(...)` directly and passed; M4-10's own integration sweep *also* called
+  `startDevServer` directly rather than through the IPC handler a human or agent would really
+  use — so the sweep that existed specifically to catch "does this compose as a whole system"
+  tested the same shortcut every per-ticket test already had, and none of it caught that no IPC
+  channel existed at all. When reviewing a ticket whose AC describes a human- or agent-triggered
+  action (start a server, open a terminal, run a tool), check that at least one test in that
+  ticket — or, failing that, the milestone's closing integration-sweep ticket — drives the
+  scenario through the real entry point (`ipcMain.handle` capture + `invoke()`, or the real
+  composed UI component), not just the exported function. A test that only proves the function
+  works is not a test that proves a developer can trigger it.
+- **This reachability check only covers the current milestone's own tickets — it will not catch
+  a capability deferred in an *earlier* milestone.** Milestone 5's M5-02 found that the
+  tech-debt boss-fight static-analysis scan (built in the Full MVP cycle, four milestones
+  earlier) had never been wired to any production call site, and nothing in Milestones 1–4's own
+  reachability checks could have caught it since it was never part of their ticket lists. See
+  `docs/MAINTENANCE.md` §9. If Step 1's codebase read turns up a service that looks complete but
+  is only called from its own test file, flag it in a handoff or a question even if it's outside
+  this milestone's stated scope — don't assume someone already noticed.
 
 Specialist-specific review focus:
 
@@ -220,6 +275,26 @@ Specialist-specific review focus:
 - Do the throwaway stories cover all the states (loading, empty, error, success)?
 - Are the annotations clear enough for the Backend Engineer to implement from?
 - Are there open questions flagged that the Backend Engineer needs to decide?
+- **Run `pnpm typecheck` (or at minimum build the affected Storybook project) before approving.**
+  "Throwaway" means not meant to ship as production code, not exempt from compiling — the files
+  still live in the repo and get type-checked by CI/`tsc` either way. In Milestone 1's Phase E,
+  a throwaway story was approved on a read-through alone and had 4 real type errors that only
+  surfaced a phase later, once another specialist's unrelated change made the typecheck
+  invocation actually check that project. Reading the code is not a substitute for compiling it.
+
+**Any specialist adding a new optional field to an existing shared type** (e.g. a new optional
+property on a type used by several writers/readers across the codebase):
+- Grep for every existing writer of that type, not just the one the ticket's handoff names, and
+  check whether each one should populate the new field or deliberately leave it absent.
+- An additive/optional-field change is the easiest kind of migration to approve, because nothing
+  breaks and nothing complains — which is exactly how it hides a silent data-loss bug. In
+  Milestone 1, Phase A added `nodes`/`edges`/`entryPoints` as optional fields on the pipeline
+  type; the existing flat-step mutators in `pipelineStore.ts` had never been updated to preserve
+  them, so every edit through those mutators silently dropped the new fields. It went unnoticed
+  through that phase's review and was only caught incidentally two phases later, when a UI
+  change happened to be the first code to actually round-trip graph data through one of those
+  mutators. Treat "does every existing writer of this type need to change too?" as a checklist
+  item for this class of ticket, not something to reason about only "by construction."
 
 #### Review outcomes
 

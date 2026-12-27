@@ -66,6 +66,20 @@ If you're modifying an existing endpoint in a way that could break callers:
 - Consider versioning if the change is significant
 - Write an ADR if the approach changes meaningfully
 
+If this ticket adds or changes anything on the IPC/preload surface (`window.shopfloor`), grep
+for every Storybook story/mock that stubs it (`.storybook/mocks/shopfloor-ipc.ts` and any
+story with its own local mock) and update it too — this codebase has no runtime enforcement
+that a mock stays in sync with the real API, only `tsc` catching a missing field.
+
+### Step 4.5: Final verification — the literal last action, after the literal last edit
+
+Run `pnpm tsc -p tsconfig.node.json --noEmit`, `pnpm tsc -p tsconfig.web.json --noEmit`, and the
+relevant `vitest run` files **after your very last edit, including test-file edits**, and record
+the literal exit codes/pass counts in your summary. If you edit anything after running these,
+re-run before writing the summary — a summary may only claim the check's current state, never a
+state from earlier in the session. (Milestone 2's M2-09 shipped a stale "tsc clean" claim this
+way; it was only caught because the Senior Engineer independently re-ran the check.)
+
 ### Step 5: Write your implementation summary
 
 Write `.context/implementations/api.md`:

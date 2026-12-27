@@ -169,6 +169,162 @@ mcp_servers:
     expect((updatedAST as Record<string, unknown>)['projectName']).toBe('Updated Project')
   })
 
+  it('auto-migrates an old flat shopfloor.yaml to a graph on load', () => {
+    writeFileSync(join(tmpDir, 'shopfloor.yaml'), SAMPLE_YAML, 'utf8')
+    svc = new AstService(tmpDir, () => undefined)
+    const ast = svc.load()
+
+    const pipeline = ast.pipelines['default']
+    expect(pipeline?.nodes).toHaveLength(2)
+    expect(pipeline?.edges).toHaveLength(1)
+    expect(pipeline?.entryPoints).toHaveLength(1)
+    expect(pipeline?.entryPoints?.[0]).toMatchObject({ kind: 'manual', targetNodeId: pipeline?.nodes?.[0].id })
+    expect(pipeline?.edges?.[0]).toMatchObject({
+      sourceNodeId: pipeline?.nodes?.[0].id,
+      targetNodeId: pipeline?.nodes?.[1].id
+    })
+    // steps stays populated too, for the pre-existing flat-step builder UI.
+    expect(pipeline?.steps).toHaveLength(2)
+  })
+
+  it('saving a migrated flat pipeline writes graph-shaped YAML (nodes/edges/entryPoints, no steps)', async () => {
+    writeFileSync(join(tmpDir, 'shopfloor.yaml'), SAMPLE_YAML, 'utf8')
+    svc = new AstService(tmpDir, () => undefined)
+    const ast = svc.load()
+
+    svc.update(ast)
+    await svc.destroy()
+    svc = null
+
+    const written = readFileSync(join(tmpDir, 'shopfloor.yaml'), 'utf8')
+    expect(written).toContain('nodes:')
+    expect(written).toContain('edges:')
+    expect(written).toContain('entryPoints:')
+    expect(written).not.toMatch(/^\s*steps:/m)
+  })
+
+  it('round-trips an in-memory graph edit (added node + edge + rule) with no data loss', async () => {
+    writeFileSync(join(tmpDir, 'shopfloor.yaml'), SAMPLE_YAML, 'utf8')
+    svc = new AstService(tmpDir, () => undefined)
+    const ast = svc.load()
+    const pipeline = ast.pipelines['default']
+    if (pipeline?.nodes == null || pipeline.edges == null || pipeline.entryPoints == null) {
+      throw new Error('expected migrated graph')
+    }
+
+    const newNode = {
+      id: 'node-extra',
+      name: 'extra',
+      step: { type: 'run-shell' as const, name: 'extra', command: 'echo extra' },
+      inputPorts: [{ id: 'in', type: 'any', minItems: 1, maxItems: null, allowsMixedTypes: true }],
+      outputPorts: [{ id: 'out', type: 'any', minItems: 0, maxItems: null, allowsMixedTypes: true }],
+      rules: [
+        {
+          id: 'rule-1',
+          kind: 'loop' as const,
+          tier: 'overridable' as const,
+          governanceScope: 'both' as const,
+          loopBackEdgeId: 'edge-extra',
+          maxIterations: 2
+        }
+      ]
+    }
+    const lastNode = pipeline.nodes[pipeline.nodes.length - 1]
+    const newEdge = {
+      id: 'edge-extra',
+      sourceNodeId: lastNode.id,
+      sourcePortId: 'out',
+      targetNodeId: newNode.id,
+      targetPortId: 'in'
+    }
+
+    svc.update({
+      ...ast,
+      pipelines: {
+        default: {
+          steps: pipeline.steps,
+          nodes: [...pipeline.nodes, newNode],
+          edges: [...pipeline.edges, newEdge],
+          entryPoints: pipeline.entryPoints
+        }
+      }
+    })
+    await svc.destroy()
+    svc = null
+
+    const reloaded = new AstService(tmpDir, () => undefined)
+    const reloadedAst = reloaded.load()
+    await reloaded.destroy()
+
+    const reloadedPipeline = reloadedAst.pipelines['default']
+    expect(reloadedPipeline?.nodes).toHaveLength(3)
+    expect(reloadedPipeline?.edges).toHaveLength(2)
+    const reloadedExtra = reloadedPipeline?.nodes?.find((n) => n.id === 'node-extra')
+    expect(reloadedExtra).toMatchObject({ name: 'extra', step: { type: 'run-shell', name: 'extra', command: 'echo extra' } })
+    expect(reloadedExtra?.rules).toEqual([
+      {
+        id: 'rule-1',
+        kind: 'loop',
+        tier: 'overridable',
+        governanceScope: 'both',
+        loopBackEdgeId: 'edge-extra',
+        maxIterations: 2
+      }
+    ])
+  })
+
+  it('refuses (throws) an edit that connects two incompatible-type ports', () => {
+    writeFileSync(join(tmpDir, 'shopfloor.yaml'), SAMPLE_YAML, 'utf8')
+    svc = new AstService(tmpDir, () => undefined)
+    const ast = svc.load()
+    const pipeline = ast.pipelines['default']
+    if (pipeline?.nodes == null || pipeline.edges == null) throw new Error('expected migrated graph')
+
+    const badNodes = pipeline.nodes.map((n, i) =>
+      i === 0 ? { ...n, outputPorts: [{ ...n.outputPorts[0], type: 'text' }] } : n
+    )
+    const badNodes2 = badNodes.map((n, i) =>
+      i === 1 ? { ...n, inputPorts: [{ ...n.inputPorts[0], type: 'image' }] } : n
+    )
+
+    expect(() =>
+      svc?.update({
+        ...ast,
+        pipelines: {
+          default: { steps: pipeline.steps, nodes: badNodes2, edges: pipeline.edges, entryPoints: pipeline.entryPoints ?? [] }
+        }
+      })
+    ).toThrow()
+  })
+
+  it('refuses (throws) saving a loop rule with no iteration limit', () => {
+    writeFileSync(join(tmpDir, 'shopfloor.yaml'), SAMPLE_YAML, 'utf8')
+    svc = new AstService(tmpDir, () => undefined)
+    const ast = svc.load()
+    const pipeline = ast.pipelines['default']
+    if (pipeline?.nodes == null) throw new Error('expected migrated graph')
+
+    const badNodes = pipeline.nodes.map((n, i) =>
+      i === 0
+        ? {
+            ...n,
+            rules: [
+              { id: 'bad-loop', kind: 'loop' as const, tier: 'overridable' as const, governanceScope: 'both' as const }
+            ]
+          }
+        : n
+    )
+
+    expect(() =>
+      svc?.update({
+        ...ast,
+        pipelines: {
+          default: { steps: pipeline.steps, nodes: badNodes, edges: pipeline.edges ?? [], entryPoints: pipeline.entryPoints ?? [] }
+        }
+      })
+    ).toThrow()
+  })
+
   it('fires "conflict" event when disk changes while there are pending UI changes', async () => {
     writeFileSync(join(tmpDir, 'shopfloor.yaml'), SAMPLE_YAML, 'utf8')
 

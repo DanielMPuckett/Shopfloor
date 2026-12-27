@@ -6,25 +6,53 @@ import type Database from 'better-sqlite3'
 import type { BrowserWindow } from 'electron'
 import type {
   ShopfloorConfig,
+  Pipeline,
   PipelineStep,
   InvokeModelStep,
   RunShellStep,
   RunTestsStep,
   HumanGateStep,
   IfGradeBelowStep,
-  CustomStep
+  CustomStep,
+  HandoffStep,
+  PerItemStep,
+  PlannerOutput,
+  PlannerTask,
+  GraphNode,
+  Edge,
+  Rule,
+  RuleTier
 } from '../../shared/pipeline-types'
-import { IPC_CHANNELS, type AgentMessage } from '../../shared/ipc-types'
+import {
+  ensureGraph,
+  evaluateCondition,
+  isRecordedFailure,
+  decodePlannerOutput,
+  validatePlannerOutput,
+  type RecordedResult
+} from '../../shared/pipeline-graph'
+import { IPC_CHANNELS, type AgentMessage, type StopGateKind } from '../../shared/ipc-types'
 import type { RunContext as ProviderRunContext } from '../../shared/provider-types'
 import { createWorktree } from '../worktree/manager'
 import { providerRegistry } from '../providers/registry'
 import { writeBranchOutput } from '../output/branch-output'
 import { GithubOutputError } from '../integrations/github'
-import { startWaveStep, completeWaveStep, blockWaveStep, getRecentWaveStepsForProject } from '../game/wave-service'
+import {
+  startWaveStep,
+  completeWaveStep,
+  blockWaveStep,
+  getRecentWaveStepsForProject,
+  getWaveSteps
+} from '../game/wave-service'
 import { checkAndAutoClearQuestsForRun } from '../game/quest-service'
 import { generateChallenge } from '../game/critic-agent'
 import { getRecommendations, insertRecommendationIfNew } from '../game/recommendation-engine'
-import { buildTranscript, gradeRun, saveGradeResults, isGradeBelow } from '../game/grading-engine'
+import { buildTranscript, gradeRun, saveGradeResults } from '../game/grading-engine'
+import { syncBossesForProject } from '../game/boss-fight-service'
+import { recordMergeAttributionSuggestions, bossToBlameableFinding } from '../game/held-after-merge'
+import { runStaticAnalysis } from '../game/tech-debt/static-analysis'
+import { detectLanguages } from '../game/tech-debt/language-detector'
+import { resolveTooling, loadToolingConfig, saveToolingConfig } from '../game/tech-debt/tooling-resolver'
 import { getTaskImages } from '../tasks/task-images'
 import { saveStepOutputImages } from '../game/step-output-images'
 import {
@@ -34,6 +62,21 @@ import {
   dispatchTriggerActions
 } from '../game/trigger-orchestrator'
 import { runToolLoop, type McpTool } from '../mcp/tool-loop'
+import { createTerminalExecTool } from '../mcp/terminal-tool'
+import { getDatabase } from '../db/database'
+import { parseShopfloorYaml } from '../yaml/parser'
+import { recordRuleOverride } from './rule-override-service'
+import {
+  getRunLimit,
+  countActiveRunsForProject,
+  getOldestQueuedRunForProject,
+  isRunNonTerminal,
+  recordFileTouch,
+  getFileTouchesByPath,
+  runExclusiveForFile,
+  recordPauseStart,
+  recordPauseResolved
+} from './run-concurrency-service'
 
 // Providers whose own CLI/SDK already loops on tool calls internally, so an
 // attached step's tools are wired into their native mechanism rather than
@@ -41,12 +84,116 @@ import { runToolLoop, type McpTool } from '../mcp/tool-loop'
 const NATIVE_TOOL_CALLING_PROVIDERS = new Set(['anthropic', 'codex', 'cursor'])
 
 // ---------------------------------------------------------------------------
-// Human-gate — pending decisions
+// Stop gates — the one pause/resume primitive every stop point in a run goes
+// through (M1-07). `human-gate` (Phase A) was the original/only one; M1-07
+// generalizes it rather than giving judgment-call/budget/stuck-retry/manual-
+// takeover/handoff-stop each their own mechanism. `pendingGates` and
+// `gateKey`/`resolveGate` are that one shared primitive — every pause below
+// (`pauseForStopGate`) registers into the same map and every resume
+// (`resolveGate`, called from the `run:resolve-gate` IPC handler) resolves
+// through the same function, verifiable by code inspection (M1-07 AC).
 // ---------------------------------------------------------------------------
 
-type GateDecision = 'approve' | 'reject'
+// M3-03b: 'human-resolved' is a third 'manual-takeover'-only resolution,
+// alongside the pre-existing approve/reject(+redirect) — "I did this node's
+// work myself" rather than "let the agent run" or "skip it". Every other
+// gate kind only ever resolves 'approve'/'reject'; nothing here prevents a
+// caller from passing 'human-resolved' to a non-manual-takeover gate, but
+// the only branch that reads it (runGraph's pre-run manual-takeover check)
+// never sees it for any other gate kind.
+type GateDecision = 'approve' | 'reject' | 'human-resolved'
 
-const pendingGates = new Map<string, (decision: GateDecision) => void>()
+export interface GateResolutionExtra {
+  /** Required, non-empty, to resolve a pending 'rule-override' gate with 'approve'. */
+  reason?: string
+  /** 'manual-takeover' gates only: forces the node to forward via this edge once resolved. */
+  redirectEdgeId?: string
+  /**
+   * 'manual-takeover' gates resolved 'human-resolved' only: whether the
+   * developer's own work on this node should be recorded as passing the
+   * node's check. Defaults to true (passed) when omitted — the simplest
+   * input for the common "I did it, it's done" case; a developer whose own
+   * work didn't actually pass can still explicitly say so.
+   */
+  humanResolvedPassed?: boolean
+}
+
+const pendingGates = new Map<string, (decision: GateDecision, extra: GateResolutionExtra) => void>()
+
+// M1-06 enforcement: info about a pending 'rule-override' gate, keyed the
+// same way as `pendingGates`, so `resolveGate` can validate the bypass
+// server-side (reason required, 'locked' never bypassable) before honoring
+// it — the one place this is enforced, not duplicated in every IPC handler
+// that happens to call it.
+interface PendingRuleOverride {
+  db: Database.Database
+  runId: string
+  nodeId: string
+  ruleId: string
+  tier: RuleTier
+}
+
+const pendingRuleOverrides = new Map<string, PendingRuleOverride>()
+
+// M1-07 manual takeover: a developer-initiated request to pause an arbitrary
+// node the next time it's about to run — not only nodes a rule marked as a
+// gate. Keyed by the same `gateKey` shape (runId:nodeId here, nodeId stands
+// in for "step name" since the node hasn't started yet and may not even
+// carry a human-authored prompt).
+const manualTakeoverRequests = new Set<string>()
+
+/** Called from the `run:manual-takeover` IPC handler. */
+export function requestManualTakeover(runId: string, nodeId: string): void {
+  manualTakeoverRequests.add(gateKey(runId, nodeId))
+}
+
+function consumeManualTakeoverRequest(runId: string, nodeId: string): boolean {
+  const key = gateKey(runId, nodeId)
+  if (!manualTakeoverRequests.has(key)) return false
+  manualTakeoverRequests.delete(key)
+  return true
+}
+
+/** Called from the `rules:override` IPC handler, to validate a bypass before recording it. */
+export function getPendingRuleOverride(runId: string, stepName: string): PendingRuleOverride | undefined {
+  return pendingRuleOverrides.get(gateKey(runId, stepName))
+}
+
+/**
+ * M3-02: before a step writes to `filePath`, check whether any *other*,
+ * still-non-terminal run has already touched it; if so, pause via the same
+ * stop-gate mechanism as every other pause point ('file-overlap') instead of
+ * proceeding. The check-and-record is wrapped in `runExclusiveForFile` (see
+ * that function's own comment in run-concurrency-service.ts) so two runs
+ * checking the same path at the same moment can never both see "no overlap"
+ * and both proceed — only one of them records the touch and moves on; the
+ * other sees the just-recorded touch and pauses instead. The touch is
+ * recorded only once the check has actually passed (no pending pause, or a
+ * pause that resolved with 'approve') — never speculatively before that,
+ * so a rejected/still-pending pause never falsely claims the file.
+ */
+async function guardFileOverlap(ctx: PipelineContext, stepName: string, filePath: string): Promise<void> {
+  const overlapsWithOtherRun = await runExclusiveForFile(filePath, async () => {
+    const touches = getFileTouchesByPath(ctx.db, filePath)
+    const overlapping = touches.some((t) => t.runId !== ctx.runId && isRunNonTerminal(ctx.db, t.runId))
+    if (!overlapping) {
+      recordFileTouch(ctx.db, ctx.runId, filePath)
+    }
+    return overlapping
+  })
+
+  if (!overlapsWithOtherRun) return
+
+  const { decision } = await pauseForStopGate(ctx, stepName, 'file-overlap', { filePath })
+  if (decision === 'reject') {
+    throw new Error(`Step "${stepName}" paused on file overlap for "${filePath}" and was rejected`)
+  }
+  // Approved past the overlap — only now does this run claim the file; the
+  // other run's own touch (whatever it was) is left exactly as recorded.
+  await runExclusiveForFile(filePath, async () => {
+    recordFileTouch(ctx.db, ctx.runId, filePath)
+  })
+}
 
 function inferImageMediaType(filename: string): string {
   const ext = filename.slice(filename.lastIndexOf('.') + 1).toLowerCase()
@@ -69,17 +216,111 @@ function gateKey(runId: string, stepName: string): string {
 
 /**
  * Called from the `run:resolve-gate` IPC handler when the developer approves
- * or rejects a pending human-gate step. Resolves the Promise the runner is
- * awaiting inside the `human-gate` branch of executeStep(). Returns false if
- * no gate is currently pending for that run/step (e.g. a stale/duplicate call).
+ * or rejects a pending stop gate — human-gate, judgment-call, rule-override,
+ * budget-exceeded, stuck-retry, risky-action, manual-takeover, handoff-stop:
+ * every one of them resolves through this one function. Returns false if no
+ * gate is currently pending for that run/step (e.g. a stale/duplicate call,
+ * or — for 'rule-override' — a bypass this function itself refused).
+ *
+ * M1-06 enforcement lives here, not scattered across callers: a pending
+ * 'rule-override' gate can only resolve with 'approve' when its rule's tier
+ * isn't 'locked' and `extra.reason` is non-empty; only then is the override
+ * actually recorded (via Phase B's `recordRuleOverride`), and only then does
+ * the run proceed past that rule.
  */
-export function resolveGate(runId: string, stepName: string, decision: GateDecision): boolean {
+export function resolveGate(
+  runId: string,
+  stepName: string,
+  decision: GateDecision,
+  extra: GateResolutionExtra = {}
+): boolean {
   const key = gateKey(runId, stepName)
   const resolve = pendingGates.get(key)
   if (resolve == null) return false
+
+  const overrideInfo = pendingRuleOverrides.get(key)
+  if (overrideInfo != null && decision === 'approve') {
+    if (overrideInfo.tier === 'locked') return false
+    if (extra.reason == null || extra.reason.trim() === '') return false
+    recordRuleOverride(overrideInfo.db, {
+      runId: overrideInfo.runId,
+      nodeId: overrideInfo.nodeId,
+      ruleId: overrideInfo.ruleId,
+      reason: extra.reason
+    })
+  }
+
   pendingGates.delete(key)
-  resolve(decision)
+  pendingRuleOverrides.delete(key)
+  resolve(decision, extra)
   return true
+}
+
+/**
+ * The one pause primitive (M1-07). Sends `RUN_GATE_PENDING` (now carrying a
+ * `kind` so the UI can render the right prompt for whichever stop reason this
+ * is) and returns a Promise that only `resolveGate` above can settle.
+ *
+ * M3-07b: also persists the pause (`recordPauseStart`) so it survives an app
+ * restart — the in-memory `RUN_GATE_PENDING` event above is additive, still
+ * what `GraphCanvas.tsx` uses live while a run's graph view is open, but
+ * nothing live is listening for it once the window reloads/restarts. The
+ * resolver registered in `pendingGates` is the *only* function that ever
+ * settles this promise (via `resolveGate`, whichever decision it carries —
+ * approve/reject/human-resolved), so marking the pause resolved right inside
+ * that resolver, before it calls `resolve`, is the one place that covers
+ * every resolution path (the `run:resolve-gate` IPC handler, and every
+ * internal `resolveGate` caller) without needing to duplicate this call at
+ * each of them.
+ */
+async function pauseForStopGate(
+  ctx: PipelineContext,
+  stepName: string,
+  kind: StopGateKind,
+  extraPayload: Record<string, unknown> = {}
+): Promise<{ decision: GateDecision } & GateResolutionExtra> {
+  const { db, win, runId } = ctx
+  win.webContents.send(IPC_CHANNELS.RUN_GATE_PENDING, { runId, stepName, kind, ...extraPayload })
+  recordPauseStart(db, runId, stepName, kind, extraPayload)
+  return new Promise((resolve) => {
+    pendingGates.set(gateKey(runId, stepName), (decision, extra) => {
+      recordPauseResolved(db, runId, stepName)
+      resolve({ decision, ...extra })
+    })
+  })
+}
+
+/** Total input+output tokens recorded for a run so far — the per-run figure
+ *  the wave-telemetry system (Milestone 4 prior work) already tracks, reused
+ *  here as the concrete meaning of a node's `budgetLimitTokens` (M1-07). */
+function sumRunTokens(db: Database.Database, runId: string): number {
+  return getWaveSteps(db, runId).reduce((acc, s) => acc + (s.inputTokens ?? 0) + (s.outputTokens ?? 0), 0)
+}
+
+/**
+ * M1-06: a 'recommended' rule's failure must never block forward progress —
+ * only surface a warning. Reuses the trigger-orchestrator's `notify_user`
+ * infrastructure (the `notifications` table + `IMPROVEMENT_NOTIFICATION_CREATED`
+ * event) rather than inventing a second warning channel.
+ */
+function emitRuleWarning(ctx: PipelineContext, node: GraphNode, message: string): void {
+  const id = crypto.randomUUID()
+  const now = Date.now()
+  const dimension = `rule:${node.name}`
+  ctx.db
+    .prepare(
+      `INSERT INTO notifications (id, project_id, run_id, dimension, grade, suggested_action, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(id, ctx.projectId, ctx.runId, dimension, 'recommended', message, now)
+  ctx.win.webContents.send(IPC_CHANNELS.IMPROVEMENT_NOTIFICATION_CREATED, {
+    id,
+    runId: ctx.runId,
+    dimension,
+    grade: 'recommended',
+    suggestedAction: message,
+    createdAt: now
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -88,17 +329,73 @@ export function resolveGate(runId: string, stepName: string, decision: GateDecis
 // No real MCP transport exists yet (spawning a Playwright MCP server, etc.) —
 // that's later wiring. This registry is how tests (and eventually real
 // wiring) make a tool available by name for the runner to execute against.
+//
+// Each registered tool records which server it belongs to (`serverName`), so
+// a step's own declared `mcp_servers` names can be used to filter the
+// registry down to just the tools that step actually attached — see
+// `toolsForStep` below. Without this, any step with a non-empty `mcp_servers`
+// got the entire global registry, regardless of which server names it named.
 // ---------------------------------------------------------------------------
 
-const mcpTools = new Map<string, McpTool>()
+const mcpTools = new Map<string, { serverName: string; tool: McpTool }>()
 
-export function registerMcpTool(tool: McpTool): void {
-  mcpTools.set(tool.name, tool)
+export function registerMcpTool(serverName: string, tool: McpTool): void {
+  mcpTools.set(tool.name, { serverName, tool })
 }
 
 export function clearMcpTools(): void {
   mcpTools.clear()
 }
+
+// Flat (unfiltered) view of every registered tool, keyed by tool name — used
+// for RunContext.mcpTools, which providers with native tool-calling (Claude
+// Agent SDK) or tool-definition prompting (Ollama) read from. Filtering
+// *that* visibility per-step is out of scope for this fix (see M4-02
+// handoff); only the in-process `runToolLoop` dispatch path below is scoped
+// per-step today.
+function allRegisteredTools(): Map<string, McpTool> {
+  const flat = new Map<string, McpTool>()
+  for (const { tool } of mcpTools.values()) flat.set(tool.name, tool)
+  return flat
+}
+
+// Tools belonging to one of `serverNames`, keyed by tool name — this is what
+// actually gets passed to `runToolLoop` so a step can only call tools whose
+// owning server it declared in its own `mcp_servers` array.
+function toolsForServers(serverNames: readonly string[]): Map<string, McpTool> {
+  const filtered = new Map<string, McpTool>()
+  for (const { serverName, tool } of mcpTools.values()) {
+    if (serverNames.includes(serverName)) filtered.set(tool.name, tool)
+  }
+  return filtered
+}
+
+// M4-03: ambient worktree binding for the `runToolLoop` dispatch path — every
+// tool a step attaches runs with this step's own `worktreePath` merged into
+// its call args as `cwd`, overriding anything the model itself supplied for
+// that key. Only `terminal_exec` reads `cwd` today, but binding it here once
+// for every tool (rather than special-casing just the terminal tool) means
+// any future cwd-sensitive tool gets step-scoping for free, and the model
+// can never aim a tool outside the step's own worktree by passing its own
+// `cwd` argument.
+function bindToolCwd(tools: Map<string, McpTool>, worktreePath: string): Map<string, McpTool> {
+  const bound = new Map<string, McpTool>()
+  for (const [name, tool] of tools) {
+    bound.set(name, {
+      name: tool.name,
+      call: (args) => tool.call({ ...args, cwd: worktreePath })
+    })
+  }
+  return bound
+}
+
+// M4-03: the terminal tool is the first real (non-test) entry in the MCP
+// tool registry — registered once at module load, same self-registration
+// idiom `providers/registry.ts` already uses for providers, rather than a
+// bespoke app-startup wiring step. A project opts a step into it by
+// declaring 'shopfloor-terminal' in that step's own `mcp_servers` array,
+// exactly like any other M4-02-gated tool/server pair.
+registerMcpTool('shopfloor-terminal', createTerminalExecTool())
 
 // ---------------------------------------------------------------------------
 // Custom step — declared `outputs`, captured from a per-run scratch file and
@@ -115,6 +412,79 @@ export function getStepOutput(runId: string, stepName: string): Record<string, u
 }
 
 // ---------------------------------------------------------------------------
+// Planner structured output (M2-09) — same "per-run adjacent store keyed by
+// run id + step name" idiom as `stepOutputs` just above, kept as its own
+// typed map rather than widening `stepOutputs`' `Record<string, unknown>`
+// shape to smuggle a `PlannerOutput` through it dishonestly.
+// ---------------------------------------------------------------------------
+
+const plannerOutputs = new Map<string, PlannerOutput>()
+
+/** Read by a `per-item` node's `plannerStepName` reference (see executeStep). */
+export function getPlannerOutput(runId: string, stepName: string): PlannerOutput | undefined {
+  return plannerOutputs.get(`${runId}:${stepName}`)
+}
+
+/**
+ * M2-09: parses an `invoke-model` planner step's raw accumulated text as its
+ * structured `PlannerOutput` — the same "ask for bare JSON, strip markdown
+ * fences, `JSON.parse`, decode defensively" convention
+ * `pipeline-generator.ts`'s `generatePipelineFromDescription` already
+ * established for a structured-JSON-response provider call, reused here
+ * rather than reinvented. On success the validated output is stashed so a
+ * downstream `per-item` node can read it by this step's name. Returns
+ * whether the output actually validated — this becomes the node's own
+ * recorded "check" result (see `runNode`), read by whatever rule (if any)
+ * is attached to this planner node exactly like every other check-sourced
+ * rule condition already in the graph model. Never throws; a parse/shape
+ * failure is reported as `false`, never guessed at from the raw text.
+ */
+function tryStorePlannerOutput(runId: string, stepName: string, raw: string): boolean {
+  try {
+    const cleaned = raw.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim()
+    const parsed: unknown = JSON.parse(cleaned)
+    const output = decodePlannerOutput(parsed)
+    if (validatePlannerOutput(output).length > 0) return false
+    plannerOutputs.set(`${runId}:${stepName}`, output)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * M2-09: builds one dispatch promise per planner task, memoized by task name
+ * so a diamond dependency (two tasks sharing a common dependency) only runs
+ * that shared dependency once, and ordered so a task's own dispatch
+ * (`runOne`) never starts until every task it `dependsOn` has resolved.
+ * Assumes an acyclic `tasks` list — `validatePlannerOutput` is the only
+ * caller-side guarantee of that, enforced before this function ever sees
+ * the list (see `tryStorePlannerOutput`).
+ */
+function dispatchPlannerOrderedRuns(
+  tasks: PlannerTask[],
+  runOne: (task: PlannerTask) => Promise<void>
+): Promise<void>[] {
+  const byName = new Map(tasks.map((t) => [t.name, t]))
+  const started = new Map<string, Promise<void>>()
+
+  function runFor(task: PlannerTask): Promise<void> {
+    const existing = started.get(task.name)
+    if (existing != null) return existing
+    const promise = Promise.all(
+      task.dependsOn.map((depName) => {
+        const dep = byName.get(depName)
+        return dep != null ? runFor(dep) : Promise.resolve()
+      })
+    ).then(() => runOne(task))
+    started.set(task.name, promise)
+    return promise
+  }
+
+  return tasks.map((t) => runFor(t))
+}
+
+// ---------------------------------------------------------------------------
 // Public interface
 // ---------------------------------------------------------------------------
 
@@ -128,6 +498,38 @@ export interface PipelineContext {
   runId: string
   config: ShopfloorConfig
   pipelineName: string
+  // M1-08: which entry point this run was started from, if named explicitly
+  // (e.g. a handoff's `targetEntryPointId`). When omitted, `runGraph` falls
+  // back to its original seeding (every node with no inbound edges) —
+  // unchanged behavior for every existing caller.
+  entryPointId?: string
+  // M5-07: execution-time-only model override for this one run — applied to
+  // every `invoke-model` step (including ones reached via `if-grade-below`
+  // branch sub-pipelines and `per-item` sub-pipelines, since those recurse
+  // through `runGraph`/`executeStep` with this same `ctx`). Never persisted:
+  // the pipeline's own stored `model` fields in `ctx.config` are read-only
+  // from this run's point of view — see `executeStep`'s 'invoke-model'
+  // branch, which shallow-copies the step rather than mutating it in place.
+  // Omitted (undefined) for every existing caller, so default behavior
+  // (each step's own authored `model`) is unchanged.
+  modelOverride?: string
+  // M5-09 (changes-requested fix): marks this run as a throwaway evaluation
+  // run (`evaluation-service.ts`'s `runEvaluation`), threaded the same way
+  // `modelOverride` is — an explicit boolean on the context rather than
+  // re-deriving it from the task row's `is_evaluation` column at every call
+  // site. Deliberately separate from (and not to be conflated with)
+  // `tasks.is_evaluation`, which only governs Hub/Board visibility of the
+  // synthetic task row. `executePipeline` reads this flag to gate
+  // every *external-world*, persistent post-run side effect that isn't the
+  // run's own transcript/metrics (branch/PR push, quest XP, mastery
+  // challenge, recommendations, the automatic trigger orchestrator) — an
+  // evaluation run must never push a real branch/PR, grant real quest/
+  // mastery rewards, or rewrite a real skill file, purely for a disposable
+  // quality/cost comparison. Grading and usage/metrics capture (what the
+  // comparison view actually needs) are untouched by this flag. Omitted
+  // (undefined/false) for every existing caller, so default behavior for
+  // every non-evaluation run is unchanged.
+  isEvaluation?: boolean
 }
 
 // Backward-compatible alias kept for any existing callers
@@ -169,32 +571,52 @@ async function executeStep(
   ctx: PipelineContext,
   worktreePath: string,
   providerContext: ProviderRunContext,
-  waveStepId: string
-): Promise<{ inputTokens: number | null; outputTokens: number | null }> {
+  waveStepId: string,
+  // M2-08: how many items were delivered to this node's input port(s) this
+  // time around (computed by `runGraph`, see `computeItemCount`) — only the
+  // 'per-item' branch below reads it; every other step type runs exactly
+  // once regardless, same as before this field existed.
+  itemCount = 1
+): Promise<{ inputTokens: number | null; outputTokens: number | null; checkPassed?: boolean }> {
   const { db, win, runId, projectPath } = ctx
 
   if (step.type === 'invoke-model') {
     const invokeStep = step as InvokeModelStep
-    const [providerName] = (invokeStep.model ?? 'ollama').split('/')
+    // M5-07: `invokeStep` is a live reference into `ctx.config.pipelines[...]`
+    // (the same parsed object every run against this project shares — see
+    // `executePipeline`/`startHandoffRun`), so an active override is applied
+    // via a shallow copy, never by writing `invokeStep.model` in place. That
+    // would corrupt the in-memory config (and, for `if-grade-below`/`per-item`
+    // sub-pipelines, is the exact same object graph) for every subsequent run
+    // in this process, not just this one.
+    const effectiveStep: InvokeModelStep =
+      ctx.modelOverride != null ? { ...invokeStep, model: ctx.modelOverride } : invokeStep
+    const [providerName] = (effectiveStep.model ?? 'ollama').split('/')
     const provider = providerRegistry.get(providerName)
     if (!provider) throw new Error(`Provider "${providerName}" not found`)
 
     let inputTokens: number | null = null
     let outputTokens: number | null = null
+    // M2-09: accumulated only to let a `plannerOutput: true` step parse its
+    // own structured output afterward — every other step type ignores this.
+    let rawOutput = ''
 
-    const rawStream = provider.execute(invokeStep, providerContext)
-    const hasAttachedTools = invokeStep.mcp_servers != null && invokeStep.mcp_servers.length > 0
+    const rawStream = provider.execute(effectiveStep, providerContext)
+    const hasAttachedTools = effectiveStep.mcp_servers != null && effectiveStep.mcp_servers.length > 0
     // Providers with native tool-calling support (the Claude Agent SDK's own
     // loop for Anthropic; the Codex/Cursor CLIs' own agentic loops) execute
     // attached tools themselves and already emit tool-call/tool-result
     // messages directly — wrapping their stream here would double-dispatch.
     const stream =
-      hasAttachedTools && !NATIVE_TOOL_CALLING_PROVIDERS.has(providerName) ? runToolLoop(rawStream, mcpTools) : rawStream
+      hasAttachedTools && !NATIVE_TOOL_CALLING_PROVIDERS.has(providerName)
+        ? runToolLoop(rawStream, bindToolCwd(toolsForServers(effectiveStep.mcp_servers ?? []), worktreePath))
+        : rawStream
 
     try {
       for await (const agentMsg of stream) {
         if (agentMsg.inputTokens != null) inputTokens = agentMsg.inputTokens
         if (agentMsg.outputTokens != null) outputTokens = agentMsg.outputTokens
+        if (agentMsg.type === 'token') rawOutput += agentMsg.content
         const dbType: AgentMessage['type'] =
           agentMsg.type === 'token' ||
           agentMsg.type === 'error' ||
@@ -221,20 +643,22 @@ async function executeStep(
       win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
     }
 
-    return { inputTokens, outputTokens }
+    // M2-09: whether this planner step's output actually validated becomes
+    // this node's own recorded "check" result (see runNode) — a malformed/
+    // missing structured output is never guessed at from the raw text, only
+    // reported as a failed check for whatever rule (if any) is attached to
+    // this node to act on.
+    const checkPassed =
+      invokeStep.plannerOutput === true ? tryStorePlannerOutput(runId, step.name, rawOutput) : undefined
+
+    return { inputTokens, outputTokens, checkPassed }
   } else if (step.type === 'human-gate') {
     const gateStep = step as HumanGateStep
     blockWaveStep(db, waveStepId)
-    win.webContents.send(IPC_CHANNELS.RUN_GATE_PENDING, {
-      runId,
-      stepName: step.name,
+    const { decision } = await pauseForStopGate(ctx, step.name, 'human-gate', {
       prompt: gateStep.prompt,
       approveLabel: gateStep.approve_label,
       rejectLabel: gateStep.reject_label
-    })
-
-    const decision = await new Promise<GateDecision>((resolve) => {
-      pendingGates.set(gateKey(runId, step.name), resolve)
     })
 
     const msg = insertMessage(
@@ -260,18 +684,23 @@ async function executeStep(
       (s) => s.type === 'invoke-model'
     ) as { model?: string } | undefined
 
+    // `if-grade-below` is expressed through the general rule model (M1-04):
+    // a synthetic branch rule whose condition reads the recorded grade —
+    // this is the one branching decision function (`evaluateCondition`)
+    // every rule-governed branch in the graph goes through, not a second
+    // parallel mechanism.
     let branchName: string | undefined
     if (gradingModel?.model != null) {
       const [grade] = await gradeRun(transcript, [ifStep.dimension], gradingModel.model)
-      branchName = grade != null && isGradeBelow(grade.grade, ifStep.threshold)
-        ? ifStep.then_pipeline
-        : ifStep.else_pipeline
+      const condition = { source: 'grade' as const, dimension: ifStep.dimension, threshold: ifStep.threshold }
+      const result: RecordedResult = { kind: 'grade', grades: grade != null ? [grade] : [] }
+      branchName = evaluateCondition(condition, result) ? ifStep.then_pipeline : ifStep.else_pipeline
     }
 
     if (branchName != null) {
       const branchPipeline = ctx.config.pipelines[branchName]
       if (branchPipeline != null) {
-        await runSteps(branchPipeline.steps, ctx, worktreePath, providerContext)
+        await runGraph(branchPipeline, ctx, worktreePath, providerContext)
       }
     }
 
@@ -279,6 +708,13 @@ async function executeStep(
   } else if (step.type === 'custom') {
     const customStep = step as CustomStep
     const outputsPath = join(worktreePath, '.shopfloor-step-outputs', `${step.name}.json`)
+
+    // M3-02: declared file-overlap guard, before this step's command runs —
+    // see guardFileOverlap's own comment for why this is a developer
+    // declaration (`touches_files`) rather than real write interception.
+    for (const filePath of customStep.touches_files ?? []) {
+      await guardFileOverlap(ctx, step.name, filePath)
+    }
 
     const env: Record<string, string> = { ...process.env } as Record<string, string>
     for (const inputName of customStep.inputs ?? []) {
@@ -309,7 +745,7 @@ async function executeStep(
             }, customStep.timeout * 1000)
           : null
 
-      if (child.stdout) {
+      if (child.stdout != null) {
         const rlOut = createInterface({ input: child.stdout })
         rlOut.on('line', (line) => {
           const msg = insertMessage(db, projectPath, runId, step.name, 'tool', 'shell-stdout', line)
@@ -317,7 +753,7 @@ async function executeStep(
         })
       }
 
-      if (child.stderr) {
+      if (child.stderr != null) {
         const rlErr = createInterface({ input: child.stderr })
         rlErr.on('line', (line) => {
           const msg = insertMessage(db, projectPath, runId, step.name, 'tool', 'shell-stderr', line)
@@ -361,10 +797,19 @@ async function executeStep(
     const command: string =
       step.type === 'run-tests' ? ((step as RunTestsStep).command ?? 'pnpm test') : (step as RunShellStep).command
 
+    // M3-02: same declared file-overlap guard as the 'custom' branch above —
+    // only 'run-shell' declares touches_files (run-tests steps don't write
+    // product files in the sense this guard is for).
+    if (step.type === 'run-shell') {
+      for (const filePath of (step as RunShellStep).touches_files ?? []) {
+        await guardFileOverlap(ctx, step.name, filePath)
+      }
+    }
+
     await new Promise<void>((resolve, reject) => {
       const child = spawn(command, [], { shell: true, cwd: worktreePath })
 
-      if (child.stdout) {
+      if (child.stdout != null) {
         const rlOut = createInterface({ input: child.stdout })
         rlOut.on('line', (line) => {
           const msg = insertMessage(db, projectPath, runId, step.name, 'tool', 'shell-stdout', line)
@@ -372,7 +817,7 @@ async function executeStep(
         })
       }
 
-      if (child.stderr) {
+      if (child.stderr != null) {
         const rlErr = createInterface({ input: child.stderr })
         rlErr.on('line', (line) => {
           const msg = insertMessage(db, projectPath, runId, step.name, 'tool', 'shell-stderr', line)
@@ -398,6 +843,97 @@ async function executeStep(
     })
 
     return { inputTokens: null, outputTokens: null }
+  } else if (step.type === 'handoff') {
+    const handoffStep = step as HandoffStep
+    if (handoffStep.humanStop === true) {
+      const { decision } = await pauseForStopGate(ctx, step.name, 'handoff-stop', {})
+      if (decision === 'reject') {
+        if (!step.continue_on_error) {
+          throw new Error(`Handoff "${step.name}" was rejected before the next pipeline started`)
+        }
+        return { inputTokens: null, outputTokens: null }
+      }
+    }
+
+    await startHandoffRun(ctx, handoffStep)
+    return { inputTokens: null, outputTokens: null }
+  } else if (step.type === 'per-item') {
+    const perItemStep = step as PerItemStep
+    const subPipeline = ctx.config.pipelines[perItemStep.subPipelineName]
+    if (subPipeline == null) {
+      throw new Error(
+        `Per-item node "${step.name}" references unknown pipeline "${perItemStep.subPipelineName}"`
+      )
+    }
+
+    // M2-09: when this node names a planner step whose structured output
+    // actually validated, that task list — not the raw port item count —
+    // governs both how many sub-pipeline runs are dispatched and the order
+    // they start in: one run per task, a dependent task's run never starting
+    // until every task it `dependsOn` has completed (`dispatchPlannerOrderedRuns`).
+    // Otherwise, unchanged from M2-08: one nested `runGraph` call per
+    // delivered item, all dispatched immediately with no ordering between
+    // them — the same "run a named pipeline in-process, synchronously,
+    // against the same ctx/worktree" mechanism `if-grade-below`'s branch
+    // pipelines already use above, reused here instead of `startHandoffRun`
+    // (which starts the target as an entirely separate top-level run via
+    // `submitRun`'s fire-and-forget `void executePipeline(...)` and returns
+    // before it finishes — wrong shape for "wait until every per-item run
+    // completes").
+    const plannerOutput =
+      perItemStep.plannerStepName != null ? getPlannerOutput(ctx.runId, perItemStep.plannerStepName) : undefined
+
+    const runs =
+      plannerOutput != null
+        ? dispatchPlannerOrderedRuns(plannerOutput.tasks, () =>
+            runGraph(subPipeline, ctx, worktreePath, providerContext)
+          )
+        : Array.from({ length: itemCount }, () => runGraph(subPipeline, ctx, worktreePath, providerContext))
+
+    if (perItemStep.waitForAll) {
+      // Join semantics (M2-08 AC): this node's own output never fires until
+      // every one of the N dispatched sub-pipeline runs has completed —
+      // mirrors `deliveredEdges`' "every inbound edge must have delivered"
+      // rule, applied across per-item runs instead of across edges.
+      await Promise.all(runs)
+    } else {
+      // waitForAll: false — chosen semantics (documented per ticket AC,
+      // not left ambiguous): fire immediately after dispatch, without
+      // waiting for any run to finish. Mirrors the existing fire-and-forget
+      // idiom `startHandoffRun`/`submitRun` use elsewhere in this file for
+      // "start other work and move on" rather than inventing a second
+      // idiom for the same idea. (The alternative, fire-on-first-
+      // completion, was rejected: "first" would be non-deterministic
+      // across concurrently-dispatched runs, making this node's forwarding
+      // time — and any test asserting it — flaky.)
+      for (const run of runs) {
+        void run.catch((err) => {
+          // A background per-item run's failure must never crash the node
+          // that already fired its own output, nor the overall pipeline run
+          // — it's recorded via the sub-pipeline's own wave steps same as
+          // any other run; this is just a best-effort extra breadcrumb.
+          // Swallowed in its own try/catch too: this can fire arbitrarily
+          // late (well after the dispatching node, or even the whole run,
+          // has finished), including after the run's own db connection has
+          // closed — that must never surface as an unhandled rejection.
+          try {
+            insertMessage(
+              ctx.db,
+              ctx.projectPath,
+              ctx.runId,
+              step.name,
+              'system',
+              'error',
+              `Per-item background run failed: ${err instanceof Error ? err.message : String(err)}`
+            )
+          } catch {
+            // Non-fatal — see comment above.
+          }
+        })
+      }
+    }
+
+    return { inputTokens: null, outputTokens: null }
   } else {
     // Unknown step type
     const msg = insertMessage(
@@ -414,42 +950,470 @@ async function executeStep(
   }
 }
 
+/**
+ * M1-08: starts the receiving pipeline as its own fresh run (own run id, own
+ * task row) — not a nested `runGraph` call the way `if-grade-below`'s branch
+ * pipeline is, since a handoff is a top-level run of its own, same project
+ * or a different one. Critically, the *receiving* project's own
+ * shopfloor.yaml/rules govern it: this always re-parses the target's YAML
+ * from disk rather than reusing `ctx.config`, even for a same-project
+ * handoff to a different pipeline in that same file.
+ */
+async function startHandoffRun(ctx: PipelineContext, step: HandoffStep): Promise<void> {
+  const targetProjectPath = step.targetProjectPath ?? ctx.projectPath
+  const sameProject = targetProjectPath === ctx.projectPath
+
+  const targetDb = sameProject
+    ? ctx.db
+    : getDatabase(join(targetProjectPath, '.shopfloor', 'state.db'), 'project')
+
+  const yamlContent = await readFile(join(targetProjectPath, 'shopfloor.yaml'), 'utf8')
+  const { config: targetConfig, errors } = parseShopfloorYaml(yamlContent)
+  if (targetConfig == null || errors.length > 0) {
+    throw new Error(
+      `Handoff target "${targetProjectPath}" has an invalid shopfloor.yaml: ${errors[0]?.message ?? 'parse failed'}`
+    )
+  }
+
+  const targetProjectRow = ctx.globalDb
+    .prepare('SELECT id FROM projects WHERE path = ?')
+    .get(targetProjectPath) as { id: string } | undefined
+  // Falls back to the sender's projectId only for the (same-project) case
+  // where the lookup is for ctx.projectPath itself and should always match;
+  // an unregistered *different* project is a configuration error, not
+  // silently tolerated, since recorded wave/run telemetry would otherwise
+  // be attributed to the wrong project.
+  if (!sameProject && targetProjectRow == null) {
+    throw new Error(`Handoff target project "${targetProjectPath}" is not registered`)
+  }
+  const targetProjectId = targetProjectRow?.id ?? ctx.projectId
+
+  const taskId = crypto.randomUUID()
+  const now = Date.now()
+  targetDb
+    .prepare(
+      `INSERT INTO tasks (id, project_id, title, description, status, created_at, updated_at)
+       VALUES (?, ?, ?, '', 'pending', ?, ?)`
+    )
+    .run(taskId, targetProjectId, `Handoff from "${ctx.pipelineName}" (run ${ctx.runId})`, now, now)
+
+  await submitRun({
+    db: targetDb,
+    globalDb: ctx.globalDb,
+    win: ctx.win,
+    projectId: targetProjectId,
+    projectPath: targetProjectPath,
+    taskId,
+    config: targetConfig,
+    pipelineName: step.targetPipelineName,
+    entryPointId: step.targetEntryPointId
+  })
+}
+
 // ---------------------------------------------------------------------------
 // Pipeline executor (public)
 // ---------------------------------------------------------------------------
 
-// Runs a sequence of steps, tracking each as its own wave step and emitting
-// the same IPC events whether this is the top-level pipeline or a branch
-// pipeline an `if-grade-below` step routed into.
-async function runSteps(
-  steps: PipelineStep[],
+// ---------------------------------------------------------------------------
+// Graph executor — replaces the old linear runSteps() walk (M1-03). Runs a
+// pipeline's node graph respecting port gating (a node starts only once
+// every required input port has an item, delivered only by the edge
+// directly connected to it — never any earlier node) and parallel join (a
+// node with several inbound edges waits for every one of them). Per-node
+// rules (branch/loop/fallback, M1-04) decide which outbound edge(s) fire.
+// ---------------------------------------------------------------------------
+
+async function runNode(
+  node: GraphNode,
+  ctx: PipelineContext,
+  worktreePath: string,
+  providerContext: ProviderRunContext,
+  // M2-08: item count for this run of the node, computed by the caller
+  // (`runGraph`'s `computeItemCount`) from the node's own input port
+  // delivery counts — see `executeStep`'s 'per-item' branch.
+  itemCount = 1
+): Promise<{ recorded: RecordedResult; error: Error | null }> {
+  const { db, win, runId } = ctx
+  const step = node.step
+  const waveStepId = startWaveStep(db, runId, step.name, step.type)
+  win.webContents.send(IPC_CHANNELS.RUN_STEP_STARTED, { runId, stepName: step.name, stepType: step.type })
+
+  try {
+    const { inputTokens, outputTokens, checkPassed } = await executeStep(
+      step,
+      ctx,
+      worktreePath,
+      providerContext,
+      waveStepId,
+      itemCount
+    )
+    completeWaveStep(db, waveStepId, true, inputTokens, outputTokens)
+    win.webContents.send(IPC_CHANNELS.RUN_STEP_COMPLETED, {
+      runId,
+      stepName: step.name,
+      success: true,
+      inputTokens,
+      outputTokens
+    })
+    // M2-09: a planner step that ran without throwing but whose structured
+    // output never validated (`checkPassed === false`) is still recorded as
+    // a failed "check" — the same `RecordedResult` discipline every other
+    // rule condition in this graph already reads, so a fallback/branch rule
+    // attached to this node (e.g. a 'locked' tier, M2-09's "locked rule"
+    // option) can act on it with no new RuleKind needed. Every other step
+    // type leaves `checkPassed` undefined and keeps today's always-true
+    // result, unchanged.
+    // Every node `runNode` actually executes is agent-produced by definition
+    // — the only path that ever records 'human' is manual-takeover's
+    // 'human-resolved' resolution in runGraph below, which skips calling
+    // runNode entirely.
+    return { recorded: { kind: 'check', passed: checkPassed !== false, producedBy: 'agent' }, error: null }
+  } catch (err) {
+    completeWaveStep(db, waveStepId, false, null, null)
+    win.webContents.send(IPC_CHANNELS.RUN_STEP_COMPLETED, {
+      runId,
+      stepName: step.name,
+      success: false
+    })
+    // A fallback rule routes a recorded failure to its own edge; a loop
+    // rule may also want to see the failure (e.g. "loop back until the
+    // check passes") before deciding whether to retry. Either way the
+    // failure is still recorded truthfully — nothing here pretends the run
+    // succeeded; the caller rethrows `error` itself if neither rule ends up
+    // claiming it.
+    const hasRecoveryRule = node.rules.some((r) => r.kind === 'fallback' || r.kind === 'loop')
+    const error = err instanceof Error ? err : new Error(String(err))
+    if (!hasRecoveryRule) throw error
+    return { recorded: { kind: 'failure', producedBy: 'agent' }, error }
+  }
+}
+
+/**
+ * Runs a pipeline as a graph. `ensureGraph` migrates `pipeline.steps` on the
+ * spot if the pipeline hasn't been migrated to a graph yet (defense in depth
+ * — by the time a pipeline reaches here via the YAML parser/AST service it
+ * should already carry `nodes`, but this keeps the executor correct for a
+ * bare in-memory `Pipeline` too, e.g. a branch pipeline built by hand in a
+ * test).
+ */
+async function runGraph(
+  pipeline: Pipeline,
   ctx: PipelineContext,
   worktreePath: string,
   providerContext: ProviderRunContext
 ): Promise<void> {
-  const { db, win, runId } = ctx
-  for (const step of steps) {
-    const waveStepId = startWaveStep(db, runId, step.name, step.type)
-    win.webContents.send(IPC_CHANNELS.RUN_STEP_STARTED, { runId, stepName: step.name, stepType: step.type })
+  const { runId } = ctx
+  const { nodes, edges, entryPoints } = ensureGraph(pipeline)
+  if (nodes.length === 0) return
 
-    try {
-      const { inputTokens, outputTokens } = await executeStep(step, ctx, worktreePath, providerContext, waveStepId)
-      completeWaveStep(db, waveStepId, true, inputTokens, outputTokens)
-      win.webContents.send(IPC_CHANNELS.RUN_STEP_COMPLETED, {
-        runId,
-        stepName: step.name,
-        success: true,
-        inputTokens,
-        outputTokens
+  const nodesById = new Map(nodes.map((n) => [n.id, n]))
+  const loopBackEdgeIds = new Set(
+    nodes.flatMap((n) => n.rules.filter((r) => r.kind === 'loop' && r.loopBackEdgeId != null).map((r) => r.loopBackEdgeId as string))
+  )
+  // Inbound/outbound edges, excluding loop-back edges — those only fire when
+  // a loop rule explicitly decides to loop, not as part of normal forward
+  // propagation (which would otherwise look like an unsatisfiable cycle).
+  const inboundOf = new Map<string, Edge[]>()
+  const outboundOf = new Map<string, Edge[]>()
+  for (const edge of edges) {
+    if (loopBackEdgeIds.has(edge.id)) continue
+    inboundOf.set(edge.targetNodeId, [...(inboundOf.get(edge.targetNodeId) ?? []), edge])
+    outboundOf.set(edge.sourceNodeId, [...(outboundOf.get(edge.sourceNodeId) ?? []), edge])
+  }
+  const edgesById = new Map(edges.map((e) => [e.id, e]))
+
+  const deliveredEdges = new Set<string>()
+  // nodeId -> portId -> item count delivered so far (gating only needs the
+  // count; the item payload itself isn't threaded into step execution here).
+  const portItemCounts = new Map<string, Map<string, number>>()
+  const executed = new Set<string>()
+  const queued = new Set<string>()
+  const loopIterations = new Map<string, number>()
+
+  function addPortItem(nodeId: string, portId: string): void {
+    const ports = portItemCounts.get(nodeId) ?? new Map<string, number>()
+    ports.set(portId, (ports.get(portId) ?? 0) + 1)
+    portItemCounts.set(nodeId, ports)
+  }
+
+  // M2-08: how many items a node received this run, for the 'per-item' step
+  // type's "once per item" dispatch. Sums delivery counts across all of the
+  // node's input ports (gating-only counts, same ones `isReady` reads — no
+  // real item payload is threaded through the graph, see `addPortItem`'s own
+  // comment) and floors at 1 so a node with no recorded deliveries yet
+  // (e.g. a minItems: 0 seed node) still runs its sub-pipeline once rather
+  // than zero times.
+  function computeItemCount(node: GraphNode): number {
+    const counts = portItemCounts.get(node.id)
+    if (counts == null) return 1
+    const total = node.inputPorts.reduce((sum, port) => sum + (counts.get(port.id) ?? 0), 0)
+    return total > 0 ? total : 1
+  }
+
+  function isReady(nodeId: string): boolean {
+    const node = nodesById.get(nodeId)
+    if (node == null) return false
+    const inbound = inboundOf.get(nodeId) ?? []
+    // Parallel join: every inbound edge must have delivered, not just enough
+    // raw item count on the port it happens to share.
+    if (!inbound.every((e) => deliveredEdges.has(e.id))) return false
+    const counts = portItemCounts.get(nodeId) ?? new Map<string, number>()
+    return node.inputPorts.every((port) => (counts.get(port.id) ?? 0) >= port.minItems)
+  }
+
+  const queue: string[] = []
+  function enqueueIfReady(nodeId: string): void {
+    if (executed.has(nodeId) || queued.has(nodeId)) return
+    if (!isReady(nodeId)) return
+    queued.add(nodeId)
+    queue.push(nodeId)
+  }
+
+  // Seed (M1-08): when the run was started from a *named* entry point, only
+  // that entry point's target node seeds the run, fed by its
+  // `defaultInputItems` — this is how an `EntryPoint`'s `kind` actually
+  // matters at run-start time now, rather than being inert metadata. With no
+  // entry point named, fall back to the original seeding (every node with no
+  // inbound edges), unchanged for every pre-existing caller.
+  if (ctx.entryPointId != null) {
+    const entryPoint = entryPoints.find((e) => e.id === ctx.entryPointId)
+    if (entryPoint == null) throw new Error(`Unknown entry point "${ctx.entryPointId}"`)
+    const targetNode = nodesById.get(entryPoint.targetNodeId)
+    const targetPortId = entryPoint.targetPortId ?? targetNode?.inputPorts[0]?.id
+    if (targetPortId != null) {
+      for (const _item of entryPoint.defaultInputItems ?? []) {
+        addPortItem(entryPoint.targetNodeId, targetPortId)
+      }
+    }
+    enqueueIfReady(entryPoint.targetNodeId)
+  } else {
+    // Nodes with no (non-loop-back) inbound edges can start as soon as their
+    // required ports are satisfied (normally minItems 0 for such nodes).
+    for (const node of nodes) {
+      if ((inboundOf.get(node.id) ?? []).length === 0) enqueueIfReady(node.id)
+    }
+  }
+
+  while (queue.length > 0) {
+    const nodeId = queue.shift() as string
+    queued.delete(nodeId)
+    const node = nodesById.get(nodeId)
+    if (node == null || executed.has(nodeId)) continue
+
+    // ---- Pre-run stop gates (M1-07) ----------------------------------
+    // Manual takeover works on *any* queued node, not only ones a rule
+    // marked as a gate — checked first since it's a one-off developer
+    // request, ahead of the node's own always-on flags. All three share
+    // `pauseForStopGate`/`resolveGate` with every other stop reason.
+    let skipNodeExecution = false
+    let forcedForwardEdgeId: string | undefined
+    // M3-03b: set only by manual-takeover's 'human-resolved' resolution
+    // below — a real, producedBy: 'human' RecordedResult standing in for
+    // the node's own execution (which never happens on this path), so a
+    // governanceScope: 'human' rule has something true to check and a
+    // governanceScope: 'agent' rule correctly skips it.
+    let humanProducedResult: RecordedResult | undefined
+
+    if (consumeManualTakeoverRequest(runId, node.id)) {
+      const resolution = await pauseForStopGate(ctx, node.step.name, 'manual-takeover', { nodeId: node.id })
+      forcedForwardEdgeId = resolution.redirectEdgeId
+      if (resolution.decision === 'human-resolved') {
+        // "I did this node's work myself" — same as reject's redirect
+        // behavior in that the node's own execution is skipped (never
+        // re-running agent logic), but instead of forwarding through a
+        // developer-chosen edge, a real check result is recorded so the
+        // node's own rules (branch/fallback/loop, and governanceScope) can
+        // evaluate it exactly as they would any other recorded check.
+        // `humanResolvedPassed` is the simplest input that satisfies a
+        // RecordedResult for this: a single pass/fail the developer states
+        // about their own work, defaulting to passed (true) when omitted —
+        // the common "I did it, it's done" case needs no extra input at all.
+        skipNodeExecution = true
+        humanProducedResult = {
+          kind: 'check',
+          passed: resolution.humanResolvedPassed !== false,
+          producedBy: 'human'
+        }
+      } else if (resolution.decision === 'reject') {
+        if (forcedForwardEdgeId != null) {
+          // Redirect: skip running this node, forward straight to the edge instead.
+          skipNodeExecution = true
+        } else {
+          throw new Error(`Manual takeover aborted node "${node.name}"`)
+        }
+      }
+    } else if (node.riskyAction === true) {
+      const resolution = await pauseForStopGate(ctx, node.step.name, 'risky-action', { nodeId: node.id })
+      if (resolution.decision === 'reject') {
+        throw new Error(`Risky action on node "${node.name}" was rejected`)
+      }
+    } else if (node.budgetLimitTokens != null) {
+      const used = sumRunTokens(ctx.db, runId)
+      if (used >= node.budgetLimitTokens) {
+        const resolution = await pauseForStopGate(ctx, node.step.name, 'budget-exceeded', {
+          nodeId: node.id,
+          budgetLimit: node.budgetLimitTokens,
+          budgetUsed: used
+        })
+        if (resolution.decision === 'reject') {
+          throw new Error(`Budget exceeded on node "${node.name}" (${used}/${node.budgetLimitTokens} tokens)`)
+        }
+      }
+    }
+
+    executed.add(nodeId)
+
+    let recorded: RecordedResult
+    let error: Error | null
+    if (skipNodeExecution) {
+      // Reject+redirect never produces real work either way (see the
+      // comment at `humanProducedResult`'s declaration) — 'agent' here is
+      // just the type's existing default, read by nothing since this path
+      // always forwards via `forcedForwardEdgeId` below, never through
+      // rule evaluation.
+      recorded = humanProducedResult ?? { kind: 'check', passed: true, producedBy: 'agent' }
+      error = null
+    } else {
+      ;({ recorded, error } = await runNode(node, ctx, worktreePath, providerContext, computeItemCount(node)))
+    }
+
+    // M3-03b: `governanceScope` wiring — a rule scoped to 'agent' only
+    // never evaluates/pauses for a node whose recorded result is
+    // producedBy: 'human' (and vice versa for 'human'-only); 'both' (the
+    // pre-existing default) is unconditional, unchanged from before this
+    // field had any enforcement. Computed once per node from this node's
+    // own recorded result and reused for every rule lookup below —
+    // including judgment-call, which pauses unconditionally but only when
+    // it's actually in scope for the kind of work this node's result
+    // represents.
+    const producedBy = recorded.producedBy ?? 'agent'
+    function ruleInScope(rule: Rule): boolean {
+      return rule.governanceScope === 'both' || rule.governanceScope === producedBy
+    }
+    const scopedRules = node.rules.filter(ruleInScope)
+
+    // ---- Judgment-call rule (M1-07/M1-05) -----------------------------
+    // A judgment-call rule always pauses for a human reviewer — it carries
+    // no condition/edges of its own (see rule-authoring.ts), so approval
+    // simply clears whatever was recorded and falls through to the node's
+    // normal forwarding below.
+    const judgmentCallRule = scopedRules.find((r) => r.kind === 'judgment-call')
+    if (judgmentCallRule != null) {
+      const resolution = await pauseForStopGate(ctx, node.step.name, 'judgment-call', {
+        nodeId: node.id,
+        ruleId: judgmentCallRule.id
       })
-    } catch (err) {
-      completeWaveStep(db, waveStepId, false, null, null)
-      win.webContents.send(IPC_CHANNELS.RUN_STEP_COMPLETED, {
-        runId,
-        stepName: step.name,
-        success: false
-      })
-      throw err
+      if (resolution.decision === 'reject') {
+        throw new Error(`Judgment call rejected for node "${node.name}"`)
+      }
+      recorded = { kind: 'check', passed: true, producedBy }
+      error = null
+    }
+
+    const branchRule = scopedRules.find((r) => r.kind === 'branch')
+    const loopRule = scopedRules.find((r) => r.kind === 'loop')
+    const fallbackRule = scopedRules.find((r) => r.kind === 'fallback')
+
+    // Edges a rule only fires conditionally (a fallback edge, a branch's
+    // then/else edge) must never also fire as part of the node's default
+    // "fan out to everything" propagation — otherwise a fallback edge would
+    // run even on success. Built from `scopedRules`, not every rule on the
+    // node: a rule that's out of scope for this node's producedBy never
+    // claims its edge below, so that edge must stay in the default fan-out
+    // instead of silently disappearing.
+    const specialEdgeIds = new Set(
+      scopedRules.flatMap((r) => [r.fallbackEdgeId, r.thenEdgeId, r.elseEdgeId].filter((id): id is string => id != null))
+    )
+    const defaultForwardEdges = (outboundOf.get(nodeId) ?? []).filter((e) => !specialEdgeIds.has(e.id))
+
+    let forwardEdges: Edge[]
+
+    if (fallbackRule != null && isRecordedFailure(recorded)) {
+      // A fallback edge fires only on a recorded failure — never an agent's
+      // unprompted claim of failure, since `recorded` only ever reflects the
+      // node's own run outcome (see runNode). M1-06: the rule's tier governs
+      // whether/how that failure can be bypassed.
+      if (fallbackRule.tier === 'recommended') {
+        // A recommended rule's failure never blocks forward progress — only
+        // a warning, never the fallback/failure path.
+        emitRuleWarning(
+          ctx,
+          node,
+          `Recommended rule failed on node "${node.name}" — continuing without blocking (warning only).`
+        )
+        forwardEdges = defaultForwardEdges
+      } else if (fallbackRule.tier === 'overridable') {
+        const key = gateKey(runId, node.step.name)
+        pendingRuleOverrides.set(key, { db: ctx.db, runId, nodeId: node.id, ruleId: fallbackRule.id, tier: fallbackRule.tier })
+        const resolution = await pauseForStopGate(ctx, node.step.name, 'rule-override', {
+          nodeId: node.id,
+          ruleId: fallbackRule.id
+        })
+        pendingRuleOverrides.delete(key)
+        if (resolution.decision === 'approve') {
+          // Bypassed — `resolveGate` already recorded the override (with its
+          // required, non-empty reason) before resolving this Promise.
+          forwardEdges = defaultForwardEdges
+        } else {
+          const edge = fallbackRule.fallbackEdgeId != null ? edgesById.get(fallbackRule.fallbackEdgeId) : undefined
+          forwardEdges = edge != null ? [edge] : []
+        }
+      } else {
+        // 'locked' — no pause, no bypass path exists at all: always takes
+        // the fallback/failure path exactly as before M1-06.
+        const edge = fallbackRule.fallbackEdgeId != null ? edgesById.get(fallbackRule.fallbackEdgeId) : undefined
+        forwardEdges = edge != null ? [edge] : []
+      }
+    } else if (loopRule?.condition != null && evaluateCondition(loopRule.condition, recorded)) {
+      const iterations = loopIterations.get(loopRule.id) ?? 0
+      if (loopRule.maxIterations != null && iterations < loopRule.maxIterations) {
+        loopIterations.set(loopRule.id, iterations + 1)
+        const backEdge = loopRule.loopBackEdgeId != null ? edgesById.get(loopRule.loopBackEdgeId) : undefined
+        if (backEdge != null) {
+          deliveredEdges.add(backEdge.id)
+          addPortItem(backEdge.targetNodeId, backEdge.targetPortId)
+          executed.delete(backEdge.targetNodeId)
+          enqueueIfReady(backEdge.targetNodeId)
+        }
+        continue
+      }
+      // Iteration limit reached on an actual recorded failure (M1-07): this
+      // is the stuck/retry-loop condition — pause for a human decision
+      // instead of silently failing the run, through the same stop-gate
+      // mechanism as everything else here.
+      if (error != null) {
+        const resolution = await pauseForStopGate(ctx, node.step.name, 'stuck-retry', {
+          nodeId: node.id,
+          consecutiveFailures: iterations + 1
+        })
+        if (resolution.decision === 'reject') throw error
+        forwardEdges = defaultForwardEdges
+      } else {
+        forwardEdges = defaultForwardEdges
+      }
+    } else if (error != null) {
+      // Nothing (no fallback, no loop) claimed this recorded failure.
+      throw error
+    } else if (branchRule?.condition != null) {
+      const takeThen = evaluateCondition(branchRule.condition, recorded)
+      const edgeId = takeThen ? branchRule.thenEdgeId : branchRule.elseEdgeId
+      const edge = edgeId != null ? edgesById.get(edgeId) : undefined
+      forwardEdges = edge != null ? [edge] : []
+    } else {
+      forwardEdges = defaultForwardEdges
+    }
+
+    // Manual takeover's redirect, when requested, overrides whatever the
+    // node's own rules decided — "resume or redirect it for that one run."
+    if (forcedForwardEdgeId != null) {
+      const edge = edgesById.get(forcedForwardEdgeId)
+      forwardEdges = edge != null ? [edge] : []
+    }
+
+    for (const edge of forwardEdges) {
+      deliveredEdges.add(edge.id)
+      addPortItem(edge.targetNodeId, edge.targetPortId)
+      enqueueIfReady(edge.targetNodeId)
     }
   }
 }
@@ -503,6 +1467,7 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
     ).filter((img): img is NonNullable<typeof img> => img != null)
 
     const mcpServerDefinitions = config.mcp_servers
+    const allMcpTools = allRegisteredTools()
 
     const providerContext: ProviderRunContext = {
       taskTitle: taskRow?.title ?? '',
@@ -511,7 +1476,7 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
       worktreePath: handle.path,
       portEnv,
       ...(images.length > 0 ? { images } : {}),
-      ...(mcpTools.size > 0 ? { mcpTools } : {}),
+      ...(allMcpTools.size > 0 ? { mcpTools: allMcpTools } : {}),
       ...(mcpServerDefinitions != null && Object.keys(mcpServerDefinitions).length > 0 ? { mcpServerDefinitions } : {})
     }
 
@@ -519,7 +1484,7 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
     if (pipeline == null) throw new Error(`Pipeline "${pipelineName}" not found in config`)
 
     // 5. Execute each step sequentially
-    await runSteps(pipeline.steps, ctx, handle.path, providerContext)
+    await runGraph(pipeline, ctx, handle.path, providerContext)
 
     // 6. Mark success
     db.prepare(`UPDATE runs SET status = 'success', completed_at = ? WHERE id = ?`).run(
@@ -527,75 +1492,115 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
       runId
     )
 
-    // Auto-clear any quests whose linked runs are all successful
-    checkAndAutoClearQuestsForRun(db, runId)
+    // M3-02: this run just freed a concurrency slot — start the oldest
+    // queued run for the project, if any.
+    startNextQueuedRunForProject(ctx)
 
-    // Evaluate the automatic trigger orchestrator (non-fatal)
-    try {
-      await maybeRunAutomaticGrading(ctx)
-    } catch {
-      // Non-fatal — the run itself already succeeded
-    }
+    // M5-09 (changes-requested fix): every side effect below this point is
+    // external-world/persistent and beyond the run's own transcript/metrics
+    // (real quest XP, a real mastery challenge, a real skill rewrite via the
+    // automatic trigger orchestrator, a real branch push/PR) — none of it
+    // must fire for a throwaway evaluation run (`ctx.isEvaluation`). Grading
+    // and usage/metrics capture (what the comparison view needs) already
+    // happened in `runGraph` above and are untouched by this gate.
+    if (!ctx.isEvaluation) {
+      // Auto-clear any quests whose linked runs are all successful
+      checkAndAutoClearQuestsForRun(db, runId)
 
-    // Run recommendation engine post-wave (non-fatal)
-    try {
-      const pipeline = ctx.config.pipelines[ctx.pipelineName]
-      if (pipeline != null) {
-        const recentSteps = getRecentWaveStepsForProject(db, ctx.projectId)
-        const recs = getRecommendations(recentSteps, pipeline)
-        for (const rec of recs) {
-          insertRecommendationIfNew(db, ctx.projectId, rec)
-        }
-        if (recs.length > 0) {
-          win.webContents.send(IPC_CHANNELS.RECOMMENDATIONS_READY, { projectId: ctx.projectId })
-        }
+      // Evaluate the automatic trigger orchestrator (non-fatal)
+      try {
+        await maybeRunAutomaticGrading(ctx)
+      } catch {
+        // Non-fatal — the run itself already succeeded
       }
-    } catch {
-      // Non-fatal
-    }
 
-    // Generate mastery challenge from the run's git diff (non-fatal, fire-and-forget)
-    const criticModel = ctx.config.pipelines[ctx.pipelineName]?.steps.find(
-      (s) => s.type === 'invoke-model'
-    ) as { model?: string } | undefined
-    void generateChallenge(
-      ctx.projectPath,
-      ctx.globalDb,
-      ctx.projectId,
-      runId,
-      criticModel?.model
-    ).then(
-      (challengeId) => {
-        if (challengeId != null) {
-          win.webContents.send(IPC_CHANNELS.MASTERY_CHALLENGE_READY, { challengeId })
+      // Run recommendation engine post-wave (non-fatal)
+      try {
+        const pipeline = ctx.config.pipelines[ctx.pipelineName]
+        if (pipeline != null) {
+          const recentSteps = getRecentWaveStepsForProject(db, ctx.projectId)
+          const recs = getRecommendations(recentSteps, pipeline)
+          for (const rec of recs) {
+            insertRecommendationIfNew(db, ctx.projectId, rec)
+          }
+          if (recs.length > 0) {
+            win.webContents.send(IPC_CHANNELS.RECOMMENDATIONS_READY, { projectId: ctx.projectId })
+          }
         }
+      } catch {
+        // Non-fatal
       }
-    )
+
+      // M5-12: boss-fight static-analysis scan — fires exactly once per run
+      // (here, in the post-run block, after `runGraph` has fully completed;
+      // never inside the step-execution loop). Immediately feeds any
+      // newly-spawned bosses into M5-02's automatic git-blame merge-
+      // attribution path (`recordMergeAttributionSuggestions`), so a finding
+      // that blames back to a line last touched by a known merged run
+      // produces a real *suggested* (pending, never auto-applied)
+      // attribution via this live completion path. Non-fatal — a lint/
+      // tooling failure must never fail an otherwise-successful run.
+      try {
+        let toolingConfig = loadToolingConfig(db)
+        if (toolingConfig == null) {
+          toolingConfig = resolveTooling(detectLanguages(ctx.projectPath))
+          saveToolingConfig(db, toolingConfig)
+        }
+        const findings = await runStaticAnalysis(ctx.projectPath, toolingConfig)
+        const { spawned } = syncBossesForProject(db, ctx.globalDb, ctx.projectId, findings)
+        if (spawned.length > 0) {
+          await recordMergeAttributionSuggestions(db, ctx.projectPath, spawned.map(bossToBlameableFinding))
+        }
+      } catch {
+        // Non-fatal
+      }
+
+      // Generate mastery challenge from the run's git diff (non-fatal, fire-and-forget)
+      const criticModel = ctx.config.pipelines[ctx.pipelineName]?.steps.find(
+        (s) => s.type === 'invoke-model'
+      ) as { model?: string } | undefined
+      void generateChallenge(
+        ctx.projectPath,
+        ctx.globalDb,
+        ctx.projectId,
+        runId,
+        criticModel?.model
+      ).then(
+        (challengeId) => {
+          if (challengeId != null) {
+            win.webContents.send(IPC_CHANNELS.MASTERY_CHALLENGE_READY, { challengeId })
+          }
+        }
+      )
+    }
 
     // 7. Write branch output (non-fatal to the run, but a GitHub-specific
     // failure in 'pr' mode is surfaced distinctly rather than swallowed, so
     // the developer sees an actionable error instead of a silent fallback).
+    // Gated for evaluation runs too — see the comment above this block.
     let branchUrl: string | null = null
     let prUrl: string | null = null
     let outputError: { message: string; reason: string } | null = null
-    try {
-      const outputResult = await writeBranchOutput({
-        db,
-        projectPath: ctx.projectPath,
-        runId,
-        worktreePath: handle.path,
-        branchName: handle.branch,
-        config,
-        taskTitle: taskRow?.title ?? '',
-        sourceIssueNumber: taskRow?.source_issue_number ?? null
-      })
-      branchUrl = outputResult.branchUrl
-      prUrl = outputResult.prUrl
-    } catch (err) {
-      if (err instanceof GithubOutputError) {
-        outputError = { message: err.message, reason: err.reason }
+    if (!ctx.isEvaluation) {
+      try {
+        const outputResult = await writeBranchOutput({
+          db,
+          projectPath: ctx.projectPath,
+          runId,
+          worktreePath: handle.path,
+          branchName: handle.branch,
+          config,
+          taskTitle: taskRow?.title ?? '',
+          sourceIssueNumber: taskRow?.source_issue_number ?? null
+        })
+        branchUrl = outputResult.branchUrl
+        prUrl = outputResult.prUrl
+      } catch (err) {
+        if (err instanceof GithubOutputError) {
+          outputError = { message: err.message, reason: err.reason }
+        }
+        // Non-GitHub branch-output failures remain non-fatal to the run.
       }
-      // Non-GitHub branch-output failures remain non-fatal to the run.
     }
 
     win.webContents.send(IPC_CHANNELS.RUN_COMPLETED, { runId, branchUrl, prUrl, outputError })
@@ -609,6 +1614,10 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
     ).run(error, Date.now(), runId)
     win.webContents.send(IPC_CHANNELS.RUN_FAILED, { runId, error })
 
+    // M3-02: this run just freed a concurrency slot too — a failed run must
+    // free its slot exactly like a successful one.
+    startNextQueuedRunForProject(ctx)
+
     if (handle) {
       await handle.cleanup().catch(() => {
         // Suppress cleanup errors — the run is already marked failed
@@ -617,9 +1626,7 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
   }
 }
 
-// Re-queues a task through the same path runs:submit uses — shared by the IPC
-// handler and the trigger orchestrator's `retry_task` action.
-export async function submitRun(params: {
+interface SubmitRunParams {
   db: Database.Database
   globalDb: Database.Database
   win: BrowserWindow
@@ -628,9 +1635,89 @@ export async function submitRun(params: {
   taskId: string
   config: ShopfloorConfig
   pipelineName: string
-}): Promise<{ runId: string }> {
+  entryPointId?: string
+  // M5-07: see `PipelineContext.modelOverride` — threaded straight through
+  // into the `PipelineContext` built for this run (both the immediate-start
+  // path and the queued/deferred-start path below), never persisted.
+  modelOverride?: string
+  // M5-09 (changes-requested fix): see `PipelineContext.isEvaluation` —
+  // threaded the same way as `modelOverride` above, through both the
+  // immediate-start and queued/deferred-start paths.
+  isEvaluation?: boolean
+}
+
+// M3-02: a queued run's full launch params, kept in-process (not persisted)
+// until a freed slot starts it — same in-memory-map idiom as `pendingGates`
+// et al. elsewhere in this file. Known gap: a queued run is lost (stuck in
+// 'queued' forever) if the app restarts before its slot frees up, same as
+// every other in-memory-only run state here (a pending stop gate doesn't
+// survive a restart either); recovering queued runs on startup is future
+// work, not in scope for this ticket.
+const queuedRunLaunchParams = new Map<string, SubmitRunParams>()
+
+/**
+ * Starts the oldest queued run for `ctx`'s project, if any — called once a
+ * run reaches a terminal state (success or failed), freeing its concurrency
+ * slot. The queued run's own params (captured at its original `submitRun`
+ * call) are what actually start it; this never re-derives them from `ctx`.
+ */
+function startNextQueuedRunForProject(ctx: PipelineContext): void {
+  const next = getOldestQueuedRunForProject(ctx.db, ctx.projectId)
+  if (next == null) return
+
+  const launchParams = queuedRunLaunchParams.get(next.runId)
+  queuedRunLaunchParams.delete(next.runId)
+  if (launchParams == null) {
+    // Defensive only — a 'queued' row with no matching in-memory params
+    // means this process restarted (see the known-gap note above) or some
+    // other inconsistency. Never silently leave it 'queued' forever without
+    // at least trying again on the next terminal run, but don't throw here
+    // either — the run that just finished must not fail because of this.
+    return
+  }
+
+  ctx.db.prepare(`UPDATE runs SET status = 'pending' WHERE id = ?`).run(next.runId)
+  void executePipeline({
+    db: launchParams.db,
+    globalDb: launchParams.globalDb,
+    win: launchParams.win,
+    projectId: launchParams.projectId,
+    projectPath: launchParams.projectPath,
+    taskId: launchParams.taskId,
+    runId: next.runId,
+    config: launchParams.config,
+    pipelineName: launchParams.pipelineName,
+    entryPointId: launchParams.entryPointId,
+    modelOverride: launchParams.modelOverride,
+    isEvaluation: launchParams.isEvaluation
+  })
+}
+
+// Re-queues a task through the same path runs:submit uses — shared by the IPC
+// handler and the trigger orchestrator's `retry_task` action.
+//
+// M3-02: enforces the project's run-limit (`getRunLimit`) against how many of
+// its runs are currently occupying a slot (`countActiveRunsForProject` —
+// 'pending'/'running', not 'queued' or terminal). At or over the limit, the
+// run is inserted as `'queued'` instead of started — `startNextQueuedRunForProject`
+// (called from `executePipeline` on every terminal transition) is what
+// eventually starts it.
+export async function submitRun(params: SubmitRunParams): Promise<{ runId: string }> {
   const runId = crypto.randomUUID()
-  params.db.prepare("INSERT INTO runs (id, task_id, status) VALUES (?, ?, 'pending')").run(runId, params.taskId)
+
+  const limit = getRunLimit(params.db)
+  const activeCount = countActiveRunsForProject(params.db, params.projectId)
+  if (activeCount >= limit) {
+    params.db
+      .prepare("INSERT INTO runs (id, task_id, status, pipeline_name) VALUES (?, ?, 'queued', ?)")
+      .run(runId, params.taskId, params.pipelineName)
+    queuedRunLaunchParams.set(runId, params)
+    return { runId }
+  }
+
+  params.db
+    .prepare("INSERT INTO runs (id, task_id, status, pipeline_name) VALUES (?, ?, 'pending', ?)")
+    .run(runId, params.taskId, params.pipelineName)
   void executePipeline({
     db: params.db,
     globalDb: params.globalDb,
@@ -640,7 +1727,10 @@ export async function submitRun(params: {
     taskId: params.taskId,
     runId,
     config: params.config,
-    pipelineName: params.pipelineName
+    pipelineName: params.pipelineName,
+    entryPointId: params.entryPointId,
+    modelOverride: params.modelOverride,
+    isEvaluation: params.isEvaluation
   })
   return { runId }
 }
@@ -676,6 +1766,7 @@ async function maybeRunAutomaticGrading(ctx: PipelineContext): Promise<void> {
       runId,
       taskId,
       model: model.model,
+      config,
       resubmitRun: (resubmitTaskId, pipelineName) =>
         submitRun({ db, globalDb: ctx.globalDb, win, projectId, projectPath, taskId: resubmitTaskId, config, pipelineName })
     },

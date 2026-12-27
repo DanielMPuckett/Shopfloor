@@ -1,4 +1,3 @@
-import { mkdirSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import type Database from 'better-sqlite3'
 import { CronExpressionParser } from 'cron-parser'
@@ -6,6 +5,7 @@ import type { ShopfloorConfig, ImprovementDimension } from '../../shared/pipelin
 import { IPC_CHANNELS } from '../../shared/ipc-types'
 import { providerRegistry } from '../providers/registry'
 import { isGradeBelow, recordTriggerAction, type DimensionGrade } from './grading-engine'
+import { createRewriteSkillProposal } from './rewrite-skill-proposals'
 
 type Triggers = ShopfloorConfig['improvement_loop']['triggers']
 
@@ -89,11 +89,56 @@ export interface TriggerActionContext {
   runId: string
   taskId: string
   model: string
+  // M5-10: needed so `rewriteSkill` can check whether the dimension it's
+  // about to propose a rewrite for is governed by a locked rule, without
+  // re-parsing the pipeline config from disk.
+  config: ShopfloorConfig
   resubmitRun: (taskId: string, pipelineName: string) => Promise<{ runId: string }>
 }
 
 function slugify(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
+}
+
+/**
+ * Thrown by `rewriteSkill` when the resolved target would back a locked
+ * rule's own grade-dimension check. A hard refusal, never a silent skip —
+ * see the AC #10 note on `dispatchTriggerActions` for why this is allowed to
+ * propagate out of this function instead of being swallowed here.
+ */
+export class LockedRewriteTargetError extends Error {
+  constructor(targetPath: string, dimension: string) {
+    super(
+      `Refusing to propose a rewrite of "${targetPath}": dimension "${dimension}" is governed by a ` +
+        `'locked' rule, which can never be edited automatically (same tier that `+
+        `runner.ts's resolveGate refuses to ever let a developer bypass).`
+    )
+    this.name = 'LockedRewriteTargetError'
+  }
+}
+
+/**
+ * M5-10: reuses the exact `tier === 'locked'` check `runner.ts`'s
+ * `resolveGate` already enforces for rule-override bypasses (see that
+ * function's own comment — "a pending 'rule-override' gate can only resolve
+ * with 'approve' when its rule's tier isn't 'locked'"), applied here to
+ * decide whether *this* dimension's skill file is safe to even propose a
+ * rewrite for. A 'locked' rule whose condition grades this same dimension is
+ * the thing a silent skill rewrite could otherwise undermine — editing the
+ * instructions behind a check the developer deliberately made unbypassable,
+ * without ever touching the rule itself.
+ */
+function isDimensionGovernedByLockedRule(config: ShopfloorConfig, dimension: string): boolean {
+  for (const pipeline of Object.values(config.pipelines)) {
+    for (const node of pipeline.nodes ?? []) {
+      for (const rule of node.rules) {
+        if (rule.tier === 'locked' && rule.condition?.source === 'grade' && rule.condition.dimension === dimension) {
+          return true
+        }
+      }
+    }
+  }
+  return false
 }
 
 async function rewriteSkill(ctx: TriggerActionContext, grade: DimensionGrade): Promise<void> {
@@ -118,19 +163,40 @@ async function rewriteSkill(ctx: TriggerActionContext, grade: DimensionGrade): P
   }
   if (content.trim() === '') return
 
-  const skillDir = join(ctx.projectPath, '.claude', 'skills', slugify(grade.dimension))
-  mkdirSync(skillDir, { recursive: true })
-  writeFileSync(join(skillDir, 'SKILL.md'), content, 'utf8')
+  const targetPath = join(ctx.projectPath, '.claude', 'skills', slugify(grade.dimension), 'SKILL.md')
+
+  // Hard-refuse — throw, don't silently skip — if the target backs a locked
+  // rule. Never queue the proposal anyway. Also recorded as a visible
+  // notification: `maybeRunAutomaticGrading`'s caller treats this whole
+  // dispatch as non-fatal to the run and swallows the thrown error, so the
+  // notification is what actually makes the refusal visible to the
+  // developer, not just an exception nobody sees.
+  if (isDimensionGovernedByLockedRule(ctx.config, grade.dimension)) {
+    const error = new LockedRewriteTargetError(targetPath, grade.dimension)
+    createNotification(ctx, grade, error.message)
+    throw error
+  }
+
+  const proposal = createRewriteSkillProposal(ctx.db, {
+    projectId: ctx.projectId,
+    dimension: grade.dimension,
+    targetPath,
+    newContent: content,
+    rationale: grade.rationale
+  })
+
+  // Same IPC-push pattern `notifyUser` below already uses: a new pending
+  // item the developer needs to act on, surfaced live if the window's open.
+  ctx.win.webContents.send(IPC_CHANNELS.REWRITE_SKILL_PROPOSAL_CREATED, proposal)
 }
 
 async function retryTask(ctx: TriggerActionContext): Promise<void> {
   await ctx.resubmitRun(ctx.taskId, 'default')
 }
 
-function notifyUser(ctx: TriggerActionContext, grade: DimensionGrade): void {
+function createNotification(ctx: TriggerActionContext, grade: DimensionGrade, suggestedAction: string): void {
   const id = crypto.randomUUID()
   const now = Date.now()
-  const suggestedAction = `Dimension "${grade.dimension}" graded ${grade.grade}: ${grade.rationale}`
   ctx.db
     .prepare(
       `INSERT INTO notifications (id, project_id, run_id, dimension, grade, suggested_action, created_at)
@@ -146,6 +212,11 @@ function notifyUser(ctx: TriggerActionContext, grade: DimensionGrade): void {
     suggestedAction,
     createdAt: now
   })
+}
+
+function notifyUser(ctx: TriggerActionContext, grade: DimensionGrade): void {
+  const suggestedAction = `Dimension "${grade.dimension}" graded ${grade.grade}: ${grade.rationale}`
+  createNotification(ctx, grade, suggestedAction)
 }
 
 export async function dispatchTriggerActions(

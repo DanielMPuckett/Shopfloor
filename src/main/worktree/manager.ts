@@ -5,6 +5,8 @@ import type Database from 'better-sqlite3'
 import type { WorktreeSession } from '../../shared/ipc-types'
 import type { ShopfloorConfig } from '../../shared/pipeline-types'
 import { assignPorts } from './port-assigner'
+import { dbPathForWorktree, DB_PATH_ENV_VAR } from './env-conventions'
+import { stopDevServer } from './dev-server'
 
 const execFileAsync = promisify(execFile)
 
@@ -96,11 +98,24 @@ export async function createWorktree(opts: WorktreeOptions): Promise<WorktreeHan
     .get(id) as WorktreeSessionRow
   const session = rowToSession(row)
 
-  // 6. Build SHOPFLOOR_PORT_* env vars for lifecycle scripts
+  // 6. Build SHOPFLOOR_PORT_* env vars for lifecycle scripts, plus
+  // SHOPFLOOR_DB_PATH (env-conventions.ts) for a worktree-local DB file a
+  // dev server (environment.start, M4-06) can use without contending with
+  // the pipeline runner's own project-level `.shopfloor/state.db`.
+  //
+  // We don't pre-create the file here (no `touch`/mkdir of the .shopfloor
+  // dir) — same lazy-create behavior `getDatabase` already has for the
+  // project DB (it mkdirs the parent dir and better-sqlite3 creates the
+  // file on first `new Database(path)` call). Whatever actually opens this
+  // path — the dev server's own code, if it uses Shopfloor's sqlite helper —
+  // creates it on first use; pre-creating it here would mean guessing
+  // schema/seed behavior that belongs to whatever runs inside the worktree,
+  // not to worktree setup itself.
   const portEnv: Record<string, string> = {}
   for (const [name, port] of Object.entries(portAssignments)) {
     portEnv[`SHOPFLOOR_PORT_${name.toUpperCase()}`] = String(port)
   }
+  portEnv[DB_PATH_ENV_VAR] = dbPathForWorktree(worktreePath)
 
   // 7. Run setup script (if configured for this platform)
   const setupScript =
@@ -114,7 +129,19 @@ export async function createWorktree(opts: WorktreeOptions): Promise<WorktreeHan
 
   // 8. Build the handle with cleanup (teardown runs before worktree removal)
   const cleanup = async (): Promise<void> => {
-    // Run teardown script first (if configured)
+    // Stop any dev server running for this worktree first. Chosen order:
+    // dev-server stop before the teardown script, not after — so the
+    // teardown script (e.g. a docker-compose down, a cleanup of files the
+    // dev server had open) can assume the dev server has already shut down
+    // cleanly, rather than possibly racing a process that's still exiting.
+    // The alternative (teardown first) would let the dev server survive
+    // slightly longer in case teardown needs to talk to it, but nothing in
+    // `environment.teardown`'s existing contract assumes the dev server is
+    // still up, so there's no actual use case motivating that order here.
+    // No-op if no dev server was ever started for this worktree.
+    stopDevServer(db, id)
+
+    // Then run the teardown script (if configured)
     const teardownScript =
       process.platform === 'win32'
         ? config.environment?.teardown?.windows
@@ -157,6 +184,45 @@ export function listActiveSessions(db: Database.Database, projectId: string): Wo
     )
     .all(projectId) as WorktreeSessionRow[]
   return rows.map(rowToSession)
+}
+
+// ---------------------------------------------------------------------------
+// getSessionForRun (M4-09) — the worktree-vs-main-checkout scoping lookup
+// every other M4 component deferred to this ticket. A run has at most one
+// worktree session row by construction (`createWorktree` inserts exactly
+// one per run, keyed by that run's own id), so the most recently started row
+// for this `run_id` is unambiguously the right one — `ORDER BY started_at
+// DESC LIMIT 1` is defensive (e.g. a retried run), not expressing a real
+// one-to-many relationship. Returns `null` when the run never created a
+// worktree (no `createWorktree` call yet) or it's since been removed — the
+// caller (RunCode.tsx) treats that as "no worktree for this run" rather than
+// guessing a fallback path.
+// ---------------------------------------------------------------------------
+
+export function getSessionForRun(db: Database.Database, runId: string): WorktreeSession | null {
+  const row = db
+    .prepare(`SELECT * FROM worktree_sessions WHERE run_id = ? ORDER BY started_at DESC LIMIT 1`)
+    .get(runId) as WorktreeSessionRow | undefined
+  return row ? rowToSession(row) : null
+}
+
+// ---------------------------------------------------------------------------
+// getWorktreeSessionById (QA fix round) — looks a worktree session up by its
+// own id rather than by run id. Added for `dev-server:start`'s IPC handler:
+// `startDevServer` needs this session's `path` (worktreePath) and
+// `portAssignments` (to rebuild `baseEnv`'s SHOPFLOOR_PORT_* vars the same
+// way `createWorktree` step 6 above does), and neither was ever persisted
+// anywhere keyed for later re-derivation except this row itself.
+// ---------------------------------------------------------------------------
+
+export function getWorktreeSessionById(
+  db: Database.Database,
+  worktreeSessionId: string
+): WorktreeSession | null {
+  const row = db
+    .prepare(`SELECT * FROM worktree_sessions WHERE id = ?`)
+    .get(worktreeSessionId) as WorktreeSessionRow | undefined
+  return row ? rowToSession(row) : null
 }
 
 // ---------------------------------------------------------------------------

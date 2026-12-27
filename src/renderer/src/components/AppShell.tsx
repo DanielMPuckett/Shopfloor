@@ -1,10 +1,19 @@
 import * as React from 'react'
 import { Outlet, useNavigate, useParams } from 'react-router-dom'
-import { Sidebar } from './Sidebar'
+import { AppRail } from './AppRail'
+import { ProjectBar } from './ProjectBar'
 import { CommandPalette } from './CommandPalette'
 import { useAppStore } from '@stores/appStore'
 import { useChallengeGuardStore } from '@stores/challengeGuardStore'
+import { useHubStore } from '@stores/hubStore'
 import type { Project } from '@shared/ipc-types'
+
+/** How often AppShell re-polls the Hub aggregation for the rail badge, while
+ *  mounted (i.e. always — AppShell is the layout route). Not tied to any
+ *  single page's lifecycle, since the badge must stay live even when the
+ *  developer is on an unrelated page. 30s: frequent enough to feel live for
+ *  a count badge, far cheaper than ProjectTasks.tsx's 2s run-status poll. */
+const HUB_POLL_INTERVAL_MS = 30000
 
 function LeaveChallengeConfirm(): React.JSX.Element | null {
   const pending = useChallengeGuardStore((s) => s.pendingAction)
@@ -47,33 +56,28 @@ function LeaveChallengeConfirm(): React.JSX.Element | null {
   )
 }
 
-function useWindowWidth(): number {
-  const [width, setWidth] = React.useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth : 1440
-  )
-
-  React.useEffect(() => {
-    function handleResize(): void {
-      setWidth(window.innerWidth)
-    }
-    window.addEventListener('resize', handleResize)
-    return () => window.removeEventListener('resize', handleResize)
-  }, [])
-
-  return width
-}
-
 export function AppShell(): React.JSX.Element {
   const navigate = useNavigate()
   const params = useParams<{ id?: string }>()
 
-  const { theme, persistedTheme, projects, commandPaletteOpen, setTheme, setCommandPaletteOpen, initialize } =
+  const { persistedTheme, projects, commandPaletteOpen, setTheme, setCommandPaletteOpen, initialize } =
     useAppStore()
 
-  const windowWidth = useWindowWidth()
-  const compact = windowWidth <= 1280
+  const hubCount = useHubStore((s) => s.items.length)
+  const refreshHub = useHubStore((s) => s.refresh)
 
   const activeProjectId = params.id ?? null
+
+  // Keep the Hub aggregation (and its rail badge) fresh for as long as the
+  // app is open, not just while the Hub page itself is mounted — the badge
+  // is always visible on the rail. Hub.tsx triggers its own immediate
+  // refresh on mount too, so opening Hub doesn't wait up to the poll
+  // interval for fresh data.
+  React.useEffect(() => {
+    void refreshHub(projects)
+    const timer = setInterval(() => void refreshHub(projects), HUB_POLL_INTERVAL_MS)
+    return () => clearInterval(timer)
+  }, [projects, refreshHub])
 
   // Initialize theme + projects from main process on mount
   React.useEffect(() => {
@@ -111,10 +115,6 @@ export function AppShell(): React.JSX.Element {
 
   const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
 
-  function handleProjectClick(project: Project): void {
-    guardNavigate(() => navigate(`/projects/${project.id}/tasks`))
-  }
-
   function handleCommandPaletteSelect(project: Project): void {
     guardNavigate(() => navigate(`/projects/${project.id}/tasks`))
   }
@@ -129,22 +129,19 @@ export function AppShell(): React.JSX.Element {
 
   return (
     <div data-testid="app-shell" className="flex h-full bg-bg">
-      <Sidebar
-        projects={projects}
-        activeProjectId={activeProjectId}
-        compact={compact}
-        theme={theme}
+      <AppRail
+        hubCount={hubCount}
         persistedTheme={persistedTheme}
         onThemeToggle={handleThemeToggle}
-        onProjectClick={handleProjectClick}
         onAddProject={handleAddProject}
         onSettingsClick={handleSettingsClick}
       />
-      <main
-        className="flex-1 overflow-auto bg-bg text-text"
-      >
-        <Outlet />
-      </main>
+      <div className="flex flex-1 flex-col overflow-hidden">
+        {activeProjectId && <ProjectBar projectId={activeProjectId} />}
+        <main className="flex-1 overflow-auto bg-bg text-text">
+          <Outlet />
+        </main>
+      </div>
       <CommandPalette
         projects={projects}
         open={commandPaletteOpen}

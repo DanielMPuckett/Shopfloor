@@ -31,6 +31,8 @@ function withMockShopfloor(override?: Partial<typeof window.shopfloor.projects>)
           register: async (path: string) => ({ ...mockProject, path }),
           list: async () => [],
           openDialog: async () => mockProject,
+          clone: async () => mockProject,
+          createNew: async () => mockProject,
           createYaml: async () => undefined,
           ...override
         },
@@ -52,7 +54,11 @@ function withMockShopfloor(override?: Partial<typeof window.shopfloor.projects>)
         },
         settings: {
           setTheme: async () => undefined,
-          getTheme: async () => 'system' as const
+          getTheme: async () => 'system' as const,
+          // Already answered by default so WizardStep1/2/3 below land on
+          // today's step 1 ("name") rather than the new experience step.
+          setExperienceLevel: async () => undefined,
+          getExperienceLevel: async () => 'familiar' as const
         },
         providers: {
           ping: async () => true,
@@ -60,7 +66,8 @@ function withMockShopfloor(override?: Partial<typeof window.shopfloor.projects>)
         },
         worktrees: {
           listSessions: async () => [],
-          cleanupOrphans: async () => undefined
+          cleanupOrphans: async () => undefined,
+          getForRun: async () => null
         },
         pipeline: {
           load: async () => ({ projectName: '', pipelines: { default: { steps: [] } }, activePipeline: 'default' }),

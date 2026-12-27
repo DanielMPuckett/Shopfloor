@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from 'react'
-import { Layers, Code2, AlertTriangle } from 'lucide-react'
+import { Layers, Code2, AlertTriangle, Share2, Sparkles } from 'lucide-react'
 import { PipelineTabs } from './PipelineTabs'
 import { PipelineCanvas } from './PipelineCanvas'
 import { YamlEditor } from './YamlEditor'
+import { GraphCanvas } from './graph/GraphCanvas'
+import { EntryPointPanel } from './graph/EntryPointPanel'
 import { usePipelineStore } from '../../stores/pipelineStore'
 import { useAppStore } from '../../stores/appStore'
 import { Button } from '../ui/Button'
 import { toast } from '../ui/Toast'
 
-type ViewMode = 'visual' | 'yaml'
+type ViewMode = 'visual' | 'graph' | 'yaml'
 
 interface PipelineBuilderProps {
   projectPath: string
@@ -17,6 +19,9 @@ interface PipelineBuilderProps {
 
 export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps): React.JSX.Element {
   const [viewMode, setViewMode] = useState<ViewMode>('visual')
+  const [showGenerate, setShowGenerate] = useState(false)
+  const [description, setDescription] = useState('')
+  const [generating, setGenerating] = useState(false)
   const { theme } = useAppStore()
   const {
     ast,
@@ -31,12 +36,48 @@ export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps
     addPipeline,
     renamePipeline,
     deletePipeline,
-    resolveConflict
+    updateGraph,
+    setEntryPoints,
+    openGeneratedPipeline,
+    resolveConflict,
+    convertNodeToPerItem
   } = usePipelineStore()
 
   useEffect(() => {
     void load(projectPath)
   }, [projectPath, load])
+
+  // M2-06: describe a pipeline in plain text and get back a real, editable
+  // graph pipeline opened in the builder — never auto-saved (see
+  // `openGeneratedPipeline`'s own comment), and never a crash or a blocked
+  // builder: a missing provider or a failed/invalid generation falls back to
+  // opening an empty pipeline instead, with a visible toast explaining why.
+  async function handleGenerate(): Promise<void> {
+    const text = description.trim()
+    if (text === '' || generating) return
+    setGenerating(true)
+    const name = `generated-${Date.now()}`
+    try {
+      const result = await window.shopfloor.pipeline.generateFromDescription(projectPath, text)
+      if (result.ok && result.pipeline != null) {
+        openGeneratedPipeline(name, result.pipeline)
+        setViewMode('graph')
+        toast.success('Pipeline generated — review it, then save when ready.')
+      } else {
+        openGeneratedPipeline(name, { steps: [], nodes: [], edges: [], entryPoints: [] })
+        setViewMode('graph')
+        toast.error(result.message ?? 'Pipeline generation failed — build it manually.')
+      }
+    } catch {
+      openGeneratedPipeline(name, { steps: [], nodes: [], edges: [], entryPoints: [] })
+      setViewMode('graph')
+      toast.error('Pipeline generation failed — build it manually.')
+    } finally {
+      setGenerating(false)
+      setShowGenerate(false)
+      setDescription('')
+    }
+  }
 
   if (ast == null) {
     return (
@@ -47,7 +88,11 @@ export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps
   }
 
   const pipelineNames = Object.keys(ast.pipelines)
-  const currentSteps = ast.pipelines[activePipeline]?.steps ?? []
+  const currentPipeline = ast.pipelines[activePipeline]
+  const currentSteps = currentPipeline?.steps ?? []
+  const currentNodes = currentPipeline?.nodes ?? []
+  const currentEdges = currentPipeline?.edges ?? []
+  const currentEntryPoints = currentPipeline?.entryPoints ?? []
 
   function handlePipelineUpdate(msg: string): void {
     toast.success(msg)
@@ -101,17 +146,50 @@ export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps
             <Layers size={16} />
           </button>
           <button
+            onClick={() => setViewMode('graph')}
+            className={`p-1.5 rounded transition-colors ${viewMode === 'graph' ? 'text-[var(--color-accent)]' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'}`}
+            title="Graph builder"
+          >
+            <Share2 size={16} />
+          </button>
+          <button
             onClick={() => setViewMode('yaml')}
             className={`p-1.5 rounded transition-colors ${viewMode === 'yaml' ? 'text-[var(--color-accent)]' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'}`}
             title="YAML editor"
           >
             <Code2 size={16} />
           </button>
+          <button
+            onClick={() => setShowGenerate((v) => !v)}
+            className={`p-1.5 rounded transition-colors ${showGenerate ? 'text-[var(--color-accent)]' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'}`}
+            title="Generate pipeline from description"
+          >
+            <Sparkles size={16} />
+          </button>
         </div>
       </div>
 
+      {/* Generate-from-description entry point (M2-06) */}
+      {showGenerate && (
+        <div className="flex items-center gap-2 px-4 py-2 border-b border-[var(--color-border)]">
+          <input
+            autoFocus
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void handleGenerate()
+            }}
+            placeholder="Describe the pipeline you want, e.g. &quot;implement the ticket, run tests, then pause for human review&quot;…"
+            className="flex-1 px-3 py-1.5 text-sm bg-[var(--color-bg-subtle)] border border-[var(--color-border)] rounded-md outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
+          />
+          <Button size="sm" loading={generating} disabled={description.trim() === ''} onClick={() => void handleGenerate()}>
+            Generate
+          </Button>
+        </div>
+      )}
+
       {/* Content */}
-      {viewMode === 'visual' ? (
+      {viewMode === 'visual' && (
         <PipelineCanvas
           pipelineName={activePipeline}
           steps={currentSteps}
@@ -123,7 +201,27 @@ export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps
           onUpdateStep={(index, step) => updateStep(activePipeline, index, step)}
           onDeleteStep={(index) => deleteStep(activePipeline, index)}
         />
-      ) : (
+      )}
+      {viewMode === 'graph' && (
+        <div className="flex flex-1 overflow-hidden">
+          <div className="flex-1 overflow-hidden">
+            <GraphCanvas
+              nodes={currentNodes}
+              edges={currentEdges}
+              onChangeGraph={(nodes, edges) => updateGraph(activePipeline, nodes, edges)}
+              onConvertToPerItem={(nodeId) => convertNodeToPerItem(activePipeline, nodeId)}
+            />
+          </div>
+          <div className="border-l border-[var(--color-border)] overflow-hidden">
+            <EntryPointPanel
+              entryPoints={currentEntryPoints}
+              nodes={currentNodes}
+              onChange={(entryPoints) => setEntryPoints(activePipeline, entryPoints)}
+            />
+          </div>
+        </div>
+      )}
+      {viewMode === 'yaml' && (
         <YamlEditor
           value={JSON.stringify(ast, null, 2)}
           theme={theme}

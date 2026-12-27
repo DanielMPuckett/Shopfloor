@@ -3,6 +3,7 @@ import { promisify } from 'util'
 import type Database from 'better-sqlite3'
 import type { ShopfloorConfig } from '../../shared/pipeline-types'
 import { createPullRequest, GithubOutputError } from '../integrations/github'
+import { getRuleOverridesForRun } from '../pipeline/rule-override-service'
 
 const execFileAsync = promisify(execFile)
 
@@ -143,10 +144,22 @@ export async function writeBranchOutput(opts: BranchOutputOptions): Promise<Bran
       )
     }
 
-    const body =
+    const baseBody =
       sourceIssueNumber != null
         ? `Created by Shopfloor run ${runId}\n\nCloses #${sourceIssueNumber}`
         : `Created by Shopfloor run ${runId}`
+
+    // Post-milestone-5 rule-override display ticket: append an overrides
+    // section only when there's at least one recorded override for this run
+    // — a run with none must produce a byte-identical body to before this
+    // ticket, no empty/placeholder "## Rule overrides" heading.
+    const overrides = getRuleOverridesForRun(db, runId)
+    const body =
+      overrides.length > 0
+        ? `${baseBody}\n\n## Rule overrides\n${overrides
+            .map((o) => `- \`${o.ruleId}\` at \`${o.nodeId}\` — overridden by ${o.overriddenBy}: ${o.reason}`)
+            .join('\n')}`
+        : baseBody
     const base = await getDefaultBranch(projectPath)
 
     const pr = await createPullRequest({ repo, title: taskTitle, body, head: branchName, base })

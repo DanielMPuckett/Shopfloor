@@ -134,6 +134,55 @@ function TechDebtToolingSection({ projectPath }: { projectPath: string }): React
   )
 }
 
+function RunLimitSection({ projectPath }: { projectPath: string }): React.JSX.Element {
+  const [limit, setLimit] = React.useState<number | null>(null)
+  const [loading, setLoading] = React.useState(true)
+  const [saving, setSaving] = React.useState(false)
+
+  React.useEffect(() => {
+    void window.shopfloor.runs.getLimit(projectPath).then((l) => {
+      setLimit(l)
+      setLoading(false)
+    })
+  }, [projectPath])
+
+  async function handleSave(): Promise<void> {
+    if (limit == null) return
+    setSaving(true)
+    try {
+      await window.shopfloor.runs.setLimit(projectPath, limit)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loading || limit == null) {
+    return <p className="text-sm text-text-muted">Loading run limit…</p>
+  }
+
+  return (
+    <div className="max-w-lg mt-8">
+      <h2 className="text-sm font-semibold text-text mb-1">Concurrent Run Limit</h2>
+      <p className="text-xs text-text-muted mb-4">
+        How many runs can be in progress for this project at the same time. Additional runs are
+        queued until a slot frees up.
+      </p>
+      <div className="flex items-center gap-3">
+        <input
+          type="number"
+          min={1}
+          value={limit}
+          onChange={(e) => setLimit(Math.max(1, Number(e.target.value) || 1))}
+          className="w-24 px-3 py-1.5 text-sm bg-bg-subtle border border-border rounded-md outline-none focus:ring-1 focus:ring-accent"
+        />
+        <Button size="sm" loading={saving} onClick={() => { void handleSave() }}>
+          Save
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 export function ProjectSettings(): React.JSX.Element {
   const { id } = useParams<{ id: string }>()
   const projects = useAppStore((s) => s.projects)
@@ -160,6 +209,7 @@ export function ProjectSettings(): React.JSX.Element {
       </header>
       <main className="flex-1 overflow-y-auto p-6">
         <TechDebtToolingSection projectPath={project.path} />
+        <RunLimitSection projectPath={project.path} />
         <SelfImprovementSection projectPath={project.path} />
       </main>
     </div>
