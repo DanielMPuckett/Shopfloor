@@ -66,7 +66,10 @@ test('a run that changed nothing says so', async ({ page, electronApp }) => {
   try {
     await submitTask(page, projectDir, 'echo hello')
     await expect(page.getByTestId('run-no-changes')).toBeVisible()
-    expect(execSync('git branch -a', { cwd: projectDir, encoding: 'utf8' })).not.toContain('shopfloor/')
+    // The run's copy and branch are removed right after the run ends, which takes a moment on Windows.
+    await expect
+      .poll(() => execSync('git branch -a', { cwd: projectDir, encoding: 'utf8' }))
+      .not.toContain('shopfloor/')
   } finally {
     await electronApp.close()
     await cleanup()
