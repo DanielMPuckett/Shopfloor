@@ -140,6 +140,7 @@ export function Metrics(): React.JSX.Element {
         <h1 className="text-xl font-semibold text-text">{project.name} — Metrics</h1>
         {pipelineNames.length > 0 && (
           <select
+            aria-label="Pipeline"
             data-testid="metrics-pipeline-select"
             value={selectedPipeline}
             onChange={(e) => setSelectedPipeline(e.target.value)}

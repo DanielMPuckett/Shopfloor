@@ -1,5 +1,5 @@
 import React from 'react'
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import { Card, CardHeader, CardBody, CardFooter } from '../renderer/src/components/ui/Card'
 import { Button } from '../renderer/src/components/ui/Button'
 

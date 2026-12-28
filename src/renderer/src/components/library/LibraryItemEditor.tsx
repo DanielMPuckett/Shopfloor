@@ -102,7 +102,7 @@ function OriginBadge({
           padding: '3px 10px',
           border: `1px solid ${T.line}`,
           background: T.side,
-          fontSize: 12,
+          fontSize: 'var(--text-xs)',
           color: T.muted
         }}
       >
@@ -122,7 +122,7 @@ function OriginBadge({
           padding: '3px 10px',
           border: `1px dashed ${T.muted}`,
           background: 'transparent',
-          fontSize: 12,
+          fontSize: 'var(--text-xs)',
           color: T.ink
         }}
       >
@@ -152,7 +152,7 @@ function OriginBadge({
             color: T.needsYou,
             padding: '4px 10px',
             fontFamily: T.font,
-            fontSize: 12,
+            fontSize: 'var(--text-xs)',
             cursor: publishing ? 'wait' : 'pointer'
           }}
         >
@@ -169,7 +169,7 @@ function DiffView({ lines }: { lines: DiffLine[] }): React.JSX.Element {
     <div
       style={{
         fontFamily: T.mono,
-        fontSize: 12,
+        fontSize: 'var(--text-xs)',
         lineHeight: 1.6,
         background: T.floor,
         border: `1px solid ${T.line}`,
@@ -216,7 +216,7 @@ function AssistantPanel({
 
   return (
     <div style={{ borderTop: `1px solid ${T.line}`, paddingTop: 14, marginTop: 14 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, color: T.ink, fontSize: 13 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, color: T.ink, fontSize: 'var(--text-sm)' }}>
         <Sparkles size={13} />
         <span>Writing assistant</span>
       </div>
@@ -235,7 +235,7 @@ function AssistantPanel({
               border: `1px solid ${T.line}`,
               color: T.ink,
               fontFamily: T.font,
-              fontSize: 12,
+              fontSize: 'var(--text-xs)',
               padding: 6,
               resize: 'vertical'
             }}
@@ -258,7 +258,7 @@ function AssistantPanel({
                 padding: '5px 12px',
                 fontFamily: T.font,
                 fontWeight: 600,
-                fontSize: 12,
+                fontSize: 'var(--text-xs)',
                 cursor: state.status === 'loading' ? 'wait' : 'pointer',
                 opacity: instruction.trim() === '' ? 0.6 : 1
               }}
@@ -266,10 +266,10 @@ function AssistantPanel({
               {state.status === 'loading' ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
               {hasContent ? 'Suggest a revision' : 'Draft a suggestion'}
             </button>
-            {state.status === 'loading' && <span style={{ color: T.muted, fontSize: 12 }}>Thinking…</span>}
+            {state.status === 'loading' && <span style={{ color: T.muted, fontSize: 'var(--text-xs)' }}>Thinking…</span>}
           </div>
           {state.status === 'error' && (
-            <div style={{ color: T.failed, fontSize: 12, marginTop: 6 }}>
+            <div style={{ color: T.failed, fontSize: 'var(--text-xs)', marginTop: 6 }}>
               {state.errorMessage ?? 'Could not get a suggestion.'}
             </div>
           )}
@@ -278,7 +278,7 @@ function AssistantPanel({
 
       {state.status === 'proposed' && (
         <div>
-          <div style={{ color: T.muted, fontSize: 12, marginBottom: 6 }}>
+          <div style={{ color: T.muted, fontSize: 'var(--text-xs)', marginBottom: 6 }}>
             Proposed change — nothing is saved until you apply it.
           </div>
           <DiffView lines={state.diff ?? []} />
@@ -296,7 +296,7 @@ function AssistantPanel({
                 padding: '5px 12px',
                 fontFamily: T.font,
                 fontWeight: 600,
-                fontSize: 12,
+                fontSize: 'var(--text-xs)',
                 cursor: 'pointer'
               }}
             >
@@ -315,7 +315,7 @@ function AssistantPanel({
                 color: T.muted,
                 padding: '5px 12px',
                 fontFamily: T.font,
-                fontSize: 12,
+                fontSize: 'var(--text-xs)',
                 cursor: 'pointer'
               }}
             >
@@ -495,14 +495,14 @@ export function LibraryItemEditor({
 
   if (loading) {
     return (
-      <div style={{ padding: 20, color: T.muted, fontFamily: T.font, fontSize: 13 }}>Loading…</div>
+      <div style={{ padding: 20, color: T.muted, fontFamily: T.font, fontSize: 'var(--text-sm)' }}>Loading…</div>
     )
   }
 
   return (
     <div style={{ maxWidth: 640, fontFamily: T.font, color: T.ink }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-        <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: T.muted }}>
+        <div style={{ fontSize: 'var(--text-2xs)', color: T.muted }}>
           {copy.label}
         </div>
         {target.source !== 'create' && (
@@ -529,14 +529,14 @@ export function LibraryItemEditor({
           borderBottom: `1px solid ${T.line}`,
           color: target.source !== 'create' ? T.muted : T.ink,
           fontFamily: T.font,
-          fontSize: 20,
+          fontSize: 'var(--text-lg)',
           fontWeight: 600,
           padding: '4px 0',
           marginBottom: 12
         }}
       />
 
-      <label style={{ display: 'block', fontSize: 11, color: T.muted, marginBottom: 4 }}>{copy.contentLabel}</label>
+      <label style={{ display: 'block', fontSize: 'var(--text-2xs)', color: T.muted, marginBottom: 4 }}>{copy.contentLabel}</label>
       <textarea
         value={content}
         onChange={(e) => (readOnly ? undefined : setContent(e.target.value))}
@@ -548,14 +548,14 @@ export function LibraryItemEditor({
           border: `1px solid ${T.line}`,
           color: readOnly ? T.muted : T.ink,
           fontFamily: T.font,
-          fontSize: 13,
+          fontSize: 'var(--text-sm)',
           padding: 10,
           resize: 'vertical'
         }}
       />
 
       {readOnly && (
-        <div style={{ color: T.muted, fontSize: 12, marginTop: 6 }}>
+        <div style={{ color: T.muted, fontSize: 'var(--text-xs)', marginTop: 6 }}>
           Viewing the global item — there&apos;s no direct way to edit a global item yet. Copy it into a
           project to get an editable local copy.
         </div>

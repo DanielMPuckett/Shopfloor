@@ -234,11 +234,11 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
     (experienceLevel === 'new' && (gateStage === 'generating' || gateStage === 'asking' || gateStage === 'blocked'))
 
   return (
-    <div style={{ display: 'flex', height: '100%', color: 'var(--color-text, #e9ece7)' }}>
+    <div style={{ display: 'flex', height: '100%', color: 'var(--color-text)' }}>
       <div
         style={{
           width: 260,
-          borderRight: '1px solid var(--color-border, #414b4f)',
+          borderRight: '1px solid var(--color-border)',
           overflowY: 'auto',
           padding: '12px 0'
         }}
@@ -246,25 +246,23 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
         <div
           style={{
             padding: '0 14px 10px',
-            fontSize: 10.5,
+            fontSize: 'var(--text-2xs)',
             fontWeight: 700,
-            letterSpacing: '0.08em',
-            textTransform: 'uppercase',
-            color: 'var(--color-text-faint, #9eabaf)'
+            color: 'var(--color-text-faint)'
           }}
         >
           Open pull requests
         </div>
         {listLoading && (
-          <p style={{ padding: '0 14px', fontSize: 12.5, color: 'var(--color-text-faint, #9eabaf)' }}>Loading…</p>
+          <p style={{ padding: '0 14px', fontSize: 'var(--text-xs)', color: 'var(--color-text-faint)' }}>Loading…</p>
         )}
         {listError != null && (
-          <p role="alert" style={{ padding: '0 14px', fontSize: 12.5, color: 'var(--color-error, #e4572e)' }}>
+          <p role="alert" style={{ padding: '0 14px', fontSize: 'var(--text-xs)', color: 'var(--color-error)' }}>
             {listError}
           </p>
         )}
         {!listLoading && listError == null && prs.length === 0 && (
-          <p style={{ padding: '0 14px', fontSize: 12.5, color: 'var(--color-text-faint, #9eabaf)' }}>
+          <p style={{ padding: '0 14px', fontSize: 'var(--text-xs)', color: 'var(--color-text-faint)' }}>
             No open pull requests.
           </p>
         )}
@@ -279,21 +277,21 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
               width: '100%',
               textAlign: 'left',
               padding: '8px 14px',
-              background: pr.number === selectedNumber ? 'var(--color-bg-subtle, #262c2f)' : 'transparent',
+              background: pr.number === selectedNumber ? 'var(--color-bg-subtle)' : 'transparent',
               border: 'none',
               cursor: 'pointer',
-              color: 'var(--color-text, #e9ece7)'
+              color: 'var(--color-text)'
             }}
           >
-            <div style={{ fontSize: 12.5, fontWeight: 600 }}>#{pr.number} {pr.title}</div>
-            <div style={{ fontSize: 11, color: 'var(--color-text-faint, #9eabaf)', marginTop: 2 }}>{pr.headRef}</div>
+            <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600 }}>#{pr.number} {pr.title}</div>
+            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)', marginTop: 2 }}>{pr.headRef}</div>
           </button>
         ))}
       </div>
 
       <div style={{ flex: 1, padding: 20, overflowY: 'auto' }}>
         {selectedPr == null && (
-          <p style={{ fontSize: 13, color: 'var(--color-text-faint, #9eabaf)' }}>
+          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-faint)' }}>
             Select a pull request to review it.
           </p>
         )}
@@ -306,18 +304,18 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
                 alignItems: 'baseline',
                 justifyContent: 'space-between',
                 padding: '12px 0',
-                borderBottom: '1px solid var(--color-border, #414b4f)'
+                borderBottom: '1px solid var(--color-border)'
               }}
             >
               <div>
-                <div style={{ fontSize: 14, fontWeight: 600 }}>
+                <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>
                   #{selectedPr.number} — {selectedPr.title}
                 </div>
                 <div
                   style={{
-                    fontSize: 12,
-                    color: 'var(--color-text-faint, #9eabaf)',
-                    fontFamily: 'var(--font-mono, monospace)',
+                    fontSize: 'var(--text-xs)',
+                    color: 'var(--color-text-faint)',
+                    fontFamily: 'var(--font-mono)',
                     marginTop: 2
                   }}
                 >
@@ -327,12 +325,12 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
             </div>
 
             {diffLoading && (
-              <p style={{ padding: '10px 0', fontSize: 12.5, color: 'var(--color-text-faint, #9eabaf)' }}>
+              <p style={{ padding: '10px 0', fontSize: 'var(--text-xs)', color: 'var(--color-text-faint)' }}>
                 Loading diff…
               </p>
             )}
             {diffError != null && (
-              <p role="alert" style={{ padding: '10px 0', fontSize: 12.5, color: 'var(--color-error, #e4572e)' }}>
+              <p role="alert" style={{ padding: '10px 0', fontSize: 'var(--text-xs)', color: 'var(--color-error)' }}>
                 {diffError}
               </p>
             )}
@@ -346,15 +344,15 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     padding: '8px 0',
-                    borderBottom: '1px solid var(--color-border, #414b4f)',
-                    fontSize: 12.5,
-                    fontFamily: 'var(--font-mono, monospace)'
+                    borderBottom: '1px solid var(--color-border)',
+                    fontSize: 'var(--text-xs)',
+                    fontFamily: 'var(--font-mono)'
                   }}
                 >
-                  <span style={{ color: 'var(--color-text-muted, #9eabaf)' }}>{f.filename}</span>
+                  <span style={{ color: 'var(--color-text-muted)' }}>{f.filename}</span>
                   <span>
-                    <span style={{ color: 'var(--color-success, #4fb3a9)' }}>+{f.additions}</span>{' '}
-                    <span style={{ color: 'var(--color-error, #e4572e)' }}>-{f.deletions}</span>
+                    <span style={{ color: 'var(--color-success)' }}>+{f.additions}</span>{' '}
+                    <span style={{ color: 'var(--color-error)' }}>-{f.deletions}</span>
                   </span>
                 </div>
               ))}
@@ -376,29 +374,29 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
             )}
 
             {reviewResult != null && (
-              <p style={{ padding: '10px 0', fontSize: 12.5, color: 'var(--color-success, #4fb3a9)' }}>
+              <p style={{ padding: '10px 0', fontSize: 'var(--text-xs)', color: 'var(--color-success)' }}>
                 {reviewResult === 'approved' ? 'Approved.' : 'Changes requested.'}
               </p>
             )}
             {reviewError != null && (
-              <p role="alert" style={{ padding: '10px 0', fontSize: 12.5, color: 'var(--color-error, #e4572e)' }}>
+              <p role="alert" style={{ padding: '10px 0', fontSize: 'var(--text-xs)', color: 'var(--color-error)' }}>
                 {reviewError}
               </p>
             )}
             {mergeResult != null && (
-              <p style={{ padding: '10px 0', fontSize: 12.5, color: 'var(--color-success, #4fb3a9)' }}>
+              <p style={{ padding: '10px 0', fontSize: 'var(--text-xs)', color: 'var(--color-success)' }}>
                 Merged ({mergeResult.slice(0, 8)}).
               </p>
             )}
             {mergeError != null && (
-              <p role="alert" style={{ padding: '10px 0', fontSize: 12.5, color: 'var(--color-error, #e4572e)' }}>
+              <p role="alert" style={{ padding: '10px 0', fontSize: 'var(--text-xs)', color: 'var(--color-error)' }}>
                 {mergeError}
               </p>
             )}
 
             <label
               htmlFor="pr-review-comment"
-              style={{ display: 'block', paddingTop: 14, fontSize: 12.5, color: 'var(--color-text-muted, #9eabaf)' }}
+              style={{ display: 'block', paddingTop: 14, fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)' }}
             >
               Review comment (required to request changes)
             </label>
@@ -413,12 +411,12 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
                 width: '100%',
                 marginTop: 6,
                 padding: '8px 10px',
-                fontSize: 13,
+                fontSize: 'var(--text-sm)',
                 resize: 'vertical',
                 borderRadius: 'var(--radius-md, 4px)',
-                border: '1px solid var(--color-border, #414b4f)',
-                background: 'var(--color-bg-subtle, #262c2f)',
-                color: 'var(--color-text, #e9ece7)'
+                border: '1px solid var(--color-border)',
+                background: 'var(--color-bg-subtle)',
+                color: 'var(--color-text)'
               }}
             />
 
@@ -430,13 +428,13 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
                 disabled={approveDisabled}
                 style={{
                   padding: '7px 16px',
-                  fontSize: 13,
+                  fontSize: 'var(--text-sm)',
                   fontWeight: 600,
                   borderRadius: 'var(--radius-md, 4px)',
                   border: 'none',
                   cursor: approveDisabled ? 'not-allowed' : 'pointer',
-                  background: approveDisabled ? 'var(--color-border, #414b4f)' : 'var(--color-success, #4fb3a9)',
-                  color: approveDisabled ? 'var(--color-text-faint, #9eabaf)' : '#17211f',
+                  background: approveDisabled ? 'var(--color-border)' : 'var(--color-success)',
+                  color: approveDisabled ? 'var(--color-text-faint)' : 'var(--color-on-accent)',
                   opacity: approveDisabled ? 0.6 : 1
                 }}
               >
@@ -452,12 +450,12 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
                 disabled={requestChangesDisabled}
                 style={{
                   padding: '7px 16px',
-                  fontSize: 13,
+                  fontSize: 'var(--text-sm)',
                   fontWeight: 600,
                   borderRadius: 'var(--radius-md, 4px)',
-                  border: '1px solid var(--color-border, #414b4f)',
+                  border: '1px solid var(--color-border)',
                   background: 'transparent',
-                  color: 'var(--color-text-muted, #9eabaf)',
+                  color: 'var(--color-text-muted)',
                   cursor: requestChangesDisabled ? 'not-allowed' : 'pointer'
                 }}
               >
@@ -472,12 +470,12 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
                 disabled={mergeSubmitting || mergeResult != null}
                 style={{
                   padding: '7px 16px',
-                  fontSize: 13,
+                  fontSize: 'var(--text-sm)',
                   fontWeight: 600,
                   borderRadius: 'var(--radius-md, 4px)',
-                  border: '1px solid var(--color-accent, #5aa9e6)',
+                  border: '1px solid var(--color-accent)',
                   background: 'transparent',
-                  color: 'var(--color-accent, #5aa9e6)',
+                  color: 'var(--color-accent)',
                   cursor: mergeSubmitting || mergeResult != null ? 'not-allowed' : 'pointer',
                   opacity: mergeSubmitting || mergeResult != null ? 0.6 : 1
                 }}
@@ -521,14 +519,14 @@ function ComprehensionGate({
 
   if (stage === 'generating') {
     return (
-      <div style={{ padding: '14px 0', borderBottom: '1px solid var(--color-border, #414b4f)' }}>
+      <div style={{ padding: '14px 0', borderBottom: '1px solid var(--color-border)' }}>
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: 8,
-            fontSize: 12.5,
-            color: 'var(--color-text-faint, #9eabaf)'
+            fontSize: 'var(--text-xs)',
+            color: 'var(--color-text-faint)'
           }}
         >
           <span
@@ -537,8 +535,8 @@ function ComprehensionGate({
               width: 10,
               height: 10,
               borderRadius: '50%',
-              border: '2px solid var(--color-border, #414b4f)',
-              borderTopColor: 'var(--color-accent, #5aa9e6)',
+              border: '2px solid var(--color-border)',
+              borderTopColor: 'var(--color-running)',
               display: 'inline-block',
               animation: 'spin 0.8s linear infinite'
             }}
@@ -561,36 +559,34 @@ function ComprehensionGate({
       <div
         style={{
           padding: '14px 0',
-          borderBottom: '1px solid var(--color-border, #414b4f)',
-          borderLeft: '3px solid var(--color-error, #e4572e)',
+          borderBottom: '1px solid var(--color-border)',
+          borderLeft: '3px solid var(--color-error)',
           paddingLeft: 12
         }}
       >
         <div
           style={{
-            fontSize: 10.5,
+            fontSize: 'var(--text-2xs)',
             fontWeight: 700,
-            letterSpacing: '0.08em',
-            textTransform: 'uppercase',
-            color: 'var(--color-error, #e4572e)',
+            color: 'var(--color-error)',
             marginBottom: 8
           }}
         >
           Not quite — try again
         </div>
-        <div style={{ fontSize: 12, color: 'var(--color-error, #e4572e)' }}>{blockMessage}</div>
+        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-error)' }}>{blockMessage}</div>
         <button
           type="button"
           onClick={onRetryGeneration}
           style={{
             marginTop: 10,
             padding: '5px 14px',
-            fontSize: 12,
+            fontSize: 'var(--text-xs)',
             fontWeight: 600,
             borderRadius: 'var(--radius-md, 4px)',
-            border: '1px solid var(--color-accent, #5aa9e6)',
+            border: '1px solid var(--color-accent)',
             background: 'transparent',
-            color: 'var(--color-accent, #5aa9e6)',
+            color: 'var(--color-accent)',
             cursor: 'pointer'
           }}
         >
@@ -606,25 +602,23 @@ function ComprehensionGate({
     <div
       style={{
         padding: '14px 0',
-        borderBottom: '1px solid var(--color-border, #414b4f)',
-        borderLeft: isBlocked ? '3px solid var(--color-error, #e4572e)' : '3px solid transparent',
+        borderBottom: '1px solid var(--color-border)',
+        borderLeft: isBlocked ? '3px solid var(--color-error)' : '3px solid transparent',
         paddingLeft: isBlocked ? 12 : 0
       }}
     >
       <div
         style={{
-          fontSize: 10.5,
+          fontSize: 'var(--text-2xs)',
           fontWeight: 700,
-          letterSpacing: '0.08em',
-          textTransform: 'uppercase',
-          color: isBlocked ? 'var(--color-error, #e4572e)' : 'var(--color-text-faint, #9eabaf)',
+          color: isBlocked ? 'var(--color-error)' : 'var(--color-text-faint)',
           marginBottom: 8
         }}
       >
         {isBlocked ? 'Not quite — try again' : 'Quick check before you approve'}
       </div>
 
-      <div style={{ fontSize: 13.5, color: 'var(--color-text, #e9ece7)', marginBottom: 10 }}>{question.prompt}</div>
+      <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text)', marginBottom: 10 }}>{question.prompt}</div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {question.choices.map((c) => {
@@ -636,14 +630,14 @@ function ComprehensionGate({
                 display: 'flex',
                 alignItems: 'flex-start',
                 gap: 8,
-                fontSize: 12.5,
+                fontSize: 'var(--text-xs)',
                 padding: '6px 8px',
                 borderRadius: 'var(--radius-md, 4px)',
                 cursor: isCorrect ? 'default' : 'pointer',
                 background: isSelected
-                  ? 'color-mix(in srgb, var(--color-accent, #5aa9e6) 12%, transparent)'
+                  ? 'color-mix(in srgb, var(--color-accent) 12%, transparent)'
                   : 'transparent',
-                color: 'var(--color-text-muted, #9eabaf)'
+                color: 'var(--color-text-muted)'
               }}
             >
               <input
@@ -661,11 +655,11 @@ function ComprehensionGate({
       </div>
 
       {isBlocked && (
-        <div style={{ fontSize: 12, color: 'var(--color-error, #e4572e)', marginTop: 10 }}>{blockMessage}</div>
+        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-error)', marginTop: 10 }}>{blockMessage}</div>
       )}
 
       {isCorrect && (
-        <div style={{ fontSize: 12, color: 'var(--color-success, #4fb3a9)', marginTop: 10 }}>
+        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-success)', marginTop: 10 }}>
           Correct — Approve is unlocked.
         </div>
       )}
@@ -678,12 +672,12 @@ function ComprehensionGate({
           style={{
             marginTop: 10,
             padding: '5px 14px',
-            fontSize: 12,
+            fontSize: 'var(--text-xs)',
             fontWeight: 600,
             borderRadius: 'var(--radius-md, 4px)',
-            border: '1px solid var(--color-accent, #5aa9e6)',
+            border: '1px solid var(--color-accent)',
             background: 'transparent',
-            color: selectedChoiceId != null ? 'var(--color-accent, #5aa9e6)' : 'var(--color-text-faint, #9eabaf)',
+            color: selectedChoiceId != null ? 'var(--color-accent)' : 'var(--color-text-faint)',
             cursor: selectedChoiceId != null ? 'pointer' : 'not-allowed',
             opacity: selectedChoiceId != null ? 1 : 0.6
           }}

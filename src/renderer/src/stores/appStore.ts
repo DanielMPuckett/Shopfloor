@@ -27,7 +27,15 @@ interface AppActions {
 
 export type AppStore = AppState & AppActions
 
+/**
+ * Themes that have a full set of colours in index.css. Shopfloor is dark first:
+ * add 'light' here once [data-theme='light'] exists there, and the theme switch
+ * in the More menu comes back by itself.
+ */
+export const AVAILABLE_THEMES: readonly Theme[] = ['dark']
+
 function resolveTheme(persisted: PersistedTheme): Theme {
+  if (AVAILABLE_THEMES.length === 1) return AVAILABLE_THEMES[0]
   if (persisted === 'system') {
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
   }
@@ -35,16 +43,12 @@ function resolveTheme(persisted: PersistedTheme): Theme {
 }
 
 export function applyTheme(theme: Theme): void {
-  if (theme === 'dark') {
-    document.documentElement.setAttribute('data-theme', 'dark')
-  } else {
-    document.documentElement.removeAttribute('data-theme')
-  }
+  document.documentElement.setAttribute('data-theme', theme)
 }
 
 export const useAppStore = create<AppStore>((set) => ({
   // State
-  theme: 'light',
+  theme: 'dark',
   persistedTheme: 'system',
   projects: [],
   projectsLoaded: false,

@@ -17,10 +17,10 @@ smokeTest.describe('Walking Skeleton', () => {
     await expect(page.getByText(/no projects registered yet/i)).toBeVisible({ timeout: 5000 })
   })
 
-  smokeTest('app rail renders with correct structure', async ({ page }) => {
-    // M3-06: Sidebar.tsx was replaced by the always-visible AppRail
+  smokeTest('top bar renders with correct structure', async ({ page }) => {
+    // M3-06: Sidebar.tsx was replaced by the always-visible TopBar
     // (vertical icon rail) + the per-project ProjectBar.
-    await expect(page.locator('[data-testid="app-rail"]')).toBeVisible({ timeout: 10000 })
+    await expect(page.locator('[data-testid="top-bar"]')).toBeVisible({ timeout: 10000 })
   })
 
   smokeTest('app-shell root element is present', async ({ page }) => {
@@ -99,8 +99,8 @@ e2eTest.describe('Pipeline Happy Path', () => {
         await page.getByTestId('task-description-input').press('Control+Enter')
 
         // 7. Wait for the pipeline to complete — the Mission HUD header says so.
-        //    (A failed run shows "Wave failed" instead.)
-        await expect(page.getByText('Wave complete', { exact: true }).first()).toBeVisible({
+        //    (A failed run shows "Run failed" instead.)
+        await expect(page.getByText('Run complete', { exact: true }).first()).toBeVisible({
           timeout: 30000
         })
 

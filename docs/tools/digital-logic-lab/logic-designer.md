@@ -9,7 +9,7 @@ Builds circuits from gates and shows them working.
 
 ## What it must do
 
-- Place gates, flip-flops, memory and custom blocks.
+- Place gates, flip-flops and memory, and create new blocks.
 - Switch inputs and see signals flow.
 - Make truth tables and simplify logic.
 - Step the clock or run at speed.

@@ -10,6 +10,7 @@ Lays out screens from ready-made parts and links them into a click-through.
 ## What it must do
 
 - Lay out screens from ready-made buttons, forms, lists and menus.
+- Create new screen parts, from nothing or from a group already drawn. See [parts and other things users make](../how-tools-work.md#parts-and-other-things-users-make).
 - Offer phone, tablet and desktop frames.
 - Link elements to other screens and play the result as a click-through.
 - Attach notes and acceptance rules to an element.

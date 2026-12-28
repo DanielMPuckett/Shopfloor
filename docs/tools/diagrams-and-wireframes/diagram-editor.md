@@ -13,6 +13,7 @@ Draws flowcharts, sequence, database and architecture diagrams by hand or from t
 - Keep a text version (Mermaid) and the drawing in step, so either can be edited.
 - Route connectors automatically and tidy the layout on request.
 - Link a shape to a file, task, pipeline or another diagram.
+- Create new shapes and keep them in a library. See [parts and other things users make](../how-tools-work.md#parts-and-other-things-users-make).
 - Import draw.io files and export SVG, PNG and Mermaid.
 
 **It is finished when** a diagram drawn by hand, saved as text and reopened looks the same, and an imported draw.io file keeps its shapes and links.

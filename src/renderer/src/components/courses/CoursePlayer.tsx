@@ -40,14 +40,16 @@ function Sidebar({
       {lessons.map((l) => {
         const locked = l.status === 'locked'
         return (
-          <div
+          <button
+            type="button"
             key={l.id}
-            onClick={() => !locked && onSelect(l.id)}
-            className="flex items-center gap-2 px-2 py-2 rounded-md text-sm"
+            disabled={locked}
+            aria-current={l.id === selectedId ? 'true' : undefined}
+            onClick={() => onSelect(l.id)}
+            className="flex w-full items-center text-left gap-2 px-2 py-2 rounded-md text-sm"
             style={{
               backgroundColor: l.id === selectedId ? 'var(--color-accent-subtle)' : 'transparent',
               color: locked ? 'var(--color-text-faint)' : 'var(--color-text)',
-              opacity: locked ? 0.6 : 1,
               cursor: locked ? 'default' : 'pointer'
             }}
           >
@@ -55,13 +57,13 @@ function Sidebar({
             <span className="truncate">{l.title}</span>
             {l.trackName != null && (
               <span
-                className="ml-auto text-[10px] rounded-full px-1.5 py-0.5 shrink-0"
-                style={{ backgroundColor: l.trackColor ?? 'var(--color-bg-raised)', color: '#fff' }}
+                className="ml-auto text-2xs rounded-full px-1.5 py-0.5 shrink-0"
+                style={{ backgroundColor: l.trackColor ?? 'var(--color-bg-raised)', color: l.trackColor != null ? 'var(--color-floor)' : 'var(--color-text)' }}
               >
                 {l.trackName}
               </span>
             )}
-          </div>
+          </button>
         )
       })}
     </div>
@@ -78,7 +80,7 @@ function TrackChoiceModal({
   return (
     <div
       className="fixed inset-0 flex items-center justify-center z-50"
-      style={{ backgroundColor: 'rgba(0,0,0,0.45)' }}
+      style={{ backgroundColor: 'var(--color-scrim)' }}
       role="dialog"
       aria-modal="true"
     >
@@ -95,7 +97,7 @@ function TrackChoiceModal({
               key={t.name}
               onClick={() => onChoose(t.name)}
               className="rounded-md px-3 py-2 text-sm text-left"
-              style={{ backgroundColor: t.color ?? 'var(--color-accent)', color: '#fff' }}
+              style={{ backgroundColor: t.color ?? 'var(--color-accent)', color: 'var(--color-floor)' }}
             >
               {t.name}
             </button>
@@ -230,7 +232,7 @@ export function CoursePlayer({ courseId }: { courseId: string }): React.JSX.Elem
   }
 
   if (needsRealProjectChoice) {
-    return <RealProjectPicker onChoose={handleChooseRealProject} />
+    return <RealProjectPicker onChoose={handleChooseRealProject} onBack={() => navigate('/learn')} />
   }
 
   return (
@@ -281,7 +283,7 @@ export function CoursePlayer({ courseId }: { courseId: string }): React.JSX.Elem
                 <button
                   onClick={handleCompleteLesson}
                   className="mt-4 text-sm rounded-md px-3 py-1.5"
-                  style={{ backgroundColor: 'var(--color-accent)', color: '#fff' }}
+                  style={{ backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)' }}
                 >
                   Mark lesson complete
                 </button>
@@ -304,7 +306,7 @@ export function CoursePlayer({ courseId }: { courseId: string }): React.JSX.Elem
           disabled={selectedPos < 0 || selectedPos >= visibleLessons.length - 1}
           onClick={() => setSelectedLessonId(visibleLessons[selectedPos + 1]?.id ?? null)}
           className="inline-flex items-center gap-1 text-sm rounded-md px-3 py-1.5 disabled:opacity-40"
-          style={{ backgroundColor: 'var(--color-accent)', color: '#fff' }}
+          style={{ backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)' }}
         >
           Next <ChevronRight size={14} />
         </button>

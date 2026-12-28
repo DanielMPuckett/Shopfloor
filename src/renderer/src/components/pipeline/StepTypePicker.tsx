@@ -89,7 +89,7 @@ export function StepTypePicker({ open, onClose, onSelect }: StepTypePickerProps)
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search step types…"
-            className="w-full px-3 py-2 text-sm bg-bg-subtle border border-border rounded-md outline-none focus:ring-1 focus:ring-accent mb-4"
+            className="w-full px-3 py-2 text-sm bg-bg-subtle border border-border rounded-md outline-none focus:ring-1 focus:ring-running mb-4"
           />
           <div className="space-y-4">
             {GROUPS.map((group) => {
@@ -97,7 +97,7 @@ export function StepTypePicker({ open, onClose, onSelect }: StepTypePickerProps)
               if (items.length === 0) return null
               return (
                 <div key={group}>
-                  <div className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
+                  <div className="text-xs font-semibold text-text-muted mb-2">
                     {group}
                   </div>
                   <div className="space-y-1">

@@ -7,8 +7,7 @@ import type { Boss } from '@shared/ipc-types'
 // show an aggregate count/HP breakdown by severity instead.
 const AGGREGATE_THRESHOLD = 20
 
-const SEVERITY_LABEL: Record<Boss['severity'], string> = { error: 'CRITICAL BOSSES', warning: 'MINOR BOSSES' }
-const SEVERITY_ICON: Record<Boss['severity'], string> = { error: '👹', warning: '👾' }
+const SEVERITY_LABEL: Record<Boss['severity'], string> = { error: 'Errors', warning: 'Warnings' }
 
 function groupBySeverity(bosses: Boss[]): Record<Boss['severity'], Boss[]> {
   return {
@@ -32,13 +31,13 @@ function HpBar({ current, max }: { current: number; max: number }): React.JSX.El
 function BossCard({ boss }: { boss: Boss }): React.JSX.Element {
   return (
     <div
-      className="rounded-lg border p-3"
+      className="border-b py-3"
       style={{ background: 'var(--color-bg-raised)', borderColor: 'var(--color-border)' }}
     >
       <div className="flex items-start justify-between gap-2 mb-1">
-        <span className="text-[13px] font-semibold text-text truncate">{boss.rule}</span>
-        <span className="text-[11px] text-text-faint shrink-0">
-          {boss.currentHp}/{boss.maxHp} HP
+        <span className="text-xs font-semibold text-text truncate">{boss.rule}</span>
+        <span className="text-2xs text-text-faint shrink-0">
+          {boss.currentHp} of {boss.maxHp} left
         </span>
       </div>
       <div className="text-xs text-text-muted mb-2 truncate" title={boss.file}>
@@ -54,15 +53,14 @@ function SeverityOverviewRow({ severity, bosses }: { severity: Boss['severity'];
   const totalHp = bosses.reduce((sum, b) => sum + b.currentHp, 0)
   return (
     <div
-      className="flex items-center justify-between rounded-lg border px-3.5 py-3"
+      className="flex items-center justify-between border-b px-3.5 py-3"
       style={{ background: 'var(--color-bg-raised)', borderColor: 'var(--color-border)' }}
     >
       <div className="flex items-center gap-2">
-        <span className="text-lg">{SEVERITY_ICON[severity]}</span>
-        <span className="text-[13px] font-semibold text-text">{SEVERITY_LABEL[severity]}</span>
+        <span className="text-xs font-semibold text-text">{SEVERITY_LABEL[severity]}</span>
       </div>
       <div className="text-xs text-text-muted">
-        {bosses.length} boss{bosses.length !== 1 ? 'es' : ''} · {totalHp.toLocaleString()} HP total
+        {bosses.length} rule{bosses.length !== 1 ? 's' : ''} · {totalHp.toLocaleString()} left to fix
       </div>
     </div>
   )
@@ -73,11 +71,11 @@ function SeverityGroup({ severity, bosses }: { severity: Boss['severity']; bosse
   return (
     <div className="mb-4">
       <div className="flex items-center gap-2 mb-2 px-0.5">
-        <span className="text-[11px] font-bold tracking-widest text-text-faint">
-          {SEVERITY_ICON[severity]} {SEVERITY_LABEL[severity]}
+        <span className="text-2xs font-bold text-text-faint">
+          {SEVERITY_LABEL[severity]}
         </span>
         <span
-          className="text-[11px] px-1.5 py-0.5 rounded-full"
+          className="text-2xs px-1.5 py-0.5 rounded-full"
           style={{ background: 'var(--color-bg-raised)', color: 'var(--color-text-faint)' }}
         >
           {bosses.length}
@@ -107,7 +105,7 @@ export function BossFights(): React.JSX.Element {
     window.shopfloor.bosses
       .list(projectPath)
       .then(setBosses)
-      .catch((err) => setLoadError(err instanceof Error ? err.message : 'Failed to load bosses'))
+      .catch((err) => setLoadError(err instanceof Error ? err.message : 'Failed to load tech debt'))
   }, [projectPath])
 
   if (!project) {
@@ -130,16 +128,16 @@ export function BossFights(): React.JSX.Element {
         style={{ borderColor: 'var(--color-border)' }}
       >
         <div>
-          <h1 className="text-[15px] font-bold text-text">Boss Fights</h1>
+          <h1 className="text-lg font-bold text-text">Tech debt</h1>
           <p className="text-xs text-text-muted mt-0.5">
-            {project.name} · {active.length} active boss{active.length !== 1 ? 'es' : ''}
+            {project.name} · {active.length} open problem{active.length !== 1 ? 's' : ''}
           </p>
         </div>
         <button
           onClick={() => navigate(`/projects/${projectId}/quests`)}
           className="text-xs text-text-muted hover:text-text transition-colors"
         >
-          ← Back to Quest Board
+          ← Back to the board
         </button>
       </div>
 
@@ -152,8 +150,7 @@ export function BossFights(): React.JSX.Element {
       <div className="flex-1 overflow-y-auto p-4">
         {active.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center">
-            <div className="text-2xl mb-2">🏆</div>
-            <div className="text-sm text-text-muted">No bosses on the floor — tech debt is clear.</div>
+            <div className="text-sm text-text-muted">No tech debt found.</div>
           </div>
         ) : useAggregateView ? (
           <div className="flex flex-col gap-2">

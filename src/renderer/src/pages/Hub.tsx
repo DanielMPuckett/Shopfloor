@@ -32,16 +32,16 @@ const KIND_ICON: Record<AttentionItemKind, React.ReactNode> = {
 }
 
 // DESIGN.md token names ("needs you" / "failed") reused via the same CSS var
-// names the rest of the app already uses for them (see AppRail.tsx's badge,
+// names the rest of the app already uses for them (see TopBar.tsx's count,
 // CrossProjectBoard.tsx's warning banner) rather than introducing new ones.
 const KIND_COLOR: Record<AttentionItemKind, string> = {
-  'failing-ci': 'var(--color-error, #e4572e)',
-  'open-pr': 'var(--color-accent)',
-  'queued-run': 'var(--color-warning, #f2b705)',
+  'failing-ci': 'var(--color-error)',
+  'open-pr': 'var(--color-warning)',
+  'queued-run': 'var(--color-text-faint)',
   // A paused run is the most actionable item (see hubStore.ts's
   // KIND_PRIORITY comment) — colored the same as a failing check, not the
-  // more passive "waiting" warning color queued-run uses.
-  'paused-run': 'var(--color-error, #e4572e)'
+  // quiet waiting colour queued-run uses.
+  'paused-run': 'var(--color-error)'
 }
 
 function groupByProject(items: AttentionItem[]): Array<{ projectId: string; projectName: string; items: AttentionItem[] }> {
@@ -86,7 +86,7 @@ export function Hub(): React.JSX.Element {
         style={{ borderColor: 'var(--color-border)' }}
       >
         <div>
-          <h1 className="text-[15px] font-bold text-text">Hub</h1>
+          <h1 className="text-lg font-bold text-text">Hub</h1>
           <p className="text-xs text-text-muted mt-0.5">
             {items.length} item{items.length !== 1 ? 's' : ''} across {projects.length} project
             {projects.length !== 1 ? 's' : ''} need{items.length === 1 ? 's' : ''} you
@@ -107,7 +107,7 @@ export function Hub(): React.JSX.Element {
       </div>
 
       {failedProjectNames.length > 0 && (
-        <div className="px-5 py-2 text-xs" style={{ color: 'var(--color-warning, #d97706)' }}>
+        <div className="px-5 py-2 text-xs" style={{ color: 'var(--color-warning)' }}>
           Couldn't load run status for: {failedProjectNames.join(', ')}
         </div>
       )}
@@ -126,7 +126,7 @@ export function Hub(): React.JSX.Element {
           {groups.map((group) => (
             <div key={group.projectId} className="border-b" style={{ borderColor: 'var(--color-border)' }}>
               <div
-                className="px-5 pt-3 pb-1 text-xs font-semibold uppercase tracking-wider"
+                className="px-5 pt-3 pb-1 text-xs font-semibold"
                 style={{ color: 'var(--color-text-faint)' }}
               >
                 {group.projectName}

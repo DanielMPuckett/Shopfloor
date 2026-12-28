@@ -84,7 +84,7 @@
  *     moment instead of inventing a second one.
  */
 
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import * as React from 'react'
 
 // ---------------------------------------------------------------------------
@@ -333,6 +333,8 @@ function AddProjectFlowPreview({ startAt = 1 }: { startAt?: 1 | 2 }): React.JSX.
 // ---------------------------------------------------------------------------
 
 const meta: Meta = {
+  // Drawn by hand before the component existed, so Claude must not copy it
+  tags: ['!manifest'],
   title: 'Onboarding/ExperienceLevelStep',
   parameters: { layout: 'fullscreen' }
 }

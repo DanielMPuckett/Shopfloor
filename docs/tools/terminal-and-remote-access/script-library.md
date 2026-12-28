@@ -10,6 +10,7 @@ Stores reusable scripts and runs them on one or many machines.
 ## What it must do
 
 - Store shell, PowerShell and Python scripts with descriptions and typed inputs.
+- Create a script from nothing or from a copy of a built-in one. See [parts and other things users make](../how-tools-work.md#parts-and-other-things-users-make).
 - Try a script in the run space first.
 - Run one script on many machines and show each result.
 - Keep versions and say which one ran.

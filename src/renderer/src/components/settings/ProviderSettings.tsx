@@ -138,8 +138,8 @@ function CategoryBadge({ category }: { category: ProviderCategory }): React.JSX.
   }[category]
   return (
     <span
-      className="inline-flex items-center rounded text-xs font-semibold uppercase tracking-wide"
-      style={{ padding: '1px 6px', backgroundColor: cfg.bg, color: cfg.color, letterSpacing: '0.05em' }}
+      className="inline-flex items-center rounded text-xs font-semibold"
+      style={{ padding: '1px 6px', backgroundColor: cfg.bg, color: cfg.color, }}
     >
       {cfg.label}
     </span>
@@ -151,7 +151,7 @@ function CategoryBadge({ category }: { category: ProviderCategory }): React.JSX.
 // ---------------------------------------------------------------------------
 
 function ProviderIcon({ meta, status }: { meta: ProviderMeta; status: LiveStatus }): React.JSX.Element {
-  const color = status === 'connected' ? 'var(--color-accent)' : 'var(--color-text-faint)'
+  const color = status === 'connected' ? 'var(--color-success)' : 'var(--color-text-faint)'
   return (
     <span
       className="inline-flex items-center justify-center rounded-lg shrink-0"
@@ -709,7 +709,7 @@ function DeviceFlowForm({
           }}
         >
           <p>Go to <code className="font-mono rounded px-1" style={{ backgroundColor: 'var(--color-bg)', color: 'var(--color-text)' }}>{flow.verificationUri}</code> and enter this code:</p>
-          <p className="font-mono text-lg font-semibold mt-2" style={{ color: 'var(--color-text)', letterSpacing: '0.1em' }}>
+          <p className="font-mono text-lg font-semibold mt-2" style={{ color: 'var(--color-text)', }}>
             {flow.userCode}
           </p>
         </div>
@@ -786,7 +786,7 @@ function DetailPanel({
             width: 48, height: 48,
             backgroundColor: 'var(--color-bg-raised)',
             border: '1px solid var(--color-border)',
-            color: status === 'connected' ? 'var(--color-accent)' : 'var(--color-text-faint)'
+            color: status === 'connected' ? 'var(--color-success)' : 'var(--color-text-faint)'
           }}
         >
           {React.cloneElement(meta.icon as React.ReactElement<{ size?: number }>, { size: 22 })}
@@ -807,7 +807,7 @@ function DetailPanel({
 
       {/* Configuration */}
       <div className="mb-6">
-        <p className="text-xs font-semibold uppercase tracking-widest mb-4" style={{ color: 'var(--color-text-faint)', letterSpacing: '0.07em' }}>
+        <p className="text-xs font-semibold mb-4" style={{ color: 'var(--color-text-faint)', }}>
           Configuration
         </p>
 

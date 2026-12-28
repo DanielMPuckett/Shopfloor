@@ -36,7 +36,7 @@
  * "Open questions" section.
  */
 import React, { useState } from 'react'
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import { Lock, Unlock, Flag, User, GitBranch, Zap, Clock, X, Plus, Check, type LucideIcon } from 'lucide-react'
 
 // ---------------------------------------------------------------------------
@@ -375,6 +375,8 @@ function Frame({ children }: { children: React.ReactNode }): React.JSX.Element {
 
 const meta: Meta = {
   title: 'Pipeline/Graph Builder (M1-09 exploration)',
+  // An early exploration with its own colours. Hidden from the component list Claude reads.
+  tags: ['!manifest'],
   parameters: { layout: 'fullscreen' }
 }
 export default meta

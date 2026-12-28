@@ -50,7 +50,7 @@ export function RuleOverridesPanel({ projectPath, runId }: RuleOverridesPanelPro
       data-testid="rule-overrides-panel"
       style={{
         padding: '8px 12px',
-        border: '1px solid var(--color-border, #414b4f)',
+        border: '1px solid var(--color-border)',
         borderRadius: 'var(--radius-md, 4px)',
         display: 'flex',
         flexDirection: 'column',
@@ -59,24 +59,22 @@ export function RuleOverridesPanel({ projectPath, runId }: RuleOverridesPanelPro
     >
       <h2
         style={{
-          fontSize: 10.5,
+          fontSize: 'var(--text-2xs)',
           fontWeight: 700,
-          letterSpacing: '0.08em',
-          textTransform: 'uppercase',
-          color: 'var(--color-text-faint, #9eabaf)',
+          color: 'var(--color-text-faint)',
           margin: 0
         }}
       >
         Rule overrides
       </h2>
       {overrides.map((o) => (
-        <div key={o.id} data-testid={`rule-override-${o.id}`} style={{ fontSize: 12 }}>
-          <span style={{ fontFamily: 'var(--font-mono, monospace)' }}>{o.ruleId}</span>
+        <div key={o.id} data-testid={`rule-override-${o.id}`} style={{ fontSize: 'var(--text-xs)' }}>
+          <span style={{ fontFamily: 'var(--font-mono)' }}>{o.ruleId}</span>
           {' at '}
-          <span style={{ fontFamily: 'var(--font-mono, monospace)' }}>{o.nodeId}</span>
+          <span style={{ fontFamily: 'var(--font-mono)' }}>{o.nodeId}</span>
           {' — overridden by '}
           {o.overriddenBy}
-          <div style={{ color: 'var(--color-text-faint, #9eabaf)', marginTop: 1 }}>{o.reason}</div>
+          <div style={{ color: 'var(--color-text-faint)', marginTop: 1 }}>{o.reason}</div>
         </div>
       ))}
     </div>

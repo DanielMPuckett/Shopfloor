@@ -31,7 +31,7 @@ function JoinBadge({ type, x, y }: { type: LessonJoinType; x: number; y: number 
   const isOr = type === 'or'
   return (
     <div
-      className="absolute text-[10px] font-bold tracking-wide rounded-full px-2 py-0.5"
+      className="absolute text-2xs font-bold tracking-wide rounded-full px-2 py-0.5"
       style={{
         left: x - 34,
         top: y - 11,
@@ -73,22 +73,22 @@ function LessonCard({ node, selected, onSelect }: LessonCardProps): React.JSX.El
       }}
     >
       <div className="flex items-start justify-between gap-1.5">
-        <div className="text-[12.5px] font-semibold leading-snug" style={{ color: 'var(--color-text)' }}>
+        <div className="text-xs font-semibold leading-snug" style={{ color: 'var(--color-text)' }}>
           {node.title}
         </div>
         {node.completionKind === 'view' ? (
           <Circle size={13} />
         ) : (
-          <CheckCircle2 size={13} style={{ color: 'var(--color-success, #4fb3a9)' }} />
+          <CheckCircle2 size={13} style={{ color: 'var(--color-success)' }} />
         )}
       </div>
       {node.optional && (
-        <div className="text-[10px] mt-0.5" style={{ color: 'var(--color-text-faint)' }}>
+        <div className="text-2xs mt-0.5" style={{ color: 'var(--color-text-faint)' }}>
           Optional — doesn&apos;t block later lessons
         </div>
       )}
       <div
-        className="inline-flex items-center gap-1 mt-2 text-[10.5px] rounded px-1.5 py-0.5"
+        className="inline-flex items-center gap-1 mt-2 text-2xs rounded px-1.5 py-0.5"
         style={{ color: 'var(--color-text-faint)', border: '1px solid var(--color-border)' }}
       >
         <meta.Icon size={11} /> {meta.label}

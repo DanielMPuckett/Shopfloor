@@ -68,7 +68,7 @@
  */
 
 import * as React from 'react'
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import * as Tooltip from '@radix-ui/react-tooltip'
 import * as RadixDropdown from '@radix-ui/react-dropdown-menu'
 import {
@@ -435,6 +435,8 @@ function Shell({
 
 const meta: Meta = {
   title: 'Exploration/NavRestructure (M3-06)',
+  // An early exploration with its own colours. Hidden from the component list Claude reads.
+  tags: ['!manifest'],
   parameters: { layout: 'fullscreen' }
 }
 

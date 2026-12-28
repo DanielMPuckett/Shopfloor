@@ -22,7 +22,7 @@ export function VersionUpdateModal({ reconciliation, onContinue }: VersionUpdate
   return (
     <div
       className="fixed inset-0 flex items-center justify-center z-50"
-      style={{ backgroundColor: 'rgba(0,0,0,0.45)' }}
+      style={{ backgroundColor: 'var(--color-scrim)' }}
       role="dialog"
       aria-modal="true"
     >
@@ -78,7 +78,7 @@ export function VersionUpdateModal({ reconciliation, onContinue }: VersionUpdate
           <button
             onClick={onContinue}
             className="text-sm rounded-md px-4 py-2"
-            style={{ backgroundColor: 'var(--color-accent)', color: '#fff' }}
+            style={{ backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)' }}
           >
             Continue to course
           </button>

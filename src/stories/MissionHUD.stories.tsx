@@ -4,7 +4,8 @@
  */
 
 import React from 'react'
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { MemoryRouter } from 'react-router-dom'
 import { MissionHUD } from '@components/MissionHUD'
 import { IPC_CHANNELS } from '@shared/ipc-types'
 
@@ -19,7 +20,9 @@ function setupMocks(steps: Array<{
 }>): void {
   const win = window as unknown as { shopfloor?: Record<string, unknown> }
   const sf = (win.shopfloor ??= {})
-  sf.runs = { getActivePauses: async () => [] }
+  sf.runs = { ...(sf.runs as object), getActivePauses: async () => [] }
+  sf.recommendations = { list: async () => [], onReady: () => () => {} }
+  sf.mastery = { getChallenge: async () => null }
   sf.waves = {
     getSteps: async () => steps.map((s) => ({ id: `id-${s.stepName}`, runId: 'run-1', ...s })),
     getSummary: async () => ({
@@ -33,13 +36,15 @@ function setupMocks(steps: Array<{
 // ---------------------------------------------------------------------------
 
 function IpcDecorator({ children, steps }: { children: React.ReactNode; steps: Parameters<typeof setupMocks>[0] }): React.JSX.Element {
-  React.useEffect(() => {
+  // MissionHUD reads these in its own effect, which runs before this
+  // component's effects would, so they have to be set before the first render.
+  React.useState(() => {
     setupMocks(steps)
     const win = window as unknown as { electron?: unknown }
     win.electron ??= {
       ipcRenderer: { on: () => () => {}, removeAllListeners: () => {} },
     }
-  }, [steps])
+  })
   return <>{children}</>
 }
 
@@ -84,6 +89,7 @@ const NO_TOKEN_STEPS = [
 const meta: Meta<typeof MissionHUD> = {
   title: 'Factory Game/Mission HUD',
   component: MissionHUD,
+  decorators: [(Story) => <MemoryRouter><Story /></MemoryRouter>],
   parameters: { layout: 'fullscreen', themes: { themeOverride: 'dark' } },
 }
 
@@ -120,10 +126,12 @@ export const SingleStep: Story = withSteps(SINGLE_STEP, 'Wave — Quick refactor
 export const NoTokenData: Story = withSteps(NO_TOKEN_STEPS, 'Wave — Ollama run')
 export const NoRunSelected: Story = {
   render: () => (
-    <div style={{ height: '100vh', display: 'flex', background: 'var(--color-bg)' }}>
-      <div style={{ width: 480, borderRight: '1px solid var(--color-border)' }}>
-        <MissionHUD runId={null} projectPath="/mock/project" projectId="proj-1" />
+    <IpcDecorator steps={[]}>
+      <div style={{ height: '100vh', display: 'flex', background: 'var(--color-bg)' }}>
+        <div style={{ width: 480, borderRight: '1px solid var(--color-border)' }}>
+          <MissionHUD runId={null} projectPath="/mock/project" projectId="proj-1" />
+        </div>
       </div>
-    </div>
+    </IpcDecorator>
   ),
 }

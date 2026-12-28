@@ -132,7 +132,7 @@ function QuizBlockEditor({
                   }
                   onChange(next)
                 }}
-                className="self-start text-[11px] mt-0.5"
+                className="self-start text-2xs mt-0.5"
                 style={{ color: 'var(--color-text-faint)' }}
               >
                 + Add option
@@ -185,7 +185,7 @@ function BlockCard({
           <GripVertical size={16} />
         </span>
         <span
-          className="inline-flex items-center gap-1 text-[11px] rounded-full px-2 py-0.5 shrink-0"
+          className="inline-flex items-center gap-1 text-2xs rounded-full px-2 py-0.5 shrink-0"
           style={{ backgroundColor: 'var(--color-accent-subtle, transparent)', color: 'var(--color-accent)' }}
         >
           {meta.icon} {meta.label}
@@ -294,7 +294,7 @@ function AiDraftPrompt({
         disabled={generating || description.trim() === ''}
         onClick={() => onGenerate(description.trim(), audience.trim())}
         className="inline-flex items-center gap-2 text-sm rounded-md px-4 py-2 w-full justify-center"
-        style={{ backgroundColor: 'var(--color-accent)', color: '#fff', opacity: generating ? 0.7 : 1 }}
+        style={{ backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)', opacity: generating ? 0.7 : 1 }}
       >
         {generating ? (
           <>
@@ -306,7 +306,7 @@ function AiDraftPrompt({
           </>
         )}
       </button>
-      <div className="text-[11px] mt-2 text-center" style={{ color: 'var(--color-text-faint)' }}>
+      <div className="text-2xs mt-2 text-center" style={{ color: 'var(--color-text-faint)' }}>
         Nothing is saved yet — you'll land in the normal editor to review and change anything.
       </div>
     </div>

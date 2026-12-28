@@ -6,7 +6,7 @@
  */
 
 import React from 'react'
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 
 // ---------------------------------------------------------------------------
 // Mock data (kept as reference for QA and future stories)
@@ -173,6 +173,8 @@ function SidebarIndicatorStory({ hasQuest }: { hasQuest: boolean }): React.JSX.E
 // ---------------------------------------------------------------------------
 
 const meta: Meta = {
+  // Drawn by hand before the component existed, so Claude must not copy it
+  tags: ['!manifest'],
   title: 'Factory Game/Quest Board',
   parameters: { layout: 'fullscreen', themes: { themeOverride: 'dark' } },
 }

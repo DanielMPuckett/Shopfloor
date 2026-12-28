@@ -5,22 +5,22 @@ import { Loader2 } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-semibold transition-[color,background-color,transform] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50',
   {
     variants: {
       variant: {
         primary:
-          'bg-accent text-white hover:bg-accent-hover focus-visible:ring-accent',
+          'bg-accent text-on-accent hover:bg-accent-hover',
         default:
-          'bg-accent text-white hover:bg-accent-hover focus-visible:ring-accent',
+          'bg-accent text-on-accent hover:bg-accent-hover',
         destructive:
-          'bg-error text-white hover:opacity-90 focus-visible:ring-error',
+          'bg-error text-on-accent hover:opacity-90',
         outline:
-          'border border-border bg-transparent hover:bg-bg-subtle focus-visible:ring-accent',
+          'border border-border bg-transparent hover:bg-accent-subtle',
         secondary:
-          'bg-bg-subtle text-text hover:opacity-80 focus-visible:ring-accent',
-        ghost: 'hover:bg-bg-subtle focus-visible:ring-accent',
-        link: 'text-accent underline-offset-4 hover:underline focus-visible:ring-accent'
+          'bg-node text-text hover:bg-border',
+        ghost: 'text-text-muted hover:bg-accent-subtle hover:text-text',
+        link: 'text-text underline decoration-2 underline-offset-4 hover:decoration-running'
       },
       size: {
         sm: 'h-8 rounded-md px-3 text-xs',

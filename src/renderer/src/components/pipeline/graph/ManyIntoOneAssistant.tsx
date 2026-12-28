@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { Layers, X, ArrowRight } from 'lucide-react'
 import type { Edge, GraphNode } from '@shared/pipeline-types'
-import { T } from './tokens'
+import { T, alpha } from './tokens'
 import { nodeShapeKind } from './shapes'
 
 // M2-07 — builder assistant: many-into-one detection & recommendation.
@@ -169,7 +169,7 @@ function FocusRingButton({
           padding: '5px 10px',
           fontFamily: T.font,
           fontWeight: 600,
-          fontSize: 12
+          fontSize: 'var(--text-xs)'
         }
       : variant === 'dismiss'
         ? {
@@ -178,7 +178,7 @@ function FocusRingButton({
             color: T.muted,
             padding: '5px 10px',
             fontFamily: T.font,
-            fontSize: 12
+            fontSize: 'var(--text-xs)'
           }
         : { background: 'transparent', border: 'none', color: T.muted, padding: 0 }
   return (
@@ -220,10 +220,10 @@ export function ManyIntoOneCallout({
         gap: 10,
         padding: '8px 12px',
         border: `1px solid ${T.needsYou}`,
-        background: `${T.needsYou}1a`,
+        background: alpha(T.needsYou, 10),
         color: T.ink,
         fontFamily: T.font,
-        fontSize: 13,
+        fontSize: 'var(--text-sm)',
         maxWidth: 360
       }}
     >

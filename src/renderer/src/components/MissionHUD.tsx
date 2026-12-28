@@ -4,6 +4,7 @@ import { IPC_CHANNELS } from '@shared/ipc-types'
 import type { AgentMessage, RunPause, WaveStep, WaveSummary as WaveSummaryData, StoredRecommendation } from '@shared/ipc-types'
 import { Bot, Terminal, FlaskConical, Cpu, Zap, UserCheck } from 'lucide-react'
 import { WaveSummary } from './WaveSummary'
+import { StateLabel, type WorkState } from './ui/StateLabel'
 import { RuleOverridesPanel } from './RuleOverridesPanel'
 import { toast } from './ui/Toast'
 
@@ -52,18 +53,26 @@ export interface MissionHUDProps {
 
 const STATUS_COLOR: Record<StepStatus, string> = {
   queued: 'var(--color-text-faint)',
-  running: 'var(--color-accent)',
+  running: 'var(--color-running)',
   complete: 'var(--color-success)',
   failed: 'var(--color-error)',
   blocked: 'var(--color-text-faint)',
 }
 
+const LAMP: Record<StepStatus, WorkState> = {
+  queued: 'waiting',
+  running: 'running',
+  complete: 'done',
+  failed: 'failed',
+  blocked: 'waiting',
+}
+
 const STATUS_LABEL: Record<StepStatus, string> = {
-  queued: 'QUEUED',
-  running: 'RUNNING',
-  complete: 'DONE',
-  failed: 'FAILED',
-  blocked: 'BLOCKED',
+  queued: 'Queued',
+  running: 'Running',
+  complete: 'Done',
+  failed: 'Failed',
+  blocked: 'Blocked',
 }
 
 function StepIcon({ type, size = 20 }: { type: string; size?: number }): React.JSX.Element {
@@ -96,10 +105,10 @@ function StepOutputImage({ name, filePath }: { name: string; filePath: string })
   }, [filePath])
 
   if (dataUrl == null) {
-    return <p style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>Loading {name}…</p>
+    return <p style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)' }}>Loading {name}…</p>
   }
 
-  return <img src={dataUrl} alt={name} style={{ maxWidth: '100%', height: 'auto', borderRadius: 4, border: '1px solid var(--color-border)' }} />
+  return <img src={dataUrl} alt={name} style={{ maxWidth: '100%', height: 'auto', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)' }} />
 }
 
 /** What a pause without its own prompt is asking. */
@@ -227,39 +236,39 @@ function OptimizePanel({
       onClick={(e) => e.stopPropagation()}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-        <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--color-accent)', letterSpacing: '0.08em' }}>
-          ⚡ OPTIMIZE
+        <span style={{ fontSize: 'var(--text-2xs)', fontWeight: 700, color: 'var(--color-accent)', }}>
+          Optimize
         </span>
         <button
           onClick={onClose}
           style={{
             background: 'none', border: 'none', cursor: 'pointer',
-            color: 'var(--color-text-faint)', fontSize: 14, padding: '0 4px',
+            color: 'var(--color-text-faint)', fontSize: 'var(--text-sm)', padding: '0 4px',
           }}
         >
-          ✕
+          Close
         </button>
       </div>
       {recs == null && (
-        <div style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>Loading…</div>
+        <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)' }}>Loading…</div>
       )}
       {recs?.length === 0 && (
-        <div style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>
-          No suggestions yet — run more waves to build history.
+        <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)' }}>
+          No suggestions yet — complete more runs first.
         </div>
       )}
       {recs?.map((rec) => (
         <div
           key={rec.id}
           style={{
-            marginBottom: 8, padding: '8px 10px', borderRadius: 6,
+            marginBottom: 8, padding: '8px 10px', borderRadius: 'var(--radius-md)',
             background: 'var(--color-bg-raised)', border: '1px solid var(--color-border)',
           }}
         >
-          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-text)', marginBottom: 3 }}>
+          <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--color-text)', marginBottom: 3 }}>
             {rec.title}
           </div>
-          <div style={{ fontSize: 11, color: 'var(--color-text-muted)', marginBottom: 6 }}>
+          <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-muted)', marginBottom: 6 }}>
             {rec.description}
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
@@ -268,8 +277,8 @@ function OptimizePanel({
                 disabled={applying === rec.id}
                 onClick={() => { void applyRec(rec) }}
                 style={{
-                  fontSize: 10, fontWeight: 700, padding: '3px 10px', borderRadius: 4,
-                  background: 'var(--color-accent)', color: '#fff', border: 'none',
+                  fontSize: 'var(--text-2xs)', fontWeight: 700, padding: '3px 10px', borderRadius: 'var(--radius-md)',
+                  background: 'var(--color-accent)', color: 'var(--color-on-accent)', border: 'none',
                   cursor: applying === rec.id ? 'wait' : 'pointer', opacity: applying === rec.id ? 0.6 : 1,
                 }}
               >
@@ -281,7 +290,7 @@ function OptimizePanel({
                 setRecs((prev) => prev?.filter((r) => r.id !== rec.id) ?? [])
               }) }}
               style={{
-                fontSize: 10, padding: '3px 10px', borderRadius: 4,
+                fontSize: 'var(--text-2xs)', padding: '3px 10px', borderRadius: 'var(--radius-md)',
                 background: 'none', border: '1px solid var(--color-border)',
                 color: 'var(--color-text-faint)', cursor: 'pointer',
               }}
@@ -296,7 +305,7 @@ function OptimizePanel({
           onClick={() => { void handleReviewInEditor() }}
           style={{
             display: 'block', marginTop: 4, background: 'none', border: 'none',
-            cursor: 'pointer', fontSize: 11, fontWeight: 600,
+            cursor: 'pointer', fontSize: 'var(--text-2xs)', fontWeight: 600,
             color: 'var(--color-accent)', padding: '2px 0',
           }}
         >
@@ -338,7 +347,7 @@ function GateControl({
       onClick={(e) => e.stopPropagation()}
     >
       {question != null && (
-        <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginBottom: 8 }}>{question}</p>
+        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)', marginBottom: 8 }}>{question}</p>
       )}
       <div style={{ display: 'flex', gap: 8 }}>
         <button
@@ -346,8 +355,8 @@ function GateControl({
           disabled={resolving}
           onClick={() => { void resolve('approve') }}
           style={{
-            fontSize: 11, fontWeight: 700, padding: '4px 12px', borderRadius: 4,
-            background: 'var(--color-success)', color: '#fff', border: 'none',
+            fontSize: 'var(--text-2xs)', fontWeight: 700, padding: '4px 12px', borderRadius: 'var(--radius-md)',
+            background: 'var(--color-success)', color: 'var(--color-on-accent)', border: 'none',
             cursor: resolving ? 'wait' : 'pointer', opacity: resolving ? 0.6 : 1,
           }}
         >
@@ -362,8 +371,8 @@ function GateControl({
             disabled={resolving}
             onClick={() => { void resolve('human-resolved') }}
             style={{
-              fontSize: 11, fontWeight: 700, padding: '4px 12px', borderRadius: 4,
-              background: 'var(--color-accent)', color: '#fff', border: 'none',
+              fontSize: 'var(--text-2xs)', fontWeight: 700, padding: '4px 12px', borderRadius: 'var(--radius-md)',
+              background: 'var(--color-accent)', color: 'var(--color-on-accent)', border: 'none',
               cursor: resolving ? 'wait' : 'pointer', opacity: resolving ? 0.6 : 1,
             }}
           >
@@ -375,7 +384,7 @@ function GateControl({
           disabled={resolving}
           onClick={() => { void resolve('reject') }}
           style={{
-            fontSize: 11, fontWeight: 700, padding: '4px 12px', borderRadius: 4,
+            fontSize: 'var(--text-2xs)', fontWeight: 700, padding: '4px 12px', borderRadius: 'var(--radius-md)',
             background: 'none', border: '1px solid var(--color-error)', color: 'var(--color-error)',
             cursor: resolving ? 'wait' : 'pointer', opacity: resolving ? 0.6 : 1,
           }}
@@ -423,8 +432,7 @@ function MissionCard({
     <div
       style={{
         borderLeft: `4px solid ${STATUS_COLOR[card.status]}`,
-        borderRadius: '0 8px 8px 0',
-        background: liveRunning ? 'rgba(99,102,241,0.05)' : 'var(--color-bg-raised)',
+        background: liveRunning ? 'color-mix(in srgb, var(--color-running) 8%, transparent)' : 'transparent',
         overflow: 'hidden',
         transition: 'background 0.3s',
       }}
@@ -442,7 +450,7 @@ function MissionCard({
         {/* Icon */}
         <div
           style={{
-            width: 40, height: 40, borderRadius: 10,
+            width: 40, height: 40, borderRadius: 'var(--radius-md)',
             background: `color-mix(in srgb, ${STATUS_COLOR[card.status]} 15%, transparent)`,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             color: STATUS_COLOR[card.status], flexShrink: 0,
@@ -455,7 +463,7 @@ function MissionCard({
         <div style={{ flex: 1, minWidth: 0 }}>
           <div
             style={{
-              fontSize: 14, fontWeight: 700, color: 'var(--color-text)',
+              fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--color-text)',
               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               marginBottom: 3,
               textDecoration: card.status === 'blocked' && !awaitingGate ? 'line-through' : 'none',
@@ -465,25 +473,18 @@ function MissionCard({
             {card.stepName}
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <span
-              style={{
-                fontSize: 10, fontWeight: 700, padding: '1px 7px', borderRadius: 999,
-                background: `color-mix(in srgb, ${STATUS_COLOR[card.status]} 20%, transparent)`,
-                color: STATUS_COLOR[card.status],
-              }}
-              className={liveRunning ? 'animate-pulse' : ''}
-            >
+            <StateLabel state={LAMP[card.status]} className="text-2xs">
               {STATUS_LABEL[card.status]}
-            </span>
+            </StateLabel>
             {card.inputTokens != null || card.outputTokens != null ? (
               <span
-                style={{ fontSize: 11, color: 'var(--color-text-muted)', fontFamily: 'var(--font-mono)' }}
+                style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-muted)', fontFamily: 'var(--font-mono)' }}
               >
-                ⚡ {(card.inputTokens ?? 0).toLocaleString()} in / {(card.outputTokens ?? 0).toLocaleString()} out
+                {(card.inputTokens ?? 0).toLocaleString()} in / {(card.outputTokens ?? 0).toLocaleString()} out
               </span>
             ) : (
-              <span style={{ fontSize: 11, color: 'var(--color-text-faint)', fontFamily: 'var(--font-mono)' }}>
-                ⚡ —
+              <span style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)', fontFamily: 'var(--font-mono)' }}>
+                —
               </span>
             )}
           </div>
@@ -492,13 +493,13 @@ function MissionCard({
         {/* Duration + Optimize button */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
           {card.durationMs != null && (
-            <span style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>{formatMs(card.durationMs)}</span>
+            <span style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)' }}>{formatMs(card.durationMs)}</span>
           )}
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             {(card.log.length > 0 || card.images.length > 0) && (
               <span
                 onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v) }}
-                style={{ fontSize: 10, color: 'var(--color-text-faint)', cursor: 'pointer' }}
+                style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)', cursor: 'pointer' }}
               >
                 {expanded ? '▲' : '▼'} log
               </span>
@@ -508,15 +509,15 @@ function MissionCard({
                 onClick={(e) => { e.stopPropagation(); setShowOptimize((v) => !v) }}
                 style={{
                   display: 'flex', alignItems: 'center', gap: 3,
-                  fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 4,
-                  background: showOptimize ? 'var(--color-accent)' : 'rgba(99,102,241,0.12)',
-                  color: showOptimize ? '#fff' : 'var(--color-accent)',
+                  fontSize: 'var(--text-2xs)', fontWeight: 700, padding: '2px 7px', borderRadius: 'var(--radius-md)',
+                  background: showOptimize ? 'var(--color-accent)' : 'var(--color-node)',
+                  color: showOptimize ? 'var(--color-on-accent)' : 'var(--color-accent)',
                   border: 'none', cursor: 'pointer', transition: 'background 0.15s',
                 }}
                 title="Optimize this step"
               >
                 <Zap size={10} />
-                OPT
+                Optimize
               </button>
             )}
           </div>
@@ -528,7 +529,7 @@ function MissionCard({
         <div
           style={{
             padding: '0 16px 12px',
-            fontFamily: 'var(--font-mono)', fontSize: 11,
+            fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2xs)',
             color: 'var(--color-text-muted)',
             maxHeight: 200, overflowY: 'auto',
             borderTop: '1px solid var(--color-border)',
@@ -603,22 +604,22 @@ function HUDHeader({
     >
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 6 }}>
         <div>
-          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-text)', lineHeight: 1.3 }}>
+          <div style={{ fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--color-text)', lineHeight: 1.3 }}>
             {taskTitle}
           </div>
           {isActive && (
-            <div style={{ fontSize: 11, color: 'var(--color-text-muted)', marginTop: 2 }}>
-              Production line active
+            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-muted)', marginTop: 2 }}>
+              Running
             </div>
           )}
           {waveStatus === 'complete' && (
-            <div style={{ fontSize: 11, color: 'var(--color-success)', marginTop: 2 }}>
-              Wave complete
+            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-success)', marginTop: 2 }}>
+              Run complete
             </div>
           )}
           {waveStatus === 'failed' && (
-            <div style={{ fontSize: 11, color: 'var(--color-error)', marginTop: 2 }}>
-              Wave failed
+            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-error)', marginTop: 2 }}>
+              Run failed
             </div>
           )}
           {/* M4-09: this run's Code screen — resolves its actual worktree
@@ -631,7 +632,7 @@ function HUDHeader({
               onClick={() => navigate(`/projects/${projectId}/runs/${runId}/code`)}
               style={{
                 display: 'block', marginTop: 4, background: 'none', border: 'none',
-                cursor: 'pointer', fontSize: 11, fontWeight: 600,
+                cursor: 'pointer', fontSize: 'var(--text-2xs)', fontWeight: 600,
                 color: 'var(--color-accent)', padding: '2px 0',
               }}
             >
@@ -642,14 +643,14 @@ function HUDHeader({
         <div style={{ textAlign: 'right', flexShrink: 0 }}>
           <div
             style={{
-              fontSize: 15, fontWeight: 700,
+              fontSize: 'var(--text-sm)', fontWeight: 700,
               color: totalTokens > 0 ? 'var(--color-accent)' : 'var(--color-text-faint)',
               fontFamily: 'var(--font-mono)',
             }}
           >
-            {totalTokens > 0 ? `⚡ ${totalTokens.toLocaleString()}` : '⚡ —'}
+            {totalTokens > 0 ? totalTokens.toLocaleString() : '—'}
           </div>
-          <div style={{ fontSize: 10, color: 'var(--color-text-faint)' }}>total power</div>
+          <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)' }}>tokens</div>
         </div>
       </div>
       {/* Progress bar */}
@@ -657,13 +658,13 @@ function HUDHeader({
         <div
           style={{
             height: '100%', width: `${pct}%`,
-            background: waveStatus === 'failed' ? 'var(--color-error)' : 'var(--color-accent)',
+            background: waveStatus === 'failed' ? 'var(--color-failed)' : waveStatus === 'complete' ? 'var(--color-done)' : 'var(--color-running)',
             borderRadius: 999, transition: 'width 0.5s',
           }}
         />
       </div>
-      <div style={{ fontSize: 10, color: 'var(--color-text-faint)', marginTop: 3 }}>
-        {stepsComplete} / {stepsTotal} machines complete
+      <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)', marginTop: 3 }}>
+        {stepsComplete} / {stepsTotal} steps complete
       </div>
     </div>
   )
@@ -678,10 +679,10 @@ function EmptyState(): React.JSX.Element {
     <div
       style={{
         flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
-        color: 'var(--color-text-muted)', fontSize: '0.875rem',
+        color: 'var(--color-text-muted)', fontSize: 'var(--text-sm)',
       }}
     >
-      Select a task to view the production line
+      Select a task to see its run
     </div>
   )
 }
@@ -690,7 +691,7 @@ function EmptyState(): React.JSX.Element {
 // MissionHUD
 // ---------------------------------------------------------------------------
 
-export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', taskTitle = 'Production Line' }: MissionHUDProps): React.JSX.Element {
+export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', taskTitle = 'Run' }: MissionHUDProps): React.JSX.Element {
   const navigate = useNavigate()
   const [cards, setCards] = React.useState<Map<string, CardState>>(new Map())
   const [waveStatus, setWaveStatus] = React.useState<'idle' | 'running' | 'complete' | 'failed'>('idle')
@@ -705,7 +706,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
   React.useEffect(() => {
     const cleanup = window.shopfloor.recommendations.onReady((data) => {
       if (data.projectId === projectId) {
-        setOptimizeToast('⚡ New optimization suggestions available')
+        setOptimizeToast('New optimization suggestions available')
         setTimeout(() => setOptimizeToast(null), 5000)
       }
     })
@@ -900,9 +901,9 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
         <div
           style={{
             position: 'absolute', bottom: 16, right: 16, zIndex: 100,
-            background: 'var(--color-accent)', color: '#fff',
-            padding: '8px 14px', borderRadius: 8, fontSize: 12, fontWeight: 700,
-            boxShadow: '0 4px 16px rgba(0,0,0,0.3)',
+            background: 'var(--color-accent)', color: 'var(--color-on-accent)',
+            padding: '8px 14px', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-xs)', fontWeight: 700,
+            boxShadow: 'var(--shadow-md)',
             cursor: 'pointer',
           }}
           onClick={() => setOptimizeToast(null)}
@@ -942,8 +943,8 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
         }}
       >
         {cardList.length === 0 && waveStatus === 'running' && (
-          <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--color-text-faint)', fontSize: 12 }}>
-            Initializing production line…
+          <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--color-text-faint)', fontSize: 'var(--text-xs)' }}>
+            Starting the run…
           </div>
         )}
         {cardList.map((card) => (

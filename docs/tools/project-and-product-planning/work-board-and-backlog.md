@@ -12,6 +12,7 @@ Tracks tasks through custom stages, with sprints and automation.
 - Add custom stages, fields and task types to the existing Board.
 - Plan sprints and set work limits.
 - Link tasks to runs, bugs and pull requests.
+- Attach any item from any tool to a task, with where it came from.
 - Automate moves with rules.
 - Import from Jira, Trello and CSV.
 
@@ -19,7 +20,7 @@ Tracks tasks through custom stages, with sprints and automation.
 
 ## How it interacts with the system
 
-- **Receives:** `text`, `task`
+- **Receives:** `any`
 - **Produces:** `task`
 - **Saves:** This extends the Board's existing project database.
 - **Limits and approvals:** Agents may update their own task. Changing priorities is a person's choice.

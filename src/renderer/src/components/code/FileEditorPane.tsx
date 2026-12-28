@@ -17,7 +17,7 @@ import { AlertTriangle, Columns2, X } from 'lucide-react'
 import { T } from '@components/pipeline/graph/tokens'
 import { Button } from '@components/ui/Button'
 import { toast } from '@components/ui/Toast'
-import { BASE_EDITOR_OPTIONS } from './monacoOptions'
+import { BASE_EDITOR_OPTIONS, defineShopfloorTheme, monacoTheme } from './monacoOptions'
 import { languageForPath, fileNameFromPath } from './fileLanguage'
 
 type Mode = 'edit' | 'diff'
@@ -170,7 +170,7 @@ export function FileEditorPane({ rootPath, theme, openPath, onDirtyChange, onClo
 
   if (openPath == null) {
     return (
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: T.muted, fontSize: 13 }}>
+      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: T.muted, fontSize: 'var(--text-sm)' }}>
         Select a file to open it
       </div>
     )
@@ -178,14 +178,14 @@ export function FileEditorPane({ rootPath, theme, openPath, onDirtyChange, onClo
 
   if (loaded == null) {
     return (
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: T.muted, fontSize: 13 }}>
+      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: T.muted, fontSize: 'var(--text-sm)' }}>
         Loading…
       </div>
     )
   }
 
   const lang = languageForPath(loaded.path)
-  const monacoTheme = theme === 'dark' ? 'vs-dark' : 'vs'
+  const editorTheme = monacoTheme(theme)
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
@@ -214,7 +214,7 @@ export function FileEditorPane({ rootPath, theme, openPath, onDirtyChange, onClo
             padding: '0 10px',
             height: '100%',
             borderRight: `1px solid ${T.line}`,
-            fontSize: 13
+            fontSize: 'var(--text-sm)'
           }}
         >
           {dirty && (
@@ -239,7 +239,7 @@ export function FileEditorPane({ rootPath, theme, openPath, onDirtyChange, onClo
             onClick={() => handleSetMode('edit')}
             style={{
               padding: '4px 10px',
-              fontSize: 12,
+              fontSize: 'var(--text-xs)',
               background: mode === 'edit' ? T.ground : 'transparent',
               color: mode === 'edit' ? T.ink : T.muted,
               border: 'none',
@@ -254,7 +254,7 @@ export function FileEditorPane({ rootPath, theme, openPath, onDirtyChange, onClo
             disabled={loaded.binary}
             style={{
               padding: '4px 10px',
-              fontSize: 12,
+              fontSize: 'var(--text-xs)',
               background: mode === 'diff' ? T.ground : 'transparent',
               color: mode === 'diff' ? T.ink : T.muted,
               border: 'none',
@@ -276,7 +276,7 @@ export function FileEditorPane({ rootPath, theme, openPath, onDirtyChange, onClo
           style={{
             margin: '0 10px',
             padding: '4px 12px',
-            fontSize: 12,
+            fontSize: 'var(--text-xs)',
             background: dirty ? T.running : 'transparent',
             color: dirty ? T.floor : T.muted,
             border: `1px solid ${dirty ? T.running : T.line}`,
@@ -290,7 +290,7 @@ export function FileEditorPane({ rootPath, theme, openPath, onDirtyChange, onClo
       {/* Body */}
       <div style={{ flex: 1, minHeight: 0 }}>
         {loaded.binary ? (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: T.muted, fontSize: 13 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: T.muted, fontSize: 'var(--text-sm)' }}>
             Can&apos;t display this file (binary or too large).
           </div>
         ) : mode === 'edit' ? (
@@ -299,7 +299,8 @@ export function FileEditorPane({ rootPath, theme, openPath, onDirtyChange, onClo
             defaultLanguage={lang}
             path={loaded.path}
             value={loaded.buffer}
-            theme={monacoTheme}
+            theme={editorTheme}
+            beforeMount={defineShopfloorTheme}
             options={{ ...BASE_EDITOR_OPTIONS, readOnly: false }}
             onChange={(v) => {
               if (v == null) return
@@ -317,7 +318,8 @@ export function FileEditorPane({ rootPath, theme, openPath, onDirtyChange, onClo
             language={lang}
             original={diffOriginal ?? ''}
             modified={loaded.buffer}
-            theme={monacoTheme}
+            theme={editorTheme}
+            beforeMount={defineShopfloorTheme}
             options={{ ...BASE_EDITOR_OPTIONS, readOnly: true, renderSideBySide: true }}
           />
         )}

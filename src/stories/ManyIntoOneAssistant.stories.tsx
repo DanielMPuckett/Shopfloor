@@ -54,7 +54,7 @@
  * Open questions for the implementing engineer: see the implementation doc.
  */
 import React, { useState } from 'react'
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import { Layers, X, ArrowRight } from 'lucide-react'
 
 // ---------------------------------------------------------------------------
@@ -350,6 +350,8 @@ function ManyIntoOneCallout({
 
 const meta: Meta = {
   title: 'Pipeline/Many-into-one assistant (M2-07 exploration)',
+  // An early exploration with its own colours. Hidden from the component list Claude reads.
+  tags: ['!manifest'],
   parameters: { layout: 'fullscreen' }
 }
 export default meta

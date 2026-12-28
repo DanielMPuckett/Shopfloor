@@ -75,7 +75,7 @@ function InlineInput({ initialValue, onCommit, onCancel }: InlineInputProps): Re
         border: `1px solid ${T.running}`,
         color: T.ink,
         fontFamily: T.font,
-        fontSize: 13,
+        fontSize: 'var(--text-sm)',
         padding: '1px 4px',
         width: 160
       }}
@@ -109,7 +109,7 @@ function ContextMenu({
           background: T.side,
           border: `1px solid ${T.line}`,
           minWidth: 150,
-          fontSize: 13
+          fontSize: 'var(--text-sm)'
         }}
       >
         <button type="button" onClick={() => { onRename(); onClose() }} style={menuItemStyle}>
@@ -143,7 +143,7 @@ const menuItemStyle: React.CSSProperties = {
   border: 'none',
   color: T.ink,
   fontFamily: T.font,
-  fontSize: 13,
+  fontSize: 'var(--text-sm)',
   cursor: 'pointer'
 }
 
@@ -214,7 +214,7 @@ function TreeRow({
           height: 26,
           cursor: 'pointer',
           background: isSelected ? T.ground : 'transparent',
-          fontSize: 13
+          fontSize: 'var(--text-sm)'
         }}
       >
         {isFolder ? (
@@ -377,7 +377,7 @@ export function FileTree({
   return (
     <div style={{ width: 240, borderRight: `1px solid ${T.line}`, display: 'flex', flexDirection: 'column', background: T.side }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 10px', borderBottom: `1px solid ${T.line}` }}>
-        <span style={{ fontSize: 12, color: T.muted, textTransform: 'uppercase', letterSpacing: 0.5 }}>Files</span>
+        <span style={{ fontSize: 'var(--text-xs)', color: T.muted }}>Files</span>
         <button
           type="button"
           aria-label="New file"
@@ -389,7 +389,7 @@ export function FileTree({
       </div>
       <div style={{ flex: 1, overflowY: 'auto', paddingTop: 4 }}>
         {tree == null ? (
-          <div style={{ padding: 10, color: T.muted, fontSize: 12 }}>Loading…</div>
+          <div style={{ padding: 10, color: T.muted, fontSize: 'var(--text-xs)' }}>Loading…</div>
         ) : (
           <>
             {tree.map((node) => (

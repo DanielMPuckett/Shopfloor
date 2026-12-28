@@ -119,7 +119,7 @@ function TechDebtToolingSection({ projectPath }: { projectPath: string }): React
                 type="text"
                 value={tool.command}
                 onChange={(e) => updateCommand(i, e.target.value)}
-                className="flex-1 px-3 py-1.5 text-sm bg-bg-subtle border border-border rounded-md outline-none focus:ring-1 focus:ring-accent"
+                className="flex-1 px-3 py-1.5 text-sm bg-bg-subtle border border-border rounded-md outline-none focus:ring-1 focus:ring-running"
               />
             </div>
           ))}
@@ -170,10 +170,11 @@ function RunLimitSection({ projectPath }: { projectPath: string }): React.JSX.El
       <div className="flex items-center gap-3">
         <input
           type="number"
+          aria-label="Concurrent run limit"
           min={1}
           value={limit}
           onChange={(e) => setLimit(Math.max(1, Number(e.target.value) || 1))}
-          className="w-24 px-3 py-1.5 text-sm bg-bg-subtle border border-border rounded-md outline-none focus:ring-1 focus:ring-accent"
+          className="w-24 px-3 py-1.5 text-sm bg-bg-subtle border border-border rounded-md outline-none focus:ring-1 focus:ring-running"
         />
         <Button size="sm" loading={saving} onClick={() => { void handleSave() }}>
           Save

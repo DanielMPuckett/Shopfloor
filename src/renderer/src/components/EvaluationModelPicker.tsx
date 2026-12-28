@@ -161,7 +161,7 @@ export function EvaluationModelPicker({
                 className="shrink-0"
               />
               <span
-                className="text-xs font-semibold uppercase tracking-wide"
+                className="text-xs font-semibold"
                 style={{ color: 'var(--color-text-muted)' }}
               >
                 {group.label}

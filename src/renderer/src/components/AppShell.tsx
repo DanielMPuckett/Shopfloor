@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Outlet, useNavigate, useParams } from 'react-router-dom'
-import { AppRail } from './AppRail'
+import { TopBar } from './TopBar'
 import { ProjectBar } from './ProjectBar'
 import { CommandPalette } from './CommandPalette'
 import { useAppStore } from '@stores/appStore'
@@ -8,7 +8,7 @@ import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 import { useHubStore } from '@stores/hubStore'
 import type { Project } from '@shared/ipc-types'
 
-/** How often AppShell re-polls the Hub aggregation for the rail badge, while
+/** How often AppShell re-polls the Hub aggregation for the Hub count, while
  *  mounted (i.e. always — AppShell is the layout route). Not tied to any
  *  single page's lifecycle, since the badge must stay live even when the
  *  developer is on an unrelated page. 30s: frequent enough to feel live for
@@ -25,7 +25,7 @@ function LeaveChallengeConfirm(): React.JSX.Element | null {
   return (
     <div
       className="fixed inset-0 flex items-center justify-center"
-      style={{ background: 'rgba(0,0,0,0.5)', zIndex: 300 }}
+      style={{ background: 'var(--color-scrim)', zIndex: 300 }}
     >
       <div
         className="rounded-lg p-5 max-w-sm"
@@ -46,7 +46,7 @@ function LeaveChallengeConfirm(): React.JSX.Element | null {
           <button
             onClick={confirmLeave}
             className="text-xs font-semibold px-3 py-1.5 rounded-md"
-            style={{ background: 'var(--color-error, #dc2626)', color: '#fff' }}
+            style={{ background: 'var(--color-error)', color: 'var(--color-on-accent)' }}
           >
             Leave anyway
           </button>
@@ -68,9 +68,9 @@ export function AppShell(): React.JSX.Element {
 
   const activeProjectId = params.id ?? null
 
-  // Keep the Hub aggregation (and its rail badge) fresh for as long as the
+  // Keep the Hub aggregation (and its Hub count) fresh for as long as the
   // app is open, not just while the Hub page itself is mounted — the badge
-  // is always visible on the rail. Hub.tsx triggers its own immediate
+  // is always visible in the bar. Hub.tsx triggers its own immediate
   // refresh on mount too, so opening Hub doesn't wait up to the poll
   // interval for fresh data.
   React.useEffect(() => {
@@ -120,7 +120,7 @@ export function AppShell(): React.JSX.Element {
   }
 
   function handleAddProject(): void {
-    guardNavigate(() => navigate('/projects/new'))
+    guardNavigate(() => navigate('/empty'))
   }
 
   function handleSettingsClick(): void {
@@ -128,20 +128,19 @@ export function AppShell(): React.JSX.Element {
   }
 
   return (
-    <div data-testid="app-shell" className="flex h-full bg-bg">
-      <AppRail
+    <div data-testid="app-shell" className="flex h-full flex-col bg-bg">
+      <TopBar
         hubCount={hubCount}
         persistedTheme={persistedTheme}
         onThemeToggle={handleThemeToggle}
         onAddProject={handleAddProject}
         onSettingsClick={handleSettingsClick}
-      />
-      <div className="flex flex-1 flex-col overflow-hidden">
+      >
         {activeProjectId && <ProjectBar projectId={activeProjectId} />}
-        <main className="flex-1 overflow-auto bg-bg text-text">
-          <Outlet />
-        </main>
-      </div>
+      </TopBar>
+      <main className="min-h-0 flex-1 overflow-auto bg-bg text-text">
+        <Outlet />
+      </main>
       <CommandPalette
         projects={projects}
         open={commandPaletteOpen}

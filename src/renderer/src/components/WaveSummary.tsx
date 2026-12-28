@@ -34,13 +34,13 @@ function getDelta(
 
 function StepTable({ steps }: { steps: WaveStep[] }): React.JSX.Element {
   return (
-    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--text-xs)' }}>
       <thead>
         <tr style={{ borderBottom: '1px solid var(--color-border)' }}>
-          <th style={{ textAlign: 'left', padding: '6px 0', color: 'var(--color-text-faint)', fontWeight: 600, letterSpacing: '0.06em', fontSize: 10 }}>MACHINE</th>
-          <th style={{ textAlign: 'right', padding: '6px 8px', color: 'var(--color-text-faint)', fontWeight: 600, letterSpacing: '0.06em', fontSize: 10 }}>POWER IN</th>
-          <th style={{ textAlign: 'right', padding: '6px 8px', color: 'var(--color-text-faint)', fontWeight: 600, letterSpacing: '0.06em', fontSize: 10 }}>POWER OUT</th>
-          <th style={{ textAlign: 'right', padding: '6px 0', color: 'var(--color-text-faint)', fontWeight: 600, letterSpacing: '0.06em', fontSize: 10 }}>TIME</th>
+          <th style={{ textAlign: 'left', padding: '6px 0', color: 'var(--color-text-faint)', fontWeight: 600, fontSize: 'var(--text-2xs)' }}>Step</th>
+          <th style={{ textAlign: 'right', padding: '6px 8px', color: 'var(--color-text-faint)', fontWeight: 600, fontSize: 'var(--text-2xs)' }}>Tokens in</th>
+          <th style={{ textAlign: 'right', padding: '6px 8px', color: 'var(--color-text-faint)', fontWeight: 600, fontSize: 'var(--text-2xs)' }}>Tokens out</th>
+          <th style={{ textAlign: 'right', padding: '6px 0', color: 'var(--color-text-faint)', fontWeight: 600, fontSize: 'var(--text-2xs)' }}>Time</th>
         </tr>
       </thead>
       <tbody>
@@ -89,13 +89,13 @@ export function WaveSummary({
 
   const isSuccess = waveResult === 'success'
   const resultColor = isSuccess ? 'var(--color-success)' : 'var(--color-error)'
-  const resultBg = isSuccess ? 'rgba(22,163,74,0.08)' : 'rgba(220,38,38,0.08)'
+  const resultBg = isSuccess ? 'color-mix(in srgb, var(--color-success) 8%, transparent)' : 'color-mix(in srgb, var(--color-error) 8%, transparent)'
 
   return (
     <div
       style={{
         position: 'absolute', inset: 0,
-        background: 'rgba(0,0,0,0.7)',
+        background: 'var(--color-scrim)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         zIndex: 100,
       }}
@@ -104,9 +104,9 @@ export function WaveSummary({
         style={{
           width: 540,
           background: 'var(--color-bg-raised)',
-          borderRadius: 16,
+          borderRadius: 'var(--radius-md)',
           border: '1px solid var(--color-border)',
-          boxShadow: '0 24px 64px rgba(0,0,0,0.5)',
+          boxShadow: 'var(--shadow-lg)',
           overflow: 'hidden',
         }}
       >
@@ -121,15 +121,14 @@ export function WaveSummary({
         >
           <div
             style={{
-              fontSize: 11, fontWeight: 700,
-              letterSpacing: '0.12em',
+              fontSize: 'var(--text-2xs)', fontWeight: 700,
               color: resultColor,
               marginBottom: 6,
             }}
           >
-            {isSuccess ? 'WAVE COMPLETE' : 'WAVE FAILED'}
+            {isSuccess ? 'Run complete' : 'Run failed'}
           </div>
-          <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--color-text)', marginBottom: 4 }}>
+          <div style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--color-text)', marginBottom: 4 }}>
             {taskTitle}
           </div>
         </div>
@@ -138,44 +137,44 @@ export function WaveSummary({
         <div style={{ padding: '20px 32px', borderBottom: '1px solid var(--color-border)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
             <div>
-              <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', color: 'var(--color-text-faint)', marginBottom: 2 }}>
-                POWER CONSUMED
+              <div style={{ fontSize: 'var(--text-2xs)', fontWeight: 700, color: 'var(--color-text-faint)', marginBottom: 2 }}>
+                Tokens used
               </div>
-              <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--color-text)', fontFamily: 'var(--font-mono)' }}>
-                {totalCurrent != null ? `⚡ ${totalCurrent.toLocaleString()}` : '⚡ —'}
+              <div style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--color-text)', fontFamily: 'var(--font-mono)' }}>
+                {totalCurrent != null ? totalCurrent.toLocaleString() : '—'}
               </div>
             </div>
             <div style={{ textAlign: 'right' }}>
-              <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', color: 'var(--color-text-faint)', marginBottom: 2 }}>
-                PRODUCTION EFFICIENCY
+              <div style={{ fontSize: 'var(--text-2xs)', fontWeight: 700, color: 'var(--color-text-faint)', marginBottom: 2 }}>
+                Compared with the last run
               </div>
               {delta == null ? (
-                <span style={{ fontSize: 13, color: 'var(--color-text-faint)' }}>— first wave</span>
+                <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-faint)' }}>First run</span>
               ) : (
                 <span
                   style={{
-                    fontSize: 13, fontWeight: 700,
+                    fontSize: 'var(--text-sm)', fontWeight: 700,
                     color: delta.direction === 'down' ? 'var(--color-success)' : 'var(--color-error)',
                   }}
                 >
-                  {delta.direction === 'down' ? '↓' : '↑'} {delta.pct}% from last wave
+                  {delta.direction === 'down' ? '↓' : '↑'} {delta.pct}% tokens
                 </span>
               )}
             </div>
           </div>
 
-          {/* Per-machine breakdown toggle */}
+          {/* Per-step breakdown toggle */}
           <button
             onClick={() => setExpanded((e) => !e)}
             style={{
               width: '100%', padding: 6,
               background: 'var(--color-bg)',
               border: '1px solid var(--color-border)',
-              borderRadius: 6, cursor: 'pointer',
-              color: 'var(--color-text-muted)', fontSize: 11,
+              borderRadius: 'var(--radius-md)', cursor: 'pointer',
+              color: 'var(--color-text-muted)', fontSize: 'var(--text-2xs)',
             }}
           >
-            {expanded ? '▲' : '▼'} Per-machine breakdown
+            {expanded ? 'Hide' : 'Show'} each step
           </button>
           {expanded && (
             <div style={{ marginTop: 12 }}>
@@ -190,11 +189,11 @@ export function WaveSummary({
             <button
               onClick={onSkip}
               style={{
-                flex: 1, padding: 10, borderRadius: 8,
+                flex: 1, padding: 10, borderRadius: 'var(--radius-md)',
                 border: '1px solid var(--color-border)',
                 background: 'transparent',
                 color: 'var(--color-text-muted)',
-                fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                fontSize: 'var(--text-sm)', fontWeight: 600, cursor: 'pointer',
               }}
             >
               Return to workspace
@@ -203,12 +202,12 @@ export function WaveSummary({
               <button
                 onClick={onContinueToChallenge}
                 style={{
-                  flex: 1, padding: 10, borderRadius: 8, border: 'none',
+                  flex: 1, padding: 10, borderRadius: 'var(--radius-md)', border: 'none',
                   background: 'var(--color-accent)',
-                  color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer',
+                  color: 'var(--color-on-accent)', fontSize: 'var(--text-sm)', fontWeight: 700, cursor: 'pointer',
                 }}
               >
-                Continue to Challenge →
+                Continue to challenge
               </button>
             )}
           </div>

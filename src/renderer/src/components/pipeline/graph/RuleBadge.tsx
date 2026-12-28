@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { Lock, Unlock, Flag } from 'lucide-react'
 import type { Rule } from '@shared/pipeline-types'
-import { T } from './tokens'
+import { T, alpha } from './tokens'
 
 export interface OverrideSubmitResult {
   ok: boolean
@@ -69,8 +69,8 @@ export function RuleBadge({
           alignItems: 'center',
           gap: 6,
           padding: '2px 8px',
-          borderRadius: 3,
-          fontSize: 12,
+          borderRadius: 'var(--radius-md)',
+          fontSize: 'var(--text-xs)',
           color: T.ink,
           ...style
         }}
@@ -83,10 +83,10 @@ export function RuleBadge({
             onClick={() => setOpen((v) => !v)}
             style={{
               marginLeft: 4,
-              fontSize: 11,
-              background: hasPendingGate ? `${T.needsYou}33` : 'transparent',
+              fontSize: 'var(--text-2xs)',
+              background: hasPendingGate ? alpha(T.needsYou, 20) : 'transparent',
               border: `1px solid ${hasPendingGate ? T.needsYou : T.muted}`,
-              borderRadius: 3,
+              borderRadius: 'var(--radius-md)',
               color: hasPendingGate ? T.needsYou : T.muted,
               cursor: 'pointer',
               padding: '1px 6px'
@@ -98,7 +98,7 @@ export function RuleBadge({
       </div>
       {open && (
         <div style={{ marginTop: 6, paddingLeft: 10, borderLeft: `2px solid ${T.line}` }}>
-          <label style={{ display: 'block', fontSize: 11, color: T.muted, marginBottom: 4 }}>
+          <label style={{ display: 'block', fontSize: 'var(--text-2xs)', color: T.muted, marginBottom: 4 }}>
             Why is it safe to skip this rule right now?
           </label>
           <textarea
@@ -114,12 +114,12 @@ export function RuleBadge({
               border: `1px solid ${error != null ? T.failed : T.line}`,
               color: T.ink,
               fontFamily: T.font,
-              fontSize: 12,
+              fontSize: 'var(--text-xs)',
               padding: 5,
               resize: 'vertical'
             }}
           />
-          {error != null && <div style={{ color: T.failed, fontSize: 11, marginTop: 3 }}>{error}</div>}
+          {error != null && <div style={{ color: T.failed, fontSize: 'var(--text-2xs)', marginTop: 3 }}>{error}</div>}
           <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
             <button
               type="button"
@@ -131,7 +131,7 @@ export function RuleBadge({
                 color: T.floor,
                 padding: '4px 12px',
                 fontFamily: T.font,
-                fontSize: 11,
+                fontSize: 'var(--text-2xs)',
                 cursor: submitting ? 'wait' : 'pointer'
               }}
             >
@@ -147,7 +147,7 @@ export function RuleBadge({
                 color: T.muted,
                 padding: '4px 12px',
                 fontFamily: T.font,
-                fontSize: 11,
+                fontSize: 'var(--text-2xs)',
                 cursor: 'pointer'
               }}
             >
@@ -157,7 +157,7 @@ export function RuleBadge({
         </div>
       )}
       {overriddenNote != null && !open && (
-        <div style={{ marginTop: 4, fontSize: 11, color: T.needsYou, paddingLeft: 10 }}>
+        <div style={{ marginTop: 4, fontSize: 'var(--text-2xs)', color: T.needsYou, paddingLeft: 10 }}>
           Overridden: &quot;{overriddenNote}&quot;
         </div>
       )}

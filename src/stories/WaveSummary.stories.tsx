@@ -5,7 +5,7 @@
  */
 
 import React from 'react'
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import { WaveSummary } from '../renderer/src/components/WaveSummary'
 import type { WaveSummary as WaveSummaryData } from '../shared/ipc-types'
 

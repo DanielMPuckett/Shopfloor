@@ -195,7 +195,7 @@ export function ProjectTasks(): React.JSX.Element {
       >
         <h1
           style={{
-            fontSize: '1.125rem',
+            fontSize: 'var(--text-lg)',
             fontWeight: 600,
             color: 'var(--color-text)',
             margin: 0
@@ -205,7 +205,7 @@ export function ProjectTasks(): React.JSX.Element {
         </h1>
         <p
           style={{
-            fontSize: '0.75rem',
+            fontSize: 'var(--text-xs)',
             color: 'var(--color-text-muted)',
             marginTop: '0.125rem',
             fontFamily: 'var(--font-mono)'
@@ -235,10 +235,8 @@ export function ProjectTasks(): React.JSX.Element {
             style={{
               padding: '0.75rem 1rem',
               borderBottom: '1px solid var(--color-border)',
-              fontSize: '0.75rem',
+              fontSize: 'var(--text-xs)',
               fontWeight: 600,
-              letterSpacing: '0.05em',
-              textTransform: 'uppercase',
               color: 'var(--color-text-muted)',
               flexShrink: 0
             }}
@@ -249,8 +247,7 @@ export function ProjectTasks(): React.JSX.Element {
                 style={{
                   marginLeft: '0.5rem',
                   fontWeight: 400,
-                  color: 'var(--color-text-muted)',
-                  opacity: 0.7
+                  color: 'var(--color-text-muted)'
                 }}
               >
                 ({tasks.length})
@@ -264,7 +261,7 @@ export function ProjectTasks(): React.JSX.Element {
               role="alert"
               style={{
                 padding: '0.75rem 1rem',
-                fontSize: '0.75rem',
+                fontSize: 'var(--text-xs)',
                 color: 'var(--color-error)',
                 backgroundColor: 'color-mix(in srgb, var(--color-error) 10%, transparent)',
                 borderBottom: '1px solid color-mix(in srgb, var(--color-error) 25%, transparent)'
@@ -322,7 +319,7 @@ export function ProjectTasks(): React.JSX.Element {
               data-testid="run-error"
               style={{
                 padding: '10px 16px',
-                fontSize: 12,
+                fontSize: 'var(--text-xs)',
                 color: 'var(--color-error)',
                 backgroundColor: 'color-mix(in srgb, var(--color-error) 10%, transparent)',
                 borderBottom: '1px solid color-mix(in srgb, var(--color-error) 25%, transparent)',
@@ -337,7 +334,7 @@ export function ProjectTasks(): React.JSX.Element {
               data-testid="run-branch"
               style={{
                 padding: '10px 16px',
-                fontSize: 12,
+                fontSize: 'var(--text-xs)',
                 color: 'var(--color-text-muted)',
                 borderBottom: '1px solid var(--color-border)',
                 overflowWrap: 'anywhere'
@@ -350,7 +347,7 @@ export function ProjectTasks(): React.JSX.Element {
             runId={activeRunId}
             projectPath={project.path}
             projectId={projectId}
-            taskTitle={selectedTaskId !== null ? (tasks.find((t) => t.id === selectedTaskId)?.title ?? 'Production Line') : 'Production Line'}
+            taskTitle={selectedTaskId !== null ? (tasks.find((t) => t.id === selectedTaskId)?.title ?? 'Run') : 'Run'}
           />
         </div>
       </div>
