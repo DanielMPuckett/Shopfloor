@@ -145,4 +145,35 @@ describe('hubStore', () => {
     const kinds = useHubStore.getState().items.map((i) => i.kind)
     expect(kinds.indexOf('paused-run')).toBeLessThan(kinds.indexOf('queued-run'))
   })
+
+  it('counts live runs per project, and a paused run as needing you instead of running', async () => {
+    const busy = makeProject('proj-a', 'Busy')
+    const idle = makeProject('proj-b', 'Idle')
+
+    installShopfloorMock({
+      tasksByProject: {
+        'proj-a': [
+          makeTask('task-1', 'proj-a', 'Paused', 'running'),
+          makeTask('task-2', 'proj-a', 'Running', 'running'),
+          makeTask('task-3', 'proj-a', 'Queued', 'pending'),
+          makeTask('task-4', 'proj-a', 'Finished', 'pending')
+        ]
+      },
+      runsByTaskId: {
+        'task-1': makeRun('run-1', 'task-1', 'running'),
+        'task-2': makeRun('run-2', 'task-2', 'running'),
+        'task-3': makeRun('run-3', 'task-3', 'queued'),
+        'task-4': makeRun('run-4', 'task-4', 'success')
+      },
+      pausesByProject: { 'proj-a': [makePause('pause-1', 'run-1', 'build', 'risky-action')] }
+    })
+
+    const { useHubStore } = await import('../hubStore')
+    await useHubStore.getState().refresh([busy, idle])
+
+    expect(useHubStore.getState().activity).toEqual({
+      'proj-a': { running: 1, queued: 1, needsYou: 1 },
+      'proj-b': { running: 0, queued: 0, needsYou: 0 }
+    })
+  })
 })

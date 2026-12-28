@@ -1,14 +1,17 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Clock, GitPullRequest, AlertTriangle, LayoutGrid, PauseCircle } from 'lucide-react'
+import { Clock, GitPullRequest, AlertTriangle, PauseCircle, Plus } from 'lucide-react'
 import { useAppStore } from '@stores/appStore'
-import { useHubStore, type AttentionItem, type AttentionItemKind } from '@stores/hubStore'
+import { useHubStore, type AttentionItem, type AttentionItemKind, type ProjectActivity } from '@stores/hubStore'
 import { useChallengeGuardStore } from '@stores/challengeGuardStore'
+import { Button } from '@components/ui/Button'
+import { StateLabel } from '@components/ui/StateLabel'
+import type { Project } from '@shared/ipc-types'
 
 // ---------------------------------------------------------------------------
 // Hub — M3-07. The app's real root/landing screen (see App.tsx's
-// RootRedirect): a single cross-project "needs you" list, replacing M3-06's
-// ComingSoonPanel placeholder.
+// RootRedirect): the cross-project "needs you" list beside every registered
+// project, per the Hub row in docs/DESIGN.md.
 //
 // Data comes entirely from hubStore.ts's fan-out aggregation (reusing
 // CrossProjectBoard.tsx's M3-08 pattern — see that file's comment for the
@@ -57,12 +60,51 @@ function groupByProject(items: AttentionItem[]): Array<{ projectId: string; proj
   return groups
 }
 
+function ProjectRow({
+  project,
+  activity,
+  onOpen
+}: {
+  project: Project
+  activity?: ProjectActivity
+  onOpen: () => void
+}): React.JSX.Element {
+  return (
+    <li className="border-b border-border">
+      <button
+        data-testid={`hub-project-${project.id}`}
+        onClick={onOpen}
+        className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 text-left -outline-offset-2 transition-colors hover:bg-bg-raised"
+      >
+        <span className="min-w-40 flex-1">
+          <span className="block truncate text-base font-semibold text-text">{project.name}</span>
+          <span className="block truncate font-mono text-xs text-text-muted" title={project.path}>
+            {project.path}
+          </span>
+        </span>
+        {activity !== undefined && (
+          <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            {activity.needsYou > 0 && (
+              <StateLabel state="needs-you">
+                {activity.needsYou} need{activity.needsYou === 1 ? 's' : ''} you
+              </StateLabel>
+            )}
+            {activity.running > 0 && <StateLabel state="running">{activity.running} running</StateLabel>}
+            {activity.queued > 0 && <StateLabel state="waiting">{activity.queued} queued</StateLabel>}
+          </span>
+        )}
+      </button>
+    </li>
+  )
+}
+
 export function Hub(): React.JSX.Element {
   const navigate = useNavigate()
   const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
   const projects = useAppStore((s) => s.projects)
 
   const items = useHubStore((s) => s.items)
+  const activity = useHubStore((s) => s.activity)
   const loading = useHubStore((s) => s.loading)
   const failedProjectNames = useHubStore((s) => s.failedProjectNames)
   const refresh = useHubStore((s) => s.refresh)
@@ -112,42 +154,63 @@ export function Hub(): React.JSX.Element {
         </div>
       )}
 
-      {projects.length === 0 ? (
-        <div className="flex-1 flex items-center justify-center text-text-muted text-sm">
-          No projects registered yet.
-        </div>
-      ) : items.length === 0 ? (
-        <div className="flex-1 flex flex-col items-center justify-center gap-2 text-text-muted text-sm">
-          <LayoutGrid size={32} className="text-text-faint" />
-          Nothing needs you right now.
-        </div>
-      ) : (
-        <div className="flex-1 overflow-auto">
-          {groups.map((group) => (
-            <div key={group.projectId} className="border-b" style={{ borderColor: 'var(--color-border)' }}>
-              <div
-                className="px-5 pt-3 pb-1 text-xs font-semibold"
-                style={{ color: 'var(--color-text-faint)' }}
-              >
-                {group.projectName}
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto lg:flex-row lg:overflow-hidden">
+        <section
+          aria-labelledby="hub-needs-you"
+          className="shrink-0 border-b border-border bg-bg-subtle lg:w-[340px] lg:overflow-auto lg:border-b-0 lg:border-r"
+        >
+          <h2 id="hub-needs-you" className="flex h-12 items-center px-5 text-sm font-semibold text-text-muted">
+            Needs you
+          </h2>
+          {items.length === 0 ? (
+            <p className="px-5 py-2 text-sm text-text-muted">Nothing needs you right now.</p>
+          ) : (
+            groups.map((group) => (
+              <div key={group.projectId} className="border-b border-border">
+                <div className="px-5 pb-1 pt-3 text-xs font-semibold text-text-faint">{group.projectName}</div>
+                {group.items.map((item) => (
+                  <button
+                    key={item.id}
+                    onClick={() => handleItemClick(item)}
+                    className="flex w-full items-center gap-3 px-5 py-2 text-left -outline-offset-2 transition-colors hover:bg-bg-raised"
+                  >
+                    <span style={{ color: KIND_COLOR[item.kind] }}>{KIND_ICON[item.kind]}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm text-text">{item.title}</span>
+                      <span className="block truncate text-xs text-text-muted">{item.detail}</span>
+                    </span>
+                  </button>
+                ))}
               </div>
-              {group.items.map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => handleItemClick(item)}
-                  className="flex w-full items-center gap-3 px-5 py-2 text-left hover:bg-bg-raised transition-colors focus-visible:outline-none focus-visible:ring-2"
-                >
-                  <span style={{ color: KIND_COLOR[item.kind] }}>{KIND_ICON[item.kind]}</span>
-                  <span className="flex-1 min-w-0">
-                    <span className="block text-sm text-text truncate">{item.title}</span>
-                    <span className="block text-xs text-text-muted truncate">{item.detail}</span>
-                  </span>
-                </button>
+            ))
+          )}
+        </section>
+
+        <section aria-labelledby="hub-projects" className="min-w-0 flex-1 lg:overflow-auto">
+          <div className="flex h-12 items-center justify-between pl-5 pr-2">
+            <h2 id="hub-projects" className="text-sm font-semibold text-text-muted">
+              Projects
+            </h2>
+            <Button variant="ghost" size="sm" onClick={() => guardNavigate(() => navigate('/empty'))}>
+              <Plus size={14} /> Add project
+            </Button>
+          </div>
+          {projects.length === 0 ? (
+            <p className="px-5 py-2 text-sm text-text-muted">No projects registered yet.</p>
+          ) : (
+            <ul role="list" className="border-t border-border">
+              {projects.map((project) => (
+                <ProjectRow
+                  key={project.id}
+                  project={project}
+                  activity={activity[project.id]}
+                  onOpen={() => guardNavigate(() => navigate(`/projects/${project.id}/tasks`))}
+                />
               ))}
-            </div>
-          ))}
-        </div>
-      )}
+            </ul>
+          )}
+        </section>
+      </div>
     </div>
   )
 }
