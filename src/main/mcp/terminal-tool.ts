@@ -1,5 +1,6 @@
-import { spawn } from 'child_process'
+import type { ChildProcess } from 'child_process'
 import type { McpTool, McpToolResult } from '../../shared/provider-types'
+import { killTreeOnAbort, spawnTree } from '../process-tree'
 
 // ---------------------------------------------------------------------------
 // M4-03: agent-facing terminal tool — a one-shot "run a command, get the
@@ -19,8 +20,10 @@ import type { McpTool, McpToolResult } from '../../shared/provider-types'
 // `cwd` is never read from the model-supplied args — it's injected ambiently
 // by runner.ts's tool dispatch (see `bindToolCwd`) from the step's own
 // worktree path, the same path every other step type already runs its shell
-// commands in. This keeps the agent confined to its own worktree without
-// relying on it to ask nicely.
+// commands in. That is only where a command starts: unlike the commands Claude
+// and Codex run themselves, nothing stops it from reaching the rest of the
+// computer. Attaching this tool to a step is the developer's decision to allow
+// that.
 // ---------------------------------------------------------------------------
 
 interface TerminalExecResult {
@@ -29,13 +32,14 @@ interface TerminalExecResult {
   exitCode: number | null
 }
 
-function runCommand(command: string, cwd: string): Promise<TerminalExecResult> {
+function runCommand(command: string, cwd: string, signal?: AbortSignal): Promise<TerminalExecResult> {
   return new Promise((resolve) => {
     let stdout = ''
     let stderr = ''
-    let child: ReturnType<typeof spawn>
+    let child: ChildProcess
     try {
-      child = spawn(command, [], { shell: true, cwd })
+      child = spawnTree(command, [], { shell: true, cwd })
+      killTreeOnAbort(child, signal)
     } catch (err) {
       resolve({ stdout: '', stderr: (err as Error).message, exitCode: 1 })
       return
@@ -67,7 +71,13 @@ function runCommand(command: string, cwd: string): Promise<TerminalExecResult> {
 export function createTerminalExecTool(): McpTool {
   return {
     name: 'terminal_exec',
-    async call(args: Record<string, unknown>): Promise<McpToolResult> {
+    description: 'Runs one shell command in the project folder and returns its output and exit code.',
+    inputSchema: {
+      type: 'object',
+      properties: { command: { type: 'string', description: 'The command to run, such as npm test' } },
+      required: ['command']
+    },
+    async call(args: Record<string, unknown>, signal?: AbortSignal): Promise<McpToolResult> {
       const command = typeof args.command === 'string' ? args.command : ''
       const cwd = typeof args.cwd === 'string' && args.cwd !== '' ? args.cwd : process.cwd()
 
@@ -81,7 +91,7 @@ export function createTerminalExecTool(): McpTool {
         }
       }
 
-      const result = await runCommand(command, cwd)
+      const result = await runCommand(command, cwd, signal)
       return { content: JSON.stringify(result) }
     }
   }

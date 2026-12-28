@@ -12,6 +12,8 @@ import { toast } from './ui/Toast'
 // Types
 // ---------------------------------------------------------------------------
 
+/** 'unchanged': every step ran, but the project is as it was. */
+type WaveStatus = 'idle' | 'running' | 'complete' | 'unchanged' | 'failed' | 'stopped'
 type StepStatus = 'queued' | 'running' | 'complete' | 'failed' | 'blocked'
 
 interface GatePrompt {
@@ -40,6 +42,8 @@ interface CardState {
 }
 
 export interface MissionHUDProps {
+  /** The run ended without changing the project (`Run.noChanges`). */
+  noChanges?: boolean
   runId: string | null
   projectPath: string
   projectId: string
@@ -584,7 +588,7 @@ function HUDHeader({
   totalOut: number
   stepsComplete: number
   stepsTotal: number
-  waveStatus: 'idle' | 'running' | 'complete' | 'failed'
+  waveStatus: WaveStatus
   projectId: string
   runId: string | null
 }): React.JSX.Element {
@@ -615,6 +619,16 @@ function HUDHeader({
           {waveStatus === 'complete' && (
             <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-success)', marginTop: 2 }}>
               Run complete
+            </div>
+          )}
+          {waveStatus === 'unchanged' && (
+            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-warning)', marginTop: 2 }}>
+              Finished without changing anything
+            </div>
+          )}
+          {waveStatus === 'stopped' && (
+            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-muted)', marginTop: 2 }}>
+              Run stopped
             </div>
           )}
           {waveStatus === 'failed' && (
@@ -691,10 +705,10 @@ function EmptyState(): React.JSX.Element {
 // MissionHUD
 // ---------------------------------------------------------------------------
 
-export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', taskTitle = 'Run' }: MissionHUDProps): React.JSX.Element {
+export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', noChanges = false, taskTitle = 'Run' }: MissionHUDProps): React.JSX.Element {
   const navigate = useNavigate()
   const [cards, setCards] = React.useState<Map<string, CardState>>(new Map())
-  const [waveStatus, setWaveStatus] = React.useState<'idle' | 'running' | 'complete' | 'failed'>('idle')
+  const [waveStatus, setWaveStatus] = React.useState<WaveStatus>('idle')
   const [showSummary, setShowSummary] = React.useState(false)
   const [summaryData, setSummaryData] = React.useState<WaveSummaryData | null>(null)
   const [challengeAvailable, setChallengeAvailable] = React.useState(false)
@@ -829,9 +843,11 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
     })
 
     const cleanupRunCompleted = ipc.on(IPC_CHANNELS.RUN_COMPLETED, (_e: unknown, payload: unknown) => {
-      const p = payload as { runId?: string; outputError?: { message: string; reason: string } | null }
+      const p = payload as { runId?: string; outputError?: { message: string; reason: string } | null; noChanges?: boolean }
       if (p.runId !== runId) return
-      setWaveStatus('complete')
+      setWaveStatus(p.noChanges === true ? 'unchanged' : 'complete')
+      // The summary celebrates finished work, and there is none.
+      if (p.noChanges === true) return
 
       if (p.outputError?.reason === 'save_failed') {
         toast.error("Could not save this run's work to a branch", { description: p.outputError.message })
@@ -856,9 +872,9 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
     })
 
     const cleanupRunFailed = ipc.on(IPC_CHANNELS.RUN_FAILED, (_e: unknown, payload: unknown) => {
-      const p = payload as { runId?: string }
+      const p = payload as { runId?: string; stopped?: boolean }
       if (p.runId !== runId) return
-      setWaveStatus('failed')
+      setWaveStatus(p.stopped === true ? 'stopped' : 'failed')
       // Mark any queued/running cards as blocked
       setCards((prev) => {
         const next = new Map(prev)
@@ -932,7 +948,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
         totalOut={totalOut}
         stepsComplete={stepsComplete}
         stepsTotal={cardList.length}
-        waveStatus={waveStatus}
+        waveStatus={waveStatus === 'complete' && noChanges ? 'unchanged' : waveStatus}
         projectId={projectId}
         runId={runId}
       />

@@ -76,6 +76,8 @@ const activeRun: Run = {
   branchUrl: null,
   startedAt: now - 10000,
   completedAt: null,
+  noChanges: false,
+  stopped: false,
   error: null
 }
 
@@ -87,6 +89,8 @@ const successRun: Run = {
   branchUrl: 'https://github.com/example/repo/pull/42',
   startedAt: now - 90000,
   completedAt: now - 80000,
+  noChanges: false,
+  stopped: false,
   error: null
 }
 
@@ -98,6 +102,8 @@ const failedRun: Run = {
   branchUrl: null,
   startedAt: now - 170000,
   completedAt: now - 160000,
+  noChanges: false,
+  stopped: false,
   error: 'Migration failed: relation "user_preferences" already exists'
 }
 
@@ -173,7 +179,10 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
         runs: {
           submit: overrides.runsSubmit ?? (async () => ({ runId: `run-${Date.now()}` })),
           get: overrides.runsGet ?? (async () => null),
-          resolveGate: async () => true,
+          stop: () => Promise.resolve(true),
+          openWork: () => Promise.resolve(),
+          deleteWork: () => Promise.resolve(),
+      resolveGate: async () => true,
           getMessageImage: async () => '',
           manualTakeover: async () => undefined,
           getActivePauses: async () => [],

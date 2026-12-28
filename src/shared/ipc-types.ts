@@ -97,6 +97,10 @@ export interface Run {
   startedAt: number | null
   completedAt: number | null
   error: string | null
+  /** The run finished, but left the project exactly as it was. */
+  noChanges: boolean
+  /** A person stopped the run, so its `failed` status is not a fault. */
+  stopped: boolean
 }
 
 export interface AgentMessage {
@@ -185,9 +189,7 @@ export interface RunPause {
 }
 
 // M4-04: an interactive PTY session for the human developer's own in-app
-// terminal — distinct from `AgentMessage`'s one-shot `spawnPtyAndStream`
-// (`src/main/providers/pty-utils.ts`), which streams a single command's
-// output and never takes further input. Each terminal the developer opens
+// terminal. Each terminal the developer opens
 // is its own independent PTY (`src/main/terminal/interactive-session.ts`) —
 // no shared session, ever, so closing one never touches another's process.
 export interface TerminalOpenParams {
@@ -305,6 +307,9 @@ export const IPC_CHANNELS = {
   RUN_FAILED: 'run:failed',
   RUN_GATE_PENDING: 'run:gate-pending',
   RUN_RESOLVE_GATE: 'run:resolve-gate',
+  RUN_STOP: 'run:stop',
+  RUN_OPEN_WORK: 'run:open-work',
+  RUN_DELETE_WORK: 'run:delete-work',
   // M3-07b: read-only, project-scoped — every currently-active (unresolved)
   // pause across the project's runs, for the Hub's "needs you" list.
   RUN_GET_ACTIVE_PAUSES: 'run:get-active-pauses',

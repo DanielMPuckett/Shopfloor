@@ -50,6 +50,12 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.RUNS_GET, taskId) as Promise<Run | null>,
     resolveGate: (payload: GateDecisionPayload) =>
       ipcRenderer.invoke(IPC_CHANNELS.RUN_RESOLVE_GATE, payload) as Promise<boolean>,
+    stop: (runId: string, projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RUN_STOP, { runId, projectPath }) as Promise<boolean>,
+    openWork: (runId: string, projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RUN_OPEN_WORK, { runId, projectPath }) as Promise<void>,
+    deleteWork: (runId: string, projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RUN_DELETE_WORK, { runId, projectPath }) as Promise<void>,
     getMessageImage: (filePath: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.RUN_GET_MESSAGE_IMAGE, { filePath }) as Promise<string>,
     manualTakeover: (runId: string, nodeId: string) =>

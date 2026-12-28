@@ -6,6 +6,7 @@ import { TaskList } from '@components/TaskList'
 import { TaskSubmitForm } from '@components/TaskSubmitForm'
 import { GithubIssuePicker } from '@components/GithubIssuePicker'
 import { MissionHUD } from '@components/MissionHUD'
+import { RunBranchBar, StopRunBar } from '@components/RunNotices'
 import { IPC_CHANNELS } from '@shared/ipc-types'
 import type { GithubIssueSummary } from '@shared/ipc-types'
 
@@ -313,16 +314,40 @@ export function ProjectTasks(): React.JSX.Element {
             backgroundColor: 'var(--color-bg-subtle)'
           }}
         >
+          {selectedRun != null && ['queued', 'pending', 'running'].includes(selectedRun.status) && (
+            <StopRunBar key={selectedRun.id} run={selectedRun} projectPath={project.path} />
+          )}
+          {selectedRun?.noChanges === true && (
+            <p
+              role="status"
+              data-testid="run-no-changes"
+              style={{
+                padding: '10px 16px',
+                fontSize: 'var(--text-xs)',
+                color: 'var(--color-text)',
+                backgroundColor: 'color-mix(in srgb, var(--color-warning) 12%, transparent)',
+                borderBottom: '1px solid color-mix(in srgb, var(--color-warning) 30%, transparent)'
+              }}
+            >
+              Every step ran, but no file in the project changed, so no branch was made. If you expected changes, read
+              the agent&apos;s output below to see why.
+            </p>
+          )}
           {selectedRun?.error != null && (
             <p
-              role="alert"
+              role={selectedRun.stopped ? 'status' : 'alert'}
               data-testid="run-error"
               style={{
                 padding: '10px 16px',
                 fontSize: 'var(--text-xs)',
-                color: 'var(--color-error)',
-                backgroundColor: 'color-mix(in srgb, var(--color-error) 10%, transparent)',
-                borderBottom: '1px solid color-mix(in srgb, var(--color-error) 25%, transparent)',
+                // Stopping a run is the person's own choice, and not an error.
+                ...(selectedRun.stopped
+                  ? { color: 'var(--color-text-muted)', borderBottom: '1px solid var(--color-border)' }
+                  : {
+                      color: 'var(--color-error)',
+                      backgroundColor: 'color-mix(in srgb, var(--color-error) 10%, transparent)',
+                      borderBottom: '1px solid color-mix(in srgb, var(--color-error) 25%, transparent)'
+                    }),
                 overflowWrap: 'anywhere'
               }}
             >
@@ -330,23 +355,18 @@ export function ProjectTasks(): React.JSX.Element {
             </p>
           )}
           {selectedRun?.branchName != null && (
-            <p
-              data-testid="run-branch"
-              style={{
-                padding: '10px 16px',
-                fontSize: 'var(--text-xs)',
-                color: 'var(--color-text-muted)',
-                borderBottom: '1px solid var(--color-border)',
-                overflowWrap: 'anywhere'
-              }}
-            >
-              This run&apos;s work is on the branch <code>{selectedRun.branchName}</code>.
-            </p>
+            <RunBranchBar
+              key={`branch-${selectedRun.id}`}
+              run={selectedRun}
+              projectPath={project.path}
+              onDeleted={() => setRuns((prev) => ({ ...prev, [selectedRun.taskId]: { ...selectedRun, branchName: null } }))}
+            />
           )}
           <MissionHUD
             runId={activeRunId}
             projectPath={project.path}
             projectId={projectId}
+            noChanges={selectedRun?.noChanges === true}
             taskTitle={selectedTaskId !== null ? (tasks.find((t) => t.id === selectedTaskId)?.title ?? 'Run') : 'Run'}
           />
         </div>

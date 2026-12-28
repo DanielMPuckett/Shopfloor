@@ -38,6 +38,8 @@ vi.mock('child_process', () => ({
 }))
 
 vi.mock('../output/branch-output', () => ({
+  hasChanges: async () => true,
+  saveUnfinishedWork: async () => false,
   writeBranchOutput: vi.fn().mockResolvedValue({ mode: 'local', branchName: 'b', branchUrl: null, prUrl: null })
 }))
 
@@ -2034,7 +2036,7 @@ describe('terminal tool invisibility to governance-scope rules (M4-03)', () => {
       step: {
         type: 'invoke-model',
         name: 'planner',
-        model: 'ollama/x',
+        model: 'test-provider/x',
         plannerOutput: true,
         mcp_servers: ['shopfloor-terminal']
       },
@@ -2058,7 +2060,7 @@ describe('terminal tool invisibility to governance-scope rules (M4-03)', () => {
   const validPlannerJson = { tasks: [{ name: 'only-task', dependsOn: [] }] }
 
   async function runWithProvider(execute: () => AsyncIterable<unknown>): Promise<string[]> {
-    vi.mocked(providerRegistry.get).mockReturnValue({ name: 'ollama', execute: execute as never })
+    vi.mocked(providerRegistry.get).mockReturnValue({ name: 'test-provider', execute: execute as never })
     await executePipeline({
       db,
       globalDb: db,

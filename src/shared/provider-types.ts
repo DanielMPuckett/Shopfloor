@@ -15,12 +15,23 @@ export interface McpToolResult {
   images?: Array<{ name: string; dataUrl: string }>
 }
 
+export interface McpToolInputSchema {
+  type: 'object'
+  properties: Record<string, { type: string; description: string }>
+  required?: string[]
+}
+
 // An attached MCP tool, keyed by name in the pipeline runner's registry.
 // Canonical definition lives here (not main/mcp/tool-loop.ts) so providers
 // can accept it on RunContext without a shared-module -> main-module import.
 export interface McpTool {
   name: string
-  call(args: Record<string, unknown>): Promise<McpToolResult>
+  /** What the tool does and when to use it, written for the model. */
+  description?: string
+  /** JSON Schema of the arguments. Without one, models are told it takes none. */
+  inputSchema?: McpToolInputSchema
+  /** `signal` aborts when the person stops the run. */
+  call(args: Record<string, unknown>, signal?: AbortSignal): Promise<McpToolResult>
 }
 
 // Context passed to a provider for each pipeline step execution
@@ -31,6 +42,15 @@ export interface RunContext {
   inputText?: string
   runId: string
   worktreePath: string
+  /**
+   * Set only for a pipeline run's agent steps, whose `worktreePath` is the
+   * run's own copy of the project. The agent may then change files and run
+   * commands there. Every other caller (grading, authoring help, ...) wants a
+   * text answer, so without this a provider must not let the model act.
+   */
+  canEdit?: boolean
+  /** Aborted when the person stops the run. */
+  signal?: AbortSignal
   portEnv: Record<string, string>
   /** Images attached to the task, for providers whose model supports vision. */
   images?: RunContextImage[]

@@ -20,13 +20,13 @@ describe('getDatabase', () => {
   it('runs schema migration on a fresh database', () => {
     const db = getDatabase(':memory:')
 
-    // schema_migrations table should exist and have version 17 (latest)
+    // schema_migrations table should exist and have version 19 (latest)
     const row = db
       .prepare('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1')
       .get() as { version: number } | undefined
 
     expect(row).toBeDefined()
-    expect(row?.version).toBe(17)
+    expect(row?.version).toBe(19)
 
     db.close()
   })
@@ -175,7 +175,7 @@ describe('getDatabase', () => {
     const count = (
       db2.prepare('SELECT COUNT(*) as cnt FROM schema_migrations').get() as { cnt: number }
     ).cnt
-    expect(count).toBe(17) // versions 1 through 17
+    expect(count).toBe(19) // versions 1 through 19
     db2.close()
   })
 })

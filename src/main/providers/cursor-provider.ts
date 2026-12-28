@@ -4,6 +4,7 @@ import type { Provider, RunContext, AgentMessage } from '../../shared/provider-t
 import { ProviderError } from '../../shared/provider-types'
 import type { InvokeModelStep } from '../../shared/pipeline-types'
 import { resolveAttachedMcpServers, writeCursorMcpConfig } from './mcp-config-files'
+import { buildCliPrompt } from './prompt'
 
 const execFileAsync = promisify(execFile)
 
@@ -37,7 +38,7 @@ export class CursorProvider implements Provider {
   readonly name = 'cursor'
 
   async *execute(step: InvokeModelStep, context: RunContext): AsyncIterable<AgentMessage> {
-    const prompt = buildPrompt(step, context)
+    const prompt = buildCliPrompt(step, context)
     const attachedServers = resolveAttachedMcpServers(step.mcp_servers, context.mcpServerDefinitions)
     const hasAttachedServers = Object.keys(attachedServers).length > 0
     if (hasAttachedServers) {
@@ -73,7 +74,8 @@ export class CursorProvider implements Provider {
       ]
       const result = await execFileAsync('cursor-agent', args, {
         cwd: context.worktreePath,
-        maxBuffer: MAX_BUFFER
+        maxBuffer: MAX_BUFFER,
+        signal: context.signal
       })
       stdout = result.stdout
     } catch (err) {
@@ -127,16 +129,4 @@ export class CursorProvider implements Provider {
   listModels(): string[] {
     return ['cursor']
   }
-}
-
-function buildPrompt(step: InvokeModelStep, context: RunContext): string {
-  return [
-    `Task: ${context.taskTitle}`,
-    context.taskDescription,
-    context.inputText ?? '',
-    `Execute step "${step.name}".`,
-    step.system_prompt != null ? `\nInstructions: ${step.system_prompt}` : ''
-  ]
-    .filter((s) => s !== '')
-    .join('\n')
 }

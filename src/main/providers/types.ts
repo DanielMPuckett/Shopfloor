@@ -1,10 +1,14 @@
 // Provider-internal types — not shared with the renderer process
 
 export interface ModelMessage {
-  role: 'user' | 'assistant' | 'system'
+  role: 'user' | 'assistant' | 'system' | 'tool'
   content: string
   /** Base64-encoded image data (no data: prefix) — Ollama vision models only. */
   images?: string[]
+  /** On an assistant message: the tools the model asked for. */
+  tool_calls?: Array<{ function: OllamaToolCall }>
+  /** On a tool message: which tool this is the result of. */
+  tool_name?: string
 }
 
 export interface OllamaToolCall {

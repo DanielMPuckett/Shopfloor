@@ -62,6 +62,8 @@ vi.mock('child_process', () => ({
 }))
 
 vi.mock('../output/branch-output', () => ({
+  hasChanges: vi.fn(async () => true),
+  saveUnfinishedWork: vi.fn(async () => false),
   writeBranchOutput: vi.fn().mockResolvedValue({ mode: 'local', branchName: 'b', branchUrl: null, prUrl: null })
 }))
 
@@ -213,7 +215,7 @@ describe('Milestone 4 — integration & regression sweep (M4-10)', () => {
     // per-step `mcp_servers` gating in runner.ts (not this mock) is what
     // decides whether the identical tool-call attempt actually executes.
     vi.mocked(providerRegistry.get).mockReturnValue({
-      name: 'ollama',
+      name: 'test-provider',
       execute: (step: { name: string }) =>
         (async function* () {
           const command = step.name === 'with-tool' ? 'echo gated-ok' : 'echo should-not-run'
@@ -227,10 +229,10 @@ describe('Milestone 4 — integration & regression sweep (M4-10)', () => {
     })
 
     const withTool = invokeModelNode('with-tool', 'with-tool', {
-      step: { type: 'invoke-model', name: 'with-tool', model: 'ollama/x', mcp_servers: ['shopfloor-terminal'] }
+      step: { type: 'invoke-model', name: 'with-tool', model: 'test-provider/x', mcp_servers: ['shopfloor-terminal'] }
     })
     const withoutTool = invokeModelNode('without-tool', 'without-tool', {
-      step: { type: 'invoke-model', name: 'without-tool', model: 'ollama/x' }
+      step: { type: 'invoke-model', name: 'without-tool', model: 'test-provider/x' }
     })
     const entryPoints: EntryPoint[] = [
       { id: 'entry-with', kind: 'manual', targetNodeId: 'with-tool' },

@@ -5,12 +5,8 @@ import { spawn as ptySpawn, type IPty } from 'node-pty'
 // M4-04: an ongoing, bidirectional PTY session for the human developer's own
 // in-app terminal.
 //
-// Deliberately separate from `src/main/providers/pty-utils.ts`'s
-// `spawnPtyAndStream` — that function is a one-shot, output-only helper
-// built for providers that drive a CLI non-interactively (write one upfront
-// payload, stream output, kill on exhaustion). This module instead keeps a
-// PTY alive indefinitely, accepts input at any time, and is tracked by a
-// session id so the renderer can address a specific terminal.
+// It keeps a PTY alive indefinitely, accepts input at any time, and is
+// tracked by a session id so the renderer can address a specific terminal.
 //
 // Each session is its own independent `node-pty` process — sessions never
 // share a PTY. Closing one session only ever kills that session's own
@@ -35,9 +31,7 @@ interface Session {
 
 const sessions = new Map<string, Session>()
 
-/** Matches `pty-utils.ts`'s own shell resolution intent (spawn a real shell,
- *  not a specific one-shot command) — node-pty's own conventions, picking
- *  the user's configured shell where the OS exposes one. */
+/** The user's configured shell, where the OS exposes one. */
 function resolveShell(): { exe: string; args: string[] } {
   if (process.platform === 'win32') {
     return { exe: process.env.COMSPEC ?? 'cmd.exe', args: [] }

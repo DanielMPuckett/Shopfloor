@@ -1,4 +1,4 @@
-import { ipcMain, app, dialog, BrowserWindow } from 'electron'
+import { ipcMain, app, dialog, shell, BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync, readFileSync } from 'fs'
 import { join, basename } from 'path'
 import Database from 'better-sqlite3'
@@ -55,7 +55,8 @@ import {
   getMostRecentGradedRunId,
   getGradeHistory
 } from '../game/grading-engine'
-import { resolveGate, submitRun, requestManualTakeover } from '../pipeline/runner'
+import { checkOutUnfinishedWork, deleteUnfinishedWork } from '../output/unfinished-work'
+import { resolveGate, stopRun, submitRun, requestManualTakeover } from '../pipeline/runner'
 import { getRuleOverridesForRun } from '../pipeline/rule-override-service'
 import { getActivePausesForProject, getRunLimit, setRunLimit } from '../pipeline/run-concurrency-service'
 import { listNotifications, dismissNotification } from '../game/notifications'
@@ -236,6 +237,8 @@ interface RunRow {
   started_at: number | null
   completed_at: number | null
   error: string | null
+  stopped: number
+  no_changes: number
 }
 
 // ---------------------------------------------------------------------------
@@ -275,7 +278,9 @@ function rowToRun(row: RunRow): Run {
     branchUrl: row.branch_url,
     startedAt: row.started_at,
     completedAt: row.completed_at,
-    error: row.error
+    error: row.error,
+    stopped: row.stopped === 1,
+    noChanges: row.no_changes === 1
   }
 }
 
@@ -1617,6 +1622,29 @@ integrations:
         humanResolvedPassed: payload.humanResolvedPassed
       })
     }
+  )
+
+  // ---- run:stop -----------------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.RUN_STOP,
+    (_event, { runId, projectPath }: { runId: string; projectPath: string }): boolean => {
+      return stopRun(getProjectDb(projectPath), runId)
+    }
+  )
+
+  // ---- run:open-work / run:delete-work: what a run that didn't finish left ---
+  ipcMain.handle(
+    IPC_CHANNELS.RUN_OPEN_WORK,
+    async (_event, { runId, projectPath }: { runId: string; projectPath: string }): Promise<void> => {
+      const folder = await checkOutUnfinishedWork(getProjectDb(projectPath), projectPath, runId)
+      const problem = await shell.openPath(folder)
+      if (problem !== '') throw new Error(`The work is in ${folder}, but the folder could not be opened: ${problem}`)
+    }
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.RUN_DELETE_WORK,
+    (_event, { runId, projectPath }: { runId: string; projectPath: string }): Promise<void> =>
+      deleteUnfinishedWork(getProjectDb(projectPath), projectPath, runId)
   )
 
   // ---- run:get-active-pauses (M3-07b) --------------------------------------

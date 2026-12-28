@@ -1,48 +1,152 @@
-import type { SDKUserMessage, McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
-import type { Provider, RunContext, RunContextImage, AgentMessage, McpTool } from '../../shared/provider-types'
+import { spawn } from 'child_process'
+import { z } from 'zod'
+import type { Options, SDKUserMessage, McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
+import type {
+  Provider,
+  RunContext,
+  RunContextImage,
+  AgentMessage,
+  McpTool,
+  McpToolInputSchema
+} from '../../shared/provider-types'
 import { ProviderError } from '../../shared/provider-types'
 import type { InvokeModelStep } from '../../shared/pipeline-types'
 import { saveCredential, loadCredential, clearCredential } from './keychain'
 import { supportsVision } from './vision'
 import { buildOcrFallbackText } from '../ocr/extract-text'
+import { resolveInside } from '../worktree/confine'
+import { AGENT_RULES } from './prompt'
 
 // The Agent SDK is ESM-only and this main-process bundle is CommonJS, so it is
 // loaded with a dynamic import() where it is used. A static import becomes a
 // require(), which Electron's Node refuses, and the app fails to launch.
 
 // ---------------------------------------------------------------------------
-// MCP tool wiring — wraps the pipeline's attached `McpTool` registry (shared
-// with the generic runToolLoop path other providers use) as the Claude Agent
-// SDK's own native in-process MCP server, so Claude calls tools through the
-// SDK's own tool-calling loop rather than a second, parallel implementation.
-//
-// Known limitation: registered McpTool entries carry no argument schema (the
-// registry predates per-tool schemas; see mcp/tool-loop.ts), so each tool is
-// declared to the SDK with an empty input shape. Zod strips any arguments
-// outside a declared shape by default, so this path is only safe today for
-// tools that take no required arguments. Tools needing real arguments should
-// use the generic (non-Anthropic) tool-call loop until schemas are modeled.
+// MCP tool wiring: the step's attached tools become an in-process MCP server,
+// so Claude calls them through its own loop.
 // ---------------------------------------------------------------------------
+
+const MCP_SERVER_NAME = 'shopfloor'
 
 async function buildMcpServer(mcpTools: Map<string, McpTool>): Promise<McpSdkServerConfigWithInstance> {
   const { tool, createSdkMcpServer } = await import('@anthropic-ai/claude-agent-sdk')
   const tools = Array.from(mcpTools.values()).map((mcpTool) =>
-    tool(mcpTool.name, `Shopfloor-attached MCP tool: ${mcpTool.name}`, {}, async () => {
-      const result = await mcpTool.call({})
-      return {
-        content: [
-          { type: 'text' as const, text: result.content },
-          ...(result.images ?? []).map((img) => {
-            const commaIndex = img.dataUrl.indexOf(',')
-            const base64Data = commaIndex === -1 ? img.dataUrl : img.dataUrl.slice(commaIndex + 1)
-            return { type: 'image' as const, data: base64Data, mimeType: 'image/png' }
-          })
-        ]
+    tool(
+      mcpTool.name,
+      mcpTool.description ?? `Shopfloor-attached MCP tool: ${mcpTool.name}`,
+      inputShape(mcpTool.inputSchema),
+      async (args) => {
+        const result = await mcpTool.call(args)
+        return {
+          content: [
+            { type: 'text' as const, text: result.content },
+            ...(result.images ?? []).map((img) => {
+              const commaIndex = img.dataUrl.indexOf(',')
+              const base64Data = commaIndex === -1 ? img.dataUrl : img.dataUrl.slice(commaIndex + 1)
+              return { type: 'image' as const, data: base64Data, mimeType: 'image/png' }
+            })
+          ]
+        }
       }
-    })
+    )
   )
 
-  return createSdkMcpServer({ name: 'shopfloor', version: '1.0.0', tools })
+  return createSdkMcpServer({ name: MCP_SERVER_NAME, version: '1.0.0', tools })
+}
+
+/** The SDK takes a Zod shape, and drops every argument the shape doesn't name. */
+function inputShape(schema: McpToolInputSchema | undefined): Record<string, z.ZodType> {
+  if (schema == null) return {}
+  const parsed = z.fromJSONSchema(schema as Parameters<typeof z.fromJSONSchema>[0])
+  return parsed instanceof z.ZodObject ? (parsed.shape) : {}
+}
+
+// ---------------------------------------------------------------------------
+// What Claude may do without asking, since nobody is there to ask.
+// ---------------------------------------------------------------------------
+
+const FILE_CHANGING_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']
+
+/** For the callers that want a text answer: no tools, and no asking for them. */
+const TEXT_ONLY_OPTIONS: Options = { tools: [], permissionMode: 'dontAsk' }
+
+/**
+ * Lets an agent step work in `worktreePath`, the run's own copy, and nowhere
+ * else:
+ * - File edits inside the copy are approved by `acceptEdits`. The hook refuses
+ *   any other edit, even one the person's own Claude settings would allow.
+ * - Commands run in Claude Code's sandbox, where the operating system stops
+ *   them from writing outside the copy and from using the network. Where there
+ *   is no sandbox (Windows, or Linux without bubblewrap), Claude Code still
+ *   allows the few simple ones it can see stay inside the copy or only read,
+ *   and `canUseTool` refuses the rest.
+ * - Everything else that would need a person's approval is refused too. The
+ *   refusal tells Claude why, so it can go on another way.
+ */
+function agentOptions(worktreePath: string): Options {
+  return {
+    permissionMode: 'acceptEdits',
+    sandbox: {
+      enabled: true,
+      autoAllowBashIfSandboxed: true,
+      // Otherwise Claude may ask to repeat a failed command without the sandbox.
+      allowUnsandboxedCommands: false,
+      failIfUnavailable: false
+    },
+    canUseTool: async (toolName) => ({
+      behavior: 'deny',
+      message:
+        toolName === 'Bash' || toolName === 'PowerShell'
+          ? 'This command was not run: on this computer, or for this command, it cannot be limited to your copy of the project. Change files with your file tools, and leave commands to the later steps of the pipeline.'
+          : `${toolName} needs a person's approval, and nobody can answer during this run. Go on without it.`
+    }),
+    hooks: {
+      PreToolUse: [
+        {
+          matcher: FILE_CHANGING_TOOLS.join('|'),
+          hooks: [
+            async (input) => {
+              if (input.hook_event_name !== 'PreToolUse') return {}
+              const { file_path, notebook_path } = (input.tool_input ?? {}) as Record<string, unknown>
+              const path = file_path ?? notebook_path
+              if (typeof path === 'string' && resolveInside(worktreePath, path) != null) return {}
+              return {
+                hookSpecificOutput: {
+                  hookEventName: 'PreToolUse',
+                  permissionDecision: 'deny',
+                  permissionDecisionReason: `You can only change files in your copy of the project, ${worktreePath}.`
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
+
+/**
+ * Starts the Claude Code program that comes with the SDK. In the installed app
+ * the SDK looks for it inside app.asar, an archive the operating system can't
+ * run programs from; electron-builder puts a copy next to it (`asarUnpack` in
+ * package.json).
+ */
+export function unpackedPath(path: string): string {
+  return path.replace(/([\\/])app\.asar(?=[\\/])/, '$1app.asar.unpacked')
+}
+
+const PROCESS_OPTIONS: Options = {
+  // Not on the command line, where the computer's other users could read them.
+  settingsDelivery: 'initialize',
+  spawnClaudeCodeProcess: ({ command, args, cwd, env, signal }) =>
+    spawn(unpackedPath(command), args, { cwd, env, signal, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
+}
+
+/** `env` replaces the whole environment, so the computer's own has to be in it. */
+function credentialOptions(): Options {
+  const apiKey = resolveApiKey()
+  // Without a key, Claude Code uses its own sign-in.
+  return apiKey != null ? { env: { ...process.env, ANTHROPIC_API_KEY: apiKey } } : {}
 }
 
 interface ExtractedToolResult {
@@ -184,19 +288,31 @@ export class AnthropicProvider implements Provider {
     // still include the tool name, consistent with the generic loop's shape.
     const toolCallNamesById = new Map<string, string>()
 
+    const role = step.system_prompt ?? 'You are a skilled software engineer.'
+    const abortController = new AbortController()
+    const abort = (): void => abortController.abort()
+    if (context.signal?.aborted === true) abort()
+    else context.signal?.addEventListener('abort', abort, { once: true })
+
     try {
-      const apiKey = resolveApiKey()
       const { query } = await import('@anthropic-ai/claude-agent-sdk')
       const stream = query({
         prompt,
         options: {
+          ...PROCESS_OPTIONS,
+          ...credentialOptions(),
+          ...(context.canEdit === true ? agentOptions(context.worktreePath) : TEXT_ONLY_OPTIONS),
+          abortController,
           model: modelId,
-          systemPrompt: step.system_prompt ?? 'You are a skilled software engineer.',
+          systemPrompt: context.canEdit === true ? `${role}\n\n${AGENT_RULES}` : role,
           cwd: context.worktreePath,
-          ...(attachedTools != null ? { mcpServers: { shopfloor: await buildMcpServer(attachedTools) } } : {}),
-          // Omitted when no key is configured — the bundled CLI then uses
-          // its own subscription OAuth session instead of an API key.
-          ...(apiKey != null ? { env: { ANTHROPIC_API_KEY: apiKey } } : {})
+          ...(attachedTools != null
+            ? {
+                mcpServers: { [MCP_SERVER_NAME]: await buildMcpServer(attachedTools) },
+                // The step's author attached these, which is the approval.
+                allowedTools: [...attachedTools.keys()].map((name) => `mcp__${MCP_SERVER_NAME}__${name}`)
+              }
+            : {})
         }
       })
 
@@ -229,9 +345,12 @@ export class AnthropicProvider implements Provider {
             }
           }
         } else if (event.type === 'result') {
-          if (event.subtype !== 'success') {
+          // A rejected key or a failed request also ends as a "success", with
+          // `is_error` set and the reason as the result.
+          if (event.subtype !== 'success' || event.is_error) {
+            const reason = event.subtype === 'success' ? event.result : [event.subtype, ...(event.errors ?? [])].join(': ')
             throw new ProviderError(
-              `Claude Agent SDK run did not complete successfully: ${event.subtype}`,
+              `Claude Agent SDK run did not complete successfully: ${reason}`,
               'anthropic',
               'Check the Claude CLI session (subscription login or ANTHROPIC_API_KEY) and retry'
             )
@@ -266,6 +385,8 @@ export class AnthropicProvider implements Provider {
           : 'Check your network connection and Anthropic status',
         err
       )
+    } finally {
+      context.signal?.removeEventListener('abort', abort)
     }
   }
 
@@ -284,18 +405,19 @@ export class AnthropicProvider implements Provider {
   // automatic polling sweep.
   async testConnection(): Promise<boolean> {
     try {
-      const apiKey = resolveApiKey()
       const { query } = await import('@anthropic-ai/claude-agent-sdk')
       const stream = query({
         prompt: 'ping',
         options: {
+          ...PROCESS_OPTIONS,
+          ...credentialOptions(),
+          ...TEXT_ONLY_OPTIONS,
           model: 'claude-haiku-5-5',
-          maxTurns: 1,
-          ...(apiKey != null ? { env: { ANTHROPIC_API_KEY: apiKey } } : {})
+          maxTurns: 1
         }
       })
       for await (const event of stream) {
-        if (event.type === 'result') return event.subtype === 'success'
+        if (event.type === 'result') return event.subtype === 'success' && !event.is_error
       }
       return false
     } catch {

@@ -271,9 +271,7 @@ describe('OllamaProvider', () => {
   // ---- execute() — tool-calling capability gating ---------------------------
 
   it('execute() rejects attaching MCP tools to a non-tool-calling-capable model with a clear error', async () => {
-    const fetchMock = vi.fn()
-    vi.stubGlobal('fetch', fetchMock)
-
+    const chats = stubOllama(['completion', 'vision'], [])
     const step: InvokeModelStep = { type: 'invoke-model', name: 'agent', model: 'ollama/llava', mcp_servers: ['echo'] }
 
     await expect(async () => {
@@ -281,64 +279,106 @@ describe('OllamaProvider', () => {
         // drain
       }
     }).rejects.toThrow(/does not support tool calling/)
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(chats).toHaveLength(0)
   })
 
-  it('execute() routes a tool-capable model with attached tools through the chat API with a tools field', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      body: makeReadableStream([JSON.stringify({ message: { content: 'ok' }, done: true })])
-    })
-    vi.stubGlobal('fetch', fetchMock)
+  /** Answers `/api/show` with the capabilities, and each chat request with the next answer. */
+  function stubOllama(capabilities: string[] | undefined, answers: object[]) {
+    const chats: Array<{ messages: object[]; tools?: Array<{ function: { name: string } }> }> = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: { body: string }) => {
+        if (url.endsWith('/api/show')) return { ok: true, json: async () => ({ capabilities }) }
+        chats.push(JSON.parse(init.body))
+        const message = answers[chats.length - 1]
+        return {
+          ok: true,
+          body: makeReadableStream([JSON.stringify({ message, done: true, prompt_eval_count: 10, eval_count: 2 })])
+        }
+      })
+    )
+    return chats
+  }
 
-    const mcpTools = new Map([['echo', { name: 'echo', call: async () => ({ content: 'echoed' }) }]])
-    const step: InvokeModelStep = {
-      type: 'invoke-model',
-      name: 'agent',
-      model: 'ollama/llama3.1:8b',
-      mcp_servers: ['echo']
-    }
-
-    for await (const _ of provider.execute(step, { ...context, mcpTools })) {
-      // drain
-    }
-
-    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string) as {
-      tools: Array<{ type: string; function: { name: string } }>
-    }
-    expect(body.tools).toEqual([
-      {
-        type: 'function',
-        function: { name: 'echo', description: 'Shopfloor-attached MCP tool: echo', parameters: { type: 'object', properties: {} } }
-      }
-    ])
-  })
-
-  it('execute() surfaces a model-issued tool call as a tool-call AgentMessage', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      body: makeReadableStream([
-        JSON.stringify({
-          message: { content: '', tool_calls: [{ function: { name: 'echo', arguments: { text: 'hi' } } }] },
-          done: true
-        })
-      ])
-    })
-    vi.stubGlobal('fetch', fetchMock)
-
-    const mcpTools = new Map([['echo', { name: 'echo', call: async () => ({ content: 'echoed' }) }]])
-    const step: InvokeModelStep = {
-      type: 'invoke-model',
-      name: 'agent',
-      model: 'ollama/llama3.1:8b',
-      mcp_servers: ['echo']
-    }
-
+  async function collect(step: InvokeModelStep, ctx: RunContext): Promise<AgentMessage[]> {
     const out: AgentMessage[] = []
-    for await (const msg of provider.execute(step, { ...context, mcpTools })) out.push(msg)
+    for await (const msg of provider.execute(step, ctx)) out.push(msg)
+    return out
+  }
 
-    expect(out).toHaveLength(1)
-    expect(out[0].type).toBe('tool-call')
-    expect(JSON.parse(out[0].content)).toMatchObject({ name: 'echo', args: { text: 'hi' } })
+  const callTo = (name: string, args: object) => ({ content: '', tool_calls: [{ function: { name, arguments: args } }] })
+
+  it('describes each attached tool, runs the calls, and sends the results back until the model answers', async () => {
+    const inputSchema = { type: 'object' as const, properties: { text: { type: 'string', description: 'Text' } }, required: ['text'] }
+    const call = vi.fn(async () => ({ content: 'echoed' }))
+    const mcpTools = new Map([['echo', { name: 'echo', description: 'Repeats the text', inputSchema, call }]])
+    const chats = stubOllama(['completion', 'tools'], [callTo('echo', { text: 'hi' }), { content: 'done' }])
+
+    const out = await collect(
+      { type: 'invoke-model', name: 'agent', model: 'ollama/any-model', mcp_servers: ['echo'] },
+      { ...context, mcpTools }
+    )
+
+    expect(chats[0].tools).toEqual([
+      { type: 'function', function: { name: 'echo', description: 'Repeats the text', parameters: inputSchema } }
+    ])
+    expect(call).toHaveBeenCalledWith({ text: 'hi' })
+    expect(chats[1].messages.slice(-2)).toEqual([
+      { role: 'assistant', content: '', tool_calls: [{ function: { name: 'echo', arguments: { text: 'hi' } } }] },
+      { role: 'tool', tool_name: 'echo', content: 'echoed' }
+    ])
+    const [toolCall, toolResult] = out.filter((m) => m.type !== 'token')
+    expect(JSON.parse(toolCall.content)).toMatchObject({ name: 'echo', args: { text: 'hi' } })
+    expect(JSON.parse(toolResult.content)).toMatchObject({ name: 'echo', content: 'echoed' })
+    // The usage is the sum over both requests.
+    expect(out.at(-1)).toMatchObject({ content: 'done', inputTokens: 20, outputTokens: 4 })
+  })
+
+  it('tells the model when a tool fails or does not exist, and goes on', async () => {
+    const call = async (): Promise<never> => {
+      throw new Error('broken')
+    }
+    const mcpTools = new Map([['echo', { name: 'echo', call }]])
+    const chats = stubOllama(['tools'], [callTo('echo', {}), callTo('nope', {}), { content: 'done' }])
+
+    await collect({ type: 'invoke-model', name: 'agent', model: 'ollama/m', mcp_servers: ['echo'] }, { ...context, mcpTools })
+
+    expect(chats[1].messages.at(-1)).toMatchObject({ role: 'tool', content: 'Error: broken' })
+    expect(chats[2].messages.at(-1)).toMatchObject({ role: 'tool', content: expect.stringContaining('no tool named "nope"') })
+  })
+
+  it('stops a model that never stops calling tools', async () => {
+    stubOllama(['tools'], Array.from({ length: 200 }, () => callTo('list_files', {})))
+    await expect(
+      collect({ type: 'invoke-model', name: 'agent', model: 'ollama/m' }, { ...context, canEdit: true })
+    ).rejects.toThrow(/still calling tools/)
+  })
+
+  it('offers file tools only to a step that may edit', async () => {
+    const step: InvokeModelStep = { type: 'invoke-model', name: 'agent', model: 'ollama/m' }
+    const editing = stubOllama(['tools'], [{ content: 'ok' }])
+    await collect(step, { ...context, canEdit: true })
+    expect(editing[0].tools?.map((t) => t.function.name)).toEqual(['list_files', 'read_file', 'write_file', 'edit_file'])
+
+    const answering = stubOllama(['tools'], [{ content: 'ok' }])
+    await collect(step, context)
+    expect(answering[0].tools).toBeUndefined()
+  })
+
+  it('says that Ollama is not running, and does not blame the model', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')))
+    const out: AgentMessage[] = []
+    await expect(async () => {
+      const step: InvokeModelStep = { type: 'invoke-model', name: 'agent', model: 'ollama/m' }
+      for await (const msg of provider.execute(step, { ...context, canEdit: true })) out.push(msg)
+    }).rejects.toThrow(/Ollama request failed/)
+    expect(out).toEqual([])
+  })
+
+  it("says so when the model can't use tools, and still answers", async () => {
+    const chats = stubOllama(['completion'], [{ content: 'ok' }])
+    const out = await collect({ type: 'invoke-model', name: 'agent', model: 'ollama/m' }, { ...context, canEdit: true })
+    expect(out[0]).toMatchObject({ type: 'error', content: expect.stringContaining("can't change files") })
+    expect(chats[0].tools).toBeUndefined()
   })
 })
