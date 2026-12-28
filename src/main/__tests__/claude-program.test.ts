@@ -24,7 +24,9 @@ let copy: string
 let model: FakeClaudeModel
 
 beforeEach(async () => {
-  base = realpathSync(mkdtempSync(join(tmpdir(), 'shopfloor-claude-')))
+  // `native` turns Windows' short names, such as RUNNER~1, into the full ones.
+  // Claude Code wants a person's approval for every path with a short name.
+  base = realpathSync.native(mkdtempSync(join(tmpdir(), 'shopfloor-claude-')))
   copy = join(base, 'copy')
   mkdirSync(copy)
   model = await startFakeClaudeModel()
@@ -63,6 +65,7 @@ describe('the real Claude program', () => {
       use('Write', { file_path: join(copy, 'made.txt'), content: 'hello' }),
       use('Write', { file_path: join(base, 'outside.txt'), content: 'hello' })
     ])
+    expect(existsSync(join(copy, 'made.txt')), results(messages).join('\n')).toBe(true)
     expect(readFileSync(join(copy, 'made.txt'), 'utf8')).toBe('hello')
     expect(existsSync(join(base, 'outside.txt'))).toBe(false)
     expect(results(messages)[1]).toContain('You can only change files in your copy')
