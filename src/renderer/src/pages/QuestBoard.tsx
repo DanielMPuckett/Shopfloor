@@ -122,6 +122,8 @@ export function QuestBoard(): React.JSX.Element {
 
   React.useEffect(() => {
     void refresh()
+    // refresh reads only these two values; it is recreated on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, projectPath])
 
   async function handleAdd(title: string): Promise<void> {

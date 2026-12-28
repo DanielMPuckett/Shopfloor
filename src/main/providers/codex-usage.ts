@@ -57,7 +57,7 @@ function sessionsRoot(): string {
 function listJsonlFiles(dir: string): string[] {
   let entries: Dirent[]
   try {
-    entries = readdirSync(dir, { withFileTypes: true }) as Dirent[]
+    entries = readdirSync(dir, { withFileTypes: true })
   } catch {
     return []
   }
@@ -115,7 +115,7 @@ function findNewestSessionFile(cwd: string, sinceMs: number): string | undefined
   const normalizedCwd = cwd.replace(/\\/g, '/').toLowerCase()
   const matching = candidates.filter((c) => {
     const recordedCwd = readSessionMetaCwd(c.filePath)
-    return recordedCwd != null && recordedCwd.replace(/\\/g, '/').toLowerCase() === normalizedCwd
+    return recordedCwd?.replace(/\\/g, '/').toLowerCase() === normalizedCwd
   })
 
   const pool = matching.length > 0 ? matching : candidates

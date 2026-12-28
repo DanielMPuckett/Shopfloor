@@ -1,3 +1,4 @@
+import { defined } from '../../shared/testing/defined'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getDatabase } from '../db/database'
@@ -145,14 +146,14 @@ describe('held-after-merge: suggested (git-blame) path', () => {
   })
 
   it('confirming a suggestion makes it count as held', () => {
-    const flag = suggestHeldAfterMergeFromBlame(db, 'run-1', 'blamed to sha-1')!
+    const flag = defined(suggestHeldAfterMergeFromBlame(db, 'run-1', 'blamed to sha-1'))
     confirmSuggestedFlag(db, flag.id)
     expect(isHeldAfterMerge(db, 'run-1')).toBe(true)
     expect(getPendingSuggestions(db)).toHaveLength(0)
   })
 
   it('rejecting a suggestion discards it — never counts as held, and the list drops it', () => {
-    const flag = suggestHeldAfterMergeFromBlame(db, 'run-1', 'blamed to sha-1')!
+    const flag = defined(suggestHeldAfterMergeFromBlame(db, 'run-1', 'blamed to sha-1'))
     rejectSuggestedFlag(db, flag.id)
     expect(isHeldAfterMerge(db, 'run-1')).toBe(false)
     expect(getPendingSuggestions(db)).toHaveLength(0)
@@ -163,7 +164,7 @@ describe('held-after-merge: suggested (git-blame) path', () => {
   })
 
   it('a rejected suggestion is never silently re-created by a later finding blaming the same run', () => {
-    const first = suggestHeldAfterMergeFromBlame(db, 'run-1', 'first finding')!
+    const first = defined(suggestHeldAfterMergeFromBlame(db, 'run-1', 'first finding'))
     rejectSuggestedFlag(db, first.id)
 
     const second = suggestHeldAfterMergeFromBlame(db, 'run-1', 'second finding, same run')

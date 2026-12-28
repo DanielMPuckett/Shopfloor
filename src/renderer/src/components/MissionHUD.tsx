@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
 import { IPC_CHANNELS } from '@shared/ipc-types'
-import type { AgentMessage, WaveStep, WaveSummary as WaveSummaryData, StoredRecommendation } from '@shared/ipc-types'
+import type { AgentMessage, RunPause, WaveStep, WaveSummary as WaveSummaryData, StoredRecommendation } from '@shared/ipc-types'
 import { Bot, Terminal, FlaskConical, Cpu, Zap, UserCheck } from 'lucide-react'
 import { WaveSummary } from './WaveSummary'
 import { RuleOverridesPanel } from './RuleOverridesPanel'
@@ -34,6 +34,8 @@ interface CardState {
   images: Array<{ name: string; filePath: string }>
   startedAt: number | null
   gatePrompt?: GatePrompt
+  /** What `status` was before the gate opened, to go back to once it is answered. */
+  statusBeforeGate?: StepStatus
 }
 
 export interface MissionHUDProps {
@@ -98,6 +100,49 @@ function StepOutputImage({ name, filePath }: { name: string; filePath: string })
   }
 
   return <img src={dataUrl} alt={name} style={{ maxWidth: '100%', height: 'auto', borderRadius: 4, border: '1px solid var(--color-border)' }} />
+}
+
+/** What a pause without its own prompt is asking. */
+const GATE_QUESTION: Record<string, string> = {
+  'manual-takeover': 'This step is waiting for you to take over.',
+  'risky-action': 'This step is marked as risky. Let it run?',
+  'budget-exceeded': 'This run has used its token budget. Continue anyway?',
+  'judgment-call': 'This step needs your judgment. Accept the result?',
+  'stuck-retry': 'This step keeps failing. Try again?',
+  'handoff-stop': 'Start the next pipeline?',
+  'file-overlap': 'Another run has changed a file this step wants to write. Continue?',
+}
+
+/** Marks `stepName` as waiting on the developer, adding its card if a gate opened before the step started. */
+function withPendingGate(cards: Map<string, CardState>, stepName: string, gatePrompt: GatePrompt): Map<string, CardState> {
+  const next = new Map(cards)
+  const card = next.get(stepName) ?? {
+    stepName, stepType: gatePrompt.kind ?? 'unknown', status: 'blocked' as const,
+    inputTokens: null, outputTokens: null, durationMs: null, log: [], images: [], startedAt: null,
+  }
+  next.set(stepName, {
+    ...card, status: 'blocked', gatePrompt,
+    statusBeforeGate: card.status === 'blocked' ? (card.statusBeforeGate ?? 'running') : card.status,
+  })
+  return next
+}
+
+/** Some gates open after their step has finished, so no later step event would take the buttons away. */
+function withoutGate(card: CardState): CardState {
+  if (card.gatePrompt == null) return card
+  return { ...card, status: card.statusBeforeGate ?? 'running', gatePrompt: undefined, statusBeforeGate: undefined }
+}
+
+function pauseToGatePrompt(pause: RunPause): GatePrompt {
+  let context: Partial<GatePrompt> = {}
+  try {
+    context = JSON.parse(pause.contextJson) as Partial<GatePrompt>
+  } catch {
+    // Unreadable context only loses the custom wording, not the buttons.
+  }
+  return {
+    prompt: context.prompt, approveLabel: context.approveLabel, rejectLabel: context.rejectLabel, kind: pause.gateKind,
+  }
 }
 
 function waveStepToCardState(ws: WaveStep): CardState {
@@ -198,12 +243,12 @@ function OptimizePanel({
       {recs == null && (
         <div style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>Loading…</div>
       )}
-      {recs != null && recs.length === 0 && (
+      {recs?.length === 0 && (
         <div style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>
           No suggestions yet — run more waves to build history.
         </div>
       )}
-      {recs != null && recs.map((rec) => (
+      {recs?.map((rec) => (
         <div
           key={rec.id}
           style={{
@@ -267,19 +312,21 @@ function OptimizePanel({
 // ---------------------------------------------------------------------------
 
 function GateControl({
-  runId, stepName, gatePrompt
+  runId, stepName, gatePrompt, onResolved
 }: {
   runId: string
   stepName: string
   gatePrompt: GatePrompt
+  onResolved: () => void
 }): React.JSX.Element {
   const [resolving, setResolving] = React.useState(false)
   const isManualTakeover = gatePrompt.kind === 'manual-takeover'
+  const question = gatePrompt.prompt ?? (gatePrompt.kind != null ? GATE_QUESTION[gatePrompt.kind] : undefined)
 
   async function resolve(decision: 'approve' | 'reject' | 'human-resolved'): Promise<void> {
     setResolving(true)
     try {
-      await window.shopfloor.runs.resolveGate({ runId, stepName, decision })
+      if (await window.shopfloor.runs.resolveGate({ runId, stepName, decision })) onResolved()
     } finally {
       setResolving(false)
     }
@@ -290,8 +337,8 @@ function GateControl({
       style={{ padding: '0 16px 12px', borderTop: '1px solid var(--color-border)', paddingTop: 10 }}
       onClick={(e) => e.stopPropagation()}
     >
-      {gatePrompt.prompt != null && (
-        <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginBottom: 8 }}>{gatePrompt.prompt}</p>
+      {question != null && (
+        <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginBottom: 8 }}>{question}</p>
       )}
       <div style={{ display: 'flex', gap: 8 }}>
         <button
@@ -345,19 +392,20 @@ function GateControl({
 // ---------------------------------------------------------------------------
 
 function MissionCard({
-  card, isRunning, projectPath, projectId, runId
+  card, isRunning, projectPath, projectId, runId, onGateResolved
 }: {
   card: CardState
   isRunning: boolean
+  onGateResolved: (gate: GatePrompt) => void
   projectPath: string
   projectId: string
   runId: string
 }): React.JSX.Element {
-  // M3-03b: a manual takeover can pause *any* step type, not only
-  // 'human-gate' — gate on the gate's own `kind` (carried on `gatePrompt`,
-  // set from RUN_GATE_PENDING's payload) rather than the node's step type.
+  // Any step can pause, not only a 'human-gate' one, so this looks at the gate
+  // and not the step type. 'rule-override' is the exception: it needs a written
+  // reason, which the pipeline graph's own dialog collects.
   const pendingGatePrompt =
-    card.status === 'blocked' && (card.stepType === 'human-gate' || card.gatePrompt?.kind === 'manual-takeover')
+    card.status === 'blocked' && card.gatePrompt?.kind !== 'rule-override'
       ? card.gatePrompt
       : undefined
   const awaitingGate = pendingGatePrompt != null
@@ -512,7 +560,12 @@ function MissionCard({
 
       {/* Human-gate approve/reject control */}
       {pendingGatePrompt != null && (
-        <GateControl runId={runId} stepName={card.stepName} gatePrompt={pendingGatePrompt} />
+        <GateControl
+          runId={runId}
+          stepName={card.stepName}
+          gatePrompt={pendingGatePrompt}
+          onResolved={() => onGateResolved(pendingGatePrompt)}
+        />
       )}
     </div>
   )
@@ -667,22 +720,34 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
       return
     }
 
-    window.shopfloor.waves.getSteps(runId, projectPath).then((steps: WaveStep[]) => {
-      if (steps.length === 0) return // new run — will be populated by IPC events
-      const newCards = new Map<string, CardState>()
-      for (const ws of steps) {
-        newCards.set(ws.stepName, waveStepToCardState(ws))
+    let cancelled = false
+    void (async () => {
+      const [steps, pauses] = await Promise.all([
+        window.shopfloor.waves.getSteps(runId, projectPath).catch((): WaveStep[] => []),
+        // Gates are announced once, so one that opened before this view was
+        // listening (on another page, or at launch) is read back here.
+        window.shopfloor.runs.getActivePauses(projectId, projectPath).catch((): RunPause[] => []),
+      ])
+      if (cancelled) return
+      const ownPauses = pauses.filter((pause) => pause.runId === runId)
+
+      // No steps yet means a new run — IPC events will add its cards.
+      if (steps.length > 0) {
+        setCards(new Map(steps.map((ws) => [ws.stepName, waveStepToCardState(ws)])))
+        if (steps.every((s) => s.status === 'complete')) setWaveStatus('complete')
+        else if (steps.some((s) => s.status === 'failed')) setWaveStatus('failed')
+        else if (steps.some((s) => s.status === 'running')) setWaveStatus('running')
       }
-      setCards(newCards)
-      // Determine wave status from steps
-      const hasRunning = steps.some((s) => s.status === 'running')
-      const hasFailed = steps.some((s) => s.status === 'failed')
-      const allDone = steps.every((s) => s.status === 'complete')
-      if (allDone) setWaveStatus('complete')
-      else if (hasFailed) setWaveStatus('failed')
-      else if (hasRunning) setWaveStatus('running')
-    }).catch(() => { /* ignore — no steps yet */ })
-  }, [runId, projectPath])
+      if (ownPauses.length > 0) {
+        setWaveStatus('running')
+        setCards((prev) =>
+          ownPauses.reduce((cards, pause) => withPendingGate(cards, pause.stepName, pauseToGatePrompt(pause)), prev)
+        )
+      }
+    })()
+
+    return () => { cancelled = true }
+  }, [runId, projectId, projectPath])
 
   // Subscribe to IPC events
   React.useEffect(() => {
@@ -696,14 +761,14 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
       setWaveStatus('running')
       setCards((prev) => {
         const next = new Map(prev)
-        if (!next.has(stepName)) {
+        const existing = next.get(stepName)
+        if (existing == null) {
           next.set(stepName, {
             stepName, stepType: p.stepType ?? 'unknown',
             status: 'running', inputTokens: null, outputTokens: null,
             durationMs: null, log: [], images: [], startedAt: Date.now(),
           })
         } else {
-          const existing = next.get(stepName)!
           next.set(stepName, { ...existing, status: 'running' })
         }
         return next
@@ -720,19 +785,8 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
         kind?: string
       }
       if (p.runId !== runId) return
-      const stepName = p.stepName ?? '(unknown)'
-      setCards((prev) => {
-        const next = new Map(prev)
-        const card = next.get(stepName)
-        if (card != null) {
-          next.set(stepName, {
-            ...card,
-            status: 'blocked',
-            gatePrompt: { prompt: p.prompt, approveLabel: p.approveLabel, rejectLabel: p.rejectLabel, kind: p.kind },
-          })
-        }
-        return next
-      })
+      const gatePrompt = { prompt: p.prompt, approveLabel: p.approveLabel, rejectLabel: p.rejectLabel, kind: p.kind }
+      setCards((prev) => withPendingGate(prev, p.stepName ?? '(unknown)', gatePrompt))
     })
 
     const cleanupMessage = ipc.on(IPC_CHANNELS.RUN_MESSAGE, (_e: unknown, payload: unknown) => {
@@ -778,7 +832,9 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
       if (p.runId !== runId) return
       setWaveStatus('complete')
 
-      if (p.outputError != null) {
+      if (p.outputError?.reason === 'save_failed') {
+        toast.error("Could not save this run's work to a branch", { description: p.outputError.message })
+      } else if (p.outputError != null) {
         toast.error('Could not create the pull request', {
           description: p.outputError.message,
           action: { label: 'Open Settings', onClick: () => navigate('/settings') }
@@ -806,8 +862,8 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
       setCards((prev) => {
         const next = new Map(prev)
         for (const [key, card] of next) {
-          if (card.status === 'queued' || card.status === 'running') {
-            next.set(key, { ...card, status: 'blocked' })
+          if (card.status === 'queued' || card.status === 'running' || card.gatePrompt != null) {
+            next.set(key, { ...card, status: card.status === 'failed' ? 'failed' : 'blocked', gatePrompt: undefined })
           }
         }
         return next
@@ -822,7 +878,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
       if (typeof cleanupRunCompleted === 'function') cleanupRunCompleted()
       if (typeof cleanupRunFailed === 'function') cleanupRunFailed()
     }
-  }, [runId])
+  }, [runId, navigate, pipelineName, projectId, projectPath])
 
   if (runId === null) return <EmptyState />
 
@@ -891,7 +947,22 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
           </div>
         )}
         {cardList.map((card) => (
-          <MissionCard key={card.stepName} card={card} isRunning={isLive} projectPath={projectPath} projectId={projectId} runId={runId} />
+          <MissionCard
+            key={card.stepName}
+            card={card}
+            isRunning={isLive}
+            projectPath={projectPath}
+            projectId={projectId}
+            runId={runId}
+            onGateResolved={(gate) => {
+              setCards((prev) => {
+                const current = prev.get(card.stepName)
+                // Events may already have moved the step on, or opened its next gate.
+                if (current?.gatePrompt !== gate || current.status !== 'blocked') return prev
+                return new Map(prev).set(card.stepName, withoutGate(current))
+              })
+            }}
+          />
         ))}
         <RuleOverridesPanel projectPath={projectPath} runId={runId} />
       </div>

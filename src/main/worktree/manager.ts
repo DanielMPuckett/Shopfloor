@@ -26,7 +26,12 @@ export interface WorktreeHandle {
   session: WorktreeSession
   path: string
   branch: string
-  cleanup(): Promise<void>
+  /**
+   * Stops the run's dev server, runs the teardown script and removes the
+   * worktree and its branch. `keep` preserves work that exists nowhere else:
+   * 'branch' keeps the branch, 'worktree' keeps both (uncommitted work).
+   */
+  cleanup(keep?: 'branch' | 'worktree'): Promise<void>
 }
 
 // ---------------------------------------------------------------------------
@@ -128,7 +133,7 @@ export async function createWorktree(opts: WorktreeOptions): Promise<WorktreeHan
   }
 
   // 8. Build the handle with cleanup (teardown runs before worktree removal)
-  const cleanup = async (): Promise<void> => {
+  const cleanup = async (keep?: 'branch' | 'worktree'): Promise<void> => {
     // Stop any dev server running for this worktree first. Chosen order:
     // dev-server stop before the teardown script, not after — so the
     // teardown script (e.g. a docker-compose down, a cleanup of files the
@@ -155,15 +160,19 @@ export async function createWorktree(opts: WorktreeOptions): Promise<WorktreeHan
       }
     }
 
-    await execFileAsync('git', [
-      '-C',
-      projectPath,
-      'worktree',
-      'remove',
-      '--force',
-      worktreePath
-    ])
-    await execFileAsync('git', ['-C', projectPath, 'branch', '-D', branchName])
+    if (keep !== 'worktree') {
+      await execFileAsync('git', [
+        '-C',
+        projectPath,
+        'worktree',
+        'remove',
+        '--force',
+        worktreePath
+      ])
+    }
+    if (keep == null) {
+      await execFileAsync('git', ['-C', projectPath, 'branch', '-D', branchName])
+    }
 
     db.prepare(
       `UPDATE worktree_sessions SET status = 'completed', completed_at = ? WHERE id = ?`

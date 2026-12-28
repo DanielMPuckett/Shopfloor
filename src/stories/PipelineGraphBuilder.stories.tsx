@@ -47,8 +47,8 @@ function installIpcMock(): { fire: (channel: string, payload: unknown) => void }
 
 /** Resolves true only when `reason` is non-empty — mirrors runner.ts's resolveGate server-side check. */
 function installRulesOverrideMock(onOverride?: (runId: string, stepName: string, reason: string) => void): void {
-  if (!window.shopfloor) (window as unknown as Record<string, unknown>).shopfloor = {}
-  const sf = window.shopfloor as unknown as Record<string, unknown>
+  const win = window as unknown as { shopfloor?: Record<string, unknown> }
+  const sf = (win.shopfloor ??= {})
   sf.rules = {
     override: async (runId: string, stepName: string, reason: string): Promise<boolean> => {
       if (reason.trim() === '') return false

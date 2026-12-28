@@ -1,3 +1,4 @@
+import { defined } from '../../../../shared/testing/defined'
 import { describe, it, expect, beforeEach } from 'vitest'
 import type { Edge, GraphNode, PipelineAST, Port } from '@shared/pipeline-types'
 import { usePipelineStore } from '../pipelineStore'
@@ -46,13 +47,13 @@ describe('convertNodeToPerItem (M2-07 accept action)', () => {
   })
 
   it('converts the node to the per-item kind without touching any edges', () => {
-    const before = usePipelineStore.getState().ast!
+    const before = defined(usePipelineStore.getState().ast)
     const originalEdges = before.pipelines.default.edges
 
     usePipelineStore.getState().convertNodeToPerItem('default', 'target')
 
-    const after = usePipelineStore.getState().ast!
-    const convertedNode = after.pipelines.default.nodes!.find((n) => n.id === 'target')!
+    const after = defined(usePipelineStore.getState().ast)
+    const convertedNode = defined(defined(after.pipelines.default.nodes).find((n) => n.id === 'target'))
     expect(convertedNode.step.type).toBe('per-item')
 
     // Edges are byte-for-byte untouched — accepting isn't destructive, and
@@ -65,8 +66,8 @@ describe('convertNodeToPerItem (M2-07 accept action)', () => {
   it('preserves the original step by moving it into a new sub-pipeline, and defaults waitForAll to true', () => {
     usePipelineStore.getState().convertNodeToPerItem('default', 'target')
 
-    const after = usePipelineStore.getState().ast!
-    const convertedNode = after.pipelines.default.nodes!.find((n) => n.id === 'target')!
+    const after = defined(usePipelineStore.getState().ast)
+    const convertedNode = defined(defined(after.pipelines.default.nodes).find((n) => n.id === 'target'))
     const step = convertedNode.step as { type: string; subPipelineName: string; waitForAll: boolean; name: string }
     expect(step.waitForAll).toBe(true)
     expect(step.name).toBe('review-all')
@@ -84,8 +85,8 @@ describe('convertNodeToPerItem (M2-07 accept action)', () => {
   it('leaves the other nodes and the rest of the graph untouched', () => {
     usePipelineStore.getState().convertNodeToPerItem('default', 'target')
 
-    const after = usePipelineStore.getState().ast!
-    const others = after.pipelines.default.nodes!.filter((n) => n.id !== 'target')
+    const after = defined(usePipelineStore.getState().ast)
+    const others = defined(after.pipelines.default.nodes).filter((n) => n.id !== 'target')
     expect(others).toHaveLength(3)
     for (const n of others) {
       expect(n.step.type).toBe('invoke-model')
@@ -100,7 +101,7 @@ describe('convertNodeToPerItem (M2-07 accept action)', () => {
 
   it('is a no-op if the node is already a per-item node', () => {
     const ast = buildAst()
-    const target = ast.pipelines.default.nodes!.find((n) => n.id === 'target')!
+    const target = defined(defined(ast.pipelines.default.nodes).find((n) => n.id === 'target'))
     target.step = { type: 'per-item', name: 'review-all', subPipelineName: 'already-sub', waitForAll: false }
     usePipelineStore.setState({ ast, projectPath: null, activePipeline: 'default', conflict: null })
 

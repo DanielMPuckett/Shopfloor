@@ -1,3 +1,4 @@
+import { defined } from '../../shared/testing/defined'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { EventEmitter } from 'events'
 import { getDatabase } from '../db/database'
@@ -111,27 +112,27 @@ describe('startDevServer / stopDevServer', () => {
 
     expect(handle).not.toBeNull()
     expect(mockSpawn).toHaveBeenCalledTimes(1)
-    expect(typeof handle!.port).toBe('number')
-    expect(handle!.pid).toBe(4242)
+    expect(typeof defined(handle).port).toBe('number')
+    expect(defined(handle).pid).toBe(4242)
 
     // Queryable: the DB row reflects the running session
     const session = getDevServerSession(db, worktreeSessionId)
     expect(session).not.toBeNull()
-    expect(session!.port).toBe(handle!.port)
+    expect(defined(session).port).toBe(defined(handle).port)
 
     const row = db
       .prepare('SELECT status, pid FROM dev_server_sessions WHERE id = ?')
-      .get(handle!.id) as { status: string; pid: number }
+      .get(defined(handle).id) as { status: string; pid: number }
     expect(row.status).toBe('running')
     expect(row.pid).toBe(4242)
 
     // Stoppable: stopDevServer kills the tracked child and updates the row
     stopDevServer(db, worktreeSessionId)
-    expect(lastChild!.kill).toHaveBeenCalledTimes(1)
+    expect(defined(lastChild).kill).toHaveBeenCalledTimes(1)
 
     const stoppedRow = db
       .prepare('SELECT status, stopped_at FROM dev_server_sessions WHERE id = ?')
-      .get(handle!.id) as { status: string; stopped_at: number | null }
+      .get(defined(handle).id) as { status: string; stopped_at: number | null }
     expect(stoppedRow.status).toBe('stopped')
     expect(stoppedRow.stopped_at).toBeGreaterThan(0)
   })
@@ -144,7 +145,7 @@ describe('startDevServer / stopDevServer', () => {
     const handle1 = startDevServer({ db, worktreeSessionId: wt1, worktreePath: '/tmp/wt1', config, baseEnv: {} })
     const handle2 = startDevServer({ db, worktreeSessionId: wt2, worktreePath: '/tmp/wt2', config, baseEnv: {} })
 
-    expect(handle1!.port).not.toBe(handle2!.port)
+    expect(defined(handle1).port).not.toBe(defined(handle2).port)
   })
 
   it('marks the session crashed if the process exits without an explicit stop', () => {
@@ -157,11 +158,11 @@ describe('startDevServer / stopDevServer', () => {
       baseEnv: {}
     })
 
-    lastChild!.emit('exit', 1, null)
+    defined(lastChild).emit('exit', 1, null)
 
     const row = db
       .prepare('SELECT status FROM dev_server_sessions WHERE id = ?')
-      .get(handle!.id) as { status: string }
+      .get(defined(handle).id) as { status: string }
     expect(row.status).toBe('crashed')
   })
 
@@ -199,9 +200,9 @@ describe('dev-server stdout/stderr capture (M4-08)', () => {
       baseEnv: {}
     })
 
-    lastChild!.stdout.emit('data', Buffer.from('server starting\n'))
-    lastChild!.stderr.emit('data', Buffer.from('a warning\n'))
-    lastChild!.stdout.emit('data', Buffer.from('server ready\n'))
+    defined(lastChild).stdout.emit('data', Buffer.from('server starting\n'))
+    defined(lastChild).stderr.emit('data', Buffer.from('a warning\n'))
+    defined(lastChild).stdout.emit('data', Buffer.from('server ready\n'))
 
     const buffer = getDevServerOutputBuffer(worktreeSessionId)
     expect(buffer.map((c) => [c.stream, c.data])).toEqual([
@@ -222,7 +223,7 @@ describe('dev-server stdout/stderr capture (M4-08)', () => {
     })
 
     for (let i = 0; i < 600; i++) {
-      lastChild!.stdout.emit('data', Buffer.from(`line ${i}\n`))
+      defined(lastChild).stdout.emit('data', Buffer.from(`line ${i}\n`))
     }
 
     const buffer = getDevServerOutputBuffer(worktreeSessionId)
@@ -236,7 +237,7 @@ describe('dev-server stdout/stderr capture (M4-08)', () => {
     const config = makeConfig({ unix: 'npm run dev', windows: 'npm run dev' })
 
     startDevServer({ db, worktreeSessionId, worktreePath: '/tmp/wt', config, baseEnv: {} })
-    lastChild!.stdout.emit('data', Buffer.from('first run output\n'))
+    defined(lastChild).stdout.emit('data', Buffer.from('first run output\n'))
     expect(getDevServerOutputBuffer(worktreeSessionId)).toHaveLength(1)
 
     startDevServer({ db, worktreeSessionId, worktreePath: '/tmp/wt', config, baseEnv: {} })
@@ -256,11 +257,11 @@ describe('dev-server stdout/stderr capture (M4-08)', () => {
     const received: Array<{ stream: string; data: string }> = []
     watchDevServerOutput(worktreeSessionId, (chunk) => received.push(chunk))
 
-    lastChild!.stdout.emit('data', Buffer.from('watched output\n'))
+    defined(lastChild).stdout.emit('data', Buffer.from('watched output\n'))
     expect(received).toEqual([{ stream: 'stdout', data: 'watched output\n', at: expect.any(Number) }])
 
     unwatchDevServerOutput(worktreeSessionId)
-    lastChild!.stdout.emit('data', Buffer.from('unwatched output\n'))
+    defined(lastChild).stdout.emit('data', Buffer.from('unwatched output\n'))
     // No new entries — the unsubscribed listener stopped receiving chunks.
     expect(received).toHaveLength(1)
   })
@@ -311,9 +312,9 @@ describe('getDevServerStatus (M4-07)', () => {
 
     const status = getDevServerStatus(db, worktreeSessionId)
     expect(status).not.toBeNull()
-    expect(status!.port).toBe(handle!.port)
-    expect(status!.pid).toBe(4242)
-    expect(status!.running).toBe(true)
+    expect(defined(status).port).toBe(defined(handle).port)
+    expect(defined(status).pid).toBe(4242)
+    expect(defined(status).running).toBe(true)
   })
 
   it('reports running:false (while still reporting the last-known port/pid) after the dev server stops', () => {
@@ -330,8 +331,8 @@ describe('getDevServerStatus (M4-07)', () => {
 
     const status = getDevServerStatus(db, worktreeSessionId)
     expect(status).not.toBeNull()
-    expect(status!.port).toBe(handle!.port)
-    expect(status!.running).toBe(false)
+    expect(defined(status).port).toBe(defined(handle).port)
+    expect(defined(status).running).toBe(false)
   })
 
   it('reports running:false after the process crashes', () => {
@@ -344,9 +345,9 @@ describe('getDevServerStatus (M4-07)', () => {
       baseEnv: {}
     })
 
-    lastChild!.emit('exit', 1, null)
+    defined(lastChild).emit('exit', 1, null)
 
     const status = getDevServerStatus(db, worktreeSessionId)
-    expect(status!.running).toBe(false)
+    expect(defined(status).running).toBe(false)
   })
 })

@@ -3,6 +3,7 @@ import { test as base, _electron as electron } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { existsSync, readdirSync } from 'fs'
 import path from 'path'
+import { createTempUserData } from './user-data'
 
 // ---------------------------------------------------------------------------
 // Locates the packaged (electron-builder) executable for the current platform,
@@ -47,8 +48,10 @@ export const test = base.extend<{
 }>({
   electronApp: async ({}, use) => {
     const executablePath = findPackagedExecutable()
+    const userData = createTempUserData()
     const app = await electron.launch({
       executablePath,
+      args: [userData.arg],
       env: {
         ...process.env,
         NODE_ENV: 'test',
@@ -59,6 +62,7 @@ export const test = base.extend<{
     await app.close().catch(() => {
       // Already closed by the test itself (to release file locks before cleanup) — fine.
     })
+    userData.cleanup()
   },
   page: async ({ electronApp }, use) => {
     const win = await electronApp.firstWindow()

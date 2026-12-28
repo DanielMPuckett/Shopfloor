@@ -2,6 +2,7 @@ import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { initHandlers } from './ipc/handlers'
+import { recoverRunsAfterRestart } from './pipeline/run-recovery'
 import { configureAutoUpdater } from './updater'
 import { closeAllSessions } from './terminal/interactive-session'
 
@@ -50,6 +51,23 @@ function createWindow(): BrowserWindow {
 }
 
 void app.whenReady().then(() => {
+  // One Shopfloor per user-data folder. Startup recovery below treats every
+  // unfinished run as interrupted, so a second copy would fail the first
+  // copy's live runs and start its queued ones again.
+  if (!app.requestSingleInstanceLock()) {
+    app.quit()
+    return
+  }
+  app.on('second-instance', () => {
+    const [existing] = BrowserWindow.getAllWindows()
+    if (existing == null) {
+      createWindow()
+      return
+    }
+    if (existing.isMinimized()) existing.restore()
+    existing.focus()
+  })
+
   electronApp.setAppUserModelId('com.shopfloor')
 
   app.on('browser-window-created', (_, window) => {
@@ -57,9 +75,12 @@ void app.whenReady().then(() => {
   })
 
   // Register all IPC handlers
-  initHandlers()
+  const { globalDb, getProjectDb } = initHandlers()
 
   const mainWindow = createWindow()
+  // Must stay in the same tick as the two calls above: no IPC request can be
+  // handled in between, so no run of this session can exist yet.
+  recoverRunsAfterRestart({ globalDb, getProjectDb, win: mainWindow })
   configureAutoUpdater(mainWindow)
 
   app.on('activate', function () {

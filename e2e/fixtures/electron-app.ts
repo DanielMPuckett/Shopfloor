@@ -4,6 +4,7 @@ import type { ElectronApplication, Page } from '@playwright/test'
 import path from 'path'
 import { startMockOllama } from './mock-ollama'
 import type { MockOllamaServer } from './mock-ollama'
+import { createTempUserData } from './user-data'
 
 // A test fixture that launches the built Electron app with a mock Ollama
 // server injected via OLLAMA_BASE_URL.  Use this fixture for integration /
@@ -25,8 +26,9 @@ export const test = base.extend<{
 
   // Launch the built Electron app with the mock Ollama URL in its env.
   electronApp: async ({ mockOllama }, use) => {
+    const userData = createTempUserData()
     const app = await electron.launch({
-      args: [path.join(process.cwd(), 'out/main/index.js')],
+      args: [path.join(process.cwd(), 'out/main/index.js'), userData.arg],
       env: {
         ...process.env,
         NODE_ENV: 'test',
@@ -36,7 +38,10 @@ export const test = base.extend<{
       }
     })
     await use(app)
-    await app.close()
+    await app.close().catch(() => {
+      // Already closed by the test itself — fine.
+    })
+    userData.cleanup()
   },
 
   // Return the first (and only) renderer window.

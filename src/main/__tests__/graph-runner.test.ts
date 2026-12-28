@@ -1,3 +1,4 @@
+import { defined } from '../../shared/testing/defined'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { EventEmitter } from 'events'
 import { PassThrough } from 'stream'
@@ -1277,6 +1278,17 @@ describe('cross-pipeline/cross-project handoff (M1-08)', () => {
     db.close()
   })
 
+  /** The sender doesn't wait for the run it starts, but that run must end before `db` is closed. */
+  async function waitForHandedOffRun(): Promise<void> {
+    await vi.waitFor(() => {
+      const ended = (win.webContents.send.mock.calls as [string, { runId?: string }][]).some(
+        ([ch, payload]) =>
+          (ch === IPC_CHANNELS.RUN_COMPLETED || ch === IPC_CHANNELS.RUN_FAILED) && payload.runId !== runId
+      )
+      expect(ended).toBe(true)
+    }, 5000)
+  }
+
   function writeTargetYaml(path: string, stepName: string): void {
     writeFileSync(
       join(path, 'shopfloor.yaml'),
@@ -1330,8 +1342,7 @@ improvement_loop:
     const senderRow = db.prepare('SELECT status FROM runs WHERE id = ?').get(runId) as { status: string }
     expect(senderRow.status).toBe('success')
 
-    // Give the fire-and-forget handed-off run a tick to actually execute.
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await waitForHandedOffRun()
 
     const receivedRun = db
       .prepare(`SELECT id, status FROM runs WHERE id != ? AND status = 'success'`)
@@ -1376,7 +1387,7 @@ improvement_loop:
     resolveGate(runId, 'hand-off', 'approve')
     await pipelinePromise
 
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await waitForHandedOffRun()
     const afterResolve = db.prepare(`SELECT COUNT(*) as c FROM runs WHERE id != ?`).get(runId) as { c: number }
     expect(afterResolve.c).toBe(1)
   })
@@ -1487,7 +1498,7 @@ improvement_loop:
       pipelineName: 'default'
     })
 
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await waitForHandedOffRun()
 
     // The handed-off run completed (via the fallback path), not stuck or failed.
     const receivedRun = db
@@ -1499,10 +1510,10 @@ improvement_loop:
     // against the handed-off run (the same function the IPC handlers
     // delegate to) is refused — proving the target's own rule, not the
     // sender's, actually governed this run.
-    expect(getPendingRuleOverride(receivedRun!.id, 'received')).toBeUndefined()
-    const bypassed = resolveGate(receivedRun!.id, 'received', 'approve', { reason: 'I know what I am doing' })
+    expect(getPendingRuleOverride(defined(receivedRun).id, 'received')).toBeUndefined()
+    const bypassed = resolveGate(defined(receivedRun).id, 'received', 'approve', { reason: 'I know what I am doing' })
     expect(bypassed).toBe(false)
-    expect(getRuleOverridesForRun(db, receivedRun!.id)).toHaveLength(0)
+    expect(getRuleOverridesForRun(db, defined(receivedRun).id)).toHaveLength(0)
   })
 
   it("the receiving project's own rules govern the handed-off run, not the sender's", async () => {
@@ -1532,7 +1543,7 @@ improvement_loop:
       pipelineName: 'default'
     })
 
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await waitForHandedOffRun()
     const receivedRun = db
       .prepare(`SELECT id, status FROM runs WHERE id != ? AND status = 'success'`)
       .get(runId) as { id: string; status: string } | undefined
@@ -1709,7 +1720,7 @@ describe('per-item node (M2-08)', () => {
   it('references to an unknown sub-pipeline fail the node rather than silently doing nothing', async () => {
     mockSpawn.mockImplementation(() => makeFakeChild(0))
     const config = buildGraph(true)
-    ;(config.pipelines['default'].nodes!.find((n) => n.id === 'per-item')!.step as { subPipelineName: string }).subPipelineName =
+    ;(defined(defined(config.pipelines['default'].nodes).find((n) => n.id === 'per-item')).step as { subPipelineName: string }).subPipelineName =
       'does-not-exist'
 
     await executePipeline({
@@ -2533,7 +2544,7 @@ improvement_loop:
           yield { type: 'token' as const, content: 'ok', timestamp: Date.now() }
         })()
       }
-    } as never)
+    })
     return { calls }
   }
 

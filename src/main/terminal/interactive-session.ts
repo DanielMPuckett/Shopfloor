@@ -40,9 +40,9 @@ const sessions = new Map<string, Session>()
  *  the user's configured shell where the OS exposes one. */
 function resolveShell(): { exe: string; args: string[] } {
   if (process.platform === 'win32') {
-    return { exe: process.env.COMSPEC || 'cmd.exe', args: [] }
+    return { exe: process.env.COMSPEC ?? 'cmd.exe', args: [] }
   }
-  return { exe: process.env.SHELL || '/bin/bash', args: ['-l'] }
+  return { exe: process.env.SHELL ?? '/bin/bash', args: ['-l'] }
 }
 
 export function openSession(opts: OpenSessionOptions): string {
@@ -55,7 +55,7 @@ export function openSession(opts: OpenSessionOptions): string {
     cols: cols ?? 80,
     rows: rows ?? 24,
     cwd,
-    env: process.env as Record<string, string>
+    env: process.env
   })
 
   sessions.set(id, { proc, cwd })

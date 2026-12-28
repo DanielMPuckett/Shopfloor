@@ -100,6 +100,7 @@ import {
   listRecommendations,
   dismissRecommendation
 } from '../game/recommendation-engine'
+import { recordPrReviewEvent } from '../game/rework-signals'
 import {
   createLibraryItem,
   getLibraryItem,
@@ -141,8 +142,16 @@ import {
 /** Cache of open per-project databases, keyed by projectPath. */
 const projectDbCache = new Map<string, Database.Database>()
 
-/** In-memory index from taskId → projectPath, populated on task creation. */
+/** In-memory index from taskId → projectPath, populated on task creation and
+ *  whenever a project's tasks are listed (so tasks from earlier sessions work). */
 const taskProjectIndex = new Map<string, string>()
+
+/** Review events that count as a verdict on a run. Any other event (a plain
+ *  comment) is not one and is deliberately absent. */
+const PR_REVIEW_DECISIONS = new Map<string, 'changes_requested' | 'approved'>([
+  ['REQUEST_CHANGES', 'changes_requested'],
+  ['APPROVE', 'approved']
+])
 
 /**
  * Open (or return a cached) SQLite database for the given project directory.
@@ -445,6 +454,9 @@ export function registerHandlers(
     const rows = projectDb
       .prepare('SELECT * FROM tasks WHERE project_id = ? AND is_evaluation = 0 ORDER BY created_at DESC')
       .all(projectId) as TaskRow[]
+    // Without this, runs:get returns null for every task created before the
+    // last restart, hiding what startup recovery did with its run.
+    for (const row of rows) taskProjectIndex.set(row.id, projectRow.path)
     return rows.map(rowToTask)
   })
 
@@ -603,7 +615,7 @@ integrations:
   // ---- providers:ping -----------------------------------------------------
   ipcMain.handle(IPC_CHANNELS.PROVIDERS_PING, async (_event, { name }: { name: string }): Promise<boolean> => {
     const provider = providerRegistry.get(name)
-    if (!provider || provider.ping == null) return false
+    if (provider?.ping == null) return false
     return provider.ping()
   })
 
@@ -615,7 +627,7 @@ integrations:
     IPC_CHANNELS.PROVIDERS_TEST_CONNECTION,
     async (_event, { name }: { name: string }): Promise<boolean> => {
       const provider = providerRegistry.get(name)
-      if (!provider || provider.testConnection == null) return false
+      if (provider?.testConnection == null) return false
       return provider.testConnection()
     }
   )
@@ -643,7 +655,7 @@ integrations:
       for (const status of providerRegistry.getStatuses()) {
         if (!status.online) continue
         const provider = providerRegistry.get(status.name)
-        if (!provider || provider.listModels == null) continue
+        if (provider?.listModels == null) continue
 
         let rawIds: string[]
         try {
@@ -973,7 +985,9 @@ integrations:
       if (Object.keys(restFields).length > 0) {
         updateQuestFields(projectDb, questId, restFields)
       }
-      return getQuestById(projectDb, questId)!
+      const updated = getQuestById(projectDb, questId)
+      if (updated == null) throw new Error(`Quest ${questId} not found`)
+      return updated
     }
   )
 
@@ -1238,6 +1252,9 @@ integrations:
   )
 
   // ---- github:submit-review ---------------------------------------------------
+  // `headRef` (the PR's head branch) maps the review back to the run that
+  // produced the PR, same as github:merge-pull-request below. Optional, and a
+  // no-op when it matches no run.
   ipcMain.handle(
     IPC_CHANNELS.GITHUB_SUBMIT_REVIEW,
     async (
@@ -1245,14 +1262,32 @@ integrations:
       {
         projectPath,
         prNumber,
-        review
+        review,
+        headRef
       }: {
         projectPath: string
         prNumber: number
         review: import('@shared/ipc-types').SubmitPullRequestReviewParams
+        headRef?: string
       }
     ): Promise<import('@shared/ipc-types').GithubReviewResult> => {
-      return submitPullRequestReview(resolveGithubRepo(projectPath), prNumber, review)
+      const result = await submitPullRequestReview(resolveGithubRepo(projectPath), prNumber, review)
+
+      const decision = PR_REVIEW_DECISIONS.get(review.event)
+      if (decision != null && headRef != null) {
+        try {
+          const projectDb = getProjectDb(projectPath)
+          const runId = getRunIdForBranch(projectDb, headRef)
+          if (runId != null) recordPrReviewEvent(projectDb, runId, decision)
+        } catch (err) {
+          // GitHub already has the review: reporting a failure here would
+          // invite the developer to submit it a second time.
+          // eslint-disable-next-line no-console
+          console.error(`[shopfloor] could not record the review of pull request #${prNumber}:`, err)
+        }
+      }
+
+      return result
     }
   )
 
@@ -2213,11 +2248,15 @@ integrations:
 // Convenience: initialise with the app's default database path
 // ---------------------------------------------------------------------------
 
-export function initHandlers(): void {
+export function initHandlers(): {
+  globalDb: Database.Database
+  getProjectDb: (projectPath: string) => Database.Database
+} {
   // Global registry DB — holds the projects list and app-level settings.
   const dbPath = join(app.getPath('userData'), 'shopfloor.db')
   const db = getDatabase(dbPath, 'global')
   // Per-project data (tasks, runs, worktree_sessions, agent_messages) lives in
   // <projectDir>/.shopfloor/state.db, opened on demand by getOrOpenProjectDb.
   registerHandlers(db, getOrOpenProjectDb)
+  return { globalDb: db, getProjectDb: getOrOpenProjectDb }
 }
