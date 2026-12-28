@@ -1,5 +1,5 @@
 import React from 'react'
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 
 const meta: Meta = {
   title: 'Design System/Tokens',
@@ -15,15 +15,15 @@ function Swatch({ token, label }: { token: string; label: string }): React.JSX.E
         style={{
           width: '48px',
           height: '48px',
-          borderRadius: '6px',
+          borderRadius: 'var(--radius-md)',
           backgroundColor: `var(${token})`,
-          border: '1px solid rgba(0,0,0,0.1)',
+          border: '1px solid var(--color-border)',
           flexShrink: 0
         }}
       />
       <div>
-        <div style={{ fontSize: '13px', fontWeight: 500, color: 'var(--color-text)' }}>{label}</div>
-        <div style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--color-text-muted)' }}>{token}</div>
+        <div style={{ fontSize: 'var(--text-xs)', fontWeight: 500, color: 'var(--color-text)' }}>{label}</div>
+        <div style={{ fontSize: 'var(--text-2xs)', fontFamily: 'var(--font-mono)', color: 'var(--color-text-muted)' }}>{token}</div>
       </div>
     </div>
   )
@@ -32,7 +32,7 @@ function Swatch({ token, label }: { token: string; label: string }): React.JSX.E
 function Section({ title, children }: { title: string; children: React.ReactNode }): React.JSX.Element {
   return (
     <div style={{ marginBottom: '32px' }}>
-      <h2 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--color-text)', marginBottom: '16px', borderBottom: '1px solid var(--color-border)', paddingBottom: '8px' }}>
+      <h2 style={{ fontSize: 'var(--text-base)', fontWeight: 600, color: 'var(--color-text)', marginBottom: '16px', borderBottom: '1px solid var(--color-border)', paddingBottom: '8px' }}>
         {title}
       </h2>
       {children}
@@ -43,25 +43,33 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 export const Colors: Story = {
   render: () => (
     <div style={{ maxWidth: '600px' }}>
-      <Section title="Neutral">
-        <Swatch token="--color-bg" label="Background" />
-        <Swatch token="--color-bg-subtle" label="Background subtle" />
-        <Swatch token="--color-bg-raised" label="Background raised" />
-        <Swatch token="--color-border" label="Border" />
-        <Swatch token="--color-text" label="Text" />
-        <Swatch token="--color-text-muted" label="Text muted" />
-        <Swatch token="--color-text-faint" label="Text faint" />
+      <Section title="Surfaces">
+        <Swatch token="--color-bg" label="Ground: the page" />
+        <Swatch token="--color-bg-subtle" label="Side: bars and side panels" />
+        <Swatch token="--color-bg-raised" label="Raised: inputs and menus" />
+        <Swatch token="--color-floor" label="Floor: canvases and code" />
+        <Swatch token="--color-node" label="Node: things on a canvas, item chips" />
+        <Swatch token="--color-border" label="Line" />
       </Section>
-      <Section title="Brand">
-        <Swatch token="--color-accent" label="Accent" />
-        <Swatch token="--color-accent-hover" label="Accent hover" />
-        <Swatch token="--color-accent-subtle" label="Accent subtle" />
+      <Section title="Text and actions">
+        <Swatch token="--color-text" label="Ink" />
+        <Swatch token="--color-text-muted" label="Muted" />
+        <Swatch token="--color-text-faint" label="Faint" />
+        <Swatch token="--color-accent" label="Main action" />
+        <Swatch token="--color-on-accent" label="Text on the main action" />
       </Section>
-      <Section title="Status">
-        <Swatch token="--color-success" label="Success" />
-        <Swatch token="--color-warning" label="Warning" />
-        <Swatch token="--color-error" label="Error" />
-        <Swatch token="--color-info" label="Info" />
+      <Section title="State, for lamps and shapes">
+        <Swatch token="--color-waiting" label="Waiting" />
+        <Swatch token="--color-running" label="Running" />
+        <Swatch token="--color-done" label="Done" />
+        <Swatch token="--color-needs-you" label="Needs you" />
+        <Swatch token="--color-failed" label="Failed" />
+      </Section>
+      <Section title="State, for text">
+        <Swatch token="--color-info" label="Running" />
+        <Swatch token="--color-success" label="Done" />
+        <Swatch token="--color-warning" label="Needs you" />
+        <Swatch token="--color-error" label="Failed" />
       </Section>
     </div>
   )
@@ -69,44 +77,19 @@ export const Colors: Story = {
 
 export const Typography: Story = {
   render: () => (
-    <div style={{ maxWidth: '600px' }}>
-      <Section title="Sans-serif (Inter)">
-        {([12, 13, 14, 16, 18, 20, 24, 32] as const).map((size) => (
-          <div key={size} style={{ fontSize: `${size}px`, color: 'var(--color-text)', marginBottom: '8px', fontFamily: 'var(--font-sans)' }}>
-            {size}px — The quick brown fox jumps over the lazy dog
+    <div style={{ maxWidth: '700px' }}>
+      <Section title="Interface, Barlow Semi Condensed">
+        {['2xs', 'xs', 'sm', 'base', 'lg', 'xl', '2xl', '3xl'].map((size) => (
+          <div key={size} style={{ fontSize: `var(--text-${size})`, marginBottom: '8px' }}>
+            text-{size}: The node signs in, then starts over
           </div>
         ))}
       </Section>
-      <Section title="Monospace (Geist Mono)">
-        {([12, 13, 14, 16] as const).map((size) => (
-          <div key={size} style={{ fontSize: `${size}px`, color: 'var(--color-text)', marginBottom: '8px', fontFamily: 'var(--font-mono)' }}>
-            {size}px — console.log({'{"hello": "world"}'})
-          </div>
-        ))}
+      <Section title="Code, Geist Mono">
+        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)' }}>const run = await start(pipeline)</div>
       </Section>
-    </div>
-  )
-}
-
-export const Spacing: Story = {
-  render: () => (
-    <div style={{ maxWidth: '600px' }}>
-      <Section title="Spacing scale">
-        {[
-          { token: '--spacing-1', size: '4px' },
-          { token: '--spacing-2', size: '8px' },
-          { token: '--spacing-3', size: '12px' },
-          { token: '--spacing-4', size: '16px' },
-          { token: '--spacing-6', size: '24px' },
-          { token: '--spacing-8', size: '32px' },
-          { token: '--spacing-12', size: '48px' },
-          { token: '--spacing-16', size: '64px' }
-        ].map(({ token, size }) => (
-          <div key={token} style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '8px' }}>
-            <div style={{ width: size, height: '20px', backgroundColor: 'var(--color-accent)', borderRadius: '2px', flexShrink: 0 }} />
-            <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', color: 'var(--color-text-muted)' }}>{token} = {size}</span>
-          </div>
-        ))}
+      <Section title="Brand name only, Big Shoulders Stencil Display">
+        <div style={{ fontFamily: 'var(--font-brand)', fontSize: 'var(--text-3xl)', color: 'var(--color-needs-you)' }}>Shopfloor</div>
       </Section>
     </div>
   )
@@ -115,58 +98,12 @@ export const Spacing: Story = {
 export const Radius: Story = {
   render: () => (
     <div style={{ display: 'flex', gap: '24px', flexWrap: 'wrap' }}>
-      {[
-        { token: '--radius-sm', label: 'radius-sm (4px)' },
-        { token: '--radius-md', label: 'radius-md (6px)' },
-        { token: '--radius-lg', label: 'radius-lg (10px)' }
-      ].map(({ token, label }) => (
+      {['--radius-sm', '--radius-md', '--radius-lg', '--radius-xl'].map((token) => (
         <div key={token} style={{ textAlign: 'center' }}>
-          <div style={{ width: '80px', height: '80px', borderRadius: `var(${token})`, border: '1px solid var(--color-border)', backgroundColor: 'var(--color-bg-subtle)' }} />
-          <div style={{ fontSize: '11px', marginTop: '8px', fontFamily: 'var(--font-mono)', color: 'var(--color-text-muted)' }}>{label}</div>
+          <div style={{ width: '80px', height: '80px', borderRadius: `var(${token})`, backgroundColor: 'var(--color-node)' }} />
+          <div style={{ fontSize: 'var(--text-2xs)', marginTop: '8px', fontFamily: 'var(--font-mono)' }}>{token}</div>
         </div>
       ))}
-    </div>
-  )
-}
-
-export const Shadows: Story = {
-  render: () => (
-    <div style={{ display: 'flex', gap: '24px', flexWrap: 'wrap', padding: '24px' }}>
-      {[
-        { token: '--shadow-sm', label: 'shadow-sm' },
-        { token: '--shadow-md', label: 'shadow-md' },
-        { token: '--shadow-lg', label: 'shadow-lg' }
-      ].map(({ token, label }) => (
-        <div key={token} style={{ textAlign: 'center' }}>
-          <div style={{ width: '100px', height: '60px', borderRadius: '6px', boxShadow: `var(${token})`, backgroundColor: 'var(--color-bg)' }} />
-          <div style={{ fontSize: '11px', marginTop: '8px', fontFamily: 'var(--font-mono)', color: 'var(--color-text-muted)' }}>{label}</div>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-export const AllTokens: Story = {
-  name: 'All Tokens',
-  render: () => (
-    <div style={{ columns: '2', gap: '32px', maxWidth: '900px' }}>
-      <div style={{ breakInside: 'avoid', marginBottom: '24px' }}>
-        <h3 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--color-text)', marginBottom: '12px' }}>Colors</h3>
-        {['--color-bg', '--color-bg-subtle', '--color-bg-raised', '--color-border', '--color-text', '--color-text-muted', '--color-text-faint', '--color-accent', '--color-accent-hover', '--color-accent-subtle', '--color-success', '--color-warning', '--color-error', '--color-info'].map(t => (
-          <div key={t} style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-            <div style={{ width: '20px', height: '20px', backgroundColor: `var(${t})`, border: '1px solid rgba(0,0,0,0.1)', borderRadius: '3px', flexShrink: 0 }} />
-            <span style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--color-text-muted)' }}>{t}</span>
-          </div>
-        ))}
-      </div>
-      <div style={{ breakInside: 'avoid' }}>
-        <h3 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--color-text)', marginBottom: '12px' }}>Spacing / Radius / Shadow</h3>
-        {['--spacing-1', '--spacing-2', '--spacing-4', '--spacing-8', '--radius-sm', '--radius-md', '--radius-lg', '--shadow-sm', '--shadow-md', '--shadow-lg', '--transition-fast', '--transition-base', '--transition-slow'].map(t => (
-          <div key={t} style={{ marginBottom: '4px' }}>
-            <span style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--color-text-muted)' }}>{t}</span>
-          </div>
-        ))}
-      </div>
     </div>
   )
 }

@@ -232,8 +232,10 @@ N: none of these exist as modules yet, though some extend features listed above.
   designs, test runs, datasets and app builds.
 - Each security engagement records its authorized targets and dates as a locked rule. A step aimed at
   any other target does not run.
-- Mobile store releases and notifications to real phones talk to Apple and Google, and cloud checks talk
-  to the user's own cloud account, because nothing else can do that work.
+- Two exceptions to the no-SaaS rule are allowed, because nothing else can do the work. Mobile tools may
+  connect to Apple and Google to publish to their app stores. IT and security tools may connect to a
+  user's own cloud accounts, only when the user sets that up.
+- Not decided yet: whether test notifications to real phones may also pass through Apple and Google.
 - Command-and-control implants, hidden tunnels, login capture and copied exploit code are not built.
 - Black-box work covers safe sandboxes, security testing without inside knowledge, and software testing
   from inputs and outputs alone.

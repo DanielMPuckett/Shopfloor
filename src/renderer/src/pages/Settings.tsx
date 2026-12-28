@@ -169,8 +169,8 @@ export function Settings(): React.JSX.Element {
           }}
         >
           <p
-            className="text-xs font-semibold uppercase tracking-widest px-5 pb-2"
-            style={{ color: 'var(--color-text-faint)', letterSpacing: '0.07em' }}
+            className="text-xs font-semibold px-5 pb-2"
+            style={{ color: 'var(--color-text-faint)', }}
           >
             General
           </p>
@@ -186,7 +186,7 @@ export function Settings(): React.JSX.Element {
                   padding: '8px 16px 8px 20px',
                   color: active ? 'var(--color-text)' : 'var(--color-text-muted)',
                   fontWeight: active ? 500 : 400,
-                  fontSize: 13,
+                  fontSize: 'var(--text-sm)',
                   backgroundColor: active ? 'var(--color-bg)' : 'transparent',
                   borderLeft: active ? '2px solid var(--color-accent)' : '2px solid transparent',
                   border: 'none',

@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import React from 'react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { useAppStore } from '@stores/appStore'
@@ -853,50 +853,75 @@ export const RunErrorStateDark: StoryObj = {
 
 export const Viewport375: StoryObj = {
   name: 'Viewport — 375px (mobile)',
-  parameters: { viewport: { defaultViewport: 'mobile' } },
   decorators: [
     withMockElectron(),
     withMockShopfloor({ tasksList: async () => [pendingTask, successTask] })
   ],
-  render: () => <ProjectTasksWrapper />
+  render: () => <ProjectTasksWrapper />,
+  globals: {
+    viewport: {
+      value: 'mobile',
+      isRotated: false
+    }
+  }
 }
 
 export const Viewport768: StoryObj = {
   name: 'Viewport — 768px (tablet)',
-  parameters: { viewport: { defaultViewport: 'tablet' } },
   decorators: [
     withMockElectron(),
     withMockShopfloor({ tasksList: async () => [pendingTask, runningTask, successTask] })
   ],
-  render: () => <ProjectTasksWrapper />
+  render: () => <ProjectTasksWrapper />,
+  globals: {
+    viewport: {
+      value: 'tablet',
+      isRotated: false
+    }
+  }
 }
 
 export const Viewport1280: StoryObj = {
   name: 'Viewport — 1280px',
-  parameters: { viewport: { defaultViewport: 'compact' } },
   decorators: [
     withMockElectron(),
     withMockShopfloor({ tasksList: async () => [pendingTask, runningTask, successTask] })
   ],
-  render: () => <ProjectTasksWrapper />
+  render: () => <ProjectTasksWrapper />,
+  globals: {
+    viewport: {
+      value: 'compact',
+      isRotated: false
+    }
+  }
 }
 
 export const Viewport1440: StoryObj = {
   name: 'Viewport — 1440px',
-  parameters: { viewport: { defaultViewport: 'standard' } },
   decorators: [
     withMockElectron(),
     withMockShopfloor({ tasksList: async () => [pendingTask, runningTask, successTask, failedTask] })
   ],
-  render: () => <ProjectTasksWrapper />
+  render: () => <ProjectTasksWrapper />,
+  globals: {
+    viewport: {
+      value: 'standard',
+      isRotated: false
+    }
+  }
 }
 
 export const Viewport1920: StoryObj = {
   name: 'Viewport — 1920px',
-  parameters: { viewport: { defaultViewport: 'wide' } },
   decorators: [
     withMockElectron(),
     withMockShopfloor({ tasksList: async () => [pendingTask, runningTask, successTask, failedTask] })
   ],
-  render: () => <ProjectTasksWrapper />
+  render: () => <ProjectTasksWrapper />,
+  globals: {
+    viewport: {
+      value: 'wide',
+      isRotated: false
+    }
+  }
 }

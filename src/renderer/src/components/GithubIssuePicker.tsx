@@ -41,17 +41,17 @@ export function GithubIssuePicker({
       </DialogTrigger>
       <DialogContent title="Import a GitHub Issue" size="md">
         {loading && (
-          <p style={{ fontSize: '0.875rem', color: 'var(--color-text-muted)' }}>Loading issues…</p>
+          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-muted)' }}>Loading issues…</p>
         )}
 
         {error != null && (
-          <p role="alert" style={{ fontSize: '0.875rem', color: 'var(--color-error)' }}>
+          <p role="alert" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-error)' }}>
             {error}
           </p>
         )}
 
         {!loading && error == null && issues.length === 0 && (
-          <p style={{ fontSize: '0.875rem', color: 'var(--color-text-muted)' }}>
+          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-muted)' }}>
             No open issues found for this repo.
           </p>
         )}
@@ -72,7 +72,7 @@ export function GithubIssuePicker({
                     textAlign: 'left',
                     padding: '0.625rem 0.75rem',
                     border: '1px solid var(--color-border)',
-                    borderRadius: '0.375rem',
+                    borderRadius: 'var(--radius-md)',
                     backgroundColor: 'var(--color-bg-subtle)',
                     color: 'var(--color-text)',
                     cursor: 'pointer',
@@ -81,13 +81,13 @@ export function GithubIssuePicker({
                     gap: '0.125rem'
                   }}
                 >
-                  <span style={{ fontSize: '0.875rem', fontWeight: 500 }}>
+                  <span style={{ fontSize: 'var(--text-sm)', fontWeight: 500 }}>
                     #{issue.number} {issue.title}
                   </span>
                   {issue.body != null && issue.body !== '' && (
                     <span
                       style={{
-                        fontSize: '0.75rem',
+                        fontSize: 'var(--text-xs)',
                         color: 'var(--color-text-muted)',
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',

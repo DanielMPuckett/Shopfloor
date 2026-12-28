@@ -12,10 +12,13 @@ import type { GraphNode } from '@shared/pipeline-types'
 // items out into N sub-pipeline runs, it doesn't itself join several edges),
 // so it needs its own explicit case rather than falling through to 'join'
 // only when it happens to have 2+ input ports.
-export type NodeShapeKind = 'agent' | 'command' | 'decision' | 'human' | 'join' | 'per-item'
+// 'tool': a Shopfloor tool run as a step. It has one port per item type it can
+// take or make, all optional, so several inputs do not make it a join.
+export type NodeShapeKind = 'tool' | 'agent' | 'command' | 'decision' | 'human' | 'join' | 'per-item'
 
 export function nodeShapeKind(node: GraphNode): NodeShapeKind {
   if (node.step.type === 'per-item') return 'per-item'
+  if (node.step.type === 'custom' && String(node.step.exec).startsWith('shopfloor tool ')) return 'tool'
   if (node.inputPorts.length > 1) return 'join'
   switch (node.step.type) {
     case 'invoke-model':
@@ -34,6 +37,7 @@ export function nodeShapeKind(node: GraphNode): NodeShapeKind {
 // throwaway prototype did) is a reasonable future improvement, not required
 // by this ticket.
 export const SHAPE_STYLE: Record<NodeShapeKind, React.CSSProperties> = {
+  tool: { borderRadius: 4 },
   agent: { borderRadius: '50%' },
   command: { borderRadius: 4 },
   decision: { clipPath: 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)', borderRadius: 0 },
@@ -49,6 +53,18 @@ export const SHAPE_STYLE: Record<NodeShapeKind, React.CSSProperties> = {
   'per-item': { borderRadius: 10, outline: '3px dashed currentColor', outlineOffset: 3 }
 }
 
+/** Room for one port, so that ports on a tool with many item types don't overlap. */
+const PORT_SPACE = 26
+
 export function nodeSize(node: GraphNode): number {
-  return nodeShapeKind(node) === 'join' ? 104 : 84
+  const kind = nodeShapeKind(node)
+  if (kind === 'tool') {
+    return Math.max(84, (Math.max(node.inputPorts.length, node.outputPorts.length) + 1) * PORT_SPACE)
+  }
+  return kind === 'join' ? 104 : 84
+}
+
+/** Distance from the top of a node to the middle of one of its ports. */
+export function portOffset(size: number, index: number, total: number): number {
+  return (size / (total + 1)) * (index + 1)
 }

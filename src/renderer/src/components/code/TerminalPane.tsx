@@ -160,7 +160,7 @@ export function TerminalPane({ cwd, label, onExit }: TerminalPaneProps): React.J
         <pre
           ref={scrollRef}
           className="h-full w-full overflow-auto whitespace-pre-wrap break-all px-3 py-2 text-xs"
-          style={{ fontFamily: 'var(--font-mono, monospace)', color: 'var(--color-text)' }}
+          style={{ fontFamily: 'var(--font-mono)', color: 'var(--color-text)' }}
         >
           {lines || (sessionId == null ? 'Starting terminal…' : '')}
         </pre>

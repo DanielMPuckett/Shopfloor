@@ -74,7 +74,7 @@ function LogSection({
       <pre
         ref={scrollRef}
         className="h-full w-full flex-1 overflow-auto whitespace-pre-wrap break-all px-3 py-2 text-xs"
-        style={{ fontFamily: 'var(--font-mono, monospace)', color: 'var(--color-text)', margin: 0 }}
+        style={{ fontFamily: 'var(--font-mono)', color: 'var(--color-text)', margin: 0 }}
       >
         {lines.length > 0 ? lines.join('') : emptyMessage}
       </pre>

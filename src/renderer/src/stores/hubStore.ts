@@ -3,7 +3,7 @@ import type { Project, Task } from '@shared/ipc-types'
 
 // ---------------------------------------------------------------------------
 // hubStore — M3-07. Aggregates the cross-project "needs you" list the Hub
-// page (Hub.tsx) renders and the AppRail's Hub badge count reads, so both can
+// page (Hub.tsx) renders and the TopBar's Hub count reads, so both can
 // share one fan-out instead of each re-fetching independently.
 //
 // Fan-out pattern: same reasoning as CrossProjectBoard.tsx (M3-08) — there is

@@ -130,7 +130,7 @@ export function CodeTaskEditor({ lessonId, title, onClose }: CodeTaskEditorProps
     )
   }
 
-  const activeStage = stages.find((s) => s.key === activeKey) ?? stages[0]
+  const activeStage = stages.find((s) => s.key === activeKey) ?? stages.at(0)
   const publishBlocked = stages.some((s) => s.dryRunStatus !== 'passed')
 
   return (
@@ -212,19 +212,19 @@ export function CodeTaskEditor({ lessonId, title, onClose }: CodeTaskEditorProps
         <div
           role="alert"
           className="m-3 flex items-center gap-2 px-3 py-2 text-xs"
-          style={{ border: `1px solid ${T.failed}`, background: `${T.failed}1a`, color: T.ink }}
+          style={{ border: `1px solid ${T.failed}`, background: `color-mix(in srgb, ${T.failed} 10%, transparent)`, color: T.ink }}
         >
           <AlertTriangle size={14} color={T.failed} />
           {publishBanner}
         </div>
       )}
 
-      {activeStage && (
+      {activeStage != null && (
         <div className="flex flex-1 min-h-0">
           <div className="flex flex-col" style={{ width: 260, borderRight: `1px solid ${T.line}` }}>
             {activeStage.startingFilesRef && (
               <>
-                <div className="px-2.5 py-1.5 text-[11px] uppercase tracking-wide" style={{ color: T.muted, background: T.side }}>
+                <div className="px-2.5 py-1.5 text-2xs" style={{ color: T.muted, background: T.side }}>
                   Starting files — learner sees these
                 </div>
                 <FileTree
@@ -236,7 +236,7 @@ export function CodeTaskEditor({ lessonId, title, onClose }: CodeTaskEditorProps
                   onPathRemoved={() => {}}
                   reloadToken={fileTreeReloadToken}
                 />
-                <div className="px-2.5 py-1.5 text-[11px] uppercase tracking-wide" style={{ color: T.needsYou, background: T.side }}>
+                <div className="px-2.5 py-1.5 text-2xs" style={{ color: T.needsYou, background: T.side }}>
                   Acceptance check — hidden from learner
                 </div>
                 <FileTree
@@ -254,7 +254,7 @@ export function CodeTaskEditor({ lessonId, title, onClose }: CodeTaskEditorProps
 
           <div className="flex-1 flex flex-col min-w-0 p-3 gap-3 overflow-auto">
             <div>
-              <label className="block text-[11px] mb-1" style={{ color: T.muted }}>
+              <label className="block text-2xs mb-1" style={{ color: T.muted }}>
                 Test file (relative to the check/ directory)
               </label>
               <input
@@ -266,7 +266,7 @@ export function CodeTaskEditor({ lessonId, title, onClose }: CodeTaskEditorProps
               />
             </div>
             <div>
-              <label className="block text-[11px] mb-1" style={{ color: T.muted }}>
+              <label className="block text-2xs mb-1" style={{ color: T.muted }}>
                 Run command
               </label>
               <input
@@ -302,7 +302,7 @@ export function CodeTaskEditor({ lessonId, title, onClose }: CodeTaskEditorProps
           </div>
 
           <div style={{ width: 300, borderLeft: `1px solid ${T.line}` }} className="overflow-auto p-3">
-            <div className="text-[11px] uppercase tracking-wide mb-2" style={{ color: T.muted }}>
+            <div className="text-2xs mb-2" style={{ color: T.muted }}>
               Hints — revealed one at a time, in order
             </div>
             {activeStage.hints.length === 0 && (
@@ -315,7 +315,7 @@ export function CodeTaskEditor({ lessonId, title, onClose }: CodeTaskEditorProps
                 <span style={{ color: T.muted }}>
                   <GripVertical size={13} />
                 </span>
-                <span className="text-[11px] w-4" style={{ color: T.muted }}>
+                <span className="text-2xs w-4" style={{ color: T.muted }}>
                   {i + 1}.
                 </span>
                 <textarea
@@ -342,7 +342,7 @@ export function CodeTaskEditor({ lessonId, title, onClose }: CodeTaskEditorProps
             <button
               type="button"
               onClick={() => updateActive({ hints: [...activeStage.hints, ''] })}
-              className="flex items-center gap-1.5 mt-1 text-[11px] px-2.5 py-1"
+              className="flex items-center gap-1.5 mt-1 text-2xs px-2.5 py-1"
               style={{ border: `1px dashed ${T.muted}`, color: T.muted }}
             >
               <Plus size={11} /> Add hint

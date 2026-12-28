@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import React from 'react'
 import { TaskSubmitForm } from '@components/TaskSubmitForm'
 
@@ -263,55 +263,115 @@ export const SubmittingDark: Story = {
 
 export const Viewport375: Story = {
   name: 'Viewport — 375px',
-  parameters: { viewport: { defaultViewport: 'mobile' }, layout: 'fullscreen' },
+
+  parameters: {
+    layout: 'fullscreen'
+  },
+
   decorators: [withMockShopfloor()],
+
   render: () => (
     <div style={{ backgroundColor: 'var(--color-bg)', padding: '1rem', minHeight: '100vh' }}>
       <TaskSubmitForm projectId="proj-1" />
     </div>
-  )
+  ),
+
+  globals: {
+    viewport: {
+      value: 'mobile',
+      isRotated: false
+    }
+  }
 }
 
 export const Viewport768: Story = {
   name: 'Viewport — 768px',
-  parameters: { viewport: { defaultViewport: 'tablet' }, layout: 'fullscreen' },
+
+  parameters: {
+    layout: 'fullscreen'
+  },
+
   decorators: [withMockShopfloor()],
+
   render: () => (
     <div style={{ backgroundColor: 'var(--color-bg)', padding: '1rem', maxWidth: '400px', minHeight: '100vh' }}>
       <TaskSubmitForm projectId="proj-1" />
     </div>
-  )
+  ),
+
+  globals: {
+    viewport: {
+      value: 'tablet',
+      isRotated: false
+    }
+  }
 }
 
 export const Viewport1280: Story = {
   name: 'Viewport — 1280px',
-  parameters: { viewport: { defaultViewport: 'compact' }, layout: 'fullscreen' },
+
+  parameters: {
+    layout: 'fullscreen'
+  },
+
   decorators: [withMockShopfloor()],
+
   render: () => (
     <div style={{ backgroundColor: 'var(--color-bg)', padding: '1rem', maxWidth: '400px', minHeight: '100vh' }}>
       <TaskSubmitForm projectId="proj-1" />
     </div>
-  )
+  ),
+
+  globals: {
+    viewport: {
+      value: 'compact',
+      isRotated: false
+    }
+  }
 }
 
 export const Viewport1440: Story = {
   name: 'Viewport — 1440px',
-  parameters: { viewport: { defaultViewport: 'standard' }, layout: 'fullscreen' },
+
+  parameters: {
+    layout: 'fullscreen'
+  },
+
   decorators: [withMockShopfloor()],
+
   render: () => (
     <div style={{ backgroundColor: 'var(--color-bg)', padding: '1rem', maxWidth: '400px', minHeight: '100vh' }}>
       <TaskSubmitForm projectId="proj-1" />
     </div>
-  )
+  ),
+
+  globals: {
+    viewport: {
+      value: 'standard',
+      isRotated: false
+    }
+  }
 }
 
 export const Viewport1920: Story = {
   name: 'Viewport — 1920px',
-  parameters: { viewport: { defaultViewport: 'wide' }, layout: 'fullscreen' },
+
+  parameters: {
+    layout: 'fullscreen'
+  },
+
   decorators: [withMockShopfloor()],
+
   render: () => (
     <div style={{ backgroundColor: 'var(--color-bg)', padding: '1rem', maxWidth: '400px', minHeight: '100vh' }}>
       <TaskSubmitForm projectId="proj-1" />
     </div>
-  )
+  ),
+
+  globals: {
+    viewport: {
+      value: 'wide',
+      isRotated: false
+    }
+  }
 }

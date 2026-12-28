@@ -12,9 +12,9 @@ import { hasAnyOverride, computeTotalOverrideCount } from './grade-history-overr
 const GRADE_VALUE: Record<string, number> = { A: 4, B: 3, C: 2, D: 1, F: 0 }
 
 function gradeColor(grade: string | undefined): string {
-  if (grade === 'A' || grade === 'B') return 'var(--color-success, #22c55e)'
-  if (grade === 'C') return 'var(--color-warning, #eab308)'
-  return 'var(--color-error, #dc2626)'
+  if (grade === 'A' || grade === 'B') return 'var(--color-success)'
+  if (grade === 'C') return 'var(--color-warning)'
+  return 'var(--color-error)'
 }
 
 // ---------------------------------------------------------------------------
@@ -50,7 +50,7 @@ function Sparkline({ points }: { points: DimensionGradeHistory['points'] }): Rea
       aria-label={`Grade trend, most recent: ${lastGrade}`}
       data-testid="sparkline-multi"
     >
-      <path d={path} fill="none" stroke="var(--color-accent)" strokeWidth={2} strokeLinecap="round" />
+      <path d={path} fill="none" stroke="var(--color-running)" strokeWidth={2} strokeLinecap="round" />
       <circle
         cx={pad + (values.length - 1) * stepX}
         cy={toY(values[values.length - 1] ?? 0)}
@@ -82,15 +82,15 @@ function DimensionCard({ history }: { history: DimensionGradeHistory }): React.J
               data-testid={`override-indicator-${history.dimension}`}
               className="text-xs font-bold px-1.5 py-0.5 rounded"
               title="At least one graded run in this dimension had a recorded rule override"
-              style={{ color: 'var(--color-warning, #eab308)', background: 'rgba(0,0,0,0.05)' }}
+              style={{ color: 'var(--color-warning)', background: 'transparent' }}
             >
-              ⚠ override
+              Override
             </span>
           )}
           {latest != null && (
             <span
               className="text-xs font-bold px-1.5 py-0.5 rounded"
-              style={{ color: gradeColor(latest.grade), background: 'rgba(0,0,0,0.05)' }}
+              style={{ color: gradeColor(latest.grade), background: 'transparent' }}
             >
               {latest.grade}
             </span>
@@ -200,7 +200,7 @@ export function GradeHistory(): React.JSX.Element {
         style={{ borderColor: 'var(--color-border)' }}
       >
         <div>
-          <h1 className="text-[15px] font-bold text-text">Grade History</h1>
+          <h1 className="text-lg font-bold text-text">Grade History</h1>
           <p className="text-xs text-text-muted mt-0.5">{project.name}</p>
         </div>
         <button
@@ -237,7 +237,7 @@ export function GradeHistory(): React.JSX.Element {
 
         {notifications.length > 0 && (
           <div>
-            <h2 className="text-xs font-bold tracking-widest text-text-faint mb-2">PENDING NOTIFICATIONS</h2>
+            <h2 className="text-xs font-bold text-text-faint mb-2">Pending notifications</h2>
             <div className="space-y-2">
               {notifications.map((n) => (
                 <NotificationRow key={n.id} notification={n} onDismiss={handleDismiss} />

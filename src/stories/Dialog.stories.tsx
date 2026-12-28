@@ -1,5 +1,5 @@
 import React from 'react'
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import { Dialog, DialogTrigger, DialogContent, DialogClose } from '../renderer/src/components/ui/Dialog'
 import { Button } from '../renderer/src/components/ui/Button'
 

@@ -43,7 +43,7 @@ function RuleRow({
   return (
     <div className="flex items-center gap-2.5 py-2 border-b" style={{ borderColor: 'var(--color-border)' }}>
       <span
-        className="inline-flex items-center gap-1 text-[11.5px] rounded px-2 py-0.5"
+        className="inline-flex items-center gap-1 text-2xs rounded px-2 py-0.5"
         style={tierStyle(rule.tier)}
       >
         <Icon size={11} /> {TIER_META[rule.tier].label}
@@ -106,7 +106,7 @@ export function TutorRulesEditor({
 
   return (
     <div className="w-full max-w-md p-4 overflow-y-auto">
-      <div className="text-xs font-bold uppercase tracking-wide mb-2.5" style={{ color: 'var(--color-text-faint)' }}>
+      <div className="text-xs font-bold mb-2.5" style={{ color: 'var(--color-text-faint)' }}>
         Tutor rules
       </div>
 
@@ -122,7 +122,7 @@ export function TutorRulesEditor({
       <div
         className="flex items-center gap-2.5 px-2.5 py-2 mb-3 text-xs rounded"
         style={{
-          border: '2px solid var(--color-error, #e4572e)',
+          border: '2px solid var(--color-error)',
           color: 'var(--color-text)'
         }}
       >
@@ -130,7 +130,7 @@ export function TutorRulesEditor({
         <span className="flex-1">
           <strong>Built-in guardrail:</strong> can never write directly to this lesson&apos;s graded file(s).
         </span>
-        <span className="text-[10.5px]" style={{ color: 'var(--color-text-faint)' }}>
+        <span className="text-2xs" style={{ color: 'var(--color-text-faint)' }}>
           Not editable
         </span>
       </div>

@@ -11,6 +11,7 @@ export default defineConfig({
     // §8) — confirmed as the actual root cause of that flake, not just a
     // workaround to retry with.
     pool: 'threads',
+    globalSetup: ['src/shared/testing/keep-sqlite-loaded.ts'],
     include: ['src/**/*.{test,spec}.{ts,tsx}', 'src/**/__tests__/**/*.{ts,tsx}'],
     exclude: ['e2e/**', 'node_modules/**', 'out/**', 'dist/**'],
     alias: {

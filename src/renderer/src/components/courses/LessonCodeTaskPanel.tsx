@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Play, CheckCircle2, XCircle, Loader2, GitBranch } from 'lucide-react'
 import type { CodeTaskStageSummary } from '@shared/ipc-types'
+import { T } from '@components/pipeline/graph/tokens'
 
 // ---------------------------------------------------------------------------
 // M6-14 — the learner-facing code-task panel from LessonCodeTask.stories.tsx,
@@ -21,19 +22,6 @@ import type { CodeTaskStageSummary } from '@shared/ipc-types'
 // is the whole point: it should look like dropping into the real execution
 // engine, not a lesser simulation.
 // ---------------------------------------------------------------------------
-
-const T = {
-  floor: '#1e2427',
-  ground: '#2b3235',
-  line: '#414b4f',
-  ink: '#e9ece7',
-  muted: '#9eabaf',
-  running: '#5aa9e6',
-  done: '#4fb3a9',
-  failed: '#e4572e',
-  font: '"Barlow Semi Condensed", system-ui, sans-serif',
-  mono: '"IBM Plex Mono", ui-monospace, monospace'
-}
 
 type StageState = 'idle' | 'running' | 'passed' | 'failed'
 

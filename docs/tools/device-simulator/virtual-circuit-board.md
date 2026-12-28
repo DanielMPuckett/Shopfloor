@@ -19,8 +19,8 @@ Runs firmware on a simulated board with sensors, screens and motors.
 
 ## How it interacts with the system
 
-- **Receives:** `firmware`, `circuit`
-- **Produces:** `test-run`, `waveform`, `log`
+- **Receives:** `firmware`, `circuit`, `part`
+- **Produces:** `test-run`, `waveform`, `log`, `part`
 - **Saves:** The wiring and scripted sensor values are project files.
 - **Limits and approvals:** Simulated timing is close but not exact. The report says when a real-board test is still needed.
 - **Works with:** [Firmware workspace](../device-simulator/firmware-workspace.md), [Circuit simulator](../circuit-lab/circuit-simulator.md), [Serial monitor and plotter](../device-simulator/serial-monitor-and-plotter.md)

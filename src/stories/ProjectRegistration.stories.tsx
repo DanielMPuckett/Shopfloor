@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import React from 'react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { EmptyState } from '@pages/EmptyState'
@@ -288,35 +288,60 @@ export const SuccessStateDark: StoryObj = {
 
 export const Mobile375: StoryObj = {
   name: 'Empty state — 375px',
-  parameters: { viewport: { defaultViewport: 'mobile' } },
   decorators: [withMockShopfloor({ openDialog: async () => null })],
-  render: () => <EmptyStateWrapper />
+  render: () => <EmptyStateWrapper />,
+  globals: {
+    viewport: {
+      value: 'mobile',
+      isRotated: false
+    }
+  }
 }
 
 export const Tablet768: StoryObj = {
   name: 'Empty state — 768px',
-  parameters: { viewport: { defaultViewport: 'tablet' } },
   decorators: [withMockShopfloor({ openDialog: async () => null })],
-  render: () => <EmptyStateWrapper />
+  render: () => <EmptyStateWrapper />,
+  globals: {
+    viewport: {
+      value: 'tablet',
+      isRotated: false
+    }
+  }
 }
 
 export const Desktop1280: StoryObj = {
   name: 'Empty state — 1280px',
-  parameters: { viewport: { defaultViewport: 'compact' } },
   decorators: [withMockShopfloor({ openDialog: async () => null })],
-  render: () => <EmptyStateWrapper />
+  render: () => <EmptyStateWrapper />,
+  globals: {
+    viewport: {
+      value: 'compact',
+      isRotated: false
+    }
+  }
 }
 
 export const Desktop1440: StoryObj = {
   name: 'Empty state — 1440px',
-  parameters: { viewport: { defaultViewport: 'standard' } },
   decorators: [withMockShopfloor({ openDialog: async () => null })],
-  render: () => <EmptyStateWrapper />
+  render: () => <EmptyStateWrapper />,
+  globals: {
+    viewport: {
+      value: 'standard',
+      isRotated: false
+    }
+  }
 }
 
 export const Wide1920: StoryObj = {
   name: 'Empty state — 1920px',
-  parameters: { viewport: { defaultViewport: 'wide' } },
   decorators: [withMockShopfloor({ openDialog: async () => null })],
-  render: () => <EmptyStateWrapper />
+  render: () => <EmptyStateWrapper />,
+  globals: {
+    viewport: {
+      value: 'wide',
+      isRotated: false
+    }
+  }
 }

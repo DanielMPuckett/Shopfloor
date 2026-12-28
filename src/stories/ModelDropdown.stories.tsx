@@ -28,7 +28,7 @@
  *   - Favourite/recently used section at the top
  */
 
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import React from 'react'
 import { ChevronDown, AlertTriangle, Settings } from 'lucide-react'
 import { Button } from '@components/ui/Button'
@@ -354,6 +354,8 @@ const GROUPS_NONE_CONFIGURED: ProviderGroup[] = []
 // ---------------------------------------------------------------------------
 
 const meta: Meta = {
+  // Drawn by hand before the component existed, so Claude must not copy it
+  tags: ['!manifest'],
   title: 'Sprint4/ModelDropdown',
   parameters: { layout: 'fullscreen' }
 }

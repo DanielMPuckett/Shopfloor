@@ -1,5 +1,5 @@
 import React from 'react'
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import { CommandPalette } from '@components/CommandPalette'
 import type { Project } from '@shared/ipc-types'
 

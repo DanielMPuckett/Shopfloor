@@ -22,14 +22,14 @@ import { VersionUpdateModal } from './VersionUpdateModal'
 function SourceChip({ source }: { source: LearnerCourseSummary['source'] }): React.JSX.Element {
   return source === 'set' ? (
     <span
-      className="inline-flex items-center gap-1 rounded-full text-[11px] px-2 py-0.5"
+      className="inline-flex items-center gap-1 rounded-full text-2xs px-2 py-0.5"
       style={{ backgroundColor: 'var(--color-accent-subtle)', color: 'var(--color-accent)' }}
     >
       <GraduationCap size={11} /> Shopfloor
     </span>
   ) : (
     <span
-      className="inline-flex items-center gap-1 rounded-full text-[11px] px-2 py-0.5"
+      className="inline-flex items-center gap-1 rounded-full text-2xs px-2 py-0.5"
       style={{ backgroundColor: 'var(--color-bg-raised)', color: 'var(--color-text-muted)' }}
     >
       <FolderOpen size={11} /> Imported
@@ -80,7 +80,7 @@ function CourseCard({
             }}
           />
         </div>
-        <div className="text-[11px]" style={{ color: 'var(--color-text-faint)' }}>
+        <div className="text-2xs" style={{ color: 'var(--color-text-faint)' }}>
           {course.completedLessons}/{course.totalLessons} lessons
         </div>
       </div>
@@ -142,7 +142,7 @@ export function CourseListPage(): React.JSX.Element {
         <button
           onClick={() => void handleImport()}
           className="inline-flex items-center gap-1.5 text-xs rounded-md px-3 py-1.5"
-          style={{ backgroundColor: 'var(--color-accent)', color: '#fff' }}
+          style={{ backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)' }}
         >
           <Upload size={13} /> Import a course file…
         </button>

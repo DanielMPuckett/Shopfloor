@@ -86,6 +86,7 @@ export function Evaluation(): React.JSX.Element {
         <h1 className="text-xl font-semibold text-text">{project.name} — Evaluate</h1>
         {pipelineNames.length > 0 && (
           <select
+            aria-label="Pipeline"
             data-testid="evaluation-pipeline-select"
             value={selectedPipeline}
             onChange={(e) => setSelectedPipeline(e.target.value)}
@@ -123,7 +124,7 @@ export function Evaluation(): React.JSX.Element {
             disabled={!canRun}
             onClick={() => void handleRunEvaluation()}
             className="text-xs font-semibold px-3 py-1.5 rounded-md transition-colors disabled:opacity-40"
-            style={{ background: 'var(--color-accent)', color: '#fff', border: 'none' }}
+            style={{ background: 'var(--color-accent)', color: 'var(--color-on-accent)', border: 'none' }}
           >
             {running ? 'Running evaluation…' : 'Run evaluation'}
           </button>

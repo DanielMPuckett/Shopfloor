@@ -12,6 +12,7 @@ Keeps colors, type, spacing and components in one place, linked to code.
 - Define colors, type, spacing and motion as named values.
 - Link each design component to its code component.
 - Show every state of each component with usage notes.
+- Create new components, from nothing or from a copy. See [parts and other things users make](../how-tools-work.md#parts-and-other-things-users-make).
 - Find places that ignore the system.
 - Export values for web, iOS and Android.
 

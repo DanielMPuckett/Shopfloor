@@ -67,9 +67,9 @@ function DropdownMenuItem({
     <RadixDropdown.Item
       className={cn(
         'relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none',
-        'focus:bg-bg-subtle',
+        'focus:bg-accent-subtle',
         'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
-        destructive && 'focus:bg-red-50 dark:focus:bg-red-950',
+        destructive && 'focus:bg-error/12',
         className
       )}
       style={{
@@ -85,7 +85,7 @@ function DropdownMenuItem({
       <span className="flex-1">{children}</span>
       {shortcut && (
         <span
-          className="text-xs ml-auto pl-4 tracking-widest"
+          className="text-xs ml-auto pl-4"
           style={{ color: 'var(--color-text-muted)' }}
         >
           {shortcut}
@@ -130,7 +130,7 @@ function DropdownMenuCheckboxItem({
     <RadixDropdown.CheckboxItem
       className={cn(
         'relative flex cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-2 text-sm outline-none',
-        'focus:bg-bg-subtle',
+        'focus:bg-accent-subtle',
         'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
         className
       )}

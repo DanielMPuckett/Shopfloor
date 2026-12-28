@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { defined } from '@shared/testing/defined'
 import type { IpcMainInvokeEvent } from 'electron'
 import type Database from 'better-sqlite3'
 import { mkdtempSync } from 'fs'
@@ -91,13 +92,13 @@ function seedCourse(): { courseId: string; lessonId: string } {
   const now = Date.now()
   const courseId = crypto.randomUUID()
   const lessonId = crypto.randomUUID()
-  globalDb!
+  defined(globalDb)
     .prepare(
       `INSERT INTO courses (id, title, description, version_stamp, sandbox_mode, created_at, updated_at)
        VALUES (?, 'Course', NULL, 'v1', 'sandbox', ?, ?)`
     )
     .run(courseId, now, now)
-  globalDb!
+  defined(globalDb)
     .prepare(`INSERT INTO lessons (id, course_id, title, created_at, updated_at) VALUES (?, ?, 'Lesson', ?, ?)`)
     .run(lessonId, courseId, now, now)
   return { courseId, lessonId }
@@ -154,7 +155,7 @@ describe('tutor-rules:check-file-write — reachable over IPC, no bypass', () =>
   it('refuses a write to a graded file even with no rules configured', async () => {
     const { lessonId } = seedCourse()
     const now = Date.now()
-    globalDb!
+    defined(globalDb)
       .prepare(
         `INSERT INTO code_task_stages (id, lesson_id, stage_order, test_path, run_command, created_at, updated_at)
          VALUES (?, ?, 0, 'tests/solution.test.ts', '', ?, ?)`
@@ -228,7 +229,7 @@ describe('lesson-content:grade-open-ended — reachable over IPC (M6-13)', () =>
       ]
     })
     const blocks = (await invoke('lesson-content:list-blocks', { lessonId })) as LessonBlock[]
-    const questionId = blocks[0].questions![0].id
+    const questionId = defined(blocks[0].questions)[0].id
 
     const executeSpy = vi.fn(async function* () {
       yield {
@@ -237,9 +238,7 @@ describe('lesson-content:grade-open-ended — reachable over IPC (M6-13)', () =>
         timestamp: Date.now()
       }
     })
-    vi.mocked(providerRegistry.get).mockReturnValueOnce({ name: 'anthropic', execute: executeSpy } as unknown as ReturnType<
-      typeof providerRegistry.get
-    >)
+    vi.mocked(providerRegistry.get).mockReturnValueOnce({ name: 'anthropic', execute: executeSpy })
 
     const result = (await invoke('lesson-content:grade-open-ended', {
       questionId,
@@ -292,7 +291,7 @@ describe('courses:list / courses:get-sidebar / courses:choose-track / courses:co
   it('an explicit track choice is required before the sidebar commits to one track', async () => {
     const courseId = crypto.randomUUID()
     const now = Date.now()
-    globalDb!
+    defined(globalDb)
       .prepare(
         `INSERT INTO courses (id, title, description, version_stamp, sandbox_mode, created_at, updated_at)
          VALUES (?, 'Branching course', NULL, 'v1', 'sandbox', ?, ?)`
@@ -301,25 +300,25 @@ describe('courses:list / courses:get-sidebar / courses:choose-track / courses:co
     const hubId = crypto.randomUUID()
     const beginnerId = crypto.randomUUID()
     const fastId = crypto.randomUUID()
-    globalDb!
+    defined(globalDb)
       .prepare(`INSERT INTO lessons (id, course_id, title, created_at, updated_at) VALUES (?, ?, 'Hub', ?, ?)`)
       .run(hubId, courseId, now, now)
-    globalDb!
+    defined(globalDb)
       .prepare(
         `INSERT INTO lessons (id, course_id, title, track_name, track_color, created_at, updated_at)
          VALUES (?, ?, 'Beginner lesson', 'Beginner', '#5aa9e6', ?, ?)`
       )
       .run(beginnerId, courseId, now, now)
-    globalDb!
+    defined(globalDb)
       .prepare(
         `INSERT INTO lessons (id, course_id, title, track_name, track_color, created_at, updated_at)
          VALUES (?, ?, 'Fast lesson', 'Fast-track', '#e4572e', ?, ?)`
       )
       .run(fastId, courseId, now, now)
-    globalDb!
+    defined(globalDb)
       .prepare(`INSERT INTO lesson_unlock_edges (id, from_lesson_id, to_lesson_id, created_at) VALUES (?, ?, ?, ?)`)
       .run(crypto.randomUUID(), hubId, beginnerId, now)
-    globalDb!
+    defined(globalDb)
       .prepare(`INSERT INTO lesson_unlock_edges (id, from_lesson_id, to_lesson_id, created_at) VALUES (?, ?, ?, ?)`)
       .run(crypto.randomUUID(), hubId, fastId, now)
 
@@ -345,7 +344,7 @@ describe('courses:get-enrollment / courses:set-real-project — reachable over I
 
     const now = Date.now()
     const projectId = crypto.randomUUID()
-    globalDb!
+    defined(globalDb)
       .prepare(`INSERT INTO projects (id, name, path, created_at, updated_at) VALUES (?, 'P', '/p', ?, ?)`)
       .run(projectId, now, now)
 

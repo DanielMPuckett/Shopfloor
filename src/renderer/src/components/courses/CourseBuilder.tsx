@@ -75,8 +75,8 @@ export function CourseBuilder({ courseId }: CourseBuilderProps): React.JSX.Eleme
 
   function handleToggleJoinType(lessonId: string): void {
     if (graph == null) return
-    const nodes = graph.nodes.map((n) =>
-      n.id === lessonId ? { ...n, joinType: (n.joinType === 'and' ? 'or' : 'and') as 'and' | 'or' } : n
+    const nodes = graph.nodes.map((n): LessonGraphNode =>
+      n.id === lessonId ? { ...n, joinType: n.joinType === 'and' ? 'or' : 'and' } : n
     )
     setGraph({ ...graph, nodes })
     handleSaveGraph(nodes, graph.edges)
@@ -214,7 +214,7 @@ export function CourseBuilder({ courseId }: CourseBuilderProps): React.JSX.Eleme
       {codeTaskLessonId != null && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center"
-          style={{ background: 'rgba(0,0,0,0.5)' }}
+          style={{ background: 'var(--color-scrim)' }}
         >
           <div style={{ width: '92%', height: '90%', background: 'var(--color-bg)' }}>
             <CodeTaskEditor lessonId={codeTaskLessonId} onClose={() => setCodeTaskLessonId(null)} />

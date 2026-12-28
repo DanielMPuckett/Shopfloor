@@ -106,7 +106,7 @@
  * file needing to guess M4-04's actual design.
  */
 import React, { useState } from 'react'
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import Editor, { DiffEditor } from '@monaco-editor/react'
 import {
   Folder,
@@ -689,6 +689,8 @@ function FileEditorScreen({ initialOpen, initialMode }: { initialOpen: string | 
 
 const meta = {
   title: 'Designs/M4-05 File Editor',
+  // An early exploration with its own colours. Hidden from the component list Claude reads.
+  tags: ['!manifest'],
   component: FileEditorScreen
 } satisfies Meta<typeof FileEditorScreen>
 

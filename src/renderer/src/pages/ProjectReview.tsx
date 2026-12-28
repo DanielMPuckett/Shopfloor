@@ -33,7 +33,7 @@ export function ProjectReview(): React.JSX.Element {
       {/* M5-02: merge-commit attribution + "held after merge" status —
           manual flag + the git-blame-derived suggestion queue's
           confirm/reject UI, both independent of whether a PR is still open. */}
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', borderTop: '1px solid var(--color-border, #414b4f)' }}>
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', borderTop: '1px solid var(--color-border)' }}>
         <HeldAfterMergePanel projectPath={project.path} />
       </div>
     </div>

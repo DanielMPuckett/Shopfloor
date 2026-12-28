@@ -25,6 +25,13 @@ against each ticket's acceptance criteria. The Full MVP Completion cycle (#2-#25
 inline and closed without a QA pass; run one (or ask the developer whether to) before treating
 an inline cycle like that as done.
 
+## Interface work
+
+Read `docs/DESIGN.md` first. Use the components in `src/renderer/src/components` and the tokens in
+`index.css`, never literal colours or font sizes. Run `pnpm storybook` and use the
+`shopfloor-storybook` connection to look up a component before writing a new one. Tools share the
+parts listed under "Tools" in `docs/DESIGN.md`.
+
 ## Agent skills
 
 ### Issue tracker
