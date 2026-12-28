@@ -371,7 +371,7 @@ mcp_servers:
 
     function withModel(ast: PipelineAST, model: string): PipelineAST {
       const step = { ...defined(ast.pipelines['default']).steps[0], model }
-      return { ...ast, pipelines: { default: replaceStep(ast.pipelines['default'], 0, step) } }
+      return { ...ast, pipelines: { default: replaceStep(ast.pipelines['default'], 'node-0', step) } }
     }
 
     it('reports nothing for its own saves, also after the builder was opened again', async () => {
@@ -386,6 +386,39 @@ mcp_servers:
 
       expect(read()).toContain('ollama/second')
       expect(events).toEqual([])
+    })
+
+    it('saves edited text, and tells the screen about it', async () => {
+      const service = defined(svc)
+      service.load()
+      const before = service.getSource()
+      const after = before.replace('Test Project', 'Typed Name')
+      expect(service.saveSource(before, after)).toEqual({ ok: true })
+      expect(read()).toContain('Typed Name')
+      expect(events.map((e) => e.type)).toEqual(['updated'])
+      await settle()
+      expect(events).toHaveLength(1)
+    })
+
+    it('refuses text that is broken, or written over a version that has changed since', () => {
+      const service = defined(svc)
+      service.load()
+      const before = service.getSource()
+      expect(service.saveSource(before, 'pipelines: [oops')).toMatchObject({ ok: false })
+      expect(read()).toBe(SAMPLE_YAML)
+
+      write(SAMPLE_YAML.replace('Test Project', 'Disk Change'))
+      expect(service.saveSource(before, before.replace('Test Project', 'Typed Name'))).toMatchObject({ ok: false })
+      expect(read()).toContain('Disk Change')
+    })
+
+    it('saves edited text while a step elsewhere is still unfinished, but adds no new mistakes', () => {
+      const service = defined(svc)
+      service.update(withModel(service.load(), ''))
+      const before = service.getSource()
+      expect(service.saveSource(before, `${before}# a note\n`)).toEqual({ ok: true })
+      const saved = service.getSource()
+      expect(service.saveSource(saved, saved.replace('version: 1', 'version: 7'))).toMatchObject({ ok: false })
     })
 
     it('takes an outside edit as an update when everything here is saved', async () => {

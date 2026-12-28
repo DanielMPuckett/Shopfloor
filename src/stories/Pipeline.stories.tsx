@@ -1,97 +1,28 @@
 import React, { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { PipelineCanvas } from '../renderer/src/components/pipeline/PipelineCanvas'
 import { PipelineTabs } from '../renderer/src/components/pipeline/PipelineTabs'
 import { StepTypePicker } from '../renderer/src/components/pipeline/StepTypePicker'
-import { StepEditor } from '../renderer/src/components/pipeline/StepEditor'
-import type { PipelineStep } from '@shared/pipeline-types'
-
-// ---------------------------------------------------------------------------
-// Sample data
-// ---------------------------------------------------------------------------
-
-const STEPS_5: PipelineStep[] = [
-  { type: 'invoke-model', name: 'analyse', model: 'anthropic/claude-sonnet-5-5', system_prompt: 'Analyse the codebase.' },
-  { type: 'invoke-model', name: 'implement', model: 'anthropic/claude-sonnet-5-5' },
-  { type: 'run-shell', name: 'lint', command: 'pnpm lint' },
-  { type: 'run-tests', name: 'test', command: 'pnpm test' },
-  { type: 'human-gate', name: 'review', prompt: 'Please review the changes before merging.' }
-]
-
-const STEP_SINGLE: PipelineStep[] = [
-  { type: 'invoke-model', name: 'generate', model: 'ollama/llama3' }
-]
+import { StepPanel } from '../renderer/src/components/pipeline/StepPanel'
+import { insertStep, pipelineProblems, replaceStep, withGraph } from '@shared/pipeline-graph'
+import type { PipelineData, PipelineStep } from '@shared/pipeline-types'
 
 const PIPELINE_NAMES = ['default', 'hotfix', 'improvement']
 
-// ---------------------------------------------------------------------------
-// PipelineCanvas stories
-// ---------------------------------------------------------------------------
-
-const CanvasMeta: Meta<typeof PipelineCanvas> = {
-  title: 'Pipeline/Canvas',
-  component: PipelineCanvas,
+const meta: Meta = {
+  title: 'Pipeline/Parts',
   parameters: { layout: 'fullscreen' },
   decorators: [
     (Story) => (
-      <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--color-bg)' }}>
+      <div className="flex h-screen flex-col bg-bg">
         <Story />
       </div>
     )
   ]
 }
 
-export default CanvasMeta
-type CanvasStory = StoryObj<typeof PipelineCanvas>
+export default meta
+type Story = StoryObj
 
-function StatefulCanvas({ initialSteps }: { initialSteps: PipelineStep[] }): React.JSX.Element {
-  const [steps, setSteps] = useState(initialSteps)
-  return (
-    <PipelineCanvas
-      pipelineName="default"
-      steps={steps}
-      pipelineNames={PIPELINE_NAMES}
-      onMoveStep={(from, to) => {
-        setSteps((prev) => {
-          const next = [...prev]
-          next.splice(to, 0, ...next.splice(from, 1))
-          return next
-        })
-        return true
-      }}
-      onAddStep={(s) => setSteps((prev) => [...prev, s])}
-      onUpdateStep={(i, s) => setSteps((prev) => prev.map((x, idx) => idx === i ? s : x))}
-      onDeleteStep={(i) => setSteps((prev) => prev.filter((_, idx) => idx !== i))}
-    />
-  )
-}
-
-export const Empty: CanvasStory = {
-  name: 'Empty pipeline',
-  render: () => <StatefulCanvas initialSteps={[]} />
-}
-
-export const SingleStep: CanvasStory = {
-  name: 'Single step',
-  render: () => <StatefulCanvas initialSteps={STEP_SINGLE} />
-}
-
-export const FiveSteps: CanvasStory = {
-  name: '5 steps — reorderable',
-  render: () => <StatefulCanvas initialSteps={STEPS_5} />
-}
-
-export const DarkMode: CanvasStory = {
-  name: '5 steps (dark)',
-  parameters: { themes: { themeOverride: 'dark' } },
-  render: () => <StatefulCanvas initialSteps={STEPS_5} />
-}
-
-// ---------------------------------------------------------------------------
-// PipelineTabs stories (separate export file would need a separate meta —
-// but Storybook supports multiple named exports from the same meta, so we
-// keep them here under the Canvas title and document them under sub-titles)
-// ---------------------------------------------------------------------------
 
 function TabsDemo(): React.JSX.Element {
   const [active, setActive] = useState('default')
@@ -110,7 +41,7 @@ function TabsDemo(): React.JSX.Element {
   )
 }
 
-export const Tabs: CanvasStory = {
+export const Tabs: Story = {
   name: 'Pipeline Tabs',
   render: () => <TabsDemo />
 }
@@ -140,74 +71,55 @@ function StepPickerDemo(): React.JSX.Element {
   )
 }
 
-export const StepPicker: CanvasStory = {
+export const StepPicker: Story = {
   name: 'Step Type Picker',
   render: () => <StepPickerDemo />
 }
 
 // ---------------------------------------------------------------------------
-// StepEditor stories
+// StepPanel stories
 // ---------------------------------------------------------------------------
 
-function StepEditorInvokeModelDemo(): React.JSX.Element {
-  const [step, setStep] = useState<PipelineStep>({
-    type: 'invoke-model',
-    name: 'implement',
-    model: 'anthropic/claude-sonnet-5-5',
-    system_prompt: 'You are a senior engineer.'
-  })
+function StepPanelDemo({ step }: { step: PipelineStep }): React.JSX.Element | null {
+  const [pipeline, setPipeline] = useState<PipelineData>(
+    () => insertStep(withGraph({ steps: [{ type: 'run-tests', name: 'test' }] }), step).pipeline
+  )
+  const { nodes = [], edges = [] } = pipeline
+  const node = nodes[1]
   return (
-    <div style={{ display: 'flex', height: '100vh', backgroundColor: 'var(--color-bg)' }}>
-      <div style={{ flex: 1 }} />
-      <StepEditor step={step} index={0} pipelineNames={PIPELINE_NAMES} onChange={setStep} onClose={() => undefined} />
+    <div className="mt-auto h-80 border-t border-border bg-bg-subtle">
+      <StepPanel
+        node={node}
+        nodes={nodes}
+        edges={edges}
+        problems={pipelineProblems(pipeline, PIPELINE_NAMES).get(node.id) ?? []}
+        pipelineNames={PIPELINE_NAMES}
+        onChangeStep={(next) => setPipeline((p) => replaceStep(p, node.id, next))}
+        onChangeNode={(next) => setPipeline((p) => withGraph({ ...p, nodes: nodes.map((n) => (n.id === next.id ? next : n)) }))}
+        onRemove={() => undefined}
+        onClose={() => undefined}
+      />
     </div>
   )
 }
 
-export const StepEditorInvokeModel: CanvasStory = {
-  name: 'Step Editor — invoke-model',
-  render: () => <StepEditorInvokeModelDemo />
+export const AgentSettings: Story = {
+  name: 'Step settings: agent',
+  render: () => <StepPanelDemo step={{ type: 'invoke-model', name: 'implement', model: '', system_prompt: 'Write the change.' }} />
 }
 
-function StepEditorHumanGateDemo(): React.JSX.Element {
-  const [step, setStep] = useState<PipelineStep>({
-    type: 'human-gate',
-    name: 'review',
-    prompt: 'Please review the generated diff.',
-    approve_label: 'Ship it',
-    reject_label: 'Needs work'
-  })
-  return (
-    <div style={{ display: 'flex', height: '100vh', backgroundColor: 'var(--color-bg)' }}>
-      <div style={{ flex: 1 }} />
-      <StepEditor step={step} index={0} pipelineNames={PIPELINE_NAMES} onChange={setStep} onClose={() => undefined} />
-    </div>
+export const ApprovalSettings: Story = {
+  name: 'Step settings: approval',
+  render: () => (
+    <StepPanelDemo step={{ type: 'human-gate', name: 'review', prompt: 'Check the changes.', approve_label: 'Ship it' }} />
   )
 }
 
-export const StepEditorHumanGate: CanvasStory = {
-  name: 'Step Editor — human-gate',
-  render: () => <StepEditorHumanGateDemo />
-}
-
-function StepEditorIfGradeBelowDemo(): React.JSX.Element {
-  const [step, setStep] = useState<PipelineStep>({
-    type: 'if-grade-below',
-    name: 'grade-check',
-    dimension: 'code-quality',
-    threshold: 'B',
-    then_pipeline: 'improvement',
-    else_pipeline: 'default'
-  })
-  return (
-    <div style={{ display: 'flex', height: '100vh', backgroundColor: 'var(--color-bg)' }}>
-      <div style={{ flex: 1 }} />
-      <StepEditor step={step} index={0} pipelineNames={PIPELINE_NAMES} onChange={setStep} onClose={() => undefined} />
-    </div>
+export const DecisionSettings: Story = {
+  name: 'Step settings: grade check',
+  render: () => (
+    <StepPanelDemo
+      step={{ type: 'if-grade-below', name: 'grade-check', dimension: 'code-quality', threshold: 'B', then_pipeline: 'improvement' }}
+    />
   )
-}
-
-export const StepEditorIfGradeBelow: CanvasStory = {
-  name: 'Step Editor — if-grade-below',
-  render: () => <StepEditorIfGradeBelowDemo />
 }

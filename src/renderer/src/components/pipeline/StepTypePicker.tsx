@@ -1,130 +1,76 @@
-import React, { useState } from 'react'
-import { Bot, Terminal, TestTube, Hand, GitBranch, Wrench } from 'lucide-react'
+import * as React from 'react'
+import type { GraphNode, PipelineStep } from '@shared/pipeline-types'
+import type { StepPlacement } from '@shared/pipeline-graph'
 import { Dialog, DialogContent } from '../ui/Dialog'
-import type { PipelineStep } from '@shared/pipeline-types'
-
-interface StepTypeDefinition {
-  type: PipelineStep['type']
-  group: 'Agent' | 'Tool' | 'Conditional' | 'Custom'
-  label: string
-  description: string
-  icon: React.ReactNode
-  defaultStep: PipelineStep
-}
-
-const STEP_TYPES: StepTypeDefinition[] = [
-  {
-    type: 'invoke-model',
-    group: 'Agent',
-    label: 'Invoke Model',
-    description: 'Send a prompt to an AI model and collect the output',
-    icon: <Bot size={18} />,
-    defaultStep: { type: 'invoke-model', name: 'invoke-model', model: 'anthropic/claude-sonnet-5-5' }
-  },
-  {
-    type: 'run-shell',
-    group: 'Tool',
-    label: 'Run Shell',
-    description: 'Execute a shell command and capture stdout/stderr',
-    icon: <Terminal size={18} />,
-    defaultStep: { type: 'run-shell', name: 'run-shell', command: '' }
-  },
-  {
-    type: 'run-tests',
-    group: 'Tool',
-    label: 'Run Tests',
-    description: 'Run the project test suite and report pass/fail',
-    icon: <TestTube size={18} />,
-    defaultStep: { type: 'run-tests', name: 'run-tests' }
-  },
-  {
-    type: 'human-gate',
-    group: 'Tool',
-    label: 'Human Gate',
-    description: 'Pause for human review before proceeding',
-    icon: <Hand size={18} />,
-    defaultStep: { type: 'human-gate', name: 'review', prompt: 'Please review before continuing.' }
-  },
-  {
-    type: 'if-grade-below',
-    group: 'Conditional',
-    label: 'If Grade Below',
-    description: 'Branch based on an improvement loop grade threshold',
-    icon: <GitBranch size={18} />,
-    defaultStep: { type: 'if-grade-below', name: 'grade-check', dimension: '', threshold: 'B' }
-  },
-  {
-    type: 'custom',
-    group: 'Custom',
-    label: 'Custom Step',
-    description: 'Run a custom executable with typed inputs and outputs',
-    icon: <Wrench size={18} />,
-    defaultStep: { type: 'custom', name: 'custom-step', exec: '' }
-  }
-]
-
-const GROUPS = ['Agent', 'Tool', 'Conditional', 'Custom'] as const
+import { Input } from '../ui/Input'
+import { STEP_KINDS } from './stepKinds'
 
 interface StepTypePickerProps {
   open: boolean
+  /** The step the new one goes next to. Left out for the first step. */
+  anchor?: GraphNode
   onClose: () => void
-  onSelect: (step: PipelineStep) => void
+  onSelect: (step: PipelineStep, placement?: StepPlacement) => void
 }
 
-export function StepTypePicker({ open, onClose, onSelect }: StepTypePickerProps): React.JSX.Element {
-  const [query, setQuery] = useState('')
+export function StepTypePicker({ open, anchor, onClose, onSelect }: StepTypePickerProps): React.JSX.Element {
+  const [query, setQuery] = React.useState('')
+  const [where, setWhere] = React.useState<StepPlacement['where']>('after')
 
-  const filtered = STEP_TYPES.filter(
-    (d) =>
-      d.label.toLowerCase().includes(query.toLowerCase()) ||
-      d.description.toLowerCase().includes(query.toLowerCase())
-  )
+  React.useEffect(() => {
+    if (!open) return
+    setQuery('')
+    setWhere('after')
+  }, [open])
+
+  const words = query.toLowerCase()
+  const kinds = STEP_KINDS.filter((k) => `${k.label} ${k.description}`.toLowerCase().includes(words))
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose() }}>
-      <DialogContent size="sm" title="Add Step">
-        <div className="p-4">
-          <input
+      <DialogContent size="sm" title="Add step">
+        <div className="flex flex-col gap-3">
+          {anchor != null && (
+            <fieldset className="flex flex-col gap-1 text-sm">
+              <legend className="sr-only">Where to add it</legend>
+              {(['after', 'beside'] as const).map((option) => (
+                <label key={option} className="flex items-center gap-2">
+                  <input type="radio" name="placement" checked={where === option} onChange={() => setWhere(option)} />
+                  {option === 'after' ? `After ${anchor.name}` : `At the same time as ${anchor.name}`}
+                </label>
+              ))}
+            </fieldset>
+          )}
+          <Input
             autoFocus
+            type="search"
             value={query}
+            aria-label="Search kinds of step"
+            placeholder="Search"
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search step types…"
-            className="w-full px-3 py-2 text-sm bg-bg-subtle border border-border rounded-md outline-none focus:ring-1 focus:ring-running mb-4"
+            onClear={() => setQuery('')}
           />
-          <div className="space-y-4">
-            {GROUPS.map((group) => {
-              const items = filtered.filter((d) => d.group === group)
-              if (items.length === 0) return null
-              return (
-                <div key={group}>
-                  <div className="text-xs font-semibold text-text-muted mb-2">
-                    {group}
-                  </div>
-                  <div className="space-y-1">
-                    {items.map((def) => (
-                      <button
-                        key={def.type}
-                        onClick={() => {
-                          onSelect(def.defaultStep)
-                          onClose()
-                        }}
-                        className="w-full flex items-start gap-3 px-3 py-2 rounded-md hover:bg-bg-subtle text-left transition-colors"
-                      >
-                        <span className="text-accent mt-0.5 shrink-0">{def.icon}</span>
-                        <div>
-                          <div className="text-sm font-medium text-text">{def.label}</div>
-                          <div className="text-xs text-text-muted">{def.description}</div>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )
-            })}
-            {filtered.length === 0 && (
-              <p className="text-sm text-text-muted text-center py-4">No step types match.</p>
-            )}
-          </div>
+          <ul className="flex flex-col">
+            {kinds.map(({ type, label, description, icon: Icon, initial }) => (
+              <li key={type}>
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-accent-subtle"
+                  onClick={() => {
+                    onSelect(initial, anchor != null ? { where, nodeId: anchor.id } : undefined)
+                    onClose()
+                  }}
+                >
+                  <Icon size={18} className="shrink-0 text-text-muted" aria-hidden="true" />
+                  <span>
+                    <span className="block text-sm font-medium">{label}</span>
+                    <span className="block text-xs text-text-muted">{description}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {kinds.length === 0 && <p className="text-sm text-text-muted">No kind of step matches.</p>}
         </div>
       </DialogContent>
     </Dialog>

@@ -359,6 +359,8 @@ export const IPC_CHANNELS = {
   PIPELINE_UPDATED: 'pipeline:updated',
   PIPELINE_CONFLICT: 'pipeline:conflict',
   PIPELINE_RESOLVE_CONFLICT: 'pipeline:resolve-conflict',
+  PIPELINE_GET_SOURCE: 'pipeline:get-source',
+  PIPELINE_SAVE_SOURCE: 'pipeline:save-source',
   PIPELINE_GENERATE_FROM_DESCRIPTION: 'pipeline:generate-from-description',
   PROVIDERS_PING_ALL: 'providers:ping-all',
   PROVIDERS_STATUS_CHANGED: 'providers:status-changed',

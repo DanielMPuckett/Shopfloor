@@ -263,6 +263,8 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           load: async () => ({ projectName: '', pipelines: { default: { steps: [] } }, activePipeline: 'default' }),
           update: async () => undefined,
           resolveConflict: async () => undefined,
+          getSource: async () => '',
+          saveSource: async () => ({ ok: true as const }),
           onUpdated: () => () => undefined,
           onConflict: () => () => undefined,
           generateFromDescription: async () => ({ ok: false, message: 'not available in this story' })

@@ -1,17 +1,19 @@
-import React, { useEffect, useState } from 'react'
-import { Layers, Code2, AlertTriangle, Share2, Sparkles } from 'lucide-react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, Plus } from 'lucide-react'
 import { PipelineTabs } from './PipelineTabs'
-import { PipelineCanvas } from './PipelineCanvas'
-import { YamlEditor } from './YamlEditor'
+import { SourceView } from './SourceView'
+import { StepPanel } from './StepPanel'
+import { StepTypePicker } from './StepTypePicker'
 import { GraphCanvas } from './graph/GraphCanvas'
 import { EntryPointPanel } from './graph/EntryPointPanel'
 import { usePipelineStore } from '../../stores/pipelineStore'
 import { useAppStore } from '../../stores/appStore'
 import { Button } from '../ui/Button'
 import { toast } from '../ui/Toast'
-import { isSimpleChain } from '@shared/pipeline-graph'
+import { Dialog, DialogContent } from '../ui/Dialog'
+import { pipelineProblems, withGraph } from '@shared/pipeline-graph'
 
-type ViewMode = 'visual' | 'graph' | 'yaml'
+type ViewMode = 'flow' | 'code'
 
 interface PipelineBuilderProps {
   projectPath: string
@@ -19,7 +21,10 @@ interface PipelineBuilderProps {
 }
 
 export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps): React.JSX.Element {
-  const [viewMode, setViewMode] = useState<ViewMode>('visual')
+  const [viewMode, setViewMode] = useState<ViewMode>('flow')
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [removingNodeId, setRemovingNodeId] = useState<string | null>(null)
   const [showGenerate, setShowGenerate] = useState(false)
   const [description, setDescription] = useState('')
   const [generating, setGenerating] = useState(false)
@@ -30,7 +35,6 @@ export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps
     conflict,
     load,
     setActivePipeline,
-    moveStep,
     addStep,
     updateStep,
     deleteStep,
@@ -40,6 +44,8 @@ export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps
     updateGraph,
     setEntryPoints,
     openGeneratedPipeline,
+    draft,
+    keepDraft,
     resolveConflict,
     convertNodeToPerItem
   } = usePipelineStore()
@@ -49,8 +55,7 @@ export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps
   }, [projectPath, load])
 
   // M2-06: describe a pipeline in plain text and get back a real, editable
-  // graph pipeline opened in the builder — never auto-saved (see
-  // `openGeneratedPipeline`'s own comment), and never a crash or a blocked
+  // graph pipeline opened in the builder as a draft — not saved until kept, and never a crash or a blocked
   // builder: a missing provider or a failed/invalid generation falls back to
   // opening an empty pipeline instead, with a visible toast explaining why.
   async function handleGenerate(): Promise<void> {
@@ -62,16 +67,16 @@ export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps
       const result = await window.shopfloor.pipeline.generateFromDescription(projectPath, text)
       if (result.ok && result.pipeline != null) {
         openGeneratedPipeline(name, result.pipeline)
-        setViewMode('graph')
-        toast.success('Pipeline generated — review it, then save when ready.')
+        setViewMode('flow')
+        toast.success('Here is a draft. Look it over, then keep or discard it.')
       } else {
         openGeneratedPipeline(name, { steps: [], nodes: [], edges: [], entryPoints: [] })
-        setViewMode('graph')
+        setViewMode('flow')
         toast.error(result.message ?? 'Pipeline generation failed — build it manually.')
       }
     } catch {
       openGeneratedPipeline(name, { steps: [], nodes: [], edges: [], entryPoints: [] })
-      setViewMode('graph')
+      setViewMode('flow')
       toast.error('Pipeline generation failed — build it manually.')
     } finally {
       setGenerating(false)
@@ -80,6 +85,26 @@ export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps
     }
   }
 
+  const current = ast?.pipelines[activePipeline]
+  const pipeline = useMemo(() => withGraph(current ?? { steps: [] }), [current])
+  const { nodes = [], edges = [], entryPoints = [] } = pipeline
+  const pipelineNames = useMemo(() => Object.keys(ast?.pipelines ?? {}), [ast])
+  const problems = useMemo(() => pipelineProblems(pipeline, pipelineNames), [pipeline, pipelineNames])
+  const selected = nodes.find((n) => n.id === selectedNodeId)
+  const removing = nodes.find((n) => n.id === removingNodeId)
+
+  // Node ids repeat between pipelines, so a selection must not carry over.
+  useEffect(() => setSelectedNodeId(null), [activePipeline, projectPath])
+
+  // Opened from a run, to look at one step.
+  const loaded = ast != null
+  useEffect(() => {
+    if (!loaded || focusStep == null) return
+    const { ast: now, activePipeline: name } = usePipelineStore.getState()
+    const node = now?.pipelines[name]?.nodes?.find((n) => n.step.name === focusStep)
+    if (node != null) setSelectedNodeId(node.id)
+  }, [loaded, focusStep])
+
   if (ast == null) {
     return (
       <div className="flex items-center justify-center h-full text-[var(--color-text-muted)] text-sm">
@@ -87,13 +112,6 @@ export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps
       </div>
     )
   }
-
-  const pipelineNames = Object.keys(ast.pipelines)
-  const currentPipeline = ast.pipelines[activePipeline]
-  const currentSteps = currentPipeline?.steps ?? []
-  const currentNodes = currentPipeline?.nodes ?? []
-  const currentEdges = currentPipeline?.edges ?? []
-  const currentEntryPoints = currentPipeline?.entryPoints ?? []
 
   function handlePipelineUpdate(msg: string): void {
     toast.success(msg)
@@ -138,35 +156,36 @@ export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps
             toast.success(`Pipeline "${name}" deleted`)
           }}
         />
-        <div className="flex items-center gap-1 px-4">
-          <button
-            onClick={() => setViewMode('visual')}
-            className={`p-1.5 rounded transition-colors ${viewMode === 'visual' ? 'text-[var(--color-accent)]' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'}`}
-            title="Visual builder"
-          >
-            <Layers size={16} />
-          </button>
-          <button
-            onClick={() => setViewMode('graph')}
-            className={`p-1.5 rounded transition-colors ${viewMode === 'graph' ? 'text-[var(--color-accent)]' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'}`}
-            title="Graph builder"
-          >
-            <Share2 size={16} />
-          </button>
-          <button
-            onClick={() => setViewMode('yaml')}
-            className={`p-1.5 rounded transition-colors ${viewMode === 'yaml' ? 'text-[var(--color-accent)]' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'}`}
-            title="YAML editor"
-          >
-            <Code2 size={16} />
-          </button>
-          <button
-            onClick={() => setShowGenerate((v) => !v)}
-            className={`p-1.5 rounded transition-colors ${showGenerate ? 'text-[var(--color-accent)]' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'}`}
-            title="Generate pipeline from description"
-          >
-            <Sparkles size={16} />
-          </button>
+        <div className="flex items-center gap-2 px-4">
+          {draft === activePipeline && (
+            <>
+              <span className="text-xs text-warning">Draft, not saved</span>
+              <Button size="sm" variant="outline" onClick={keepDraft}>Keep</Button>
+              <Button size="sm" variant="ghost" onClick={() => deletePipeline(draft)}>Discard</Button>
+            </>
+          )}
+          <div role="group" aria-label="View" className="flex">
+            {(['flow', 'code'] as const).map((mode) => (
+              <Button
+                key={mode}
+                size="sm"
+                variant="ghost"
+                aria-pressed={viewMode === mode}
+                className={viewMode === mode ? 'text-text underline decoration-2 underline-offset-8' : undefined}
+                onClick={() => setViewMode(mode)}
+              >
+                {mode === 'flow' ? 'Flow' : 'Code'}
+              </Button>
+            ))}
+          </div>
+          <Button size="sm" variant="ghost" aria-expanded={showGenerate} onClick={() => setShowGenerate((v) => !v)}>
+            Describe a pipeline
+          </Button>
+          {viewMode === 'flow' && (
+            <Button size="sm" variant="outline" leftIcon={<Plus size={14} />} onClick={() => setAdding(true)}>
+              Add step
+            </Button>
+          )}
         </div>
       </div>
 
@@ -190,50 +209,83 @@ export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps
       )}
 
       {/* Content */}
-      {viewMode === 'visual' && (
-        <PipelineCanvas
-          pipelineName={activePipeline}
-          steps={currentSteps}
-          pipelineNames={pipelineNames}
-          mcpServers={ast?.mcpServers}
-          focusStep={focusStep}
-          canReorder={currentPipeline != null && isSimpleChain(currentPipeline)}
-          onMoveStep={(from, to) => {
-            const moved = moveStep(activePipeline, from, to)
-            if (!moved) toast.error("These steps can't run in that order, because what one makes doesn't fit the next.")
-            return moved
-          }}
-          onAddStep={(step) => addStep(activePipeline, step)}
-          onUpdateStep={(index, step) => updateStep(activePipeline, index, step)}
-          onDeleteStep={(index) => deleteStep(activePipeline, index)}
-        />
-      )}
-      {viewMode === 'graph' && (
-        <div className="flex flex-1 overflow-hidden">
-          <div className="flex-1 overflow-hidden">
+      {viewMode === 'flow' && (
+        <>
+          <div className="min-h-0 flex-1">
             <GraphCanvas
-              nodes={currentNodes}
-              edges={currentEdges}
-              onChangeGraph={(nodes, edges) => updateGraph(activePipeline, nodes, edges)}
+              key={activePipeline}
+              nodes={nodes}
+              edges={edges}
+              problems={problems}
+              selectedNodeId={selectedNodeId}
+              onSelectNode={setSelectedNodeId}
+              onRemoveNode={setRemovingNodeId}
+              onChangeGraph={(nextNodes, nextEdges) => updateGraph(activePipeline, nextNodes, nextEdges)}
               onConvertToPerItem={(nodeId) => convertNodeToPerItem(activePipeline, nodeId)}
             />
           </div>
-          <div className="border-l border-[var(--color-border)] overflow-hidden">
-            <EntryPointPanel
-              entryPoints={currentEntryPoints}
-              nodes={currentNodes}
-              onChange={(entryPoints) => setEntryPoints(activePipeline, entryPoints)}
-            />
+          <div className={`${selected != null ? 'h-[42%]' : 'max-h-[42%]'} shrink-0 overflow-y-auto border-t border-border bg-bg-subtle`}>
+            {selected != null ? (
+              <StepPanel
+                key={selected.id}
+                node={selected}
+                nodes={nodes}
+                edges={edges}
+                problems={problems.get(selected.id) ?? []}
+                pipelineNames={pipelineNames.filter((name) => name !== activePipeline)}
+                mcpServers={ast.mcpServers}
+                onChangeStep={(step) => updateStep(activePipeline, selected.id, step)}
+                onChangeNode={(node) => updateGraph(activePipeline, nodes.map((n) => (n.id === node.id ? node : n)), edges)}
+                onRemove={() => setRemovingNodeId(selected.id)}
+                onClose={() => setSelectedNodeId(null)}
+              />
+            ) : (
+              <EntryPointPanel
+                entryPoints={entryPoints}
+                nodes={nodes}
+                onChange={(next) => setEntryPoints(activePipeline, next)}
+              />
+            )}
           </div>
-        </div>
+        </>
       )}
-      {viewMode === 'yaml' && (
-        <YamlEditor
-          value={JSON.stringify(ast, null, 2)}
-          theme={theme}
-          onChange={() => undefined}
-        />
+      {viewMode === 'code' && (
+        <SourceView projectPath={projectPath} theme={theme} revision={ast} locked={conflict != null} />
       )}
+
+      <StepTypePicker
+        open={adding}
+        anchor={selected ?? nodes.at(-1)}
+        onClose={() => setAdding(false)}
+        onSelect={(step, placement) => setSelectedNodeId(addStep(activePipeline, step, placement))}
+      />
+
+      <Dialog open={removing != null} onOpenChange={(open) => { if (!open) setRemovingNodeId(null) }}>
+        <DialogContent
+          size="sm"
+          title="Remove step"
+          footer={
+            <>
+              <Button variant="outline" size="sm" onClick={() => setRemovingNodeId(null)}>Cancel</Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => {
+                  if (removing != null) deleteStep(activePipeline, removing.id)
+                  setRemovingNodeId(null)
+                  setSelectedNodeId(null)
+                }}
+              >
+                Remove
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm">
+            Remove <strong>{removing?.name}</strong>? The steps before it will lead straight to the steps after it.
+          </p>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

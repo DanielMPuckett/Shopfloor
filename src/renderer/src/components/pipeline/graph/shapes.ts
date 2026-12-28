@@ -1,4 +1,3 @@
-import type * as React from 'react'
 import type { GraphNode } from '@shared/pipeline-types'
 
 // One shape per node "kind" — reuses the existing flat-builder convention
@@ -32,25 +31,20 @@ export function nodeShapeKind(node: GraphNode): NodeShapeKind {
   }
 }
 
-// CSS clip-path/border-radius stands in for hand-authored SVG node paths —
-// same visual read, far less code. Re-authoring as real SVG paths (as the
-// throwaway prototype did) is a reasonable future improvement, not required
-// by this ticket.
-export const SHAPE_STYLE: Record<NodeShapeKind, React.CSSProperties> = {
-  tool: { borderRadius: 4 },
-  agent: { borderRadius: '50%' },
-  command: { borderRadius: 4 },
-  decision: { clipPath: 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)', borderRadius: 0 },
-  human: {
-    clipPath: 'polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)',
-    borderRadius: 0
-  },
-  join: { borderRadius: 4 },
-  // Stacked-cards read (fanning one input into several runs) — distinct from
-  // every other shape via outline rather than border/boxShadow, since those
-  // two are already used by GraphCanvas for selection/run-state styling and
-  // would otherwise get clobbered by this spread.
-  'per-item': { borderRadius: 10, outline: '3px dashed currentColor', outlineOffset: 3 }
+/** The outline of each kind as an SVG path filling a square of the given size. Drawn, not clipped, so ports and lamps can sit on the edge. */
+export function shapePath(kind: NodeShapeKind, size: number): string {
+  const s = size
+  const h = s / 2
+  switch (kind) {
+    case 'agent':
+      return `M0 ${h}a${h} ${h} 0 1 0 ${s} 0a${h} ${h} 0 1 0 ${-s} 0`
+    case 'decision':
+      return `M${h} 0L${s} ${h}L${h} ${s}L0 ${h}z`
+    case 'human':
+      return `M${s / 4} ${s * 0.07}H${s * 0.75}L${s} ${h}L${s * 0.75} ${s * 0.93}H${s / 4}L0 ${h}z`
+    default:
+      return `M0 0H${s}V${s}H0z`
+  }
 }
 
 /** Room for one port, so that ports on a tool with many item types don't overlap. */

@@ -1,4 +1,5 @@
 import type { Edge, GraphNode } from '@shared/pipeline-types'
+import { loopBackEdgeIds } from '@shared/pipeline-graph'
 import { nodeSize } from './shapes'
 
 export interface NodePosition {
@@ -6,20 +7,25 @@ export interface NodePosition {
   y: number
 }
 
-const COL_GAP = 160
-const ROW_GAP = 140
-const MARGIN = 40
+const COL_GAP = 130
+const ROW_GAP = 90
+const MARGIN = 56
+/** Room for each rule shown under a step's name. */
+export const RULE_HEIGHT = 28
 
 /**
  * Pure, local auto-layout — the graph model carries no saved node positions
  * (a graph's shape is its nodes/edges/rules, not pixel coordinates), so the
- * canvas derives a simple layered layout: a node's column is its distance
- * (in edge hops) from a node with no inbound edges, and nodes sharing a
- * column stack vertically in node order. This is intentionally simple (not
- * a proper longest-path/crossing-minimizing layout) — good enough to read a
+ * canvas derives a simple layered layout: a node's column is its longest
+ * distance (in edge hops) from a node with no inbound edges, and nodes sharing a
+ * column stack vertically in node order, centred on the tallest column. Edges
+ * that loop back don't count, or a loop would push its own start to the right.
+ * This is intentionally simple (it doesn't minimise crossings) — good enough to read a
  * pipeline's shape, not a general graph-drawing solution.
  */
-export function layoutGraph(nodes: GraphNode[], edges: Edge[]): Map<string, NodePosition> {
+export function layoutGraph(nodes: GraphNode[], allEdges: Edge[]): Map<string, NodePosition> {
+  const back = loopBackEdgeIds(nodes)
+  const edges = allEdges.filter((e) => !back.has(e.id))
   const outboundOf = new Map<string, string[]>()
   const inboundCount = new Map<string, number>()
   for (const n of nodes) inboundCount.set(n.id, 0)
@@ -39,30 +45,19 @@ export function layoutGraph(nodes: GraphNode[], edges: Edge[]): Map<string, Node
     }
   }
 
-  // Relax each directed edge at most once — bounds this to O(|E|) and avoids
-  // an infinite loop on a cyclic graph (e.g. a loop-back rule's edge).
-  const relaxedEdges = new Set<string>()
-  let head = 0
-  while (head < queue.length) {
-    const id = queue[head]
-    head += 1
+  // A node is placed once everything before it is, so each edge points right.
+  for (const id of queue) {
     const d = depth.get(id) ?? 0
     for (const targetId of outboundOf.get(id) ?? []) {
-      const key = `${id}->${targetId}`
-      if (relaxedEdges.has(key)) continue
-      relaxedEdges.add(key)
-      const existing = depth.get(targetId)
-      if (existing == null) {
-        depth.set(targetId, d + 1)
-        queue.push(targetId)
-      } else if (existing < d + 1) {
-        depth.set(targetId, d + 1)
-      }
+      depth.set(targetId, Math.max(depth.get(targetId) ?? 0, d + 1))
+      const waitingFor = (inboundCount.get(targetId) ?? 0) - 1
+      inboundCount.set(targetId, waitingFor)
+      if (waitingFor === 0) queue.push(targetId)
     }
   }
 
-  // Defensive: a node unreached by the pass above (shouldn't happen for a
-  // valid graph) still gets a position rather than being dropped.
+  // Defensive: a node unreached by the pass above (one in a circle that no
+  // loop rule explains) still gets a position rather than being dropped.
   for (const n of nodes) if (!depth.has(n.id)) depth.set(n.id, 0)
 
   const byDepth = new Map<number, string[]>()
@@ -74,12 +69,15 @@ export function layoutGraph(nodes: GraphNode[], edges: Edge[]): Map<string, Node
 
   const positions = new Map<string, NodePosition>()
   const nodesById = new Map(nodes.map((n) => [n.id, n]))
+  const sizeOf = (id: string): number => nodeSize(nodesById.get(id) as GraphNode)
+  const roomOf = (id: string): number => sizeOf(id) + (nodesById.get(id)?.rules.length ?? 0) * RULE_HEIGHT + ROW_GAP
+  const heightOf = (ids: string[]): number => ids.reduce((sum, id) => sum + roomOf(id), -ROW_GAP)
+  const tallest = Math.max(0, ...[...byDepth.values()].map(heightOf))
   for (const [d, ids] of byDepth) {
-    let y = MARGIN
+    let y = MARGIN + (tallest - heightOf(ids)) / 2
     for (const id of ids) {
-      const node = nodesById.get(id)
       positions.set(id, { x: MARGIN + d * (84 + COL_GAP), y })
-      y += (node != null ? nodeSize(node) : 84) + ROW_GAP
+      y += roomOf(id)
     }
   }
   return positions

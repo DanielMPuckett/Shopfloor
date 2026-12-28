@@ -35,6 +35,11 @@ interface YamlEditorProps {
 export function YamlEditor({ value, theme, readOnly, onChange, onSave }: YamlEditorProps): React.JSX.Element {
   const monacoRef = useRef<Monaco | null>(null)
   const schemaRef = useRef<string>('')
+  // The editor keeps the shortcut it was given first, so that has to look up the current callback.
+  const onSaveRef = useRef(onSave)
+  useEffect(() => {
+    onSaveRef.current = onSave
+  }, [onSave])
 
   useEffect(() => {
     // Load schema from bundled JSON
@@ -60,7 +65,7 @@ export function YamlEditor({ value, theme, readOnly, onChange, onSave }: YamlEdi
     if (typeof _editor === 'object' && _editor != null) {
       const ed = _editor as { addCommand: (key: number, fn: () => void) => void; getValue: () => string }
       ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-        onSave?.(ed.getValue())
+        onSaveRef.current?.(ed.getValue())
       })
     }
   }

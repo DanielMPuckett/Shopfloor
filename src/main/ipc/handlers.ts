@@ -5,7 +5,7 @@ import Database from 'better-sqlite3'
 import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskPublishGateResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
 import { readStepOutputImageAsDataUrl } from '../game/step-output-images'
-import type { PipelineAST, Rule, RuleDraft } from '@shared/pipeline-types'
+import type { SaveSourceResult, PipelineAST, Rule, RuleDraft } from '@shared/pipeline-types'
 import { classifyRuleText, buildRuleFromDraft, mergeInstructionIntoStep } from '../pipeline/rule-authoring'
 import { generatePipelineFromDescription } from '../pipeline/pipeline-generator'
 import { getDatabase } from '../db/database'
@@ -929,6 +929,20 @@ integrations:
       const svc = getAstService(projectPath, () => undefined)
       svc.resolveConflict(ast)
     }
+  )
+
+  // ---- pipeline:get-source / pipeline:save-source ---------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.PIPELINE_GET_SOURCE,
+    (_event, { projectPath }: { projectPath: string }): string =>
+      getAstService(projectPath, () => undefined).getSource()
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.PIPELINE_SAVE_SOURCE,
+    (
+      _event,
+      { projectPath, before, after }: { projectPath: string; before: string; after: string }
+    ): SaveSourceResult => getAstService(projectPath, () => undefined).saveSource(before, after)
   )
 
   // ---- pipeline:generate-from-description ----------------------------------
