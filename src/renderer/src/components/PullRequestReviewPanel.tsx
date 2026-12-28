@@ -5,6 +5,8 @@ import type {
   GithubPullRequestSummary,
   PrComprehensionQuestion
 } from '@shared/ipc-types'
+import { Button } from '@components/ui/Button'
+import { errorMessage } from '@renderer/lib/utils'
 
 // M3-09: the real PR review/approve flow. M3-04 built the GitHub integration
 // (list PRs, read a diff, comment, approve/request-changes, merge) at the
@@ -28,9 +30,11 @@ type GateStage = 'none' | 'generating' | 'asking' | 'blocked' | 'correct'
 
 export interface PullRequestReviewPanelProps {
   projectPath: string
+  /** Opens the project's GitHub setup, offered when the list can't be read. */
+  onSetUpGithub: () => void
 }
 
-export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelProps): React.JSX.Element {
+export function PullRequestReviewPanel({ projectPath, onSetUpGithub }: PullRequestReviewPanelProps): React.JSX.Element {
   const [experienceLevel, setExperienceLevel] = React.useState<ExperienceLevel | null>(null)
   const [prs, setPrs] = React.useState<GithubPullRequestSummary[]>([])
   const [listLoading, setListLoading] = React.useState(true)
@@ -71,7 +75,7 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
       .listPullRequests(projectPath)
       .then(setPrs)
       .catch((err: unknown) => {
-        setListError(err instanceof Error ? err.message : 'Failed to load pull requests')
+        setListError(errorMessage(err))
       })
       .finally(() => setListLoading(false))
   }, [projectPath])
@@ -257,9 +261,14 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
           <p style={{ padding: '0 14px', fontSize: 'var(--text-xs)', color: 'var(--color-text-faint)' }}>Loading…</p>
         )}
         {listError != null && (
-          <p role="alert" style={{ padding: '0 14px', fontSize: 'var(--text-xs)', color: 'var(--color-error)' }}>
-            {listError}
-          </p>
+          <div className="flex flex-col items-start gap-2 px-3.5">
+            <p role="alert" className="break-words text-xs text-error">
+              {listError}
+            </p>
+            <Button variant="secondary" size="sm" onClick={onSetUpGithub}>
+              Change GitHub setup
+            </Button>
+          </div>
         )}
         {!listLoading && listError == null && prs.length === 0 && (
           <p style={{ padding: '0 14px', fontSize: 'var(--text-xs)', color: 'var(--color-text-faint)' }}>
