@@ -156,9 +156,8 @@ export function Metrics(): React.JSX.Element {
       </header>
       <main className="flex-1 overflow-y-auto p-6">
         <p className="text-xs text-text-muted mb-4 max-w-2xl">
-          Run attribution is not yet persisted per pipeline — these numbers currently cover
-          every run in the project. For a project with a single pipeline this is exact; with
-          more than one pipeline, treat this as an upper bound until that schema gap is closed.
+          These numbers cover only runs of the selected pipeline. Older runs, from before
+          Shopfloor recorded which pipeline a run used, are not included.
         </p>
         {error != null && <p className="text-sm mb-4" style={{ color: 'var(--color-error)' }}>{error}</p>}
         {loading ? (

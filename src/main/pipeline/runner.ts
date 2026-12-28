@@ -44,6 +44,7 @@ import {
   getRecentWaveStepsForProject,
   getWaveSteps
 } from '../game/wave-service'
+import { recordGradeBranchRoute } from '../game/rework-signals'
 import { checkAndAutoClearQuestsForRun } from '../game/quest-service'
 import { generateChallenge } from '../game/critic-agent'
 import { getRecommendations, insertRecommendationIfNew } from '../game/recommendation-engine'
@@ -75,7 +76,8 @@ import {
   getFileTouchesByPath,
   runExclusiveForFile,
   recordPauseStart,
-  recordPauseResolved
+  recordPauseResolved,
+  type StoredLaunchParams
 } from './run-concurrency-service'
 
 // Providers whose own CLI/SDK already loops on tool calls internally, so an
@@ -268,8 +270,9 @@ export function resolveGate(
  * resolver registered in `pendingGates` is the *only* function that ever
  * settles this promise (via `resolveGate`, whichever decision it carries —
  * approve/reject/human-resolved), so marking the pause resolved right inside
- * that resolver, before it calls `resolve`, is the one place that covers
- * every resolution path (the `run:resolve-gate` IPC handler, and every
+ * that resolver (together with the decision itself, which `getHadRework`
+ * reads), before it calls `resolve`, is the one place that covers every
+ * resolution path (the `run:resolve-gate` IPC handler, and every
  * internal `resolveGate` caller) without needing to duplicate this call at
  * each of them.
  */
@@ -284,7 +287,7 @@ async function pauseForStopGate(
   recordPauseStart(db, runId, stepName, kind, extraPayload)
   return new Promise((resolve) => {
     pendingGates.set(gateKey(runId, stepName), (decision, extra) => {
-      recordPauseResolved(db, runId, stepName)
+      recordPauseResolved(db, runId, stepName, decision)
       resolve({ decision, ...extra })
     })
   })
@@ -694,7 +697,9 @@ async function executeStep(
       const [grade] = await gradeRun(transcript, [ifStep.dimension], gradingModel.model)
       const condition = { source: 'grade' as const, dimension: ifStep.dimension, threshold: ifStep.threshold }
       const result: RecordedResult = { kind: 'grade', grades: grade != null ? [grade] : [] }
-      branchName = evaluateCondition(condition, result) ? ifStep.then_pipeline : ifStep.else_pipeline
+      const takeThen = evaluateCondition(condition, result)
+      branchName = takeThen ? ifStep.then_pipeline : ifStep.else_pipeline
+      recordGradeBranchRoute(db, runId, step.name, ifStep.dimension, takeThen ? 'then' : 'else')
     }
 
     if (branchName != null) {
@@ -1638,7 +1643,7 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
   }
 }
 
-interface SubmitRunParams {
+export interface SubmitRunParams {
   db: Database.Database
   globalDb: Database.Database
   win: BrowserWindow
@@ -1650,7 +1655,9 @@ interface SubmitRunParams {
   entryPointId?: string
   // M5-07: see `PipelineContext.modelOverride` — threaded straight through
   // into the `PipelineContext` built for this run (both the immediate-start
-  // path and the queued/deferred-start path below), never persisted.
+  // path and the queued/deferred-start path below). Stored on the run row
+  // (`runs.launch_params`) only so a queued run survives a restart; the
+  // pipeline's own config is never changed.
   modelOverride?: string
   // M5-09 (changes-requested fix): see `PipelineContext.isEvaluation` —
   // threaded the same way as `modelOverride` above, through both the
@@ -1658,34 +1665,45 @@ interface SubmitRunParams {
   isEvaluation?: boolean
 }
 
-// M3-02: a queued run's full launch params, kept in-process (not persisted)
-// until a freed slot starts it — same in-memory-map idiom as `pendingGates`
-// et al. elsewhere in this file. Known gap: a queued run is lost (stuck in
-// 'queued' forever) if the app restarts before its slot frees up, same as
-// every other in-memory-only run state here (a pending stop gate doesn't
-// survive a restart either); recovering queued runs on startup is future
-// work, not in scope for this ticket.
+// M3-02: a queued run's full launch params, kept in-process until a freed
+// slot starts it — same in-memory-map idiom as `pendingGates` et al.
+// elsewhere in this file. After a restart, `run-recovery.ts` refills this map
+// from the run rows (`runs.pipeline_name` + `runs.launch_params`) through
+// `restoreQueuedRun` below.
 const queuedRunLaunchParams = new Map<string, SubmitRunParams>()
+
+/** Makes a queued run from an earlier session startable again (see `run-recovery.ts`). */
+export function restoreQueuedRun(runId: string, params: SubmitRunParams): void {
+  queuedRunLaunchParams.set(runId, params)
+}
+
+/** Starts queued runs, oldest first, until the project's run limit is reached. */
+export function startQueuedRunsUpToLimit(db: Database.Database, projectId: string): void {
+  const limit = getRunLimit(db)
+  while (countActiveRunsForProject(db, projectId) < limit) {
+    if (!startNextQueuedRunForProject({ db, projectId })) return
+  }
+}
 
 /**
  * Starts the oldest queued run for `ctx`'s project, if any — called once a
  * run reaches a terminal state (success or failed), freeing its concurrency
  * slot. The queued run's own params (captured at its original `submitRun`
  * call) are what actually start it; this never re-derives them from `ctx`.
+ * Returns whether a run was started.
  */
-function startNextQueuedRunForProject(ctx: PipelineContext): void {
+function startNextQueuedRunForProject(ctx: Pick<PipelineContext, 'db' | 'projectId'>): boolean {
   const next = getOldestQueuedRunForProject(ctx.db, ctx.projectId)
-  if (next == null) return
+  if (next == null) return false
 
   const launchParams = queuedRunLaunchParams.get(next.runId)
   queuedRunLaunchParams.delete(next.runId)
   if (launchParams == null) {
-    // Defensive only — a 'queued' row with no matching in-memory params
-    // means this process restarted (see the known-gap note above) or some
-    // other inconsistency. Never silently leave it 'queued' forever without
-    // at least trying again on the next terminal run, but don't throw here
-    // either — the run that just finished must not fail because of this.
-    return
+    // Defensive only — startup recovery either restores or fails every
+    // queued row it can reach, so this means a project that wasn't reachable
+    // then (e.g. its drive was disconnected). The next launch recovers it.
+    // Don't throw: the run that just finished must not fail because of this.
+    return false
   }
 
   ctx.db.prepare(`UPDATE runs SET status = 'pending' WHERE id = ?`).run(next.runId)
@@ -1703,6 +1721,7 @@ function startNextQueuedRunForProject(ctx: PipelineContext): void {
     modelOverride: launchParams.modelOverride,
     isEvaluation: launchParams.isEvaluation
   })
+  return true
 }
 
 // Re-queues a task through the same path runs:submit uses — shared by the IPC
@@ -1716,20 +1735,24 @@ function startNextQueuedRunForProject(ctx: PipelineContext): void {
 // eventually starts it.
 export async function submitRun(params: SubmitRunParams): Promise<{ runId: string }> {
   const runId = crypto.randomUUID()
+  // Always written, even when empty: a null marks a run submitted before this
+  // was stored, whose original options are unknown (see run-recovery.ts).
+  const stored: StoredLaunchParams = { entryPointId: params.entryPointId, modelOverride: params.modelOverride }
+  const launchParamsJson = JSON.stringify(stored)
 
   const limit = getRunLimit(params.db)
   const activeCount = countActiveRunsForProject(params.db, params.projectId)
   if (activeCount >= limit) {
     params.db
-      .prepare("INSERT INTO runs (id, task_id, status, pipeline_name) VALUES (?, ?, 'queued', ?)")
-      .run(runId, params.taskId, params.pipelineName)
+      .prepare("INSERT INTO runs (id, task_id, status, pipeline_name, launch_params) VALUES (?, ?, 'queued', ?, ?)")
+      .run(runId, params.taskId, params.pipelineName, launchParamsJson)
     queuedRunLaunchParams.set(runId, params)
     return { runId }
   }
 
   params.db
-    .prepare("INSERT INTO runs (id, task_id, status, pipeline_name) VALUES (?, ?, 'pending', ?)")
-    .run(runId, params.taskId, params.pipelineName)
+    .prepare("INSERT INTO runs (id, task_id, status, pipeline_name, launch_params) VALUES (?, ?, 'pending', ?, ?)")
+    .run(runId, params.taskId, params.pipelineName, launchParamsJson)
   void executePipeline({
     db: params.db,
     globalDb: params.globalDb,
