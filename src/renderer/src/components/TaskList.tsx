@@ -7,14 +7,20 @@ import { StateLabel, type WorkState } from '@components/ui/StateLabel'
 // ---------------------------------------------------------------------------
 
 interface StatusBadgeProps {
-  status: Task['status']
+  status: Task['status'] | 'stopped'
+}
+
+function badgeOf(task: Task, run: Run | null | undefined): StatusBadgeProps['status'] {
+  if (task.status === 'failed' && run?.stopped === true) return 'stopped'
+  return task.status
 }
 
 function StatusBadge({ status }: StatusBadgeProps): React.JSX.Element {
-  const states: Record<Task['status'], { state: WorkState; label: string }> = {
+  const states: Record<StatusBadgeProps['status'], { state: WorkState; label: string }> = {
     pending: { state: 'waiting', label: 'Pending' },
     running: { state: 'running', label: 'Running' },
     success: { state: 'done', label: 'Success' },
+    stopped: { state: 'waiting', label: 'Stopped' },
     failed: { state: 'failed', label: 'Failed' }
   }
 
@@ -140,7 +146,7 @@ export function TaskList({ tasks, selectedTaskId, runs, onTaskSelect }: TaskList
               >
                 {task.title}
               </span>
-              <StatusBadge status={task.status} />
+              <StatusBadge status={badgeOf(task, run)} />
             </div>
 
             {/* Description preview */}

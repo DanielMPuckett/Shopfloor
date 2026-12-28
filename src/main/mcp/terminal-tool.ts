@@ -1,5 +1,6 @@
-import { spawn } from 'child_process'
+import type { ChildProcess } from 'child_process'
 import type { McpTool, McpToolResult } from '../../shared/provider-types'
+import { killTreeOnAbort, spawnTree } from '../process-tree'
 
 // ---------------------------------------------------------------------------
 // M4-03: agent-facing terminal tool — a one-shot "run a command, get the
@@ -29,13 +30,14 @@ interface TerminalExecResult {
   exitCode: number | null
 }
 
-function runCommand(command: string, cwd: string): Promise<TerminalExecResult> {
+function runCommand(command: string, cwd: string, signal?: AbortSignal): Promise<TerminalExecResult> {
   return new Promise((resolve) => {
     let stdout = ''
     let stderr = ''
-    let child: ReturnType<typeof spawn>
+    let child: ChildProcess
     try {
-      child = spawn(command, [], { shell: true, cwd })
+      child = spawnTree(command, [], { shell: true, cwd })
+      killTreeOnAbort(child, signal)
     } catch (err) {
       resolve({ stdout: '', stderr: (err as Error).message, exitCode: 1 })
       return
@@ -67,7 +69,7 @@ function runCommand(command: string, cwd: string): Promise<TerminalExecResult> {
 export function createTerminalExecTool(): McpTool {
   return {
     name: 'terminal_exec',
-    async call(args: Record<string, unknown>): Promise<McpToolResult> {
+    async call(args: Record<string, unknown>, signal?: AbortSignal): Promise<McpToolResult> {
       const command = typeof args.command === 'string' ? args.command : ''
       const cwd = typeof args.cwd === 'string' && args.cwd !== '' ? args.cwd : process.cwd()
 
@@ -81,7 +83,7 @@ export function createTerminalExecTool(): McpTool {
         }
       }
 
-      const result = await runCommand(command, cwd)
+      const result = await runCommand(command, cwd, signal)
       return { content: JSON.stringify(result) }
     }
   }

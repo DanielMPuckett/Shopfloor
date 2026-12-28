@@ -20,7 +20,8 @@ export interface McpToolResult {
 // can accept it on RunContext without a shared-module -> main-module import.
 export interface McpTool {
   name: string
-  call(args: Record<string, unknown>): Promise<McpToolResult>
+  /** `signal` aborts when the person stops the run. */
+  call(args: Record<string, unknown>, signal?: AbortSignal): Promise<McpToolResult>
 }
 
 // Context passed to a provider for each pipeline step execution
@@ -31,6 +32,8 @@ export interface RunContext {
   inputText?: string
   runId: string
   worktreePath: string
+  /** Aborted when the person stops the run. */
+  signal?: AbortSignal
   portEnv: Record<string, string>
   /** Images attached to the task, for providers whose model supports vision. */
   images?: RunContextImage[]

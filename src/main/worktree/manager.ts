@@ -26,6 +26,8 @@ export interface WorktreeHandle {
   session: WorktreeSession
   path: string
   branch: string
+  /** The commit the run started from. */
+  baseCommit: string
   /**
    * Stops the run's dev server, runs the teardown script and removes the
    * worktree and its branch. `keep` preserves work that exists nowhere else:
@@ -77,6 +79,8 @@ export async function createWorktree(opts: WorktreeOptions): Promise<WorktreeHan
 
   // 2. Create the git worktree
   await execFileAsync('git', ['-C', projectPath, 'worktree', 'add', worktreePath, '-b', branchName])
+
+  const { stdout: baseCommit } = await execFileAsync('git', ['-C', worktreePath, 'rev-parse', 'HEAD'])
 
   // 3. Count existing active sessions to pick a sessionIndex for port assignment
   const activeCount = (
@@ -179,7 +183,7 @@ export async function createWorktree(opts: WorktreeOptions): Promise<WorktreeHan
     ).run(Date.now(), id)
   }
 
-  return { session, path: worktreePath, branch: branchName, cleanup }
+  return { session, path: worktreePath, branch: branchName, baseCommit: baseCommit.trim(), cleanup }
 }
 
 // ---------------------------------------------------------------------------

@@ -73,7 +73,8 @@ export class CursorProvider implements Provider {
       ]
       const result = await execFileAsync('cursor-agent', args, {
         cwd: context.worktreePath,
-        maxBuffer: MAX_BUFFER
+        maxBuffer: MAX_BUFFER,
+        signal: context.signal
       })
       stdout = result.stdout
     } catch (err) {

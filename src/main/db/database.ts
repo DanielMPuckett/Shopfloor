@@ -583,6 +583,14 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       // of being confused with "no override chosen".
       `ALTER TABLE runs ADD COLUMN launch_params TEXT`
     ]
+  },
+  {
+    version: 18,
+    statements: [
+      // runs.stopped: 1 when a person stopped the run. Its status is 'failed',
+      // as for every run that didn't finish, so that nothing counts it as done.
+      `ALTER TABLE runs ADD COLUMN stopped INTEGER NOT NULL DEFAULT 0`
+    ]
   }
 ]
 

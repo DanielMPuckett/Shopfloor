@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'child_process'
+import type { ChildProcess } from 'child_process'
 import { createInterface } from 'readline'
 import { readFile, mkdir } from 'fs/promises'
 import { join } from 'path'
@@ -35,8 +35,9 @@ import {
 import { IPC_CHANNELS, type AgentMessage, type StopGateKind } from '../../shared/ipc-types'
 import type { RunContext as ProviderRunContext } from '../../shared/provider-types'
 import { createWorktree } from '../worktree/manager'
+import { killTree, killTreeOnAbort, spawnTree } from '../process-tree'
 import { providerRegistry } from '../providers/registry'
-import { writeBranchOutput } from '../output/branch-output'
+import { saveUnfinishedWork, writeBranchOutput } from '../output/branch-output'
 import { GithubOutputError } from '../integrations/github'
 import {
   startWaveStep,
@@ -88,6 +89,7 @@ import {
   runExclusiveForFile,
   recordPauseStart,
   recordPauseResolved,
+  failQueuedRun,
   type StoredLaunchParams
 } from './run-concurrency-service'
 
@@ -296,11 +298,22 @@ async function pauseForStopGate(
   const { db, win, runId } = ctx
   win.webContents.send(IPC_CHANNELS.RUN_GATE_PENDING, { runId, stepName, kind, ...extraPayload })
   recordPauseStart(db, runId, stepName, kind, extraPayload)
-  return new Promise((resolve) => {
-    pendingGates.set(gateKey(runId, stepName), (decision, extra) => {
+  const { signal } = ctx
+  return new Promise((resolve, reject) => {
+    const key = gateKey(runId, stepName)
+    const stop = (): void => {
+      pendingGates.delete(key)
+      pendingRuleOverrides.delete(key)
+      recordPauseResolved(db, runId, stepName)
+      reject(signal?.reason)
+    }
+    pendingGates.set(key, (decision, extra) => {
+      signal?.removeEventListener('abort', stop)
       recordPauseResolved(db, runId, stepName, decision)
       resolve({ decision, ...extra })
     })
+    if (signal?.aborted === true) stop()
+    else signal?.addEventListener('abort', stop, { once: true })
   })
 }
 
@@ -361,21 +374,9 @@ export function clearMcpTools(): void {
   mcpTools.clear()
 }
 
-// Flat (unfiltered) view of every registered tool, keyed by tool name — used
-// for RunContext.mcpTools, which providers with native tool-calling (Claude
-// Agent SDK) or tool-definition prompting (Ollama) read from. Filtering
-// *that* visibility per-step is out of scope for this fix (see M4-02
-// handoff); only the in-process `runToolLoop` dispatch path below is scoped
-// per-step today.
-function allRegisteredTools(): Map<string, McpTool> {
-  const flat = new Map<string, McpTool>()
-  for (const { tool } of mcpTools.values()) flat.set(tool.name, tool)
-  return flat
-}
-
-// Tools belonging to one of `serverNames`, keyed by tool name — this is what
-// actually gets passed to `runToolLoop` so a step can only call tools whose
-// owning server it declared in its own `mcp_servers` array.
+// Tools belonging to one of `serverNames`, keyed by tool name, so a step can
+// only see and call tools whose owning server it declared in its own
+// `mcp_servers` array.
 function toolsForServers(serverNames: readonly string[]): Map<string, McpTool> {
   const filtered = new Map<string, McpTool>()
   for (const { serverName, tool } of mcpTools.values()) {
@@ -384,20 +385,19 @@ function toolsForServers(serverNames: readonly string[]): Map<string, McpTool> {
   return filtered
 }
 
-// M4-03: ambient worktree binding for the `runToolLoop` dispatch path — every
-// tool a step attaches runs with this step's own `worktreePath` merged into
+// M4-03: ambient worktree binding — every tool a step attaches runs with this step's own `worktreePath` merged into
 // its call args as `cwd`, overriding anything the model itself supplied for
 // that key. Only `terminal_exec` reads `cwd` today, but binding it here once
 // for every tool (rather than special-casing just the terminal tool) means
 // any future cwd-sensitive tool gets step-scoping for free, and the model
 // can never aim a tool outside the step's own worktree by passing its own
 // `cwd` argument.
-function bindToolCwd(tools: Map<string, McpTool>, worktreePath: string): Map<string, McpTool> {
+function bindTools(tools: Map<string, McpTool>, worktreePath: string, signal?: AbortSignal): Map<string, McpTool> {
   const bound = new Map<string, McpTool>()
   for (const [name, tool] of tools) {
     bound.set(name, {
-      name: tool.name,
-      call: (args) => tool.call({ ...args, cwd: worktreePath })
+      ...tool,
+      call: (args) => tool.call({ ...args, cwd: worktreePath }, signal)
     })
   }
   return bound
@@ -549,6 +549,8 @@ export interface PipelineContext {
   // (undefined/false) for every existing caller, so default behavior for
   // every non-evaluation run is unchanged.
   isEvaluation?: boolean
+  /** Aborted when the person stops the run. Set by `executePipeline`. */
+  signal?: AbortSignal
 }
 
 // Backward-compatible alias kept for any existing callers
@@ -649,6 +651,61 @@ async function runCommandWithItems(
   }
 }
 
+/**
+ * Runs one shell command to its end, showing its output line by line. Rejects
+ * when it exits with an error (unless the step continues on errors), times out,
+ * or is stopped with the run.
+ */
+function runCommand(
+  ctx: PipelineContext,
+  step: CustomStep | RunShellStep | RunTestsStep,
+  command: string,
+  options: { cwd: string; env: NodeJS.ProcessEnv; printed: CommandOutput; label: string; timeoutSeconds?: number }
+): Promise<void> {
+  const { db, win, runId, projectPath, signal } = ctx
+  const { cwd, env, printed, label, timeoutSeconds } = options
+  return new Promise((resolve, reject) => {
+    const child = spawnTree(command, [], { shell: true, cwd, env })
+    killTreeOnAbort(child, signal)
+    captureOutput(child, printed)
+
+    let timedOut = false
+    const timer =
+      timeoutSeconds != null
+        ? setTimeout(() => {
+            timedOut = true
+            killTree(child)
+          }, timeoutSeconds * 1000)
+        : undefined
+
+    const showLines = (input: NodeJS.ReadableStream | null, type: 'shell-stdout' | 'shell-stderr'): void => {
+      if (input == null) return
+      createInterface({ input }).on('line', (line) => {
+        win.webContents.send(
+          IPC_CHANNELS.RUN_MESSAGE,
+          insertMessage(db, projectPath, runId, step.name, 'tool', type, line)
+        )
+      })
+    }
+    showLines(child.stdout, 'shell-stdout')
+    showLines(child.stderr, 'shell-stderr')
+
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      if (signal?.aborted === true) reject(signal.reason)
+      else if (timedOut) reject(new Error(`${label} "${step.name}" timed out after ${timeoutSeconds}s`))
+      else if (code !== 0 && !step.continue_on_error) {
+        reject(new Error(`${label} "${command}" exited with code ${code}`))
+      } else resolve()
+    })
+    child.on('error', (err) => {
+      clearTimeout(timer)
+      if (step.continue_on_error) resolve()
+      else reject(err)
+    })
+  })
+}
+
 async function executeStep(
   node: GraphNode,
   ctx: PipelineContext,
@@ -686,20 +743,20 @@ async function executeStep(
     let rawOutput = ''
 
     const { text: inputText, images: inputImages } = describeInputs(inputs)
+    const attachedTools = bindTools(toolsForServers(effectiveStep.mcp_servers ?? []), worktreePath, ctx.signal)
     const stepContext: ProviderRunContext = {
       ...providerContext,
+      ...(attachedTools.size > 0 ? { mcpTools: attachedTools } : {}),
       ...(inputText !== '' ? { inputText } : {}),
       ...(inputImages.length > 0 ? { images: [...(providerContext.images ?? []), ...inputImages] } : {})
     }
     const rawStream = provider.execute(effectiveStep, stepContext)
     const hasAttachedTools = effectiveStep.mcp_servers != null && effectiveStep.mcp_servers.length > 0
-    // Providers with native tool-calling support (the Claude Agent SDK's own
-    // loop for Anthropic; the Codex/Cursor CLIs' own agentic loops) execute
-    // attached tools themselves and already emit tool-call/tool-result
+    // Providers in this set execute attached tools themselves and already emit tool-call/tool-result
     // messages directly — wrapping their stream here would double-dispatch.
     const stream =
       hasAttachedTools && !NATIVE_TOOL_CALLING_PROVIDERS.has(providerName)
-        ? runToolLoop(rawStream, bindToolCwd(toolsForServers(effectiveStep.mcp_servers ?? []), worktreePath))
+        ? runToolLoop(rawStream, attachedTools)
         : rawStream
 
     try {
@@ -720,7 +777,7 @@ async function executeStep(
         win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
       }
     } catch (err) {
-      if (!step.continue_on_error) throw err
+      if (!step.continue_on_error || ctx.signal?.aborted === true) throw err
       const msg = insertMessage(
         db,
         projectPath,
@@ -826,73 +883,12 @@ async function executeStep(
       inputs,
       reportItemsError,
       (itemEnv, printed) =>
-        new Promise<void>((resolve, reject) => {
-          // `detached` puts the shell and everything it starts in one process
-          // group on macOS/Linux, so a timeout can stop all of it (see below).
-          const child = spawn(customStep.exec, [], {
-            shell: true,
-            cwd: worktreePath,
-            env: { ...env, ...itemEnv },
-            detached: process.platform !== 'win32'
-          })
-          captureOutput(child, printed)
-
-          let timedOut = false
-          const timer =
-            customStep.timeout != null
-              ? setTimeout(() => {
-                  timedOut = true
-                  // child.kill() alone only stops the shell that shell:true
-                  // starts; the actual command can keep running, on any OS.
-                  if (child.pid == null) {
-                    child.kill()
-                  } else if (process.platform === 'win32') {
-                    spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'])
-                  } else {
-                    try {
-                      process.kill(-child.pid, 'SIGKILL')
-                    } catch {
-                      // The group has already exited.
-                    }
-                  }
-                }, customStep.timeout * 1000)
-              : null
-
-          if (child.stdout != null) {
-            const rlOut = createInterface({ input: child.stdout })
-            rlOut.on('line', (line) => {
-              const msg = insertMessage(db, projectPath, runId, step.name, 'tool', 'shell-stdout', line)
-              win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
-            })
-          }
-
-          if (child.stderr != null) {
-            const rlErr = createInterface({ input: child.stderr })
-            rlErr.on('line', (line) => {
-              const msg = insertMessage(db, projectPath, runId, step.name, 'tool', 'shell-stderr', line)
-              win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
-            })
-          }
-
-          child.on('close', (code) => {
-            if (timer) clearTimeout(timer)
-            if (timedOut) {
-              reject(new Error(`Custom step "${step.name}" timed out after ${customStep.timeout}s`))
-            } else if (code !== 0 && !step.continue_on_error) {
-              reject(new Error(`Custom step "${customStep.exec}" exited with code ${code}`))
-            } else {
-              resolve()
-            }
-          })
-
-          child.on('error', (err) => {
-            if (timer) clearTimeout(timer)
-            if (!step.continue_on_error) {
-              reject(err)
-            } else {
-              resolve()
-            }
-          })
+        runCommand(ctx, customStep, customStep.exec, {
+          cwd: worktreePath,
+          env: { ...env, ...itemEnv },
+          printed,
+          label: 'Custom step',
+          timeoutSeconds: customStep.timeout
         })
     )
 
@@ -925,41 +921,11 @@ async function executeStep(
       inputs,
       reportItemsError,
       (itemEnv, printed) =>
-        new Promise<void>((resolve, reject) => {
-          const child = spawn(command, [], { shell: true, cwd: worktreePath, env: { ...process.env, ...itemEnv } })
-          captureOutput(child, printed)
-
-          if (child.stdout != null) {
-            const rlOut = createInterface({ input: child.stdout })
-            rlOut.on('line', (line) => {
-              const msg = insertMessage(db, projectPath, runId, step.name, 'tool', 'shell-stdout', line)
-              win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
-            })
-          }
-
-          if (child.stderr != null) {
-            const rlErr = createInterface({ input: child.stderr })
-            rlErr.on('line', (line) => {
-              const msg = insertMessage(db, projectPath, runId, step.name, 'tool', 'shell-stderr', line)
-              win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
-            })
-          }
-
-          child.on('close', (code) => {
-            if (code !== 0 && !step.continue_on_error) {
-              reject(new Error(`Command "${command}" exited with code ${code}`))
-            } else {
-              resolve()
-            }
-          })
-
-          child.on('error', (err) => {
-            if (!step.continue_on_error) {
-              reject(err)
-            } else {
-              resolve()
-            }
-          })
+        runCommand(ctx, step as RunShellStep | RunTestsStep, command, {
+          cwd: worktreePath,
+          env: { ...process.env, ...itemEnv },
+          printed,
+          label: 'Command'
         })
     )
 
@@ -1379,6 +1345,7 @@ async function runGraph(
     const node = nodesById.get(nodeId)
     // A loop may have taken back this node's input after it was queued.
     if (node == null || executed.has(nodeId) || !isReady(nodeId)) continue
+    ctx.signal?.throwIfAborted()
     const inputs = inputsOf(nodeId)
 
     // ---- Pre-run stop gates (M1-07) ----------------------------------
@@ -1461,6 +1428,8 @@ async function runGraph(
       )
     } else {
       ;({ recorded, error, output } = await runNode(node, ctx, worktreePath, providerContext, inputs))
+      // No rule may turn a stop into a fallback or another try.
+      ctx.signal?.throwIfAborted()
     }
 
     // M3-03b: `governanceScope` wiring — a rule scoped to 'agent' only
@@ -1606,8 +1575,33 @@ async function runGraph(
   return edges.flatMap((e) => (executed.has(e.targetNodeId) ? [] : (edgeItems.get(e.id) ?? [])))
 }
 
-export async function executePipeline(ctx: PipelineContext): Promise<void> {
+// The runs that are working now, so that `stopRun` can reach them.
+const activeRuns = new Map<string, AbortController>()
+
+/**
+ * Stops a run at the person's request: its agent or command is ended, an open
+ * question is closed, and the run fails with its work so far kept. A queued run
+ * just leaves the queue. Returns false if the run had already ended.
+ */
+export function stopRun(db: Database.Database, runId: string): boolean {
+  const controller = activeRuns.get(runId)
+  if (controller != null) {
+    controller.abort(new Error('You stopped this run.'))
+    return true
+  }
+  const row = db.prepare('SELECT status FROM runs WHERE id = ?').get(runId) as { status: string } | undefined
+  if (row?.status !== 'queued') return false
+  queuedRunLaunchParams.delete(runId)
+  failQueuedRun(db, runId, 'You stopped this run before it started.')
+  db.prepare('UPDATE runs SET stopped = 1 WHERE id = ?').run(runId)
+  return true
+}
+
+export async function executePipeline(params: PipelineContext): Promise<void> {
+  const controller = new AbortController()
+  const ctx: PipelineContext = { ...params, signal: controller.signal }
   const { db, win, runId, pipelineName, config } = ctx
+  activeRuns.set(runId, controller)
 
   // 1. Mark run as running
   db.prepare(`UPDATE runs SET status = 'running', started_at = ? WHERE id = ?`).run(
@@ -1616,12 +1610,18 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
   )
 
   let handle: Awaited<ReturnType<typeof createWorktree>> | undefined
+  let taskTitle = ''
 
   try {
+    const pipeline = config.pipelines[pipelineName]
+    if (pipeline == null) throw new Error(`Pipeline "${pipelineName}" not found in config`)
+
     // 2. Fetch task details for the provider context
     const taskRow = db
       .prepare('SELECT title, description, source_issue_number FROM tasks WHERE id = ?')
       .get(ctx.taskId) as { title: string; description: string | null; source_issue_number: number | null } | undefined
+
+    taskTitle = taskRow?.title ?? ''
 
     // 3. Create worktree
     handle = await createWorktree({
@@ -1655,24 +1655,22 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
     ).filter((img): img is NonNullable<typeof img> => img != null)
 
     const mcpServerDefinitions = config.mcp_servers
-    const allMcpTools = allRegisteredTools()
 
     const providerContext: ProviderRunContext = {
-      taskTitle: taskRow?.title ?? '',
+      taskTitle,
       taskDescription: taskRow?.description ?? '',
       runId,
       worktreePath: handle.path,
+      signal: controller.signal,
       portEnv,
       ...(images.length > 0 ? { images } : {}),
-      ...(allMcpTools.size > 0 ? { mcpTools: allMcpTools } : {}),
       ...(mcpServerDefinitions != null && Object.keys(mcpServerDefinitions).length > 0 ? { mcpServerDefinitions } : {})
     }
 
-    const pipeline = config.pipelines[pipelineName]
-    if (pipeline == null) throw new Error(`Pipeline "${pipelineName}" not found in config`)
-
     // 5. Execute each step sequentially
     await runGraph(pipeline, ctx, handle.path, providerContext)
+    controller.signal.throwIfAborted()
+    activeRuns.delete(runId)
 
     // 6. Mark success
     db.prepare(`UPDATE runs SET status = 'success', completed_at = ? WHERE id = ?`).run(
@@ -1779,7 +1777,7 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
           worktreePath: handle.path,
           branchName: handle.branch,
           config,
-          taskTitle: taskRow?.title ?? '',
+          taskTitle,
           sourceIssueNumber: taskRow?.source_issue_number ?? null
         })
         branchUrl = outputResult.branchUrl
@@ -1811,18 +1809,39 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
       console.error(`[shopfloor] could not clean up the worktree of run ${runId}:`, err)
     })
   } catch (err) {
-    const error = err instanceof Error ? err.message : String(err)
+    activeRuns.delete(runId)
+    const stopped = controller.signal.aborted
+    // Once stopped, an agent or command reports all sorts of errors.
+    const cause: unknown = stopped ? controller.signal.reason : err
+    let error = cause instanceof Error ? cause.message : String(cause)
+    // Ends whatever else the run started, such as other per-item runs, before
+    // its work is saved.
+    controller.abort(err)
+
+    let keep: 'branch' | 'worktree' | undefined
+    if (handle != null && !ctx.isEvaluation) {
+      const { path: worktreePath, branch: branchName, baseCommit } = handle
+      try {
+        const saved = await saveUnfinishedWork({ db, runId, worktreePath, branchName, baseCommit, taskTitle })
+        if (saved) keep = 'branch'
+      } catch {
+        // E.g. git has no user name. The files are still there.
+        keep = 'worktree'
+        error = `${error} Its unfinished work was left in ${worktreePath}.`
+      }
+    }
+
     db.prepare(
-      `UPDATE runs SET status = 'failed', error = ?, completed_at = ? WHERE id = ?`
-    ).run(error, Date.now(), runId)
-    win.webContents.send(IPC_CHANNELS.RUN_FAILED, { runId, error })
+      `UPDATE runs SET status = 'failed', error = ?, completed_at = ?, stopped = ? WHERE id = ?`
+    ).run(error, Date.now(), stopped ? 1 : 0, runId)
+    win.webContents.send(IPC_CHANNELS.RUN_FAILED, { runId, error, stopped })
 
     // M3-02: this run just freed a concurrency slot too — a failed run must
     // free its slot exactly like a successful one.
     startNextQueuedRunForProject(ctx)
 
     if (handle) {
-      await handle.cleanup().catch(() => {
+      await handle.cleanup(keep).catch(() => {
         // Suppress cleanup errors — the run is already marked failed
       })
     }
