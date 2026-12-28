@@ -25,7 +25,8 @@
       "package.json"
     ],
     "asarUnpack": [
-      "**/*.node"
+      "**/*.node",
+      "**/node_modules/@anthropic-ai/claude-agent-sdk-*/**"
     ],
     "publish": {
       "provider": "github",
@@ -135,6 +136,7 @@
     "tailwind-merge": "^2.6.0",
     "tesseract.js": "^7.0.0",
     "yaml": "^2.7.0",
+    "zod": "^4.6.7",
     "zustand": "^5.1.0"
   },
   "pnpm": {

@@ -3,6 +3,7 @@ import { test as base, _electron as electron } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { existsSync, readdirSync } from 'fs'
 import path from 'path'
+import { startFakeClaudeModel, type FakeClaudeModel } from '../../src/shared/testing/fake-claude-model'
 import { createTempUserData } from './user-data'
 
 // ---------------------------------------------------------------------------
@@ -43,10 +44,16 @@ function findPackagedExecutable(): string {
 }
 
 export const test = base.extend<{
+  claudeModel: FakeClaudeModel
   electronApp: ElectronApplication
   page: Page
 }>({
-  electronApp: async ({}, use) => {
+  claudeModel: async ({}, use) => {
+    const model = await startFakeClaudeModel()
+    await use(model)
+    await model.stop()
+  },
+  electronApp: async ({ claudeModel }, use) => {
     const executablePath = findPackagedExecutable()
     const userData = createTempUserData()
     const app = await electron.launch({
@@ -55,7 +62,10 @@ export const test = base.extend<{
       env: {
         ...process.env,
         NODE_ENV: 'test',
-        SHOPFLOOR_E2E: '1'
+        SHOPFLOOR_E2E: '1',
+        ANTHROPIC_BASE_URL: claudeModel.url,
+        ANTHROPIC_API_KEY: 'sk-test',
+        CLAUDE_CONFIG_DIR: path.join(userData.dir, 'claude')
       }
     })
     await use(app)

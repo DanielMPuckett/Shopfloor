@@ -25,7 +25,10 @@ happens on your machine. No data leaves without your explicit opt-in.
 - **Ollama** — local models via REST API
 - **Anthropic / Claude Code** — via the Claude Agent SDK
 - **Codex CLI** — via PTY subprocess
-- **Cursor CLI** — via PTY subprocess
+- **Cursor CLI** — via `cursor-agent -p`
+
+Agents work in the run's own copy of the project. What each one can do there, and what it can't, is
+in [ADR-016](docs/adr/ADR-016-agent-permissions.md).
 
 ---
 
