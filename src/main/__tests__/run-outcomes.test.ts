@@ -214,14 +214,14 @@ describe('stopping a run', () => {
 })
 
 describe('what the runner tells a provider', () => {
-  it('gives it only the tools its step attached', async () => {
+  it('lets it edit, and gives it only the tools its step attached', async () => {
     let seen: RunContext | undefined
     mockExecute.mockImplementation(async function* (_step: unknown, ctx: RunContext) {
       seen = ctx
       yield { type: 'token', content: 'ok', timestamp: 1 }
     })
     await start([agent])
-    expect(seen).toMatchObject({ worktreePath: worktree() })
+    expect(seen).toMatchObject({ canEdit: true, worktreePath: worktree() })
     expect(seen?.mcpTools).toBeUndefined()
   })
 })

@@ -1661,6 +1661,7 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
       taskDescription: taskRow?.description ?? '',
       runId,
       worktreePath: handle.path,
+      canEdit: true,
       signal: controller.signal,
       portEnv,
       ...(images.length > 0 ? { images } : {}),

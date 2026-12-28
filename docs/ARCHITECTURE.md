@@ -33,9 +33,9 @@ graph TD
         AN[Anthropic Node.js SDK]
     end
 
-    subgraph ExecPTY["Provider Layer — PTY Subprocess"]
-        CD[Codex CLI via node-pty]
-        CU[Cursor CLI via node-pty]
+    subgraph ExecPTY["Provider Layer — Command-line tools"]
+        CD[Codex CLI]
+        CU[Cursor CLI]
     end
 
     subgraph Storage["Persistence"]
@@ -83,7 +83,7 @@ graph TD
 - The `shopfloor.yaml` ↔ AST ↔ Visual Pipeline Builder cycle is a closed loop. Changes from
   either side flow through the shared AST; the file watcher detects external edits.
 - The Provider Layer is split into two distinct sub-layers: SDK/REST (Ollama, Anthropic) and
-  PTY subprocess (Codex, Cursor). These have different observability characteristics.
+  command-line tools (Codex, Cursor), which run as separate programs.
 - The Self-Improvement Agent reads from the same SQLite store as the Pipeline Engine —
   it does not need a separate data path to access transcripts.
 - Credentials never touch the pipeline engine directly; they are retrieved from the OS keychain
@@ -113,7 +113,8 @@ through local OCR (Tesseract) and the extracted text is appended to the prompt.
 3. Dynamic ports are allocated (OS free-port scan) and injected as `SHOPFLOOR_PORT_<NAME>` env
    vars before the setup script runs.
 4. Each pipeline step is executed in order:
-   - `invoke-model` steps route to the appropriate provider adapter (SDK/REST or PTY).
+   - `invoke-model` steps route to the appropriate provider adapter. What an agent may
+     do there is in [ADR-016](adr/ADR-016-agent-permissions.md).
    - `run-shell`, `run-tests`, and other tool steps run in the worktree environment.
    - `human-gate` steps pause execution and surface a diff/preview in the UI for approval.
    - Conditional steps (`if-grade-below`, `if-tests-pass`, etc.) branch the pipeline.
@@ -216,7 +217,7 @@ shopfloor/
 | IPC                  | Electron contextBridge / ipcRenderer + ipcMain      | Secure renderer ↔ main communication              |
 | State / DB           | SQLite via `better-sqlite3`                         | Local-first; no server; fast synchronous reads     |
 | YAML parsing         | `yaml` (round-trip mode)                            | Comment-preserving; bidirectional sync             |
-| PTY process mgmt     | `node-pty`                                          | Full PTY for Codex CLI, Cursor CLI                 |
+| PTY process mgmt     | `node-pty`                                          | The developer's own terminal in the app            |
 | Credential storage   | `keytar` / Electron `safeStorage`                   | OS keychain; never plaintext on disk               |
 | Anthropic provider   | `@anthropic-ai/sdk` (official Node.js SDK)          | Structured responses; streaming support            |
 | Ollama provider      | HTTP REST (`fetch` / `axios`)                       | Ollama exposes a local REST API                    |

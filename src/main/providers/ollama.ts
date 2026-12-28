@@ -92,7 +92,7 @@ export class OllamaProvider implements Provider {
       hasAttachedTools && context.mcpTools != null ? buildToolDefinitions(Array.from(context.mcpTools.keys())) : undefined
 
     try {
-      for await (const chunk of this.stream(messages, modelId, tools, context.signal)) {
+      for await (const chunk of this.stream(messages, modelId, tools)) {
         if (chunk.toolCalls != null) {
           for (const call of chunk.toolCalls) {
             yield {
@@ -143,19 +143,13 @@ export class OllamaProvider implements Provider {
     return data.models.map((m) => m.name)
   }
 
-  async *stream(
-    messages: ModelMessage[],
-    model: string,
-    tools?: OllamaToolDefinition[],
-    signal?: AbortSignal
-  ): AsyncGenerator<StreamChunk> {
+  async *stream(messages: ModelMessage[], model: string, tools?: OllamaToolDefinition[]): AsyncGenerator<StreamChunk> {
     let response: Response
     try {
       response = await fetch(`${this.baseUrl}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, messages, stream: true, ...(tools != null ? { tools } : {}) }),
-        signal
+        body: JSON.stringify({ model, messages, stream: true, ...(tools != null ? { tools } : {}) })
       })
     } catch (err) {
       throw new Error(

@@ -20,8 +20,10 @@ import { killTreeOnAbort, spawnTree } from '../process-tree'
 // `cwd` is never read from the model-supplied args — it's injected ambiently
 // by runner.ts's tool dispatch (see `bindToolCwd`) from the step's own
 // worktree path, the same path every other step type already runs its shell
-// commands in. This keeps the agent confined to its own worktree without
-// relying on it to ask nicely.
+// commands in. That is only where a command starts: unlike the commands Claude
+// and Codex run themselves, nothing stops it from reaching the rest of the
+// computer. Attaching this tool to a step is the developer's decision to allow
+// that.
 // ---------------------------------------------------------------------------
 
 interface TerminalExecResult {
@@ -69,6 +71,12 @@ function runCommand(command: string, cwd: string, signal?: AbortSignal): Promise
 export function createTerminalExecTool(): McpTool {
   return {
     name: 'terminal_exec',
+    description: 'Runs one shell command in the project folder and returns its output and exit code.',
+    inputSchema: {
+      type: 'object',
+      properties: { command: { type: 'string', description: 'The command to run, such as npm test' } },
+      required: ['command']
+    },
     async call(args: Record<string, unknown>, signal?: AbortSignal): Promise<McpToolResult> {
       const command = typeof args.command === 'string' ? args.command : ''
       const cwd = typeof args.cwd === 'string' && args.cwd !== '' ? args.cwd : process.cwd()

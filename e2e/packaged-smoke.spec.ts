@@ -1,4 +1,5 @@
-import { existsSync } from 'fs'
+import { execSync } from 'child_process'
+import { existsSync, writeFileSync } from 'fs'
 import path from 'path'
 import { test, expect } from './fixtures/packaged-electron'
 import { createTempProject } from './fixtures/temp-project'
@@ -65,6 +66,51 @@ test.describe('Packaged build smoke test', () => {
           await new Promise((resolve) => setTimeout(resolve, 500))
         }
       }
+    }
+  })
+
+  // Claude is a program of its own inside the installed app, and once could not
+  // be started there at all. Only its model is a stand-in here.
+  test('Claude starts and changes a file', async ({ page, electronApp, claudeModel }) => {
+    const { projectDir, cleanup } = await createTempProject()
+    writeFileSync(
+      path.join(projectDir, 'shopfloor.yaml'),
+      `version: 1
+project:
+  name: test-project
+  output:
+    mode: local
+pipelines:
+  default:
+    steps:
+      - type: invoke-model
+        name: agent
+        model: anthropic/claude-sonnet-5-5
+`
+    )
+    claudeModel.answers.push({
+      type: 'tool_use',
+      name: 'Bash',
+      input: { command: 'echo hello > hello.txt', description: 'Write a file' }
+    })
+    try {
+      const run = (): Promise<{ status?: string; error?: string | null; branchName?: string | null }> =>
+        page.evaluate(async (dir) => {
+          const project = await window.shopfloor.projects.register(dir)
+          const [existing] = await window.shopfloor.tasks.list(project.id)
+          if (existing != null) return (await window.shopfloor.runs.get(existing.id)) ?? {}
+          const task = await window.shopfloor.tasks.create(project.id, { title: 'Claude', description: '' })
+          await window.shopfloor.runs.submit(task.id, 'default')
+          return {}
+        }, projectDir)
+      await expect.poll(async () => (await run()).status, { timeout: 30000 }).toMatch(/success|failed/)
+      const { error, branchName } = await run()
+      expect(error ?? null).toBeNull()
+      expect(execSync(`git show ${branchName}:hello.txt`, { cwd: projectDir, encoding: 'utf8' })).toContain('hello')
+    } finally {
+      // Close the app first: Windows can't delete the project's open database.
+      await electronApp.close()
+      await cleanup()
     }
   })
 })

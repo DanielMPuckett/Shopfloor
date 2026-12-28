@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { InvokeModelStep } from '@shared/pipeline-types'
 import type { RunContext, AgentMessage, McpTool } from '@shared/provider-types'
+import type { Options } from '@anthropic-ai/claude-agent-sdk'
+import { join } from 'path'
 
 // Mock the keychain layer so these tests don't depend on Electron's
 // safeStorage or real disk I/O.
@@ -35,7 +37,8 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
 import {
   AnthropicProvider,
   saveAnthropicApiKey,
-  clearAnthropicApiKey
+  clearAnthropicApiKey,
+  unpackedPath
 } from '../providers/anthropic'
 
 async function* messages(events: unknown[]): AsyncGenerator<unknown> {
@@ -146,7 +149,7 @@ describe('AnthropicProvider', () => {
     expect((mockQuery.mock.calls[0][0] as { prompt: string }).prompt).toContain('Description\n\nINPUT\n\nExecute step')
   })
 
-  it('execute() passes ANTHROPIC_API_KEY through env when a key is configured', async () => {
+  it("execute() adds a configured key to the computer's own environment, and keeps the rest of it", async () => {
     saveAnthropicApiKey('sk-test-123')
     mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))
 
@@ -157,7 +160,7 @@ describe('AnthropicProvider', () => {
 
     expect(mockQuery).toHaveBeenCalledWith(
       expect.objectContaining({
-        options: expect.objectContaining({ env: { ANTHROPIC_API_KEY: 'sk-test-123' } })
+        options: expect.objectContaining({ env: { ...process.env, ANTHROPIC_API_KEY: 'sk-test-123' } })
       })
     )
   })
@@ -284,6 +287,62 @@ describe('AnthropicProvider', () => {
     expect(optionsWithoutTools.options.mcpServers).toBeUndefined()
   })
 
+  describe('what Claude may do', () => {
+    async function optionsFor(ctx: RunContext): Promise<Options> {
+      mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))
+      for await (const _ of new AnthropicProvider().execute(step, ctx)) {
+        // drain
+      }
+      return (mockQuery.mock.calls.at(-1)?.[0] as { options: Options }).options
+    }
+
+    it('gives a caller that only wants an answer no tools', async () => {
+      expect(await optionsFor(context)).toMatchObject({ tools: [], permissionMode: 'dontAsk' })
+    })
+
+    it('lets an agent step edit, and sandboxes its commands with no way around the sandbox', async () => {
+      const options = await optionsFor({ ...context, canEdit: true })
+      expect(options.permissionMode).toBe('acceptEdits')
+      expect(options.tools).toBeUndefined()
+      expect(options.sandbox).toMatchObject({ enabled: true, allowUnsandboxedCommands: false })
+    })
+
+    it('refuses whatever would need a person, and says why', async () => {
+      const { canUseTool } = await optionsFor({ ...context, canEdit: true })
+      const ask = (tool: string) => canUseTool?.(tool, {}, {} as never)
+      expect(await ask('Bash')).toMatchObject({ behavior: 'deny', message: expect.stringContaining('cannot be limited') })
+      expect(await ask('WebFetch')).toMatchObject({ behavior: 'deny', message: expect.stringContaining('WebFetch') })
+    })
+
+    it("refuses edits outside the run's copy, even ones the person's own settings allow", async () => {
+      const { hooks } = await optionsFor({ ...context, canEdit: true })
+      const hook = hooks?.PreToolUse?.[0].hooks[0]
+      const edit = (file_path: string) =>
+        hook?.({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path } } as never, undefined, {} as never)
+      const refused = { hookSpecificOutput: { permissionDecision: 'deny' } }
+      expect(await edit(join(context.worktreePath, 'src/a.ts'))).toEqual({})
+      expect(await edit(join(context.worktreePath, '../elsewhere.ts'))).toMatchObject(refused)
+      expect(await edit(join(context.worktreePath, '.git/hooks/pre-commit'))).toMatchObject(refused)
+    })
+  })
+
+  it('fails when Claude reports an error as its result', async () => {
+    mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success', is_error: true, result: 'Invalid API key' }]))
+    await expect(async () => {
+      for await (const _ of new AnthropicProvider().execute(step, context)) {
+        // drain
+      }
+    }).rejects.toThrow('Invalid API key')
+  })
+
+  it('starts the Claude program from the unpacked copy in an installed app', () => {
+    expect(unpackedPath('/opt/Shopfloor/resources/app.asar/node_modules/x/claude')).toBe(
+      '/opt/Shopfloor/resources/app.asar.unpacked/node_modules/x/claude'
+    )
+    expect(unpackedPath('C:\\S\\app.asar\\node_modules\\claude.exe')).toBe('C:\\S\\app.asar.unpacked\\node_modules\\claude.exe')
+    expect(unpackedPath('/home/me/app.asar.unpacked/claude')).toBe('/home/me/app.asar.unpacked/claude')
+  })
+
   it('the SDK server tool handler calls through to the registered McpTool and shapes a CallToolResult', async () => {
     mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))
 
@@ -301,14 +360,14 @@ describe('AnthropicProvider', () => {
     }
 
     const callArgs = mockQuery.mock.calls[0]?.[0] as {
-      options: { mcpServers: { shopfloor: { instance: { tools: Array<{ name: string; handler: () => Promise<unknown> }> } } } }
+      options: { mcpServers: { shopfloor: { instance: { tools: Array<{ name: string; handler: (args: object) => Promise<unknown> }> } } } }
     }
     const echoTool = callArgs.options.mcpServers.shopfloor.instance.tools.find((t) => t.name === 'echo')
     expect(echoTool).toBeDefined()
     if (echoTool == null) throw new Error('unreachable')
 
-    const result = await echoTool.handler()
-    expect(call).toHaveBeenCalledWith({})
+    const result = await echoTool.handler({ text: 'hi' })
+    expect(call).toHaveBeenCalledWith({ text: 'hi' })
     expect(result).toEqual({
       content: [
         { type: 'text', text: 'echoed' },

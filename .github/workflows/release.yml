@@ -32,8 +32,10 @@ jobs:
         with:
           version: 10
 
+      # The macOS app is built for both kinds of Mac, and each needs its own
+      # copy of the Claude program.
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install ${{ runner.os == 'macOS' && '--cpu=x64 --cpu=arm64' || '' }}
 
       - name: Unit tests
         run: pnpm test
