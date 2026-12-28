@@ -4,6 +4,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import type Database from 'better-sqlite3'
 import type { BrowserWindow } from 'electron'
+import type { PortItem } from '../../shared/pipeline-types'
 import { defined } from '../../shared/testing/defined'
 
 // ---------------------------------------------------------------------------
@@ -67,6 +68,7 @@ interface Call {
   task: string
   step: string
   model: string | undefined
+  input: string | undefined
 }
 
 let calls: Call[]
@@ -80,9 +82,9 @@ beforeEach(() => {
   calls = []
   releasers = new Map()
   open = []
-  mockExecute.mockReset().mockImplementation((step: { name: string; model?: string }, ctx: { taskTitle: string }) =>
+  mockExecute.mockReset().mockImplementation((step: { name: string; model?: string }, ctx: { taskTitle: string; inputText?: string }) =>
     (async function* () {
-      calls.push({ task: ctx.taskTitle, step: step.name, model: step.model })
+      calls.push({ task: ctx.taskTitle, step: step.name, model: step.model, input: ctx.inputText })
       await new Promise<void>((resolve) => releasers.set(ctx.taskTitle, resolve))
       yield { type: 'token' as const, content: 'done' }
     })()
@@ -161,7 +163,13 @@ async function submit(
   session: Session,
   project: TestProject,
   title: string,
-  options: { pipelineName?: string; entryPointId?: string; modelOverride?: string; isEvaluation?: boolean } = {}
+  options: {
+    pipelineName?: string
+    entryPointId?: string
+    modelOverride?: string
+    isEvaluation?: boolean
+    inputItems?: PortItem[]
+  } = {}
 ): Promise<string> {
   const { parseShopfloorYaml } = await import('../yaml/parser')
   const db = session.projectDb(project.path)
@@ -267,15 +275,21 @@ describe('recoverRunsAfterRestart', () => {
     expect(getRun(s, p, run).status).toBe('failed')
   })
 
-  it('relaunches with the same pipeline, entry point and model override', async () => {
+  it('relaunches with the same pipeline, entry point, model override and items', async () => {
     let s = await startSession()
     const p = addProject(s, 'p')
     await submit(s, p, 'stale')
-    await submit(s, p, 'q', { pipelineName: 'graph', entryPointId: 'ep-second', modelOverride: 'ollama/override' })
+    await submit(s, p, 'q', {
+      pipelineName: 'graph',
+      entryPointId: 'ep-second',
+      modelOverride: 'ollama/override',
+      inputItems: [{ type: 'finding', value: { place: 'U3' } }]
+    })
 
     s = await startSession()
     s.recover()
-    await vi.waitFor(() => expect(calls).toEqual([{ task: 'q', step: 'second', model: 'ollama/override' }]))
+    await vi.waitFor(() => expect(calls).toMatchObject([{ task: 'q', step: 'second', model: 'ollama/override' }]))
+    expect(calls[0].input).toContain('"place": "U3"')
   })
 
   it('closes the open pause, step and worktree session of an interrupted run, without a decision', async () => {

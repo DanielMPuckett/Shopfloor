@@ -1,0 +1,561 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import type Database from 'better-sqlite3'
+import type { Edge, GraphNode, Pipeline, Port, PortItem, Rule, ShopfloorConfig } from '../../shared/pipeline-types'
+import type { InvokeModelStep, RunContext } from '../../shared/provider-types'
+import { IPC_CHANNELS } from '../../shared/ipc-types'
+import { getDatabase } from '../db/database'
+import { executePipeline, resolveGate, type PipelineContext } from '../pipeline/runner'
+import { describeInputs, parseReturnedItems, type StepInputs } from '../pipeline/step-items'
+
+// ---------------------------------------------------------------------------
+// Items really passing between steps (ADR-015). Commands are real `node`
+// processes reading and writing the real item files; only the model provider,
+// the git worktree and the branch output are stand-ins.
+// ---------------------------------------------------------------------------
+
+let dir: string
+const { agent } = vi.hoisted(() => ({ agent: vi.fn() }))
+
+vi.mock('electron', () => ({ app: { getPath: vi.fn(() => ':memory:') } }))
+vi.mock('../worktree/manager', () => ({
+  createWorktree: vi.fn(async () => ({
+    session: { id: 'ws' },
+    path: dir,
+    branch: 'b',
+    cleanup: async (): Promise<void> => undefined
+  }))
+}))
+vi.mock('../providers/registry', () => ({
+  providerRegistry: {
+    get: vi.fn(() => ({
+      name: 'ollama',
+      execute: (step: InvokeModelStep, ctx: RunContext) =>
+        (async function* () {
+          yield { type: 'token' as const, content: agent(step.name, ctx) as string, timestamp: 0 }
+        })()
+    }))
+  }
+}))
+vi.mock('../output/branch-output', () => ({
+  writeBranchOutput: vi.fn(async () => ({ mode: 'local', branchName: 'b', branchUrl: null, prUrl: null }))
+}))
+
+type Ports = Record<string, PortItem[]>
+
+const port = (id: string, type = 'any', minItems = 0): Port => ({
+  id,
+  type,
+  minItems,
+  maxItems: null,
+  allowsMixedTypes: false
+})
+const text = (value: string): PortItem => ({ type: 'text', value })
+
+/**
+ * A custom step. `body` is JavaScript with `input` (the items received) and
+ * `give(ports)` (returns items); every step also logs what it received.
+ */
+function script(id: string, body: string, extra: Partial<GraphNode> = {}): GraphNode {
+  const file = join(dir, `${id}.cjs`)
+  writeFileSync(
+    file,
+    `const fs = require('fs')
+const input = JSON.parse(fs.readFileSync(process.env.SHOPFLOOR_INPUT_ITEMS_PATH, 'utf8'))
+const give = (ports) => fs.writeFileSync(process.env.SHOPFLOOR_OUTPUT_ITEMS_PATH, JSON.stringify(ports))
+fs.appendFileSync(${JSON.stringify(join(dir, `${id}.log`))}, JSON.stringify(input) + '\\n')
+${body}`
+  )
+  return node(id, { type: 'custom', name: id, exec: `node "${file}"` }, extra)
+}
+
+function node(id: string, step: GraphNode['step'], extra: Partial<GraphNode> = {}): GraphNode {
+  return { id, name: id, step, inputPorts: [port('in')], outputPorts: [port('out')], rules: [], ...extra }
+}
+
+/** What a script received, one entry for each time it ran. */
+function received(id: string): Ports[] {
+  const file = join(dir, `${id}.log`)
+  if (!existsSync(file)) return []
+  return readFileSync(file, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as Ports)
+}
+
+/** `a.out>b.in`, with the text as the edge's id. */
+function edge(id: string): Edge {
+  const [from, to] = id.split('>').map((end) => end.split('.'))
+  return { id, sourceNodeId: from[0], sourcePortId: from[1], targetNodeId: to[0], targetPortId: to[1] }
+}
+
+const graph = (nodes: GraphNode[], edges: string[] = [], extra: Partial<Pipeline> = {}): Pipeline => ({
+  steps: [],
+  nodes,
+  edges: edges.map(edge),
+  entryPoints: [],
+  ...extra
+})
+
+const loopRule = (loopBackEdgeId: string): Rule => ({
+  id: `loop-${loopBackEdgeId}`,
+  kind: 'loop',
+  tier: 'overridable',
+  governanceScope: 'both',
+  condition: { source: 'check' },
+  loopBackEdgeId,
+  maxIterations: 3
+})
+
+let db: Database.Database
+let runId: string
+const send = vi.fn()
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'shopfloor-pipeline-items-'))
+  db = getDatabase(':memory:')
+  runId = crypto.randomUUID()
+  db.prepare("INSERT INTO projects (id, name, path, created_at, updated_at) VALUES ('p', 'p', ?, 0, 0)").run(dir)
+  db.prepare(
+    "INSERT INTO tasks (id, project_id, title, description, status, created_at, updated_at) VALUES ('t', 'p', 't', '', 'pending', 0, 0)"
+  ).run()
+  db.prepare("INSERT INTO runs (id, task_id, status) VALUES (?, 't', 'pending')").run(runId)
+  send.mockReset()
+  agent.mockReset().mockReturnValue('reply')
+})
+
+afterEach(() => {
+  db.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+async function run(
+  pipelines: Pipeline | ShopfloorConfig['pipelines'],
+  extra: Partial<PipelineContext> = {}
+): Promise<{ status: string; error: string | null }> {
+  await executePipeline({
+    db,
+    globalDb: db,
+    win: { webContents: { send } } as never,
+    projectId: 'p',
+    projectPath: dir,
+    taskId: 't',
+    runId,
+    config: {
+      version: 1,
+      project: { name: 'p', max_worktrees: 1, output: { mode: 'local' } },
+      pipelines: 'default' in pipelines ? pipelines : { default: pipelines },
+      gates: {},
+      environment: { ports: [] },
+      improvement_loop: { dimensions: [], triggers: { manual: true } }
+    },
+    pipelineName: 'default',
+    // Skips grading, code analysis and other work after a run.
+    isEvaluation: true,
+    ...extra
+  })
+  return db.prepare('SELECT status, error FROM runs WHERE id = ?').get(runId) as { status: string; error: string | null }
+}
+
+const ok = { status: 'success', error: null }
+
+describe('items passed along an edge', () => {
+  it('reach the next custom step unchanged, each on the port its edge leads to', async () => {
+    const circuit = { parts: [{ ref: 'R1', ohms: 4700 }], note: 'quotes " and\nnew lines' }
+    const draw = script('draw', `give({ circuit: [{ value: ${JSON.stringify(circuit)} }], notes: [{ value: 'n1' }, { value: 'n2' }] })`, {
+      outputPorts: [port('circuit', 'circuit'), port('notes', 'text')]
+    })
+    const check = script('check', '', { inputPorts: [port('c', 'circuit'), port('n', 'text')] })
+
+    expect(await run(graph([draw, check], ['draw.circuit>check.c', 'draw.notes>check.n']))).toEqual(ok)
+    expect(received('draw')).toEqual([{}])
+    expect(received('check')).toEqual([{ c: [{ type: 'circuit', value: circuit }], n: [text('n1'), text('n2')] }])
+  })
+
+  it('can be written as UTF-16, as Windows PowerShell does', async () => {
+    const first = script('first', "fs.writeFileSync(process.env.SHOPFLOOR_OUTPUT_ITEMS_PATH, '\\uFEFF{\"out\":[{\"value\":\"é\"}]}', 'utf16le')")
+    expect(await run(graph([first, script('last', '')], ['first.out>last.in']))).toEqual(ok)
+    expect(received('last')).toEqual([{ in: [{ type: 'any', value: 'é' }] }])
+  })
+
+  it('are what a command printed when it returns nothing itself, in a plain list of steps too', async () => {
+    const first = script('first', "console.log('hello'); console.log('there')")
+    const last = script('last', '')
+    expect(await run({ steps: [first.step, last.step] })).toEqual(ok)
+    expect(received('last')).toEqual([{ in: [text('hello\nthere')] }])
+  })
+
+  it('reach an agent in its prompt, and its reply goes on to the next step', async () => {
+    const first = script('first', "give({ out: [{ type: 'finding', value: { severity: 'high' } }] })")
+    const review = node('review', { type: 'invoke-model', name: 'review', model: 'ollama/x' })
+    const last = script('last', '')
+
+    expect(await run(graph([first, review, last], ['first.out>review.in', 'review.out>last.in']))).toEqual(ok)
+    const [, ctx] = agent.mock.calls[0] as [string, RunContext]
+    expect(ctx.inputText).toContain('<item port="in" type="finding">')
+    expect(ctx.inputText).toContain('"severity": "high"')
+    expect(received('last')).toEqual([{ in: [text('reply')] }])
+  })
+
+  it('from parallel branches all arrive at the step that joins them, in edge order', async () => {
+    const nodes = [
+      script('start', "give({ out: [{ value: 's' }] })"),
+      script('b', "give({ out: [{ type: 'text', value: 'b' }] })"),
+      script('c', "give({ out: [{ type: 'text', value: 'c' }] })"),
+      script('join', '', { inputPorts: [port('in', 'any', 2)] })
+    ]
+    // b runs before c, but c's edge into the join comes first.
+    const edges = ['start.out>b.in', 'start.out>c.in', 'c.out>join.in', 'b.out>join.in']
+    expect(await run(graph(nodes, edges))).toEqual(ok)
+    expect(received('join')).toEqual([{ in: [text('c'), text('b')] }])
+  })
+
+  it('pass through a human gate', async () => {
+    const nodes = [
+      script('first', "give({ out: [{ type: 'pr', value: 7 }] })"),
+      node('gate', { type: 'human-gate', name: 'gate' }),
+      script('last', '')
+    ]
+    const done = run(graph(nodes, ['first.out>gate.in', 'gate.out>last.in']))
+    await vi.waitFor(() => expect(send.mock.calls.some(([ch]) => ch === IPC_CHANNELS.RUN_GATE_PENDING)).toBe(true), 5000)
+    resolveGate(runId, 'gate', 'approve')
+    expect(await done).toEqual(ok)
+    expect(received('last')).toEqual([{ in: [{ type: 'pr', value: 7 }] }])
+  })
+
+  it('do not start a step that needs one when the list is empty', async () => {
+    const nodes = [script('first', 'give({ out: [] })'), script('needs', '', { inputPorts: [port('in', 'any', 1)] })]
+    expect(await run(graph(nodes, ['first.out>needs.in']))).toEqual(ok)
+    expect(received('needs')).toEqual([])
+  })
+
+  it('fail the step when they do not fit its ports', async () => {
+    const result = await run(graph([script('first', "give({ nope: [{ value: 1 }] })")]))
+    expect(result.status).toBe('failed')
+    expect(result.error).toContain('no output port "nope". Its output ports: out')
+  })
+})
+
+describe('items after a failure', () => {
+  const failing = (body: string): GraphNode =>
+    script('risky', body, {
+      rules: [{ id: 'f', kind: 'fallback', tier: 'locked', governanceScope: 'both', fallbackEdgeId: 'risky.out>fix.in' }]
+    })
+
+  it('are the ones the failed command returned', async () => {
+    const risky = failing("give({ out: [{ type: 'finding', value: 'bad wiring' }] }); process.exitCode = 1")
+    expect(await run(graph([risky, script('fix', '')], ['risky.out>fix.in']))).toEqual(ok)
+    expect(received('fix')).toEqual([{ in: [{ type: 'finding', value: 'bad wiring' }] }])
+  })
+
+  it.each(['out: []', "other: [{ value: 'x' }]"])('are the error when it returned { %s }', async (given) => {
+    const risky = { ...failing(`give({ ${given} }); process.exitCode = 1`), outputPorts: [port('out'), port('other')] }
+    const fix = script('fix', '', { inputPorts: [port('in', 'any', 1)] })
+    expect(await run(graph([risky, fix], ['risky.out>fix.in']))).toEqual(ok)
+    expect(received('fix')[0]['in'][0].value).toMatch(/exited with code 1/)
+  })
+
+  it('are the error and everything printed when it returned none', async () => {
+    const risky = failing("console.log('2 tests failed'); console.error('stack trace'); process.exitCode = 1")
+    expect(await run(graph([risky, script('fix', '')], ['risky.out>fix.in']))).toEqual(ok)
+    const value = received('fix')[0]['in'][0].value as string
+    expect(value).toMatch(/exited with code 1/)
+    expect(value).toContain('2 tests failed')
+    expect(value).toContain('stack trace')
+  })
+})
+
+describe('items in a loop', () => {
+  it('replace those of a side branch that joins the path again later', async () => {
+    const nodes = [
+      script('make', "give({ out: [{ type: 'text', value: 'draft ' + (input.in ? 2 : 1) }] })"),
+      script('side', 'give({ out: input.in })'),
+      script('away', ''),
+      script('check', "give({ out: input.in }); process.exitCode = input.in[0].value === 'draft 1' ? 1 : 0", {
+        rules: [loopRule('check.out>make.in')]
+      }),
+      script('join', '')
+    ]
+    const edges = ['make.out>side.in', 'make.out>away.in', 'make.out>check.in', 'check.out>make.in', 'side.out>join.in', 'check.out>join.in']
+    expect(await run(graph(nodes, edges))).toEqual(ok)
+    expect(received('join')).toEqual([{ in: [text('draft 2'), text('draft 2')] }])
+    expect(received('away')).toHaveLength(1)
+  })
+
+  it('come from the new plan only when a planner runs again', async () => {
+    agent.mockReturnValueOnce('{"tasks":[{"name":"old","dependsOn":[]}]}').mockReturnValue('no plan')
+    const nodes = [
+      node('plan', { type: 'invoke-model', name: 'plan', model: 'ollama/x', plannerOutput: true }),
+      node('each', { type: 'per-item', name: 'each', subPipelineName: 'sub', waitForAll: true, plannerStepName: 'plan' }),
+      script('check', "process.exitCode = input.in[0].value === 'old' ? 1 : 0", { rules: [loopRule('check.out>plan.in')] })
+    ]
+    const pipelines = {
+      default: graph(nodes, ['plan.out>each.in', 'each.out>check.in', 'check.out>plan.in']),
+      sub: graph([script('work', "give({ out: [{ value: input.in[0].value.name ?? input.in[0].value }] })")])
+    }
+    expect(await run(pipelines)).toEqual(ok)
+    expect(received('work').map((ports) => ports['in'][0].value)).toEqual([{ name: 'old', dependsOn: [] }, 'no plan'])
+  })
+
+  it('bring the original input and only the latest feedback, and every step in the loop runs again', async () => {
+    const nodes = [
+      script('start', "give({ out: [{ type: 'text', value: 'brief' }] })"),
+      script('make', "give({ out: [{ type: 'text', value: 'draft ' + (1 + input.in.length + (input.feedback?.[0].value ?? 0)) }] })", {
+        inputPorts: [port('in'), port('feedback')]
+      }),
+      script('polish', 'give({ out: input.in })'),
+      // Fails twice, then passes.
+      script(
+        'check',
+        `const n = fs.readFileSync(__filename.replace('.cjs', '.log'), 'utf8').trim().split('\\n').length
+give({ out: n < 3 ? [{ type: 'finding', value: n }] : input.in })
+process.exitCode = n < 3 ? 1 : 0`,
+        { rules: [loopRule('check.out>make.feedback')] }
+      ),
+      script('last', '')
+    ]
+    const edges = ['start.out>make.in', 'make.out>polish.in', 'polish.out>check.in', 'check.out>make.feedback', 'check.out>last.in']
+    expect(await run(graph(nodes, edges))).toEqual(ok)
+
+    const brief = [text('brief')]
+    expect(received('make')).toEqual([
+      { in: brief },
+      { in: brief, feedback: [{ type: 'finding', value: 1 }] },
+      { in: brief, feedback: [{ type: 'finding', value: 2 }] }
+    ])
+    expect(received('check')).toEqual([{ in: [text('draft 2')] }, { in: [text('draft 3')] }, { in: [text('draft 4')] }])
+    expect(received('last')).toEqual([{ in: [text('draft 4')] }])
+  })
+
+  it('make a join inside the loop wait for new items from every branch', async () => {
+    const pass = 'give({ out: input.in })'
+    const nodes = [
+      script('make', "give({ out: [{ type: 'text', value: 'try ' + (input.in ? 2 : 1) }] })"),
+      script('b1', pass),
+      script('b2', pass),
+      script('join', "give({ out: [{ value: 'again' }] }); process.exitCode = input.in[0].value === 'try 1' ? 1 : 0", {
+        rules: [loopRule('join.out>make.in')]
+      })
+    ]
+    const edges = ['make.out>b1.in', 'make.out>b2.in', 'b1.out>join.in', 'b2.out>join.in', 'join.out>make.in']
+    expect(await run(graph(nodes, edges))).toEqual(ok)
+    expect(received('join')).toEqual([{ in: [text('try 1'), text('try 1')] }, { in: [text('try 2'), text('try 2')] }])
+  })
+})
+
+describe('items at a per-item step', () => {
+  const each = (extra: Record<string, unknown> = {}, nodeExtra: Partial<GraphNode> = {}): GraphNode =>
+    node('each', { type: 'per-item', name: 'each', subPipelineName: 'sub', waitForAll: true, ...extra }, nodeExtra)
+
+  it('go to one run each, and the results come back in the same order', async () => {
+    const list = script('list', "give({ out: [3, 1, 2].map((value) => ({ type: 'number', value })) })")
+    // The larger the number, the later it finishes.
+    const work = script('work', "setTimeout(() => give({ out: [{ type: 'number', value: input.in[0].value * 10 }] }), input.in[0].value * 60)")
+    const pipelines = {
+      default: graph([list, each(), script('last', '')], ['list.out>each.in', 'each.out>last.in']),
+      sub: graph([work])
+    }
+    expect(await run(pipelines)).toEqual(ok)
+    expect(received('work').map((ports) => ports['in'][0].value).sort()).toEqual([1, 2, 3])
+    expect(received('last')).toEqual([{ in: [30, 10, 20].map((value) => ({ type: 'number', value })) }])
+  })
+
+  it('start no runs when the list is empty', async () => {
+    const pipelines = {
+      default: graph([script('list', 'give({ out: [] })'), each()], ['list.out>each.in']),
+      sub: graph([script('work', '')])
+    }
+    expect(await run(pipelines)).toEqual(ok)
+    expect(received('work')).toEqual([])
+  })
+
+  it('pass straight on when it does not wait for its runs', async () => {
+    const pipelines = {
+      default: graph(
+        [script('list', "give({ out: [{ value: 1 }, { value: 2 }] })"), each({ waitForAll: false }), script('last', '')],
+        ['list.out>each.in', 'each.out>last.in']
+      ),
+      sub: graph([script('work', '')])
+    }
+    expect(await run(pipelines)).toEqual(ok)
+    expect(received('last')[0]['in'].map((item) => item.value)).toEqual([1, 2])
+    await vi.waitFor(() => expect(received('work')).toHaveLength(2), 5000)
+    await vi.waitFor(
+      () => expect(send.mock.calls.filter(([ch, p]) => ch === IPC_CHANNELS.RUN_STEP_COMPLETED && (p as { stepName: string }).stepName === 'work')).toHaveLength(2),
+      5000
+    )
+  })
+
+  it('are the planner’s tasks when it follows a planner', async () => {
+    const tasks = [{ name: 'b', dependsOn: ['a'] }, { name: 'a', dependsOn: [] }]
+    agent.mockReturnValue(JSON.stringify({ tasks }))
+    const plan = node('plan', { type: 'invoke-model', name: 'plan', model: 'ollama/x', plannerOutput: true })
+    const pipelines = {
+      default: graph([plan, each({ plannerStepName: 'plan' })], ['plan.out>each.in']),
+      sub: graph([script('work', '')])
+    }
+    expect(await run(pipelines)).toEqual(ok)
+    expect(received('work')).toEqual([{ in: [{ type: 'task', value: tasks[1] }] }, { in: [{ type: 'task', value: tasks[0] }] }])
+  })
+
+  it('can be missing: a step that starts the pipeline runs once, and again on a retry', async () => {
+    const first = each({}, { rules: [loopRule('each.out>each.in')] })
+    const work = script('work', 'process.exitCode = input.in ? 0 : 1')
+    const pipelines = {
+      default: graph([first, script('last', '')], ['each.out>each.in', 'each.out>last.in']),
+      sub: graph([work])
+    }
+    expect(await run(pipelines)).toEqual(ok)
+    expect(received('work')).toHaveLength(2)
+    expect(received('work')[1]['in'][0].value).toMatch(/exited with code 1/)
+    expect(received('last')).toHaveLength(1)
+  })
+
+  it('come back from a sub-pipeline that stops at a join', async () => {
+    const branch: Rule = {
+      id: 'b',
+      kind: 'branch',
+      tier: 'overridable',
+      governanceScope: 'both',
+      condition: { source: 'check' },
+      thenEdgeId: 'a.out>x.in',
+      elseEdgeId: 'a.out>y.in'
+    }
+    const pipelines = {
+      default: graph([each(), script('last', '', { inputPorts: [port('in', 'any', 1)] })], ['each.out>last.in']),
+      sub: graph(
+        [
+          script('a', '', { rules: [branch] }),
+          script('x', ''),
+          script('y', "give({ out: [{ value: 'from y' }] })"),
+          script('j', '')
+        ],
+        ['a.out>x.in', 'a.out>y.in', 'x.out>j.in', 'y.out>j.in']
+      )
+    }
+    expect(await run(pipelines)).toEqual(ok)
+    expect(received('last')).toEqual([{ in: [{ type: 'any', value: 'from y' }] }])
+  })
+
+  it('stay the same on a retry, with the feedback added to each run', async () => {
+    const list = script('list', "give({ out: [{ value: 'x' }, { value: 'y' }] })")
+    const check = script(
+      'check',
+      "give({ out: [{ type: 'text', value: 'why' }] })\nprocess.exitCode = input.in[0].value === 'first' ? 1 : 0",
+      { rules: [loopRule('check.out>each.in')] }
+    )
+    const work = script('work', "give({ out: [{ type: 'text', value: input.in.length === 1 ? 'first' : 'second' }] })")
+    const pipelines = {
+      default: graph([list, each(), check], ['list.out>each.in', 'each.out>check.in', 'check.out>each.in']),
+      sub: graph([work])
+    }
+    expect(await run(pipelines)).toEqual(ok)
+    const seen = received('work').map((ports) => ports['in'].map((item) => item.value as string).join('+'))
+    expect(seen.slice(0, 2).sort()).toEqual(['x', 'y'])
+    expect(seen.slice(2).sort()).toEqual(['x+why', 'y+why'])
+  })
+})
+
+describe('items a run starts with', () => {
+  it('go to the port that suits each one', async () => {
+    const first = script('first', '', { inputPorts: [port('any'), port('pr', 'pr')] })
+    const inputItems = [{ type: 'pr', value: 1 }, text('hi')]
+    expect(await run(graph([first]), { inputItems })).toEqual(ok)
+    expect(received('first')).toEqual([{ pr: [{ type: 'pr', value: 1 }], any: [text('hi')] }])
+  })
+
+  it('include the entry point’s own, and stay out of pipelines run inside this one', async () => {
+    const entryPoints = [
+      { id: 'ep', kind: 'manual' as const, targetNodeId: 'first', defaultInputItems: [text('default')] }
+    ]
+    const pipelines = {
+      default: graph(
+        [script('first', "give({ out: [{ value: 'made' }] })"), node('each', { type: 'per-item', name: 'each', subPipelineName: 'sub', waitForAll: true })],
+        ['first.out>each.in'],
+        { entryPoints }
+      ),
+      sub: graph([script('work', '')])
+    }
+    expect(await run(pipelines, { entryPointId: 'ep', inputItems: [text('given')] })).toEqual(ok)
+    expect(received('first')).toEqual([{ in: [text('default'), text('given')] }])
+    expect(received('work')).toEqual([{ in: [{ type: 'any', value: 'made' }] }])
+  })
+
+  it('are what a handoff passed on, also when the new run has to wait for a free slot', async () => {
+    const made = join(dir, 'next.cjs')
+    script('next', '')
+    writeFileSync(
+      join(dir, 'shopfloor.yaml'),
+      JSON.stringify({
+        version: 1,
+        project: { name: 'p', output: { mode: 'local' } },
+        pipelines: { default: { steps: [] }, next: { steps: [{ type: 'custom', name: 'next', exec: `node "${made}"` }] } }
+      })
+    )
+    const nodes = [
+      script('first', "give({ out: [{ type: 'pr', value: 9 }] })"),
+      node('hand', { type: 'handoff', name: 'hand', targetPipelineName: 'next' })
+    ]
+    // The limit is one run at a time, so the second starts when the first ends.
+    expect(await run(graph(nodes, ['first.out>hand.in']))).toEqual(ok)
+    await vi.waitFor(() => expect(received('next')).toEqual([{ in: [{ type: 'pr', value: 9 }] }]), 5000)
+    await vi.waitFor(() => {
+      const open = db.prepare("SELECT COUNT(*) AS n FROM runs WHERE status NOT IN ('success', 'failed')").get()
+      expect(open).toEqual({ n: 0 })
+    }, 5000)
+    await vi.waitFor(() => expect(send.mock.calls.filter(([ch]) => ch === IPC_CHANNELS.RUN_COMPLETED)).toHaveLength(2), 10000)
+  }, 20000)
+})
+
+describe('parseReturnedItems', () => {
+  const target = node('n', { type: 'custom', name: 'n', exec: '' }, { outputPorts: [port('a', 'text'), port('b')] })
+
+  it('uses the port’s type for items without one', () => {
+    expect(parseReturnedItems('\uFEFF{"a":[{"value":""}],"b":[{"type":"pr","value":null}]}', target)).toEqual({
+      a: [text('')],
+      b: [{ type: 'pr', value: null }]
+    })
+  })
+
+  it.each([
+    ['{', /not valid JSON/],
+    ['[]', /must hold an object/],
+    ['{"a":{}}', /must hold a list/],
+    ['{"a":["x"]}', /needs a "value"/],
+    ['{"a":[{"type":1,"value":1}]}', /not text/],
+    ['{"a":[{"type":"image","value":1}]}', /takes "text" items, not "image"/]
+  ])('refuses %s', (raw, message) => {
+    expect(() => parseReturnedItems(raw, target)).toThrow(message)
+  })
+})
+
+describe('describeInputs', () => {
+  const inputs = (...items: PortItem[]): StepInputs => ({ ports: { in: items }, items, feedback: [], received: true })
+
+  it('says nothing when there is nothing to show', () => {
+    expect(describeInputs(inputs(text(' \n')))).toEqual({ text: '', images: [] })
+  })
+
+  it('attaches pictures as images instead of text', () => {
+    const picture = { name: 'a.png', mediaType: 'image/png', base64Data: 'AAAA' }
+    expect(describeInputs(inputs({ type: 'image', value: picture }))).toEqual({ text: '', images: [picture] })
+  })
+
+  it('shortens long items in the middle and leaves short ones whole', () => {
+    const { text: shown } = describeInputs(inputs(text(`START${'x'.repeat(100_000)}END`), text('short one')))
+    expect(shown.length).toBeLessThanOrEqual(16_000)
+    expect(shown).toContain('STARTx')
+    expect(shown).toContain('xEND')
+    expect(shown).toMatch(/\[\d+ characters left out\]/)
+    expect(shown).toContain('short one')
+  })
+
+  it.each([1, 50, 700, 5000])('stays within the limit with %i items, and says what is left out', (count) => {
+    const { text: shown } = describeInputs(inputs(...Array.from({ length: count }, () => text('😀'.repeat(1000)))))
+    expect(shown.length).toBeLessThanOrEqual(16_000)
+    expect(shown).toMatch(count > 60 ? /\[\d+ more items left out\]$/ : /<\/item>$/)
+    expect(encodeURIComponent(shown)).not.toBe('')
+  })
+})

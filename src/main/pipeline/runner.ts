@@ -1,4 +1,4 @@
-import { spawn } from 'child_process'
+import { spawn, type ChildProcess } from 'child_process'
 import { createInterface } from 'readline'
 import { readFile, mkdir } from 'fs/promises'
 import { join } from 'path'
@@ -20,6 +20,7 @@ import type {
   PlannerTask,
   GraphNode,
   Edge,
+  PortItem,
   Rule,
   RuleTier
 } from '../../shared/pipeline-types'
@@ -67,6 +68,16 @@ import { createTerminalExecTool } from '../mcp/terminal-tool'
 import { getDatabase } from '../db/database'
 import { parseShopfloorYaml } from '../yaml/parser'
 import { recordRuleOverride } from './rule-override-service'
+import {
+  allItems,
+  createItemFiles,
+  describeInputs,
+  itemsOnPort,
+  passOn,
+  portForItem,
+  type StepInputs,
+  type StepOutput
+} from './step-items'
 import {
   getRunLimit,
   countActiveRunsForProject,
@@ -443,6 +454,8 @@ export function getPlannerOutput(runId: string, stepName: string): PlannerOutput
  * failure is reported as `false`, never guessed at from the raw text.
  */
 function tryStorePlannerOutput(runId: string, stepName: string, raw: string): boolean {
+  // A loop can run the planner again; its earlier plan must not outlive that.
+  plannerOutputs.delete(`${runId}:${stepName}`)
   try {
     const cleaned = raw.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim()
     const parsed: unknown = JSON.parse(cleaned)
@@ -464,20 +477,20 @@ function tryStorePlannerOutput(runId: string, stepName: string, raw: string): bo
  * caller-side guarantee of that, enforced before this function ever sees
  * the list (see `tryStorePlannerOutput`).
  */
-function dispatchPlannerOrderedRuns(
+function dispatchPlannerOrderedRuns<T>(
   tasks: PlannerTask[],
-  runOne: (task: PlannerTask) => Promise<void>
-): Promise<void>[] {
+  runOne: (task: PlannerTask) => Promise<T>
+): Promise<T>[] {
   const byName = new Map(tasks.map((t) => [t.name, t]))
-  const started = new Map<string, Promise<void>>()
+  const started = new Map<string, Promise<T>>()
 
-  function runFor(task: PlannerTask): Promise<void> {
+  function runFor(task: PlannerTask): Promise<T> {
     const existing = started.get(task.name)
     if (existing != null) return existing
     const promise = Promise.all(
-      task.dependsOn.map((depName) => {
+      task.dependsOn.map((depName): Promise<unknown> => {
         const dep = byName.get(depName)
-        return dep != null ? runFor(dep) : Promise.resolve()
+        return dep != null ? runFor(dep) : Promise.resolve(undefined)
       })
     ).then(() => runOne(task))
     started.set(task.name, promise)
@@ -506,6 +519,9 @@ export interface PipelineContext {
   // back to its original seeding (every node with no inbound edges) —
   // unchanged behavior for every existing caller.
   entryPointId?: string
+  // Items the run starts with, given to its first node(s): what a handoff
+  // passed on.
+  inputItems?: PortItem[]
   // M5-07: execution-time-only model override for this one run — applied to
   // every `invoke-model` step (including ones reached via `if-grade-below`
   // branch sub-pipelines and `per-item` sub-pipelines, since those recurse
@@ -569,19 +585,84 @@ function insertMessage(
 // Step executor
 // ---------------------------------------------------------------------------
 
+/** Keeps what a command prints, so it can be passed on. `log` also has its errors. */
+interface CommandOutput {
+  stdout: string
+  log: string
+}
+
+function captureOutput(child: ChildProcess, output: CommandOutput): void {
+  child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
+    output.stdout += chunk
+    output.log += chunk
+  })
+  child.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
+    output.log += chunk
+  })
+}
+
+/** A failed command, with what it returned or printed for whatever handles the failure. */
+class CommandFailure extends Error {
+  constructor(
+    cause: Error,
+    readonly output: StepOutput
+  ) {
+    super(cause.message, { cause })
+  }
+}
+
+/**
+ * Runs a step's command with its items available as files (see
+ * `createItemFiles`), and returns the items it wrote, or what it printed if
+ * it wrote none. A command that fails can still return items: a check that
+ * finds problems exits with an error and reports what it found.
+ */
+async function runCommandWithItems(
+  node: GraphNode,
+  inputs: StepInputs,
+  onItemsError: (message: string) => void,
+  run: (itemEnv: Record<string, string>, output: CommandOutput) => Promise<void>
+): Promise<StepOutput> {
+  const files = await createItemFiles(node, inputs)
+  const output: CommandOutput = { stdout: '', log: '' }
+  try {
+    try {
+      await run(files.env, output)
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err))
+      // The command's own failure matters more than a file it left half done.
+      const ports = await files.read().catch(() => undefined)
+      const text = `${error.message}\n${output.log}`.trim()
+      throw new CommandFailure(error, ports != null ? { kind: 'ports', ports, failure: text } : { kind: 'text', text })
+    }
+    const text: StepOutput = { kind: 'text', text: output.stdout.trim() || output.log.trim() }
+    try {
+      const ports = await files.read()
+      return ports != null ? { kind: 'ports', ports } : text
+    } catch (err) {
+      if ((node.step as { continue_on_error?: boolean }).continue_on_error !== true) throw err
+      onItemsError((err as Error).message)
+      return text
+    }
+  } finally {
+    await files.remove()
+  }
+}
+
 async function executeStep(
-  step: PipelineStep,
+  node: GraphNode,
   ctx: PipelineContext,
   worktreePath: string,
   providerContext: ProviderRunContext,
   waveStepId: string,
-  // M2-08: how many items were delivered to this node's input port(s) this
-  // time around (computed by `runGraph`, see `computeItemCount`) — only the
-  // 'per-item' branch below reads it; every other step type runs exactly
-  // once regardless, same as before this field existed.
-  itemCount = 1
-): Promise<{ inputTokens: number | null; outputTokens: number | null; checkPassed?: boolean }> {
+  inputs: StepInputs
+): Promise<{ inputTokens: number | null; outputTokens: number | null; checkPassed?: boolean; output: StepOutput }> {
   const { db, win, runId, projectPath } = ctx
+  const step: PipelineStep = node.step
+  const reportItemsError = (message: string): void => {
+    const msg = insertMessage(db, projectPath, runId, step.name, 'system', 'error', message)
+    win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
+  }
 
   if (step.type === 'invoke-model') {
     const invokeStep = step as InvokeModelStep
@@ -600,11 +681,17 @@ async function executeStep(
 
     let inputTokens: number | null = null
     let outputTokens: number | null = null
-    // M2-09: accumulated only to let a `plannerOutput: true` step parse its
-    // own structured output afterward — every other step type ignores this.
+    // The agent's reply: what the next step receives, and what a
+    // `plannerOutput: true` step's structured output is parsed from (M2-09).
     let rawOutput = ''
 
-    const rawStream = provider.execute(effectiveStep, providerContext)
+    const { text: inputText, images: inputImages } = describeInputs(inputs)
+    const stepContext: ProviderRunContext = {
+      ...providerContext,
+      ...(inputText !== '' ? { inputText } : {}),
+      ...(inputImages.length > 0 ? { images: [...(providerContext.images ?? []), ...inputImages] } : {})
+    }
+    const rawStream = provider.execute(effectiveStep, stepContext)
     const hasAttachedTools = effectiveStep.mcp_servers != null && effectiveStep.mcp_servers.length > 0
     // Providers with native tool-calling support (the Claude Agent SDK's own
     // loop for Anthropic; the Codex/Cursor CLIs' own agentic loops) execute
@@ -644,6 +731,7 @@ async function executeStep(
         (err as Error).message
       )
       win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
+      if (rawOutput === '') rawOutput = (err as Error).message
     }
 
     // M2-09: whether this planner step's output actually validated becomes
@@ -654,7 +742,7 @@ async function executeStep(
     const checkPassed =
       invokeStep.plannerOutput === true ? tryStorePlannerOutput(runId, step.name, rawOutput) : undefined
 
-    return { inputTokens, outputTokens, checkPassed }
+    return { inputTokens, outputTokens, checkPassed, output: { kind: 'text', text: rawOutput.trim() } }
   } else if (step.type === 'human-gate') {
     const gateStep = step as HumanGateStep
     blockWaveStep(db, waveStepId)
@@ -679,7 +767,8 @@ async function executeStep(
       throw new Error(`Human gate "${step.name}" was rejected`)
     }
 
-    return { inputTokens: null, outputTokens: null }
+    const outcome = `"${step.name}" was ${decision === 'approve' ? 'approved' : 'rejected'}`
+    return { inputTokens: null, outputTokens: null, output: passOn(inputs, outcome) }
   } else if (step.type === 'if-grade-below') {
     const ifStep = step as IfGradeBelowStep
     const transcript = buildTranscript(db, runId)
@@ -702,14 +791,15 @@ async function executeStep(
       recordGradeBranchRoute(db, runId, step.name, ifStep.dimension, takeThen ? 'then' : 'else')
     }
 
-    if (branchName != null) {
-      const branchPipeline = ctx.config.pipelines[branchName]
-      if (branchPipeline != null) {
-        await runGraph(branchPipeline, ctx, worktreePath, providerContext)
-      }
-    }
+    const branchPipeline = branchName != null ? ctx.config.pipelines[branchName] : undefined
+    const passed = passOn(inputs, `"${step.name}" is done`)
+    if (branchPipeline == null) return { inputTokens: null, outputTokens: null, output: passed }
 
-    return { inputTokens: null, outputTokens: null }
+    const items = await runSubPipeline(branchPipeline, ctx, worktreePath, providerContext, [
+      ...inputs.items,
+      ...inputs.feedback
+    ])
+    return { inputTokens: null, outputTokens: null, output: { kind: 'items', items } }
   } else if (step.type === 'custom') {
     const customStep = step as CustomStep
     const outputsPath = join(worktreePath, '.shopfloor-step-outputs', `${step.name}.json`)
@@ -731,73 +821,80 @@ async function executeStep(
       await mkdir(join(worktreePath, '.shopfloor-step-outputs'), { recursive: true })
     }
 
-    await new Promise<void>((resolve, reject) => {
-      // `detached` puts the shell and everything it starts in one process
-      // group on macOS/Linux, so a timeout can stop all of it (see below).
-      const child = spawn(customStep.exec, [], {
-        shell: true,
-        cwd: worktreePath,
-        env,
-        detached: process.platform !== 'win32'
-      })
+    const output = await runCommandWithItems(
+      node,
+      inputs,
+      reportItemsError,
+      (itemEnv, printed) =>
+        new Promise<void>((resolve, reject) => {
+          // `detached` puts the shell and everything it starts in one process
+          // group on macOS/Linux, so a timeout can stop all of it (see below).
+          const child = spawn(customStep.exec, [], {
+            shell: true,
+            cwd: worktreePath,
+            env: { ...env, ...itemEnv },
+            detached: process.platform !== 'win32'
+          })
+          captureOutput(child, printed)
 
-      let timedOut = false
-      const timer =
-        customStep.timeout != null
-          ? setTimeout(() => {
-              timedOut = true
-              // child.kill() alone only stops the shell that shell:true
-              // starts; the actual command can keep running, on any OS.
-              if (child.pid == null) {
-                child.kill()
-              } else if (process.platform === 'win32') {
-                spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'])
-              } else {
-                try {
-                  process.kill(-child.pid, 'SIGKILL')
-                } catch {
-                  // The group has already exited.
-                }
-              }
-            }, customStep.timeout * 1000)
-          : null
+          let timedOut = false
+          const timer =
+            customStep.timeout != null
+              ? setTimeout(() => {
+                  timedOut = true
+                  // child.kill() alone only stops the shell that shell:true
+                  // starts; the actual command can keep running, on any OS.
+                  if (child.pid == null) {
+                    child.kill()
+                  } else if (process.platform === 'win32') {
+                    spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'])
+                  } else {
+                    try {
+                      process.kill(-child.pid, 'SIGKILL')
+                    } catch {
+                      // The group has already exited.
+                    }
+                  }
+                }, customStep.timeout * 1000)
+              : null
 
-      if (child.stdout != null) {
-        const rlOut = createInterface({ input: child.stdout })
-        rlOut.on('line', (line) => {
-          const msg = insertMessage(db, projectPath, runId, step.name, 'tool', 'shell-stdout', line)
-          win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
+          if (child.stdout != null) {
+            const rlOut = createInterface({ input: child.stdout })
+            rlOut.on('line', (line) => {
+              const msg = insertMessage(db, projectPath, runId, step.name, 'tool', 'shell-stdout', line)
+              win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
+            })
+          }
+
+          if (child.stderr != null) {
+            const rlErr = createInterface({ input: child.stderr })
+            rlErr.on('line', (line) => {
+              const msg = insertMessage(db, projectPath, runId, step.name, 'tool', 'shell-stderr', line)
+              win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
+            })
+          }
+
+          child.on('close', (code) => {
+            if (timer) clearTimeout(timer)
+            if (timedOut) {
+              reject(new Error(`Custom step "${step.name}" timed out after ${customStep.timeout}s`))
+            } else if (code !== 0 && !step.continue_on_error) {
+              reject(new Error(`Custom step "${customStep.exec}" exited with code ${code}`))
+            } else {
+              resolve()
+            }
+          })
+
+          child.on('error', (err) => {
+            if (timer) clearTimeout(timer)
+            if (!step.continue_on_error) {
+              reject(err)
+            } else {
+              resolve()
+            }
+          })
         })
-      }
-
-      if (child.stderr != null) {
-        const rlErr = createInterface({ input: child.stderr })
-        rlErr.on('line', (line) => {
-          const msg = insertMessage(db, projectPath, runId, step.name, 'tool', 'shell-stderr', line)
-          win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
-        })
-      }
-
-      child.on('close', (code) => {
-        if (timer) clearTimeout(timer)
-        if (timedOut) {
-          reject(new Error(`Custom step "${step.name}" timed out after ${customStep.timeout}s`))
-        } else if (code !== 0 && !step.continue_on_error) {
-          reject(new Error(`Custom step "${customStep.exec}" exited with code ${code}`))
-        } else {
-          resolve()
-        }
-      })
-
-      child.on('error', (err) => {
-        if (timer) clearTimeout(timer)
-        if (!step.continue_on_error) {
-          reject(err)
-        } else {
-          resolve()
-        }
-      })
-    })
+    )
 
     if (customStep.outputs != null && customStep.outputs.length > 0) {
       try {
@@ -809,7 +906,7 @@ async function executeStep(
       }
     }
 
-    return { inputTokens: null, outputTokens: null }
+    return { inputTokens: null, outputTokens: null, output }
   } else if (step.type === 'run-shell' || step.type === 'run-tests') {
     const command: string =
       step.type === 'run-tests' ? ((step as RunTestsStep).command ?? 'pnpm test') : (step as RunShellStep).command
@@ -823,43 +920,50 @@ async function executeStep(
       }
     }
 
-    await new Promise<void>((resolve, reject) => {
-      const child = spawn(command, [], { shell: true, cwd: worktreePath })
+    const output = await runCommandWithItems(
+      node,
+      inputs,
+      reportItemsError,
+      (itemEnv, printed) =>
+        new Promise<void>((resolve, reject) => {
+          const child = spawn(command, [], { shell: true, cwd: worktreePath, env: { ...process.env, ...itemEnv } })
+          captureOutput(child, printed)
 
-      if (child.stdout != null) {
-        const rlOut = createInterface({ input: child.stdout })
-        rlOut.on('line', (line) => {
-          const msg = insertMessage(db, projectPath, runId, step.name, 'tool', 'shell-stdout', line)
-          win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
+          if (child.stdout != null) {
+            const rlOut = createInterface({ input: child.stdout })
+            rlOut.on('line', (line) => {
+              const msg = insertMessage(db, projectPath, runId, step.name, 'tool', 'shell-stdout', line)
+              win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
+            })
+          }
+
+          if (child.stderr != null) {
+            const rlErr = createInterface({ input: child.stderr })
+            rlErr.on('line', (line) => {
+              const msg = insertMessage(db, projectPath, runId, step.name, 'tool', 'shell-stderr', line)
+              win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
+            })
+          }
+
+          child.on('close', (code) => {
+            if (code !== 0 && !step.continue_on_error) {
+              reject(new Error(`Command "${command}" exited with code ${code}`))
+            } else {
+              resolve()
+            }
+          })
+
+          child.on('error', (err) => {
+            if (!step.continue_on_error) {
+              reject(err)
+            } else {
+              resolve()
+            }
+          })
         })
-      }
+    )
 
-      if (child.stderr != null) {
-        const rlErr = createInterface({ input: child.stderr })
-        rlErr.on('line', (line) => {
-          const msg = insertMessage(db, projectPath, runId, step.name, 'tool', 'shell-stderr', line)
-          win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
-        })
-      }
-
-      child.on('close', (code) => {
-        if (code !== 0 && !step.continue_on_error) {
-          reject(new Error(`Command "${command}" exited with code ${code}`))
-        } else {
-          resolve()
-        }
-      })
-
-      child.on('error', (err) => {
-        if (!step.continue_on_error) {
-          reject(err)
-        } else {
-          resolve()
-        }
-      })
-    })
-
-    return { inputTokens: null, outputTokens: null }
+    return { inputTokens: null, outputTokens: null, output }
   } else if (step.type === 'handoff') {
     const handoffStep = step as HandoffStep
     if (handoffStep.humanStop === true) {
@@ -868,12 +972,12 @@ async function executeStep(
         if (!step.continue_on_error) {
           throw new Error(`Handoff "${step.name}" was rejected before the next pipeline started`)
         }
-        return { inputTokens: null, outputTokens: null }
+        return { inputTokens: null, outputTokens: null, output: passOn(inputs, `"${step.name}" was rejected`) }
       }
     }
 
-    await startHandoffRun(ctx, handoffStep)
-    return { inputTokens: null, outputTokens: null }
+    await startHandoffRun(ctx, handoffStep, [...inputs.items, ...inputs.feedback])
+    return { inputTokens: null, outputTokens: null, output: passOn(inputs, `"${step.name}" is done`) }
   } else if (step.type === 'per-item') {
     const perItemStep = step as PerItemStep
     const subPipeline = ctx.config.pipelines[perItemStep.subPipelineName]
@@ -884,35 +988,41 @@ async function executeStep(
     }
 
     // M2-09: when this node names a planner step whose structured output
-    // actually validated, that task list — not the raw port item count —
+    // actually validated, that task list — not the items on its ports —
     // governs both how many sub-pipeline runs are dispatched and the order
     // they start in: one run per task, a dependent task's run never starting
     // until every task it `dependsOn` has completed (`dispatchPlannerOrderedRuns`).
-    // Otherwise, unchanged from M2-08: one nested `runGraph` call per
-    // delivered item, all dispatched immediately with no ordering between
-    // them — the same "run a named pipeline in-process, synchronously,
-    // against the same ctx/worktree" mechanism `if-grade-below`'s branch
-    // pipelines already use above, reused here instead of `startHandoffRun`
-    // (which starts the target as an entirely separate top-level run via
-    // `submitRun`'s fire-and-forget `void executePipeline(...)` and returns
-    // before it finishes — wrong shape for "wait until every per-item run
-    // completes").
+    // Otherwise one nested run per item received, all dispatched immediately
+    // with no ordering between them (M2-08) — the same in-process mechanism
+    // `if-grade-below`'s branch pipelines use above, not `startHandoffRun`,
+    // which returns before the run it starts has finished.
+    //
+    // Each run gets its own item, plus whatever a loop sent back: that says
+    // what was wrong last time, so it isn't an item to process itself. A node
+    // that was never sent anything still runs once; one that was sent an
+    // empty list has nothing to do.
     const plannerOutput =
       perItemStep.plannerStepName != null ? getPlannerOutput(ctx.runId, perItemStep.plannerStepName) : undefined
+    const runFor = (items: PortItem[]): Promise<PortItem[]> =>
+      runSubPipeline(subPipeline, ctx, worktreePath, providerContext, [...items, ...inputs.feedback])
 
-    const runs =
-      plannerOutput != null
-        ? dispatchPlannerOrderedRuns(plannerOutput.tasks, () =>
-            runGraph(subPipeline, ctx, worktreePath, providerContext)
-          )
-        : Array.from({ length: itemCount }, () => runGraph(subPipeline, ctx, worktreePath, providerContext))
+    let runs: Promise<PortItem[]>[]
+    if (plannerOutput != null) {
+      runs = dispatchPlannerOrderedRuns(plannerOutput.tasks, (task) => runFor([{ type: 'task', value: task }]))
+    } else if (inputs.items.length === 0 && !inputs.received) {
+      runs = [runFor([])]
+    } else {
+      runs = inputs.items.map((item) => runFor([item]))
+    }
 
     if (perItemStep.waitForAll) {
       // Join semantics (M2-08 AC): this node's own output never fires until
       // every one of the N dispatched sub-pipeline runs has completed —
-      // mirrors `deliveredEdges`' "every inbound edge must have delivered"
-      // rule, applied across per-item runs instead of across edges.
-      await Promise.all(runs)
+      // mirrors the "every inbound edge must have delivered" rule in
+      // `runGraph`, applied across per-item runs instead of across edges.
+      // Results keep the order of the items, not the order runs finished in.
+      const results = await Promise.all(runs)
+      return { inputTokens: null, outputTokens: null, output: { kind: 'items', items: results.flat() } }
     } else {
       // waitForAll: false — chosen semantics (documented per ticket AC,
       // not left ambiguous): fire immediately after dispatch, without
@@ -950,7 +1060,9 @@ async function executeStep(
       }
     }
 
-    return { inputTokens: null, outputTokens: null }
+    // The runs haven't produced anything yet, so the next step gets the items
+    // they were started with.
+    return { inputTokens: null, outputTokens: null, output: passOn(inputs, `"${step.name}" started`) }
   } else {
     // Unknown step type
     const msg = insertMessage(
@@ -963,7 +1075,7 @@ async function executeStep(
       `Skipping unknown step type: ${step.type}`
     )
     win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
-    return { inputTokens: null, outputTokens: null }
+    return { inputTokens: null, outputTokens: null, output: passOn(inputs, `"${step.name}" was skipped`) }
   }
 }
 
@@ -976,7 +1088,7 @@ async function executeStep(
  * from disk rather than reusing `ctx.config`, even for a same-project
  * handoff to a different pipeline in that same file.
  */
-async function startHandoffRun(ctx: PipelineContext, step: HandoffStep): Promise<void> {
+async function startHandoffRun(ctx: PipelineContext, step: HandoffStep, inputItems: PortItem[]): Promise<void> {
   const targetProjectPath = step.targetProjectPath ?? ctx.projectPath
   const sameProject = targetProjectPath === ctx.projectPath
 
@@ -1023,7 +1135,8 @@ async function startHandoffRun(ctx: PipelineContext, step: HandoffStep): Promise
     taskId,
     config: targetConfig,
     pipelineName: step.targetPipelineName,
-    entryPointId: step.targetEntryPointId
+    entryPointId: step.targetEntryPointId,
+    inputItems
   })
 }
 
@@ -1045,24 +1158,21 @@ async function runNode(
   ctx: PipelineContext,
   worktreePath: string,
   providerContext: ProviderRunContext,
-  // M2-08: item count for this run of the node, computed by the caller
-  // (`runGraph`'s `computeItemCount`) from the node's own input port
-  // delivery counts — see `executeStep`'s 'per-item' branch.
-  itemCount = 1
-): Promise<{ recorded: RecordedResult; error: Error | null }> {
+  inputs: StepInputs
+): Promise<{ recorded: RecordedResult; error: Error | null; output: StepOutput }> {
   const { db, win, runId } = ctx
   const step = node.step
   const waveStepId = startWaveStep(db, runId, step.name, step.type)
   win.webContents.send(IPC_CHANNELS.RUN_STEP_STARTED, { runId, stepName: step.name, stepType: step.type })
 
   try {
-    const { inputTokens, outputTokens, checkPassed } = await executeStep(
-      step,
+    const { inputTokens, outputTokens, checkPassed, output } = await executeStep(
+      node,
       ctx,
       worktreePath,
       providerContext,
       waveStepId,
-      itemCount
+      inputs
     )
     completeWaveStep(db, waveStepId, true, inputTokens, outputTokens)
     win.webContents.send(IPC_CHANNELS.RUN_STEP_COMPLETED, {
@@ -1084,7 +1194,7 @@ async function runNode(
     // — the only path that ever records 'human' is manual-takeover's
     // 'human-resolved' resolution in runGraph below, which skips calling
     // runNode entirely.
-    return { recorded: { kind: 'check', passed: checkPassed !== false, producedBy: 'agent' }, error: null }
+    return { recorded: { kind: 'check', passed: checkPassed !== false, producedBy: 'agent' }, error: null, output }
   } catch (err) {
     completeWaveStep(db, waveStepId, false, null, null)
     win.webContents.send(IPC_CHANNELS.RUN_STEP_COMPLETED, {
@@ -1101,12 +1211,28 @@ async function runNode(
     const hasRecoveryRule = node.rules.some((r) => r.kind === 'fallback' || r.kind === 'loop')
     const error = err instanceof Error ? err : new Error(String(err))
     if (!hasRecoveryRule) throw error
-    return { recorded: { kind: 'failure', producedBy: 'agent' }, error }
+    const output: StepOutput = err instanceof CommandFailure ? err.output : { kind: 'text', text: error.message }
+    return { recorded: { kind: 'failure', producedBy: 'agent' }, error, output }
   }
 }
 
 /**
- * Runs a pipeline as a graph. `ensureGraph` migrates `pipeline.steps` on the
+ * Runs another pipeline inside this run and returns its result. The run's own
+ * entry point and starting items belong to the outer pipeline only.
+ */
+function runSubPipeline(
+  pipeline: Pipeline,
+  ctx: PipelineContext,
+  worktreePath: string,
+  providerContext: ProviderRunContext,
+  inputItems: PortItem[]
+): Promise<PortItem[]> {
+  return runGraph(pipeline, { ...ctx, entryPointId: undefined, inputItems }, worktreePath, providerContext)
+}
+
+/**
+ * Runs a pipeline as a graph and returns its result: the items of every node
+ * that had nowhere further to send them. `ensureGraph` migrates `pipeline.steps` on the
  * spot if the pipeline hasn't been migrated to a graph yet (defense in depth
  * — by the time a pipeline reaches here via the YAML parser/AST service it
  * should already carry `nodes`, but this keeps the executor correct for a
@@ -1118,10 +1244,11 @@ async function runGraph(
   ctx: PipelineContext,
   worktreePath: string,
   providerContext: ProviderRunContext
-): Promise<void> {
+): Promise<PortItem[]> {
   const { runId } = ctx
+  const startItems = ctx.inputItems ?? []
   const { nodes, edges, entryPoints } = ensureGraph(pipeline)
-  if (nodes.length === 0) return
+  if (nodes.length === 0) return startItems
 
   const nodesById = new Map(nodes.map((n) => [n.id, n]))
   const loopBackEdgeIds = new Set(
@@ -1139,32 +1266,66 @@ async function runGraph(
   }
   const edgesById = new Map(edges.map((e) => [e.id, e]))
 
-  const deliveredEdges = new Set<string>()
-  // nodeId -> portId -> item count delivered so far (gating only needs the
-  // count; the item payload itself isn't threaded into step execution here).
-  const portItemCounts = new Map<string, Map<string, number>>()
+  // What each edge last delivered. An edge that is missing here has not
+  // delivered; one holding an empty list has, with nothing to pass on.
+  const edgeItems = new Map<string, PortItem[]>()
+  // nodeId -> what the run itself (not another node) put on its input ports.
+  const seedItems = new Map<string, Array<{ portId: string; item: PortItem }>>()
+  const results = new Map<string, PortItem[]>()
   const executed = new Set<string>()
   const queued = new Set<string>()
   const loopIterations = new Map<string, number>()
 
-  function addPortItem(nodeId: string, portId: string): void {
-    const ports = portItemCounts.get(nodeId) ?? new Map<string, number>()
-    ports.set(portId, (ports.get(portId) ?? 0) + 1)
-    portItemCounts.set(nodeId, ports)
+  function addSeedItem(nodeId: string, portId: string | undefined, item: PortItem): void {
+    if (portId == null) return
+    seedItems.set(nodeId, [...(seedItems.get(nodeId) ?? []), { portId, item }])
   }
 
-  // M2-08: how many items a node received this run, for the 'per-item' step
-  // type's "once per item" dispatch. Sums delivery counts across all of the
-  // node's input ports (gating-only counts, same ones `isReady` reads — no
-  // real item payload is threaded through the graph, see `addPortItem`'s own
-  // comment) and floors at 1 so a node with no recorded deliveries yet
-  // (e.g. a minItems: 0 seed node) still runs its sub-pipeline once rather
-  // than zero times.
-  function computeItemCount(node: GraphNode): number {
-    const counts = portItemCounts.get(node.id)
-    if (counts == null) return 1
-    const total = node.inputPorts.reduce((sum, port) => sum + (counts.get(port.id) ?? 0), 0)
-    return total > 0 ? total : 1
+  /** Everything a node has received so far, in the order its edges are declared. */
+  function inputsOf(nodeId: string): StepInputs {
+    const inputs: StepInputs = { ports: {}, items: [], feedback: [], received: false }
+    const add = (portId: string, items: PortItem[], isFeedback: boolean): void => {
+      if (!isFeedback) inputs.received = true
+      inputs.ports[portId] = [...(inputs.ports[portId] ?? []), ...items]
+      ;(isFeedback ? inputs.feedback : inputs.items).push(...items)
+    }
+    for (const { portId, item } of seedItems.get(nodeId) ?? []) add(portId, [item], false)
+    for (const edge of edges) {
+      const items = edge.targetNodeId === nodeId ? edgeItems.get(edge.id) : undefined
+      if (items != null) add(edge.targetPortId, items, loopBackEdgeIds.has(edge.id))
+    }
+    return inputs
+  }
+
+  function deliver(edge: Edge, output: StepOutput): void {
+    const port = nodesById.get(edge.sourceNodeId)?.outputPorts.find((p) => p.id === edge.sourcePortId)
+    edgeItems.set(edge.id, itemsOnPort(output, edge.sourcePortId, port))
+    enqueueIfReady(edge.targetNodeId)
+  }
+
+  function reachableFrom(nodeIds: Iterable<string>, next: (id: string) => string[]): Set<string> {
+    const seen = new Set(nodeIds)
+    for (const id of seen) for (const other of next(id)) seen.add(other)
+    return seen
+  }
+
+  /**
+   * Makes the nodes between a loop's target and the node that loops ready to
+   * run again, forgetting what they passed each other last time. So are side
+   * branches that meet the looping node's path again further on, or the join
+   * there would mix old and new items. A side branch that never comes back is
+   * left alone, so a handoff on it isn't started twice.
+   */
+  function resetLoop(targetId: string, loopingId: string): void {
+    const targetsOf = (id: string): string[] => (outboundOf.get(id) ?? []).map((e) => e.targetNodeId)
+    const sourcesOf = (id: string): string[] => (inboundOf.get(id) ?? []).map((e) => e.sourceNodeId)
+    const after = reachableFrom([targetId], targetsOf)
+    const before = reachableFrom(reachableFrom([loopingId], targetsOf), sourcesOf)
+    const body = new Set([targetId, ...[...after].filter((id) => before.has(id))])
+    for (const id of body) executed.delete(id)
+    for (const edge of edges) {
+      if (body.has(edge.sourceNodeId) && body.has(edge.targetNodeId)) edgeItems.delete(edge.id)
+    }
   }
 
   function isReady(nodeId: string): boolean {
@@ -1173,9 +1334,9 @@ async function runGraph(
     const inbound = inboundOf.get(nodeId) ?? []
     // Parallel join: every inbound edge must have delivered, not just enough
     // raw item count on the port it happens to share.
-    if (!inbound.every((e) => deliveredEdges.has(e.id))) return false
-    const counts = portItemCounts.get(nodeId) ?? new Map<string, number>()
-    return node.inputPorts.every((port) => (counts.get(port.id) ?? 0) >= port.minItems)
+    if (!inbound.every((e) => edgeItems.has(e.id))) return false
+    const { ports } = inputsOf(nodeId)
+    return node.inputPorts.every((port) => (ports[port.id]?.length ?? 0) >= port.minItems)
   }
 
   const queue: string[] = []
@@ -1197,17 +1358,18 @@ async function runGraph(
     if (entryPoint == null) throw new Error(`Unknown entry point "${ctx.entryPointId}"`)
     const targetNode = nodesById.get(entryPoint.targetNodeId)
     const targetPortId = entryPoint.targetPortId ?? targetNode?.inputPorts[0]?.id
-    if (targetPortId != null) {
-      for (const _item of entryPoint.defaultInputItems ?? []) {
-        addPortItem(entryPoint.targetNodeId, targetPortId)
-      }
+    for (const item of entryPoint.defaultInputItems ?? []) addSeedItem(entryPoint.targetNodeId, targetPortId, item)
+    if (targetNode != null) {
+      for (const item of startItems) addSeedItem(targetNode.id, portForItem(targetNode, item)?.id, item)
     }
     enqueueIfReady(entryPoint.targetNodeId)
   } else {
     // Nodes with no (non-loop-back) inbound edges can start as soon as their
     // required ports are satisfied (normally minItems 0 for such nodes).
     for (const node of nodes) {
-      if ((inboundOf.get(node.id) ?? []).length === 0) enqueueIfReady(node.id)
+      if ((inboundOf.get(node.id) ?? []).length > 0) continue
+      for (const item of startItems) addSeedItem(node.id, portForItem(node, item)?.id, item)
+      enqueueIfReady(node.id)
     }
   }
 
@@ -1215,7 +1377,9 @@ async function runGraph(
     const nodeId = queue.shift() as string
     queued.delete(nodeId)
     const node = nodesById.get(nodeId)
-    if (node == null || executed.has(nodeId)) continue
+    // A loop may have taken back this node's input after it was queued.
+    if (node == null || executed.has(nodeId) || !isReady(nodeId)) continue
+    const inputs = inputsOf(nodeId)
 
     // ---- Pre-run stop gates (M1-07) ----------------------------------
     // Manual takeover works on *any* queued node, not only ones a rule
@@ -1282,6 +1446,7 @@ async function runGraph(
 
     let recorded: RecordedResult
     let error: Error | null
+    let output: StepOutput
     if (skipNodeExecution) {
       // Reject+redirect never produces real work either way (see the
       // comment at `humanProducedResult`'s declaration) — 'agent' here is
@@ -1290,8 +1455,12 @@ async function runGraph(
       // rule evaluation.
       recorded = humanProducedResult ?? { kind: 'check', passed: true, producedBy: 'agent' }
       error = null
+      output = passOn(
+        inputs,
+        humanProducedResult != null ? `A person did "${node.name}"` : `"${node.name}" was skipped`
+      )
     } else {
-      ;({ recorded, error } = await runNode(node, ctx, worktreePath, providerContext, computeItemCount(node)))
+      ;({ recorded, error, output } = await runNode(node, ctx, worktreePath, providerContext, inputs))
     }
 
     // M3-03b: `governanceScope` wiring — a rule scoped to 'agent' only
@@ -1387,10 +1556,8 @@ async function runGraph(
         loopIterations.set(loopRule.id, iterations + 1)
         const backEdge = loopRule.loopBackEdgeId != null ? edgesById.get(loopRule.loopBackEdgeId) : undefined
         if (backEdge != null) {
-          deliveredEdges.add(backEdge.id)
-          addPortItem(backEdge.targetNodeId, backEdge.targetPortId)
-          executed.delete(backEdge.targetNodeId)
-          enqueueIfReady(backEdge.targetNodeId)
+          resetLoop(backEdge.targetNodeId, nodeId)
+          deliver(backEdge, output)
         }
         continue
       }
@@ -1427,12 +1594,16 @@ async function runGraph(
       forwardEdges = edge != null ? [edge] : []
     }
 
-    for (const edge of forwardEdges) {
-      deliveredEdges.add(edge.id)
-      addPortItem(edge.targetNodeId, edge.targetPortId)
-      enqueueIfReady(edge.targetNodeId)
-    }
+    // Replaced on every try, so a loop's earlier tries don't count.
+    if (forwardEdges.length === 0) results.set(nodeId, allItems(output, node))
+    else results.delete(nodeId)
+    for (const edge of forwardEdges) deliver(edge, output)
   }
+
+  if (results.size > 0) return nodes.flatMap((n) => results.get(n.id) ?? [])
+  // Every path ended at a step that never started, such as a join waiting for
+  // a branch that wasn't taken. The result is what those steps were sent.
+  return edges.flatMap((e) => (executed.has(e.targetNodeId) ? [] : (edgeItems.get(e.id) ?? [])))
 }
 
 export async function executePipeline(ctx: PipelineContext): Promise<void> {
@@ -1668,6 +1839,8 @@ export interface SubmitRunParams {
   config: ShopfloorConfig
   pipelineName: string
   entryPointId?: string
+  // See `PipelineContext.inputItems`. Stored on the run row like `modelOverride`.
+  inputItems?: PortItem[]
   // M5-07: see `PipelineContext.modelOverride` — threaded straight through
   // into the `PipelineContext` built for this run (both the immediate-start
   // path and the queued/deferred-start path below). Stored on the run row
@@ -1733,6 +1906,7 @@ function startNextQueuedRunForProject(ctx: Pick<PipelineContext, 'db' | 'project
     config: launchParams.config,
     pipelineName: launchParams.pipelineName,
     entryPointId: launchParams.entryPointId,
+    inputItems: launchParams.inputItems,
     modelOverride: launchParams.modelOverride,
     isEvaluation: launchParams.isEvaluation
   })
@@ -1752,7 +1926,11 @@ export async function submitRun(params: SubmitRunParams): Promise<{ runId: strin
   const runId = crypto.randomUUID()
   // Always written, even when empty: a null marks a run submitted before this
   // was stored, whose original options are unknown (see run-recovery.ts).
-  const stored: StoredLaunchParams = { entryPointId: params.entryPointId, modelOverride: params.modelOverride }
+  const stored: StoredLaunchParams = {
+    entryPointId: params.entryPointId,
+    modelOverride: params.modelOverride,
+    inputItems: params.inputItems
+  }
   const launchParamsJson = JSON.stringify(stored)
 
   const limit = getRunLimit(params.db)
@@ -1779,6 +1957,7 @@ export async function submitRun(params: SubmitRunParams): Promise<{ runId: strin
     config: params.config,
     pipelineName: params.pipelineName,
     entryPointId: params.entryPointId,
+    inputItems: params.inputItems,
     modelOverride: params.modelOverride,
     isEvaluation: params.isEvaluation
   })
@@ -1818,7 +1997,18 @@ async function maybeRunAutomaticGrading(ctx: PipelineContext): Promise<void> {
       model: model.model,
       config,
       resubmitRun: (resubmitTaskId, pipelineName) =>
-        submitRun({ db, globalDb: ctx.globalDb, win, projectId, projectPath, taskId: resubmitTaskId, config, pipelineName })
+        submitRun({
+          db,
+          globalDb: ctx.globalDb,
+          win,
+          projectId,
+          projectPath,
+          taskId: resubmitTaskId,
+          config,
+          pipelineName,
+          // Another pipeline wouldn't know what to do with these.
+          inputItems: pipelineName === ctx.pipelineName ? ctx.inputItems : undefined
+        })
     },
     dimensions,
     grades

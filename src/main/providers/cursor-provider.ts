@@ -133,6 +133,7 @@ function buildPrompt(step: InvokeModelStep, context: RunContext): string {
   return [
     `Task: ${context.taskTitle}`,
     context.taskDescription,
+    context.inputText ?? '',
     `Execute step "${step.name}".`,
     step.system_prompt != null ? `\nInstructions: ${step.system_prompt}` : ''
   ]

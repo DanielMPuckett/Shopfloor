@@ -64,7 +64,8 @@ export class OllamaProvider implements Provider {
     const images = context.images ?? []
     const attachImages = images.length > 0 && supportsVision(step.model)
 
-    let userContent = `Task: ${context.taskTitle}\n${context.taskDescription}\n\nExecute step: ${step.name}`
+    const inputText = context.inputText != null ? `\n\n${context.inputText}` : ''
+    let userContent = `Task: ${context.taskTitle}\n${context.taskDescription}${inputText}\n\nExecute step: ${step.name}`
     // Non-vision models can't see attached images directly — OCR gives them
     // some signal instead of the image being silently dropped. OCR failure
     // (e.g. no network on first use, before the language model is cached) is
