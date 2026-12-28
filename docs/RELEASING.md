@@ -16,8 +16,26 @@ Windows, macOS, and Linux, per the policy in [MAINTENANCE.md](./MAINTENANCE.md#4
 
 ## 2. CI builds and publishes artifacts
 
-Pushing a `v*` tag triggers [`.github/workflows/release.yml`](../.github/workflows/release.yml),
-which runs on Windows, macOS, and Linux runners in parallel. Each runner:
+Pushing a `v*` tag triggers [`.github/workflows/release.yml`](../.github/workflows/release.yml).
+It first gives each AI tool one real task ([`real-agents.yml`](../.github/workflows/real-agents.yml)):
+Claude, Codex and Ollama must each change a file with a real model, and Claude must start in the
+installed app. Nothing is built until all of them pass. This needs two repository secrets,
+`ANTHROPIC_API_KEY` and `OPENAI_API_KEY`, and each run uses a small amount of both accounts.
+
+To run the same tests on your own computer:
+
+```sh
+pnpm test:real                          # every tool that is set up; the others show as skipped
+REAL_TOOLS=ollama,codex pnpm test:real  # only these, and they must be set up
+```
+
+Codex needs to be installed and signed in. Ollama needs to run, with the model `qwen3:4b`. Claude
+needs `ANTHROPIC_API_KEY`, or your `claude` sign-in if you name it in `REAL_TOOLS`.
+
+`REAL_CLAUDE_MODEL`, `REAL_CODEX_MODEL` and `REAL_OLLAMA_MODEL` choose another model, for example
+`ollama/llama3.1:8b`.
+
+Then it runs on Windows, macOS, and Linux runners in parallel. Each runner:
 
 1. Installs dependencies and runs the unit test suite (`pnpm test`) — a failure here
    blocks that platform's artifacts from publishing.
