@@ -34,6 +34,8 @@ interface CardState {
   images: Array<{ name: string; filePath: string }>
   startedAt: number | null
   gatePrompt?: GatePrompt
+  /** What `status` was before the gate opened, to go back to once it is answered. */
+  statusBeforeGate?: StepStatus
 }
 
 export interface MissionHUDProps {
@@ -118,8 +120,17 @@ function withPendingGate(cards: Map<string, CardState>, stepName: string, gatePr
     stepName, stepType: gatePrompt.kind ?? 'unknown', status: 'blocked' as const,
     inputTokens: null, outputTokens: null, durationMs: null, log: [], images: [], startedAt: null,
   }
-  next.set(stepName, { ...card, status: 'blocked', gatePrompt })
+  next.set(stepName, {
+    ...card, status: 'blocked', gatePrompt,
+    statusBeforeGate: card.status === 'blocked' ? (card.statusBeforeGate ?? 'running') : card.status,
+  })
   return next
+}
+
+/** Some gates open after their step has finished, so no later step event would take the buttons away. */
+function withoutGate(card: CardState): CardState {
+  if (card.gatePrompt == null) return card
+  return { ...card, status: card.statusBeforeGate ?? 'running', gatePrompt: undefined, statusBeforeGate: undefined }
 }
 
 function pauseToGatePrompt(pause: RunPause): GatePrompt {
@@ -301,11 +312,12 @@ function OptimizePanel({
 // ---------------------------------------------------------------------------
 
 function GateControl({
-  runId, stepName, gatePrompt
+  runId, stepName, gatePrompt, onResolved
 }: {
   runId: string
   stepName: string
   gatePrompt: GatePrompt
+  onResolved: () => void
 }): React.JSX.Element {
   const [resolving, setResolving] = React.useState(false)
   const isManualTakeover = gatePrompt.kind === 'manual-takeover'
@@ -314,7 +326,7 @@ function GateControl({
   async function resolve(decision: 'approve' | 'reject' | 'human-resolved'): Promise<void> {
     setResolving(true)
     try {
-      await window.shopfloor.runs.resolveGate({ runId, stepName, decision })
+      if (await window.shopfloor.runs.resolveGate({ runId, stepName, decision })) onResolved()
     } finally {
       setResolving(false)
     }
@@ -380,10 +392,11 @@ function GateControl({
 // ---------------------------------------------------------------------------
 
 function MissionCard({
-  card, isRunning, projectPath, projectId, runId
+  card, isRunning, projectPath, projectId, runId, onGateResolved
 }: {
   card: CardState
   isRunning: boolean
+  onGateResolved: (gate: GatePrompt) => void
   projectPath: string
   projectId: string
   runId: string
@@ -547,7 +560,12 @@ function MissionCard({
 
       {/* Human-gate approve/reject control */}
       {pendingGatePrompt != null && (
-        <GateControl runId={runId} stepName={card.stepName} gatePrompt={pendingGatePrompt} />
+        <GateControl
+          runId={runId}
+          stepName={card.stepName}
+          gatePrompt={pendingGatePrompt}
+          onResolved={() => onGateResolved(pendingGatePrompt)}
+        />
       )}
     </div>
   )
@@ -929,7 +947,22 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
           </div>
         )}
         {cardList.map((card) => (
-          <MissionCard key={card.stepName} card={card} isRunning={isLive} projectPath={projectPath} projectId={projectId} runId={runId} />
+          <MissionCard
+            key={card.stepName}
+            card={card}
+            isRunning={isLive}
+            projectPath={projectPath}
+            projectId={projectId}
+            runId={runId}
+            onGateResolved={(gate) => {
+              setCards((prev) => {
+                const current = prev.get(card.stepName)
+                // Events may already have moved the step on, or opened its next gate.
+                if (current?.gatePrompt !== gate || current.status !== 'blocked') return prev
+                return new Map(prev).set(card.stepName, withoutGate(current))
+              })
+            }}
+          />
         ))}
         <RuleOverridesPanel projectPath={projectPath} runId={runId} />
       </div>

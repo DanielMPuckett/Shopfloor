@@ -39,7 +39,7 @@ export interface BranchOutputResult {
   branchName: string
   branchUrl: string | null
   prUrl: string | null
-  /** The branch holds commits that exist nowhere else, so it must not be deleted. */
+  /** The branch holds work that was not pushed, so it must not be deleted. */
   unpushedWork: boolean
 }
 
@@ -108,6 +108,8 @@ export async function writeBranchOutput(opts: BranchOutputOptions): Promise<Bran
     console.warn(`[shopfloor] writeBranchOutput: nothing to commit for run ${runId} — pushing existing branch HEAD`)
   }
 
+  await moveBranchToHead(worktreePath, branchName)
+
   if (mode === 'local') return keepLocalBranch(opts)
 
   // Push the branch (shared by both 'branch' and 'pr' modes)
@@ -135,6 +137,10 @@ export async function writeBranchOutput(opts: BranchOutputOptions): Promise<Bran
     // Non-fatal — URL construction is best-effort
   }
 
+  // Saved before the pull request is attempted, so the task page can name the
+  // branch even when that fails.
+  db.prepare(`UPDATE runs SET branch_name = ?, branch_url = ? WHERE id = ?`).run(branchName, branchUrl, runId)
+
   if (mode === 'pr') {
     const repo = config.integrations?.github?.repo
     if (repo == null) {
@@ -160,21 +166,38 @@ export async function writeBranchOutput(opts: BranchOutputOptions): Promise<Bran
             .map((o) => `- \`${o.ruleId}\` at \`${o.nodeId}\` — overridden by ${o.overriddenBy}: ${o.reason}`)
             .join('\n')}`
         : baseBody
-    const base = await getDefaultBranch(projectPath)
-
-    const pr = await createPullRequest({ repo, title: taskTitle, body, head: branchName, base })
-    prUrl = pr.url
+    try {
+      const base = await getDefaultBranch(projectPath)
+      const pr = await createPullRequest({ repo, title: taskTitle, body, head: branchName, base })
+      prUrl = pr.url
+    } catch (err) {
+      if (err instanceof GithubOutputError) throw err
+      // E.g. no network. The branch is already pushed, so the caller must not
+      // take this for work that could not be saved.
+      throw new GithubOutputError(err instanceof Error ? err.message : String(err), 'api_error')
+    }
+    db.prepare(`UPDATE runs SET branch_url = ? WHERE id = ?`).run(prUrl, runId)
   }
 
-  // Persist to runs table
-  const urlToStore = prUrl ?? branchUrl
-  db.prepare(`UPDATE runs SET branch_name = ?, branch_url = ? WHERE id = ?`).run(
-    branchName,
-    urlToStore,
-    runId
-  )
-
   return { mode, branchName, branchUrl, prUrl, unpushedWork: false }
+}
+
+/**
+ * A step can leave the worktree on a detached HEAD or on another branch. The
+ * run's work is then there, and not on the run's branch, which is the only one
+ * that is pushed or kept. Throws if moving the branch would drop commits.
+ */
+async function moveBranchToHead(worktreePath: string, branchName: string): Promise<void> {
+  const { stdout } = await execFileAsync('git', ['-C', worktreePath, 'rev-parse', 'HEAD', branchName])
+  const [head, tip] = stdout.trim().split('\n')
+  if (head === tip) return
+
+  try {
+    await execFileAsync('git', ['-C', worktreePath, 'merge-base', '--is-ancestor', branchName, 'HEAD'])
+  } catch {
+    throw new Error(`A step switched away from ${branchName}, which has other commits.`)
+  }
+  await execFileAsync('git', ['-C', worktreePath, 'branch', '--force', branchName, 'HEAD'])
 }
 
 /** The result for a branch that was not pushed. A run that changed nothing has nothing to keep. */
@@ -187,12 +210,11 @@ async function keepLocalBranch(opts: BranchOutputOptions): Promise<BranchOutputR
   return { mode: config.project.output.mode, branchName, branchUrl: null, prUrl: null, unpushedWork }
 }
 
-/** Whether `branchName` has commits that no other branch, tag or remote has. */
+/** Whether `branchName` has commits that the project's current checkout lacks. */
 async function hasOwnCommits(projectPath: string, branchName: string): Promise<boolean> {
   try {
     const { stdout } = await execFileAsync('git', [
-      '-C', projectPath, 'rev-list', '--max-count=1', branchName,
-      '--not', `--exclude=${branchName}`, '--branches', '--tags', '--remotes'
+      '-C', projectPath, 'rev-list', '--max-count=1', branchName, '--not', 'HEAD'
     ])
     return stdout.trim() !== ''
   } catch {

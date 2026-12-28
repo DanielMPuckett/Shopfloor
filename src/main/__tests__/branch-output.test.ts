@@ -52,9 +52,14 @@ function setupExecFileMockSequence(responses: Array<{ stdout?: string; error?: E
   mockExecFile.mockImplementation(
     (
       _cmd: string,
-      _args: string[],
+      args: string[],
       callback: (err: Error | null, out: { stdout: string; stderr: string }) => void
     ) => {
+      // The worktree is on the run's branch; not part of the scripted responses.
+      if (args[2] === 'rev-parse' && args[3] === 'HEAD') {
+        callback(null, { stdout: 'sha\nsha\n', stderr: '' })
+        return
+      }
       const response = responses[callIndex] ?? { stdout: '' }
       callIndex++
       if (response.error) {
@@ -465,6 +470,33 @@ describe('writeBranchOutput', () => {
   })
 
   // ---- GitLab URL parsing ---------------------------------------------------
+
+  it('reports a network failure as a pull request problem, and still records the pushed branch', async () => {
+    setupExecFileMockSequence([
+      { stdout: '' },
+      { error: new Error('exit code 1') },
+      { stdout: '' },
+      { stdout: '' }, // git push
+      { stdout: 'git@github.com:owner/repo.git\n' },
+      { stdout: 'refs/remotes/origin/main\n' }
+    ])
+    mockCreatePullRequest.mockRejectedValue(new TypeError('fetch failed'))
+
+    await expect(
+      writeBranchOutput({
+        db,
+        projectPath: '/tmp/proj',
+        runId,
+        worktreePath: '/tmp/wt',
+        branchName: 'shopfloor/run-offline',
+        config: makeConfig('pr'),
+        taskTitle: 'Some Task'
+      })
+    ).rejects.toMatchObject({ name: 'Error', reason: 'api_error', message: 'fetch failed' })
+    expect(db.prepare('SELECT branch_name FROM runs WHERE id = ?').get(runId)).toEqual({
+      branch_name: 'shopfloor/run-offline'
+    })
+  })
 
   it('GitLab URL parsing works correctly in branch mode', async () => {
     setupExecFileMockSequence([

@@ -91,6 +91,16 @@ describe('work that was not pushed', () => {
     expect(runRow()).toEqual({ status: 'success', branch_name: branch, error: null })
   })
 
+  it.each([
+    ['a detached HEAD', 'git checkout -q --detach'],
+    ['another branch', 'git checkout -q -b other']
+  ])('is kept when a step leaves the worktree on %s', async (_name, checkout) => {
+    const { branch } = await run('local', `${checkout} && ${WRITE_FILE}`)
+
+    expect(git('show', `${branch}:result.txt`)).toBe('work')
+    expect(runRow()).toEqual({ status: 'success', branch_name: branch, error: null })
+  })
+
   it('leaves no branch behind when the run changed nothing', async () => {
     const { branch } = await run('local', 'node -e ""')
 
