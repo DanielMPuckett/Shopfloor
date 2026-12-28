@@ -6,7 +6,8 @@ import type Database from 'better-sqlite3'
 // Mock electron so the module loads without a running Electron process
 // ---------------------------------------------------------------------------
 vi.mock('electron', () => ({
-  app: { getPath: vi.fn(() => ':memory:') }
+  app: { getPath: vi.fn(() => ':memory:') },
+  safeStorage: { isEncryptionAvailable: () => false }
 }))
 
 // ---------------------------------------------------------------------------

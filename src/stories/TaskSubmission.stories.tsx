@@ -180,6 +180,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           submit: overrides.runsSubmit ?? (async () => ({ runId: `run-${Date.now()}` })),
           get: overrides.runsGet ?? (async () => null),
           stop: () => Promise.resolve(true),
+          listFiles: () => Promise.resolve([{ path: 'hello.txt', change: 'added', empty: false }]),
           openWork: () => Promise.resolve(),
           deleteWork: () => Promise.resolve(),
       resolveGate: async () => true,

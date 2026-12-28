@@ -177,7 +177,7 @@ function RepositorySection({
           ) : (
             <Input
               id="github-repo"
-              label="Repository"
+              label="Name on GitHub"
               placeholder="owner/name"
               value={repo}
               onChange={(event) => setRepo(event.target.value)}
