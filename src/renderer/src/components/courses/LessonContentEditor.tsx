@@ -191,7 +191,7 @@ function BlockCard({
           {meta.icon} {meta.label}
         </span>
         <span className="text-sm flex-1" style={{ color: 'var(--color-text)' }}>
-          {block.kind === 'text' ? (block.textBody?.slice(0, 40) || 'Untitled text block') : null}
+          {block.kind === 'text' ? (block.textBody ? block.textBody.slice(0, 40) : 'Untitled text block') : null}
           {block.kind === 'code-task' ? `Code task (lesson ${block.codeTaskLessonId ?? ''})` : null}
           {block.kind === 'quiz' ? `Quiz — ${block.questions?.length ?? 0} question(s)` : null}
         </span>

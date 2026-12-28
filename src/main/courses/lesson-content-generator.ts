@@ -96,7 +96,7 @@ function decodeBlock(raw: unknown): LessonBlockInput | null {
   if (block.kind === 'quiz') {
     const questions = Array.isArray(block.questions) ? block.questions : []
     if (!questions.every(isValidQuizQuestion)) return null
-    return { kind: 'quiz', questions: questions as QuizQuestionInput[] }
+    return { kind: 'quiz', questions }
   }
   return null
 }
