@@ -10,19 +10,19 @@ Previews and tests phone notifications.
 ## What it must do
 
 - Write a message and preview it on Android and iPhone.
-- Send it to an emulator or test phone.
+- Send it to an emulator, a simulator or a real test phone, on Android and iPhone.
 - Test pictures, buttons and links into the app.
 - Show whether it arrived and why not.
 - Save messages as repeatable tests.
 
-**It is finished when** a test message arrives on an Android emulator, and tapping it opens the right screen.
+**It is finished when** a test message arrives on an Android emulator, and tapping it opens the right screen. The same test passes on a real Android phone and a real iPhone.
 
 ## How it interacts with the system
 
 - **Receives:** `app-build`, `text`, `secret-ref`
 - **Produces:** `test-run`, `log`, `image`
 - **Saves:** Test messages are project files. Phone addresses are kept locally.
-- **Limits and approvals:** Sends only to registered test phones. Delivery to real phones passes through Apple's and Google's own systems, which cannot be replaced. That still needs a decision, because the allowed exception covers app store publishing only.
+- **Limits and approvals:** Sends only to registered test phones. Delivery to real phones passes through Apple's and Google's own systems, which cannot be replaced. This is an allowed exception to the rule that new tools use no outside service.
 - **Works with:** [Phone emulator and simulator](../mobile-studio/phone-emulator-and-simulator.md), [Test runner](../test-lab/test-runner.md), [Optional self-hosted server](../shared-server/optional-self-hosted-server.md)
 
 ## How it is used in a pipeline

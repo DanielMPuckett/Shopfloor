@@ -2,7 +2,7 @@
 
 Shopfloor will build 161 tools in 36 groups. Each tool has one file that says what it must do, how it connects to Shopfloor, how a pipeline uses it, and where to see similar tools at work.
 
-Read [how tools work in Shopfloor](how-tools-work.md) first. It holds the rules every tool shares and the decisions still open.
+Read [how tools work in Shopfloor](how-tools-work.md) first. It holds the rules every tool shares.
 
 None of these tools is built yet.
 
