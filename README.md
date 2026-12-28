@@ -161,6 +161,8 @@ integrations:
 
 For the full schema reference and architecture overview, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
+For the tools planned for Shopfloor, none of them built yet, see [`docs/tools/`](docs/tools/README.md).
+
 ---
 
 ## Contributing

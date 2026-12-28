@@ -1,6 +1,6 @@
 # Shopfloor: Product Vision and Feature Outline
 
-**Date**: 2026-12-23, revised after the prototype review. Terms are defined in [GLOSSARY.md](../GLOSSARY.md),
+**Date**: 2026-12-27, extended to more engineering fields and related jobs. Terms are defined in [GLOSSARY.md](../GLOSSARY.md),
 the interface in [DESIGN.md](DESIGN.md), and durable decisions in [adr/](adr/).
 
 ## Promise
@@ -15,6 +15,11 @@ must pass before it reaches the pull request's own checks.
 A project is a **factory**: input material passes through connected machines and comes out as a
 finished product. No two factories are alike.
 
+Shopfloor is also a single developer's open source (MIT) workspace for software engineering, electrical
+engineering, mobile development, IT, cyber security, design and QA, plus the planning, writing, data
+and release work around them. It has its own version of the tools those fields use,
+including paid cloud products, and pipelines can run any of them.
+
 ## Goals
 
 1. Reduce AI slop from developers learning AI-powered development pipelines.
@@ -27,12 +32,16 @@ finished product. No two factories are alike.
    custom tooling) with developer freedom and little overhead managing skills, tools and MCP
    servers.
 8. Be the central hub for all of a developer's projects.
+9. Be a one-stop shop for software engineering, electrical engineering, mobile development, IT, cyber
+   security, design, QA and the jobs around them.
 
 ## Audience
 
 - **Primary**: developers who code and are new to agent pipelines. Advanced controls are
   revealed as they grow.
 - **Also**: students (high school upward) and continuing professional education.
+- **Also**: electronics, mobile, IT, security, design, QA, data and writing users, from beginners to experienced
+  professionals. The engineering modules are for real work, not only for learning.
 
 ## Problems solved
 
@@ -45,6 +54,7 @@ finished product. No two factories are alike.
 | Juggling skills, tools, MCP servers | One library, assigned per agent in a visual editor |
 | No way to learn this well | Tutorials and courses on real pipelines |
 | Work scattered across tools | One cockpit for all projects |
+| Each field needs its own set of apps, many of them paid | One workspace whose modules share projects, rules and results |
 
 **Slop** means: failing checks, code the developer can't explain, bloat or off-spec work,
 wasteful runs, poor UI/UX, unnecessary tests, unclean code, ignored engineering practice.
@@ -181,6 +191,53 @@ Status comes from project docs and a light code search and was not re-tested.
 - N: shared library of tools (versioned) and of skills, rules, prompts and personas (copied into
   projects)
 
+### Engineering modules
+
+N: none of these exist as modules yet, though some extend features listed above. The 35 modules hold
+160 tools, chosen from the December 2026 tool research. An optional server is the 161st.
+
+| Field | Modules |
+|---|---|
+| Software | Diagrams and wireframes, API client and web traffic inspector, Code workspace, Test lab, Database workbench |
+| Mobile | Mobile studio |
+| Electrical | Circuit lab, Device simulator, Digital logic lab, Circuit board designer, Device buses and industrial protocols, Wireless and radio, Chip design |
+| IT | Terminal and remote access, Containers and infrastructure, Network lab and packet analyzer, Monitoring, Local services, Service desk and device management |
+| Security | Code and dependency security, Security engagement workspace, Detection and log analysis, Attack and defense exercises, Reverse engineering and malware analysis, Forensics, Identity and password auditing |
+| Design | Design studio, Image and motion editor |
+| QA | QA workspace |
+| Planning | Project and product planning |
+| Technical writing | Documentation studio |
+| Data | Data studio |
+| DevOps | Delivery and release |
+| Shared | Safe sandbox, Notebooks and reports |
+
+- Shopfloor rebuilds the tools in its own system instead of fully integrating the originals, so it can
+  extend them and make them work together. No GPL code is copied in.
+- Paid cloud products are in scope, and size alone is not a reason to leave one out.
+- The new modules never communicate with a SaaS platform. AI providers are exempt because the product
+  depends on them.
+- An optional server, hosted by the user, can keep chosen tools running while the computer is off and
+  let others join. It is off by default and never required. [ADR-010](adr/ADR-010-full-cockpit.md)
+  says there is no server, so a new decision record must come before it is built.
+- Docker is optional. Every module that can work without it does, and the Safe sandbox does not need it.
+- Electrical users can draw a schematic, test it and simulate the product. Building and industrial
+  power are out of scope.
+- Red team and Blue team users are both fully supported, for professional work as well as learning, on
+  systems the user is authorized to test.
+- Rebuilt products are studied through public documentation, open file formats and lawful use. Their
+  code, artwork, manuals and brand names are not copied, and each product's terms are checked first.
+- Modules reuse permissively licensed engines for work such as circuit solving, compiling and
+  decompiling. Shopfloor builds the screens, workflow, rules and links between modules.
+- Pipeline items gain new types: circuits, firmware, captures, findings, evidence,
+  designs, test runs, datasets and app builds.
+- Each security engagement records its authorized targets and dates as a locked rule. A step aimed at
+  any other target does not run.
+- Mobile store releases and notifications to real phones talk to Apple and Google, and cloud checks talk
+  to the user's own cloud account, because nothing else can do that work.
+- Command-and-control implants, hidden tunnels, login capture and copied exploit code are not built.
+- Black-box work covers safe sandboxes, security testing without inside knowledge, and software testing
+  from inputs and outputs alone.
+
 ### Rules and enforcement
 - N: locked, overridable and recommended rules, committed with the repo
 - N: overrides need a recorded reason, shown on the PR and counted in scores
@@ -225,12 +282,14 @@ agent never attempts a violation inside a step, or control changes pushed outsid
 | 6 Customize | Pipelines, Tools and skills |
 | 7 Complex pipelines, low overhead | Pipelines, Tools and skills |
 | 8 Central hub | Projects and work, Review and code |
+| 9 One workspace for all fields | Engineering modules |
 
 ## Non-goals
 
 - Third-party plugin system or marketplace
-- Accounts, a server, cohort tracking or leaderboards
+- A required account or server, cohort tracking or leaderboards
 - Linear integration
+- Building and industrial power design
 
 ## Open decisions
 
@@ -256,11 +315,16 @@ attempt that has not been reviewed.
 
 ## Risks
 
-- **One release**: everything ships at once, so there is no outside feedback until it all works.
+- **One release**: everything ships at once, including all engineering modules, so there is no
+  outside feedback until it all works.
 - **Enforcement limits**: the engine guarantees order, gates and checks, not behaviour inside a
   step. Codex and Cursor run their own tool loops, so risky-action stops may not work there.
   This needs to be verified.
 - **Custom scripts and MCP servers** run outside code, so rules must cover them.
+- **Module scope**: circuit boards, reverse engineering, radio and chip design are each full products.
+  Finish and test each stage in daily use before starting the next.
+- **Security tools**: antivirus programs may flag them, and some countries restrict supplying them. Get
+  legal advice before release.
 - **High school users**: check hosted-provider age terms. Local Ollama may be the student path.
 
 ## Internal milestones (one public release)
@@ -275,6 +339,17 @@ attempt that has not been reviewed.
    not a handful of widgets alongside the hub/queue/board work
 5. Metrics, improvement, evaluation
 6. Tutorials and courses
+7. Engineering modules, in four internal stages:
+   - Stage 1: Diagrams and wireframes, Safe sandbox, API client and web traffic inspector, Code
+     and dependency security, Circuit lab, Terminal and remote access, Code workspace
+   - Stage 2: Design studio, QA workspace, Test lab, Device simulator, Digital logic lab,
+     Database workbench, Containers and infrastructure, Security engagement workspace,
+     Detection and log analysis, Documentation studio, Mobile studio
+   - Stage 3: Project and product planning, Delivery and release, Data studio, Attack and
+     defense exercises, Network lab and packet analyzer, Monitoring, Circuit board designer,
+     Reverse engineering and malware analysis, Forensics, Notebooks and reports, Local services
+   - Stage 4: Service desk and device management, Image and motion editor, Identity and
+     password auditing, Device buses and industrial protocols, Wireless and radio, Chip design
 
 ## Decision records
 
