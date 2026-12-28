@@ -130,7 +130,7 @@ export function CodeTaskEditor({ lessonId, title, onClose }: CodeTaskEditorProps
     )
   }
 
-  const activeStage = stages.find((s) => s.key === activeKey) ?? stages[0]
+  const activeStage = stages.find((s) => s.key === activeKey) ?? stages.at(0)
   const publishBlocked = stages.some((s) => s.dryRunStatus !== 'passed')
 
   return (

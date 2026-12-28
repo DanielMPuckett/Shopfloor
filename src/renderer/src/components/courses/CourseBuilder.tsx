@@ -75,8 +75,8 @@ export function CourseBuilder({ courseId }: CourseBuilderProps): React.JSX.Eleme
 
   function handleToggleJoinType(lessonId: string): void {
     if (graph == null) return
-    const nodes = graph.nodes.map((n) =>
-      n.id === lessonId ? { ...n, joinType: (n.joinType === 'and' ? 'or' : 'and') as 'and' | 'or' } : n
+    const nodes = graph.nodes.map((n): LessonGraphNode =>
+      n.id === lessonId ? { ...n, joinType: n.joinType === 'and' ? 'or' : 'and' } : n
     )
     setGraph({ ...graph, nodes })
     handleSaveGraph(nodes, graph.edges)
