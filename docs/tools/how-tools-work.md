@@ -12,7 +12,7 @@ All three use the same code and the same saved data. A person can take over an a
 
 ## What passes between tools
 
-Steps are joined through typed ports. Shopfloor refuses to join two ports whose types do not match. The type system already accepts custom type names, so new types need no change to its format. The new names below are proposals.
+Steps are joined through typed ports. Shopfloor refuses to join two ports whose types do not match. The type system already accepts custom type names, so new types need no change to its format. The [vision](../VISION.md) includes new types. The exact names marked New below are proposals.
 
 | Type            | What it holds                                  | Exists today |
 | --------------- | ---------------------------------------------- | ------------ |
@@ -72,28 +72,32 @@ The example in each file uses the `custom` step, which exists today. The `shopfl
 
 ## Rules for every tool
 
-- It works without an account and without an outside cloud service. AI providers are the exception, because the system depends on them.
+- It works without an account and without an outside cloud service. AI providers are exempt, because the system depends on them. Two more exceptions are allowed:
+  - Mobile tools may connect to Apple and Google to publish to their app stores.
+  - IT and security tools may connect to the user's own cloud accounts, only when the user sets that up.
 - It works without Docker wherever that is possible, and says so clearly where it is not.
 - It runs on Windows, macOS and Linux. Where one system cannot do something, the tool says so.
 - It is Shopfloor's own version under the MIT license. No GPL code, artwork, manual text or brand name is copied in.
 - Agents work in their own worktree, never on a person's open files.
 - Anything that cannot be undone pauses for a person. That includes production changes, sending messages, real hardware and public releases.
-- Security tools work only on systems the user is authorized to test.
+- Security tools work only on systems the user is authorized to test. Each engagement has a locked list of authorized targets, and a step aimed anywhere else does not run.
+- Remote-control implants, hidden tunnels, login capture and copied exploit code are not built.
+- Existing engines with a permissive license may be reused under Shopfloor's own screens. Each file lists possible ones, and each license is checked before use.
 - Every tool can be used by keyboard, and its data can be exported.
 
 ## Tools that gain from the optional server
+
+The [vision](../VISION.md) includes this server, but [ADR-010](../adr/ADR-010-full-cockpit.md) still says there is none. A new decision record must come before it is built.
 
 These 13 tools work in the desktop app, but need the optional self-hosted server to be shared or to keep running when the computer is off: [Product analytics](project-and-product-planning/product-analytics.md), [Preview sites](delivery-and-release/preview-sites.md), [Package registry](delivery-and-release/package-registry.md), [Feature flags](delivery-and-release/feature-flags.md), [Error tracker](delivery-and-release/error-tracker.md), [Metrics dashboards](monitoring/metrics-dashboards.md), [Uptime checks](monitoring/uptime-checks.md), [On-call alerts](monitoring/on-call-alerts.md), [Sign-in server](local-services/sign-in-server.md), [Help desk](service-desk-and-device-management/help-desk.md), [Device manager](service-desk-and-device-management/device-manager.md), [Over-the-air updater](mobile-studio/over-the-air-updater.md), [Mobile crash reporter](mobile-studio/mobile-crash-reporter.md).
 
 ## Decisions still open
 
-| Question                                                                               | Why it matters                                                                                                                                           |
-| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| May mobile tools talk to Apple and Google?                                             | Store releases and notifications to real phones cannot work any other way. This would be an exception to the rule that new tools use no outside service. |
-| May Cloud security checker and similar tools connect to the user's own cloud accounts? | The account is the thing being checked, so the same exception applies.                                                                                   |
-| When does the server arrive?                                                           | The vision and ADR-010 say Shopfloor has no server. Both must change before it is built.                                                                 |
-| Are the security limits right?                                                         | The files assume a locked list of authorized targets, and no remote-control implants, hidden tunnels, login capture or copied exploit code.              |
-| Which existing engines may be reused?                                                  | Each file lists possible building blocks. Each one's license must be checked before use.                                                                 |
+Until this is decided, the tool it affects is not built to connect to those services.
+
+| Question                                                                       | Why it matters                                                                                                                                                          |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| May the Push notification tester send to real phones through Apple and Google? | Delivery to a real phone cannot work any other way, but the allowed exception covers app store publishing only. Tests on an emulator are not affected by this question. |
 
 ## What a tool file contains
 

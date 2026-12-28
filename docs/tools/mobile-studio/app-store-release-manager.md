@@ -22,7 +22,7 @@ Checks, uploads and gradually releases apps to the stores.
 - **Receives:** `app-build`, `document`, `image`, `secret-ref`
 - **Produces:** `service`, `task`, `document`
 - **Saves:** Release settings and texts are in the project. Store keys are in the vault.
-- **Limits and approvals:** Uploading and releasing each pause for a person. This tool has to talk to Apple and Google, because only they run the stores. This needs a decision, because it is an exception to the rule that new tools use no outside service.
+- **Limits and approvals:** Uploading and releasing each pause for a person. This tool has to talk to Apple and Google, because only they run the stores. This is an allowed exception to the rule that new tools use no outside service.
 - **Works with:** [App build and signing manager](../mobile-studio/app-build-and-signing-manager.md), [App store listing kit](../mobile-studio/app-store-listing-kit.md), [Release notes and versions](../delivery-and-release/release-notes-and-versions.md)
 
 ## How it is used in a pipeline

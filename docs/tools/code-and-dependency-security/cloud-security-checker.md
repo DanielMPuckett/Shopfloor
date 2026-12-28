@@ -22,7 +22,7 @@ Finds unsafe settings in cloud accounts and infrastructure files.
 - **Receives:** `infra-plan`, `project-files`, `secret-ref`
 - **Produces:** `finding`, `diagram`
 - **Saves:** Account access is a vault reference. Settings read from the account stay on this computer.
-- **Limits and approvals:** Access is read-only. Talking to a cloud account is the user's own choice, since that account is the thing being checked.
+- **Limits and approvals:** Access is read-only. It connects only to the user's own cloud accounts, and only when the user sets that up. This is an allowed exception to the rule that new tools use no outside service.
 - **Works with:** [Infrastructure planner](../containers-and-infrastructure/infrastructure-planner.md), [Access path mapper](../identity-and-password-auditing/access-path-mapper.md), [Compliance evidence tracker](../code-and-dependency-security/compliance-evidence-tracker.md)
 
 ## How it is used in a pipeline
