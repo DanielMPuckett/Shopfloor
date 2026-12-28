@@ -157,7 +157,7 @@ export function parseReturnedItems(raw: string, node: GraphNode): Record<string,
 // Agents: items become part of the prompt.
 // ---------------------------------------------------------------------------
 
-// Codex and Cursor take the prompt as a command-line argument, and Windows
+// Cursor takes the prompt as a command-line argument, and Windows
 // limits a whole command line to 32,767 characters. This is under half of it,
 // because quotes, which JSON is full of, are escaped to two characters there.
 const MAX_PROMPT_CHARS = 16_000
