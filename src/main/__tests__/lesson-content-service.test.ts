@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { defined } from '@shared/testing/defined'
 
 // Mock providerRegistry — same pattern as pipeline-generator.test.ts, since
 // `gradeOpenEndedQuizResponse` goes through `grading-engine.ts`'s `gradeRun`,
@@ -103,12 +104,6 @@ describe('saveLessonBlocks / listLessonBlocks', () => {
   })
 })
 
-function firstQuestion(db: Parameters<typeof listLessonBlocks>[0], lessonId: string): NonNullable<ReturnType<typeof listLessonBlocks>[number]['questions']>[number] {
-  const question = listLessonBlocks(db, lessonId)[0].questions?.[0]
-  if (question == null) throw new Error('the lesson has no question')
-  return question
-}
-
 describe('gradeMultipleChoiceAnswer — local correctness check, no AI', () => {
   it('grades correct and incorrect answers by plain comparison', () => {
     const db = makeDb()
@@ -129,7 +124,7 @@ describe('gradeMultipleChoiceAnswer — local correctness check, no AI', () => {
         ]
       }
     ])
-    const question = firstQuestion(db, lessonId)
+    const question = defined(listLessonBlocks(db, lessonId)[0].questions)[0]
 
     expect(gradeMultipleChoiceAnswer(question, 'b')).toBe(true)
     expect(gradeMultipleChoiceAnswer(question, 'a')).toBe(false)
@@ -151,7 +146,7 @@ describe('gradeOpenEndedQuizResponse — M6-13 (DimensionGrade via gradeRun)', (
         questions: [{ questionType: 'open-ended', prompt: 'Explain loops', expectedAnswer: 'Repeats a block of code' }]
       }
     ])
-    const question = firstQuestion(db, lessonId)
+    const question = defined(listLessonBlocks(db, lessonId)[0].questions)[0]
 
     const provider = makeProvider(
       JSON.stringify([{ dimension: 'correctness', grade: 'B', rationale: 'Mostly right' }])
@@ -164,8 +159,8 @@ describe('gradeOpenEndedQuizResponse — M6-13 (DimensionGrade via gradeRun)', (
     // Proves the actual call path: `gradeRun`'s own invoke-model call
     // (name: 'grading') went through the provider, not a parallel/
     // reimplemented grading path.
-    expect(provider?.execute).toHaveBeenCalledTimes(1)
-    const [step, context] = (provider?.execute as ReturnType<typeof vi.fn>).mock.calls[0]
+    expect(defined(provider).execute).toHaveBeenCalledTimes(1)
+    const [step, context] = (defined(provider).execute as ReturnType<typeof vi.fn>).mock.calls[0]
     expect(step).toMatchObject({ type: 'invoke-model', name: 'grading' })
     expect(context.taskDescription).toContain('Explain loops')
     expect(context.taskDescription).toContain('Repeats a block of code')
@@ -190,7 +185,7 @@ describe('gradeOpenEndedQuizResponse — M6-13 (DimensionGrade via gradeRun)', (
         ]
       }
     ])
-    const question = firstQuestion(db, lessonId)
+    const question = defined(listLessonBlocks(db, lessonId)[0].questions)[0]
 
     await expect(gradeOpenEndedQuizResponse(db, question.id, 'anything', 'anthropic/claude-sonnet-5-5')).rejects.toThrow(
       /not an open-ended question/

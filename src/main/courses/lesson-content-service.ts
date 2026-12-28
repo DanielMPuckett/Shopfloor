@@ -225,7 +225,7 @@ export async function gradeOpenEndedQuizResponse(
 
   const grades = await gradeRun(transcript, ['correctness'], model)
   const grade = grades.at(0)
-  if (grade == null) {
+  if (!grade) {
     throw new Error('Grading returned no result for this question')
   }
   return grade

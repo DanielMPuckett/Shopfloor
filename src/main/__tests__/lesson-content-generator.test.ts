@@ -107,7 +107,6 @@ describe('generateLessonContentFromDescription (M6-12)', () => {
       name: 'mock',
       execute: async function* () {
         throw new Error('network error')
-         
         yield { type: 'token' as const, content: '', timestamp: Date.now() }
       }
     })

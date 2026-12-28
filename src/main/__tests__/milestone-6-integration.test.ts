@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { defined } from '@shared/testing/defined'
 import type { IpcMainInvokeEvent } from 'electron'
 import type Database from 'better-sqlite3'
 import { mkdtempSync, rmSync } from 'fs'
@@ -133,7 +134,7 @@ describe('Milestone 6 — full learner path through the primary starter course',
     const courses = await invoke<LearnerCourseSummary[]>('courses:list')
     const course = courses.find((c) => c.id === 'starter-course-loops-and-tracks')
     expect(course).toBeDefined()
-    const courseId = course?.id ?? ''
+    const courseId = defined(course).id
 
     // --- L1: a text lesson, viewed and marked complete ---------------------
     let sidebar = await invoke<PlayerSidebar>('courses:get-sidebar', { courseId })
@@ -214,7 +215,7 @@ describe('Milestone 6 — full learner path through the primary starter course',
     const realProjectCourse = courses.find((c) => c.id === 'starter-course-real-project-refactor')
     expect(realProjectCourse).toBeDefined()
 
-    const summary = await invoke<{ sandboxMode: string }>('courses:get', { courseId: realProjectCourse?.id })
+    const summary = await invoke<{ sandboxMode: string }>('courses:get', { courseId: defined(realProjectCourse).id })
     expect(summary?.sandboxMode).toBe('real-project')
   })
 })

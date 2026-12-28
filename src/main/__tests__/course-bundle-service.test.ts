@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { defined } from '@shared/testing/defined'
 import { readFileSync, mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -73,7 +74,7 @@ describe('exportCourse / importCourseBundle — round trip', () => {
     const summary = getCourseSummary(importDb, courseId)
     expect(summary?.title).toBe('Programming Fundamentals')
     expect(summary?.defaultTutorRulesRef).toBeTruthy()
-    expect(getTutorRuleSet(importDb, summary?.defaultTutorRulesRef ?? '')).toEqual([
+    expect(getTutorRuleSet(importDb, defined(summary?.defaultTutorRulesRef))).toEqual([
       { id: expect.any(String), tier: 'locked', label: "Can't run outside sandbox" }
     ])
 

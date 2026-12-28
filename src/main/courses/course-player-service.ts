@@ -268,13 +268,15 @@ export function getPlayerSidebar(db: Database.Database, courseId: string): Playe
 
   const incoming = new Map<string, string[]>()
   for (const edge of edgeRows) {
-    if (!incoming.has(edge.to_lesson_id)) incoming.set(edge.to_lesson_id, [])
-    incoming.get(edge.to_lesson_id)?.push(edge.from_lesson_id)
+    const prereqs = incoming.get(edge.to_lesson_id)
+    if (prereqs) prereqs.push(edge.from_lesson_id)
+    else incoming.set(edge.to_lesson_id, [edge.from_lesson_id])
   }
   const outgoing = new Map<string, string[]>()
   for (const edge of edgeRows) {
-    if (!outgoing.has(edge.from_lesson_id)) outgoing.set(edge.from_lesson_id, [])
-    outgoing.get(edge.from_lesson_id)?.push(edge.to_lesson_id)
+    const nextIds = outgoing.get(edge.from_lesson_id)
+    if (nextIds) nextIds.push(edge.to_lesson_id)
+    else outgoing.set(edge.from_lesson_id, [edge.to_lesson_id])
   }
 
   const { enrollmentId, currentTrack } = getEnrollmentState(db, courseId)
@@ -284,11 +286,9 @@ export function getPlayerSidebar(db: Database.Database, courseId: string): Playe
   const doneSet = new Set(doneRows.map((r) => r.lesson_id))
 
   // Step 1: base status on the FULL (unfiltered) graph.
-  function baseStatus(lessonId: string): 'done' | 'available' | 'locked' {
-    if (doneSet.has(lessonId)) return 'done'
-    const lesson = lessonById.get(lessonId)
-    if (lesson == null) return 'locked'
-    const prereqs = incoming.get(lessonId) ?? []
+  function baseStatus(lesson: LessonRow): 'done' | 'available' | 'locked' {
+    if (doneSet.has(lesson.id)) return 'done'
+    const prereqs = incoming.get(lesson.id) ?? []
     if (prereqs.length === 0) return 'available'
     const satisfied =
       lesson.join_type === 'and' ? prereqs.every((id) => doneSet.has(id)) : prereqs.some((id) => doneSet.has(id))
@@ -296,7 +296,7 @@ export function getPlayerSidebar(db: Database.Database, courseId: string): Playe
   }
 
   const statusById = new Map<string, 'done' | 'available' | 'locked'>()
-  for (const id of lessonIds) statusById.set(id, baseStatus(id))
+  for (const lesson of lessonRows) statusById.set(lesson.id, baseStatus(lesson))
 
   const order = topoOrder(lessonIds, edgeRows)
 
@@ -342,19 +342,17 @@ export function getPlayerSidebar(db: Database.Database, courseId: string): Playe
 
   // Step 2: track filtering for display — applied AFTER status/current are
   // resolved against the full graph.
-  const visible = order.filter((id) => {
-    const lesson = lessonById.get(id)
-    if (lesson == null) return false
-    if (doneSet.has(id)) return true // continuity: history stays visible even off-track
+  const orderedLessons = order.flatMap((id) => lessonById.get(id) ?? [])
+  const visible = orderedLessons.filter((lesson) => {
+    if (doneSet.has(lesson.id)) return true // continuity: history stays visible even off-track
     if (lesson.track_name == null) return true
     if (currentTrack == null) return true // no choice made yet — show all immediate branches
     return lesson.track_name === currentTrack
   })
 
-  const lessons: SidebarLessonEntry[] = visible.flatMap((id) => {
-    const lesson = lessonById.get(id)
-    if (lesson == null) return []
-    const status: SidebarLessonStatus = id === currentLessonId ? 'current' : (statusById.get(id) ?? 'locked')
+  const lessons: SidebarLessonEntry[] = visible.map((lesson) => {
+    const status: SidebarLessonStatus =
+      lesson.id === currentLessonId ? 'current' : (statusById.get(lesson.id) ?? 'locked')
     return {
       id: lesson.id,
       title: lesson.title,

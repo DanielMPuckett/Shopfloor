@@ -216,13 +216,14 @@ lower crash rate than `'forks'`, not a cure. The "only treat a failure as real o
 assertion fails twice in a row" rule below still applies and is the actual safeguard; don't
 rely on the pool choice alone.
 
-**Seen in CI, December 2026 (PR 27).** The test process died twice partway through a run, with
-no failing test and no summary: once on Windows (`dd369b4`) and once on macOS (`e74e891`, exit
-code 139, a segmentation fault). They look like the crash above, but no stack trace was captured,
-so the cause is still unknown. On Linux with Node 20 it did not happen in 30 normal runs, 12 runs
-with freed memory overwritten, or under valgrind with a small worker script. Upgrading to
-better-sqlite3 13.0.2 is not a known fix: the worker crash it lists was introduced in version 13,
-which also needs Node 22. The next useful step is a macOS crash report.
+**Cause found and fixed, December 2026 (PR 30).** Under `'threads'`, the process could die partway
+through a run with exit code 139 and no failing test. Node unloads better-sqlite3 when the last
+worker using it exits, and that worker's final garbage collection then calls into the unloaded
+code. `src/shared/testing/keep-sqlite-loaded.ts`, a Vitest `globalSetup`, keeps the library loaded
+from the main thread. Don't remove it. The crash doesn't show on Linux with the normal build,
+because a `STB_GNU_UNIQUE` symbol stops glibc from unloading the library. To reproduce it there,
+build better-sqlite3 with `-fno-gnu-unique`: 2 of 8 runs crashed without the setup file, and 0 of
+23 with it. The older `'forks'` crash above was not investigated.
 
 **If `vitest run` still fails with this error** (e.g. on a CI runner or OS where the threads
 pool behaves differently, or if a future change reintroduces fork-pool usage somewhere): rerun
