@@ -71,7 +71,7 @@ name, a monospace for code. The app bundles them.
 
 | Screen | Layout |
 |---|---|
-| Hub | "Needs you" list with inline actions, beside every project and pipeline with live runs; task box on top (Ctrl+K) |
+| Hub | Task box with a project picker on top; below it every project, with its live runs or when it was last active, beside the "Needs you" list with one action per item |
 | Board | Backlog, Running, Needs you, In review, Done |
 | Pipelines | Toolbar, flowchart, node settings below |
 | Review | Files, diff / guided tour / preview, checks and verdict |
