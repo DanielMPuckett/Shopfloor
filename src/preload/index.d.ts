@@ -1,5 +1,5 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { Project, Task, TaskImage, Run, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, Quest, Boss, MasteryChallenge, StoredRecommendation, GithubStatus, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, PostPullRequestReviewCommentParams, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride } from '../shared/ipc-types'
+import type { Project, Task, TaskImage, Run, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, Quest, Boss, MasteryChallenge, StoredRecommendation, GithubStatus, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, PostPullRequestReviewCommentParams, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride, CourseImportResult, CourseExportResult, CourseSummary, LessonGraph, LessonGraphNode, LessonGraphEdge, TutorRule, TutorRuleInput, TutorFileWriteCheckResult, LessonBlock, LessonBlockInput, LessonActivityEntry, TutorWriteAttempt, TutorActionOutcome, CodeTaskStageInput, CodeTaskStageSummary, CodeTaskCheckRunResult, CodeTaskPublishGateResult, CourseSandboxMode, CourseTrackDefinition, GenerateLessonContentResult, GradeOpenEndedQuizResponseResult, LearnerCourseSummary, PlayerSidebar, EnrollmentState } from '../shared/ipc-types'
 import type { PipelineAST, Rule, RuleDraft } from '../shared/pipeline-types'
 
 declare global {
@@ -264,6 +264,65 @@ declare global {
         start: (projectPath: string, worktreeSessionId: string) => Promise<DevServerStartResult>
         stop: (projectPath: string, worktreeSessionId: string) => Promise<void>
         hasStartScript: (projectPath: string) => Promise<boolean>
+      }
+      // Milestone 6 Phase 2 — courses (M6-04/M6-05/M6-06/M6-07).
+      courses: {
+        export: (courseId: string, filePath: string) => Promise<CourseExportResult>
+        import: (filePath: string) => Promise<CourseImportResult>
+        get: (courseId: string) => Promise<CourseSummary | null>
+        setDefaultTutorRulesRef: (courseId: string, ruleSetId: string) => Promise<void>
+        getGraph: (courseId: string) => Promise<LessonGraph>
+        saveGraph: (courseId: string, nodes: LessonGraphNode[], edges: LessonGraphEdge[]) => Promise<void>
+        deleteLesson: (lessonId: string) => Promise<void>
+        // M6-11
+        setSandboxMode: (courseId: string, sandboxMode: CourseSandboxMode) => Promise<void>
+        getTrackDefinitions: (courseId: string) => Promise<CourseTrackDefinition[]>
+        saveTrackDefinitions: (courseId: string, tracks: CourseTrackDefinition[]) => Promise<void>
+        // Milestone 6 Phase 5 (final) — M6-14 course list/player.
+        list: () => Promise<LearnerCourseSummary[]>
+        getSidebar: (courseId: string) => Promise<PlayerSidebar>
+        chooseTrack: (courseId: string, trackName: string) => Promise<void>
+        completeLesson: (courseId: string, lessonId: string) => Promise<void>
+        getEnrollment: (courseId: string) => Promise<EnrollmentState>
+        setRealProject: (courseId: string, projectId: string) => Promise<void>
+        openImportDialog: () => Promise<string | null>
+      }
+      tutorRules: {
+        get: (ruleSetId: string) => Promise<TutorRule[] | null>
+        save: (ruleSetId: string, rules: TutorRuleInput[]) => Promise<void>
+        checkFileWrite: (lessonId: string, filePath: string) => Promise<TutorFileWriteCheckResult>
+      }
+      lessonContent: {
+        listBlocks: (lessonId: string) => Promise<LessonBlock[]>
+        saveBlocks: (lessonId: string, blocks: LessonBlockInput[]) => Promise<void>
+        generateFromDescription: (description: string, audience?: string) => Promise<GenerateLessonContentResult>
+        gradeOpenEnded: (questionId: string, learnerResponse: string, model?: string) => Promise<GradeOpenEndedQuizResponseResult>
+      }
+      // M6-08
+      lessonActivity: {
+        list: (lessonId: string) => Promise<LessonActivityEntry[]>
+        recordAsk: (lessonId: string, text: string) => Promise<LessonActivityEntry>
+      }
+      tutorAgent: {
+        invokeFileWrite: (params: {
+          lessonId: string
+          learnerAsk: string
+          sandboxDir: string
+          courseDefaultRulesRef: string | null
+          lessonRulesRef: string | null | undefined
+          attempt: TutorWriteAttempt
+        }) => Promise<TutorActionOutcome>
+      }
+      // M6-09/M6-10
+      codeTask: {
+        listStages: (lessonId: string) => Promise<CodeTaskStageSummary[]>
+        saveStages: (lessonId: string, stages: CodeTaskStageInput[]) => Promise<CodeTaskStageSummary[]>
+        dryRunStage: (stageId: string) => Promise<CodeTaskCheckRunResult>
+        submitStage: (
+          stageId: string,
+          learnerFiles?: Array<{ path: string; content: string }>
+        ) => Promise<CodeTaskCheckRunResult>
+        checkPublishGate: (lessonId: string) => Promise<CodeTaskPublishGateResult>
       }
     }
   }

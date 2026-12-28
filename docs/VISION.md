@@ -265,16 +265,22 @@ attempt that has not been reviewed.
 
 ## Internal milestones (one public release)
 
+All six complete as of 2026-12-27 (QA PASS on Milestone 6). This list is the engineering path to
+one public release; it does not itself include a scoped public-release-readiness pass (hardening,
+packaging, docs for external users, etc.) — if one is wanted next, that is a separate decision to
+make explicitly, not something this list already implies.
+
 1. Enforcement core: flowchart model, typed ports, rules, loops and returns, stop gates, takeover
+   — **done**
 2. Authoring: clone, import, onboarding, pipeline generation and builder assistant, per-item nodes,
-   library and editors
+   library and editors — **done**
 3. Hub (queue, overlap warnings), board, PR review, and the full nav restructure to the
-   Hub/Learn/menu + Board/Pipelines/Review/Code scope model
+   Hub/Learn/menu + Board/Pipelines/Review/Code scope model — **done**
 4. In-app code environment: code editing, terminals, dev servers, preview, logs — split out of
    the original Milestone 3 grouping once the gap check showed it's a small IDE on its own,
-   not a handful of widgets alongside the hub/queue/board work
-5. Metrics, improvement, evaluation
-6. Tutorials and courses
+   not a handful of widgets alongside the hub/queue/board work — **done**
+5. Metrics, improvement, evaluation — **done**
+6. Tutorials and courses — **done**
 
 ## Decision records
 
@@ -282,4 +288,5 @@ attempt that has not been reviewed.
 [ADR-009](adr/ADR-009-no-plugin-system.md) no plugins,
 [ADR-010](adr/ADR-010-full-cockpit.md) cockpit,
 [ADR-011](adr/ADR-011-pipeline-graph.md) pipelines,
-[ADR-012](adr/ADR-012-library-copies.md) library.
+[ADR-012](adr/ADR-012-library-copies.md) library,
+[ADR-014](adr/ADR-014-tutor-rules-reuse-engine.md) tutor rules reuse the Rule engine.

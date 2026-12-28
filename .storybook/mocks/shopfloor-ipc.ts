@@ -102,5 +102,67 @@ export const mockShopfloorIpc = {
     start: async () => ({ started: false, port: null }),
     stop: async () => {},
     hasStartScript: async () => false
+  },
+  // Milestone 6 Phase 2 — courses (M6-04/M6-05/M6-06/M6-07). Stub so any
+  // story rendering the course-builder shell/canvas/editors doesn't crash
+  // outside Electron.
+  courses: {
+    export: async () => ({ versionStamp: '', filePath: '' }),
+    import: async () => ({ courseId: '', reconciliation: { droppedLessonTitles: [], addedLessonCount: 0 } }),
+    get: async () => null,
+    setDefaultTutorRulesRef: async () => {},
+    getGraph: async () => ({ nodes: [], edges: [] }),
+    saveGraph: async () => {},
+    deleteLesson: async () => {},
+    setSandboxMode: async () => {},
+    getTrackDefinitions: async () => [],
+    saveTrackDefinitions: async () => {},
+    // Milestone 6 Phase 5 (final) — M6-14 course list/player.
+    list: async () => [],
+    getSidebar: async () => ({
+      courseTitle: '',
+      lessons: [],
+      trackChoice: null,
+      currentTrack: null,
+      totalLessons: 0,
+      completedLessons: 0,
+      courseComplete: false
+    }),
+    chooseTrack: async () => {},
+    completeLesson: async () => {},
+    getEnrollment: async () => ({
+      enrollmentId: '',
+      currentTrack: null,
+      realProjectId: null,
+      lastSeenVersionStamp: null
+    }),
+    setRealProject: async () => {},
+    openImportDialog: async () => null
+  },
+  tutorRules: {
+    get: async () => null,
+    save: async () => {},
+    checkFileWrite: async () => ({ allowed: true, reason: null })
+  },
+  lessonContent: {
+    listBlocks: async () => [],
+    saveBlocks: async () => {},
+    generateFromDescription: async () => ({ ok: false, message: 'Not available in Storybook' }),
+    gradeOpenEnded: async () => ({ ok: false, message: 'Not available in Storybook' })
+  },
+  // Milestone 6 Phase 3 — tutor activity feed + code-task authoring/execution.
+  lessonActivity: {
+    list: async () => [],
+    recordAsk: async () => ({ id: '', lessonId: '', actor: 'learner', kind: 'ask', content: '', createdAt: 0 })
+  },
+  tutorAgent: {
+    invokeFileWrite: async () => ({ entries: [], blocked: false })
+  },
+  codeTask: {
+    listStages: async () => [],
+    saveStages: async () => [],
+    dryRunStage: async () => ({ passed: true, output: '' }),
+    submitStage: async () => ({ passed: true, output: '' }),
+    checkPublishGate: async () => ({ canPublish: true, failingStages: [] })
   }
 }

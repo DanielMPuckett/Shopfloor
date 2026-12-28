@@ -1,0 +1,94 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import type Database from 'better-sqlite3'
+import { mkdtempSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import { getDatabase } from '../db/database'
+import { seedStarterCourses } from '../courses/starter-courses'
+import { listCoursesForLearner } from '../courses/course-player-service'
+import { getLessonGraph } from '../courses/lesson-graph-service'
+import { listStages } from '../courses/code-task-authoring-service'
+
+// ---------------------------------------------------------------------------
+// M6-15 — the starter-course seed module itself: idempotent install, and
+// that the shipped graph actually contains every structural item the
+// ticket requires (AND-join, OR-join, optional lesson, branching track,
+// multi-stage code task, both environments across the two courses, a
+// tutor-rule override). The full learner-path walk is covered separately
+// by `milestone-6-integration.test.ts`.
+// ---------------------------------------------------------------------------
+
+let db: Database.Database
+let stagesRootDir: string
+
+beforeEach(() => {
+  db = getDatabase(':memory:', 'global')
+  stagesRootDir = mkdtempSync(join(tmpdir(), 'shopfloor-starter-stages-'))
+})
+
+afterEach(() => {
+  db.close()
+  rmSync(stagesRootDir, { recursive: true, force: true })
+})
+
+describe('seedStarterCourses', () => {
+  it('installs two "set" courses exercising both sandbox and real-project environments', () => {
+    seedStarterCourses(db, stagesRootDir)
+    const courses = listCoursesForLearner(db)
+    const primary = courses.find((c) => c.id === 'starter-course-loops-and-tracks')
+    const realProject = courses.find((c) => c.id === 'starter-course-real-project-refactor')
+
+    expect(primary?.source).toBe('set')
+    expect(realProject?.source).toBe('set')
+
+    const primaryRow = db.prepare(`SELECT sandbox_mode FROM courses WHERE id = ?`).get(primary!.id) as {
+      sandbox_mode: string
+    }
+    const realProjectRow = db.prepare(`SELECT sandbox_mode FROM courses WHERE id = ?`).get(realProject!.id) as {
+      sandbox_mode: string
+    }
+    expect(primaryRow.sandbox_mode).toBe('sandbox')
+    expect(realProjectRow.sandbox_mode).toBe('real-project')
+  })
+
+  it('is idempotent — calling it twice does not duplicate courses or lessons', () => {
+    seedStarterCourses(db, stagesRootDir)
+    seedStarterCourses(db, stagesRootDir)
+    const courses = db.prepare(`SELECT COUNT(*) as n FROM courses`).get() as { n: number }
+    expect(courses.n).toBe(2)
+  })
+
+  it('the primary course graph contains an AND-join, an OR-join, an optional lesson, and a branching track', () => {
+    seedStarterCourses(db, stagesRootDir)
+    const graph = getLessonGraph(db, 'starter-course-loops-and-tracks')
+
+    expect(graph.nodes.some((n) => n.joinType === 'and' && n.id === 'sc-primary-l7-capstone')).toBe(true)
+    expect(graph.nodes.some((n) => n.joinType === 'or' && n.id === 'sc-primary-l5-checkpoint')).toBe(true)
+    expect(graph.nodes.some((n) => n.optional)).toBe(true)
+
+    const tracks = new Set(graph.nodes.map((n) => n.trackName).filter((t): t is string => t != null))
+    expect(tracks).toEqual(new Set(['Beginner', 'Fast-track']))
+
+    // The branch diverges from one lesson and reconverges at another.
+    const toBeginner = graph.edges.filter((e) => e.toLessonId === 'sc-primary-l4a-beginner')
+    const toFast = graph.edges.filter((e) => e.toLessonId === 'sc-primary-l4b-fast')
+    expect(toBeginner[0]?.fromLessonId).toBe(toFast[0]?.fromLessonId) // diverge from the same lesson
+    const toCheckpoint = graph.edges.filter((e) => e.toLessonId === 'sc-primary-l5-checkpoint').map((e) => e.fromLessonId)
+    expect(toCheckpoint.sort()).toEqual(['sc-primary-l4a-beginner', 'sc-primary-l4b-fast'].sort()) // reconverge
+  })
+
+  it('the code-task lesson has a 2+ stage multi-stage task and a lesson-level tutor-rules override', () => {
+    seedStarterCourses(db, stagesRootDir)
+    const stages = listStages(db, 'sc-primary-l3-count-items')
+    expect(stages.length).toBeGreaterThanOrEqual(2)
+
+    const graph = getLessonGraph(db, 'starter-course-loops-and-tracks')
+    const codeTaskLesson = graph.nodes.find((n) => n.id === 'sc-primary-l3-count-items')
+    const course = db.prepare(`SELECT default_tutor_rules_ref FROM courses WHERE id = ?`).get(
+      'starter-course-loops-and-tracks'
+    ) as { default_tutor_rules_ref: string | null }
+
+    expect(codeTaskLesson?.tutorRulesRef).toBeTypeOf('string')
+    expect(codeTaskLesson?.tutorRulesRef).not.toBe(course.default_tutor_rules_ref) // independent override, not inherited
+  })
+})

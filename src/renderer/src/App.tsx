@@ -19,6 +19,7 @@ import { Library } from './pages/Library'
 import { Hub } from './pages/Hub'
 import { CrossProjectBoard } from './pages/CrossProjectBoard'
 import { Learn } from './pages/Learn'
+import { LearnCourse } from './pages/LearnCourse'
 import { ProjectReview } from './pages/ProjectReview'
 import { ProjectCode } from './pages/ProjectCode'
 import { RunCode } from './pages/RunCode'
@@ -55,6 +56,7 @@ function App(): React.JSX.Element {
               you" aggregation); see AppRail.tsx for why they're distinct. */}
           <Route path="board" element={<CrossProjectBoard />} />
           <Route path="learn" element={<Learn />} />
+          <Route path="learn/:courseId" element={<LearnCourse />} />
           <Route path="projects/:id/tasks" element={<ProjectTasks />} />
           <Route path="projects/:id/settings" element={<ProjectSettings />} />
           {/* "Board" (M3-06 rename) — URL kept as /quests; QuestBoard.tsx's

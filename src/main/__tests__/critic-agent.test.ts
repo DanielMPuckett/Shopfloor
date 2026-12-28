@@ -1,4 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
+import { mkdtempSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import { getDatabase } from '../db/database'
 import {
   generateChallenge,
@@ -17,10 +20,26 @@ vi.mock('electron', () => ({
   app: { getPath: vi.fn(() => ':memory:') }
 }))
 
-// Mock child_process.execSync
-vi.mock('child_process', () => ({
-  execSync: vi.fn()
-}))
+// Mock only `execFile` (used by `createWorktree`'s `git` calls, via
+// `submitSolution`'s M6-10 migration onto `runCheckInWorktree`) — `execSync`
+// (generateChallenge's git diff) stays a plain mock as before, and `spawn`
+// is left as the REAL implementation so `submitSolution`'s acceptance-test
+// script actually runs under real Node, the same real-execution model
+// M6-10 builds for lesson code tasks. This mirrors `worktree.test.ts`'s
+// execFile-mocking convention, scoped down since this file doesn't need to
+// fake a dev-server lifecycle.
+const mockExecFile = vi.fn((...args: unknown[]) => {
+  const callback = args[args.length - 1] as (err: null, out: { stdout: string; stderr: string }) => void
+  callback(null, { stdout: '', stderr: '' })
+})
+vi.mock('child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('child_process')>()
+  return {
+    ...actual,
+    execSync: vi.fn(),
+    execFile: (...args: unknown[]) => mockExecFile(...args)
+  }
+})
 
 // Mock providerRegistry
 vi.mock('../providers/registry', () => ({
@@ -36,6 +55,30 @@ import { providerRegistry } from '../providers/registry'
 const mockExecSync = vi.mocked(execSync)
 const mockGetStatuses = vi.mocked(providerRegistry.getStatuses)
 const mockGetProvider = vi.mocked(providerRegistry.get)
+
+// ---------------------------------------------------------------------------
+// submitSolution's migrated real-execution path needs a real project
+// directory on disk (worktree file writes/Node execution are real, only
+// `git worktree add`/`remove` itself is mocked away above) — a real OS temp
+// dir, cleaned up once after all tests in this file.
+// ---------------------------------------------------------------------------
+
+const tempProjectDirs: string[] = []
+function makeTempProjectPath(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'shopfloor-critic-agent-test-'))
+  tempProjectDirs.push(dir)
+  return dir
+}
+
+afterAll(() => {
+  for (const dir of tempProjectDirs) {
+    try {
+      rmSync(dir, { recursive: true, force: true })
+    } catch {
+      // best-effort cleanup only
+    }
+  }
+})
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -159,8 +202,16 @@ describe('generateChallenge', () => {
 })
 
 describe('submitSolution', () => {
-  it('passes when acceptanceTest is null', () => {
+  function seedProjectRow(db: ReturnType<typeof makeGlobalDb>, projectId: string): void {
+    const projectPath = makeTempProjectPath()
+    db.prepare(
+      `INSERT INTO projects (id, name, path, created_at, updated_at) VALUES (?, 'P', ?, ?, ?)`
+    ).run(projectId, projectPath, Date.now(), Date.now())
+  }
+
+  it('passes when acceptanceTest is null', async () => {
     const db = makeGlobalDb()
+    seedProjectRow(db, 'p1')
     const challengeId = crypto.randomUUID()
     db.prepare(
       `INSERT INTO mastery_challenges
@@ -168,13 +219,14 @@ describe('submitSolution', () => {
        VALUES (?, 'r1', 'p1', 'implement', 'T', '', '', NULL, 100, 0, ?)`
     ).run(challengeId, Date.now())
 
-    const result = submitSolution(db, challengeId, 'any code')
+    const result = await submitSolution(db, challengeId, 'any code')
     expect(result.passed).toBe(true)
     db.close()
   })
 
-  it('passes when acceptance test does not throw', () => {
+  it('passes when acceptance test does not throw (real Node execution, no vm.runInNewContext)', async () => {
     const db = makeGlobalDb()
+    seedProjectRow(db, 'p1')
     const challengeId = crypto.randomUUID()
     // acceptance test that always passes
     const test = `if (true !== true) throw new Error('fail')`
@@ -184,16 +236,17 @@ describe('submitSolution', () => {
        VALUES (?, 'r1', 'p1', 'refactor', 'T', '', '', ?, 150, 0, ?)`
     ).run(challengeId, test, Date.now())
 
-    const result = submitSolution(db, challengeId, 'any code')
+    const result = await submitSolution(db, challengeId, 'any code')
     expect(result.passed).toBe(true)
 
     // XP recorded
     expect(getTotalXp(db)).toBe(150)
     db.close()
-  })
+  }, 15000)
 
-  it('fails when acceptance test throws', () => {
+  it('fails when acceptance test throws', async () => {
     const db = makeGlobalDb()
+    seedProjectRow(db, 'p1')
     const challengeId = crypto.randomUUID()
     const test = `throw new Error('wrong answer')`
     db.prepare(
@@ -202,17 +255,18 @@ describe('submitSolution', () => {
        VALUES (?, 'r1', 'p1', 'extend', 'T', '', '', ?, 200, 0, ?)`
     ).run(challengeId, test, Date.now())
 
-    const result = submitSolution(db, challengeId, 'bad code')
+    const result = await submitSolution(db, challengeId, 'bad code')
     expect(result.passed).toBe(false)
     expect(result.feedback).toContain('wrong answer')
 
     // No XP recorded
     expect(getTotalXp(db)).toBe(0)
     db.close()
-  })
+  }, 15000)
 
-  it('is idempotent — submitting a passing solution twice does not double XP', () => {
+  it('is idempotent — submitting a passing solution twice does not double XP', async () => {
     const db = makeGlobalDb()
+    seedProjectRow(db, 'p1')
     const challengeId = crypto.randomUUID()
     db.prepare(
       `INSERT INTO mastery_challenges
@@ -220,11 +274,11 @@ describe('submitSolution', () => {
        VALUES (?, 'r1', 'p1', 'implement', 'T', '', '', NULL, 50, 0, ?)`
     ).run(challengeId, Date.now())
 
-    submitSolution(db, challengeId, 'code')
-    submitSolution(db, challengeId, 'code again')
+    await submitSolution(db, challengeId, 'code')
+    await submitSolution(db, challengeId, 'code again')
     expect(getTotalXp(db)).toBe(50)
     db.close()
-  })
+  }, 15000)
 })
 
 describe('dismissChallenge', () => {

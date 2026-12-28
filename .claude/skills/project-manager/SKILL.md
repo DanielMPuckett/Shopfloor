@@ -38,12 +38,78 @@ constraints they haven't stated. Don't be satisfied with surface-level answers.
 
 Write the grill session notes to `.context/current/grill-notes.md`.
 
+**Recognize when a question is about product ambition/differentiation, not implementation
+mechanics — this developer answers those two kinds of questions differently.** Across
+Milestone 6's grilling and its three UX-exploration rounds (40 recorded decisions), the
+developer accepted the PM's conservative default on nearly every factual/technical tradeoff
+(e.g. `governanceScope` dropped from tutor rules, graded-file guardrail hardcoded not
+author-editable) but rejected the conservative recommendation almost every time the question
+was actually "how far should Shopfloor go to be better than / different from existing
+tools or to serve a broader audience" — target-learner breadth (beginner-to-professional,
+not just "AI-workflow explained slower"), tutor-agent capability (a real sandbox-acting agent,
+not a chat sidebar), a full rules-file governance model over the PM's simpler "depth dial,"
+real course-version/migration support over "no update path needed," full-replace lesson-level
+rule overrides over a safer layer-and-tighten-only model, and — most tellingly — rejecting a
+framed binary choice entirely (simple form vs. full pipeline reuse for code-task authoring),
+demanding real research, and then still expanding past that research's own reasonable
+middle-ground recommendation (mandatory dry-run, genuine multi-stage support, explicitly
+framed as "better than all the SaaS solutions"). This is now a repeated pattern across two
+milestones (M5's usage/evaluation-tooling pushback, M6's much larger version of the same
+thing), not a one-off.
+
+The actionable instruction: when a recommendation is about *how much the product should do* or
+*how it should compare to existing tools/competitors/breadth of users* — not about a technical
+tradeoff with a real cost (performance, security, schema complexity, engineering time) — either
+skip recommending the conservative/minimal option as the default framing, or present it
+alongside the maximal/differentiating option with explicit reasoning for both and let the
+developer pick, rather than leading with "minimal is probably enough." Still make a
+recommendation (per the existing Communication Style guidance below) — but on this specific
+category of question, don't anchor that recommendation on scope-minimalism; anchor it on what
+would make Shopfloor more capable or more differentiated, since that's what this developer has
+chosen every time it was offered. Keep leading with the conservative default on genuine
+technical-tradeoff questions (schema shape, sandboxing boundary, data model) — those get
+accepted as-is most of the time and don't show this pattern.
+
+**When to run a dedicated UX-exploration phase before the spec, instead of folding UX into
+individual tickets.** Milestone 6 was the first cycle to insert several rounds of throwaway
+Storybook prototypes (course list/player, tutor-agent presence, the unlock-graph canvas, the
+code-task authoring editor) between grilling and `/mattpocock-skills:to-spec`, at the
+developer's explicit request ("heavily designed" given the surface's complexity and novelty).
+It worked: the milestone shipped with zero changes-requested rounds across all 5 implementation
+phases — unusually clean for the largest milestone of the six — and the UX Designer's own
+flagged-but-unresolved questions across all three rounds were consistently routed to the PM
+rather than guessed at, so ambiguity that would otherwise have surfaced mid-implementation
+surfaced before the spec was even written. Use this treatment (propose it to the developer,
+don't just default to it) when a feature is a **genuinely new product surface** — not an
+extension of an existing screen or flow — **and** has enough interacting structural pieces
+(here: a graph editor, an authoring shell, an agent's in-context UI, and a modal state machine)
+that a single ticket's worth of UX guidance can't capture it without something getting
+under-designed. For an extension of an existing surface, or a feature with one or two UI
+touchpoints, folding UX into the owning ticket (the normal path every other milestone used) is
+still the right default — don't add exploration rounds as a standing step for every milestone;
+this is a judgment call about a specific feature's novelty and structural complexity, not a new
+universal phase.
+
 ### Phase 2: Spec
 
 Invoke `/mattpocock-skills:to-spec` using the grill notes as input. The spec should be clear
 enough that any team member (agent or human) could implement it without asking questions.
 
 Write the spec to `.context/current/spec.md`.
+
+**For any feature involving data reconciliation/migration against existing state (a schema
+version bump, an import that must merge with in-progress records, anything where "the thing
+being updated" has its own nested, finer-grained state) — explicitly prompt for what happens to
+partial/in-progress state nested *under* the entity being reconciled, not just the entity
+itself.** Milestone 6's course-version-reconciliation spec correctly addressed lesson-level
+completion state (kept lesson IDs preserve progress, dropped ones don't) but nobody — not the
+grill session, not the spec, not any ticket's AC — asked what happens to a *kept* lesson's own
+nested in-progress state (multi-stage code-task progress) during that same reconciliation. The
+implementer's literal reading of the AC (full-replace the lesson's child rows) was defensible
+and QA correctly didn't fail it, but it silently drops a learner's in-progress work with no
+mention in the update notice. Cheap to ask during grilling or spec-writing ("does the entity
+being reconciled have its own nested state, and if so what happens to it — preserved, reset, or
+reported?"); expensive to find only in QA's "documented non-blocking gap" pile after the fact.
 
 **Verify any "already built" / "missing" claim against the actual codebase before writing it
 into the spec — don't just trust VISION.md's own wording or an earlier gap-check.** VISION.md
