@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { IPC_CHANNELS } from '../shared/ipc-types'
-import type { Project, Task, TaskImage, Run, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, Quest, Boss, MasteryChallenge, StoredRecommendation, GithubStatus, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, PostPullRequestReviewCommentParams, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride } from '../shared/ipc-types'
+import type { Project, Task, TaskImage, Run, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, Quest, Boss, MasteryChallenge, StoredRecommendation, GithubStatus, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, PostPullRequestReviewCommentParams, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride, CourseImportResult, CourseExportResult, CourseSummary, LessonGraph, LessonGraphNode, LessonGraphEdge, TutorRule, TutorRuleInput, TutorFileWriteCheckResult, LessonBlock, LessonBlockInput, LessonActivityEntry, TutorWriteAttempt, TutorActionOutcome, CodeTaskStageInput, CodeTaskStageSummary, CodeTaskCheckRunResult, CodeTaskPublishGateResult, CourseSandboxMode, CourseTrackDefinition, GenerateLessonContentResult, GradeOpenEndedQuizResponseResult, LearnerCourseSummary, PlayerSidebar, EnrollmentState } from '../shared/ipc-types'
 import type { PipelineAST, Rule, RuleDraft } from '../shared/pipeline-types'
 
 // Custom APIs for renderer — typed bridge
@@ -499,6 +499,109 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.DEV_SERVER_STOP, { projectPath, worktreeSessionId }) as Promise<void>,
     hasStartScript: (projectPath: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.DEV_SERVER_HAS_START_SCRIPT, { projectPath }) as Promise<boolean>
+  },
+  // Milestone 6 Phase 2 — courses (M6-04/M6-05/M6-06/M6-07).
+  courses: {
+    export: (courseId: string, filePath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.COURSES_EXPORT, { courseId, filePath }) as Promise<CourseExportResult>,
+    import: (filePath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.COURSES_IMPORT, { filePath }) as Promise<CourseImportResult>,
+    get: (courseId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.COURSES_GET, { courseId }) as Promise<CourseSummary | null>,
+    setDefaultTutorRulesRef: (courseId: string, ruleSetId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.COURSES_SET_DEFAULT_TUTOR_RULES_REF, {
+        courseId,
+        ruleSetId
+      }) as Promise<void>,
+    getGraph: (courseId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.COURSES_GET_GRAPH, { courseId }) as Promise<LessonGraph>,
+    saveGraph: (courseId: string, nodes: LessonGraphNode[], edges: LessonGraphEdge[]) =>
+      ipcRenderer.invoke(IPC_CHANNELS.COURSES_SAVE_GRAPH, { courseId, nodes, edges }) as Promise<void>,
+    deleteLesson: (lessonId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.COURSES_DELETE_LESSON, { lessonId }) as Promise<void>,
+    setSandboxMode: (courseId: string, sandboxMode: CourseSandboxMode) =>
+      ipcRenderer.invoke(IPC_CHANNELS.COURSES_SET_SANDBOX_MODE, { courseId, sandboxMode }) as Promise<void>,
+    getTrackDefinitions: (courseId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.COURSES_GET_TRACK_DEFINITIONS, { courseId }) as Promise<
+        CourseTrackDefinition[]
+      >,
+    saveTrackDefinitions: (courseId: string, tracks: CourseTrackDefinition[]) =>
+      ipcRenderer.invoke(IPC_CHANNELS.COURSES_SAVE_TRACK_DEFINITIONS, { courseId, tracks }) as Promise<void>,
+    // Milestone 6 Phase 5 (final) — M6-14 course list/player.
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.COURSES_LIST) as Promise<LearnerCourseSummary[]>,
+    getSidebar: (courseId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.COURSES_GET_SIDEBAR, { courseId }) as Promise<PlayerSidebar>,
+    chooseTrack: (courseId: string, trackName: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.COURSES_CHOOSE_TRACK, { courseId, trackName }) as Promise<void>,
+    completeLesson: (courseId: string, lessonId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.COURSES_COMPLETE_LESSON, { courseId, lessonId }) as Promise<void>,
+    getEnrollment: (courseId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.COURSES_GET_ENROLLMENT, { courseId }) as Promise<EnrollmentState>,
+    setRealProject: (courseId: string, projectId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.COURSES_SET_REAL_PROJECT, { courseId, projectId }) as Promise<void>,
+    openImportDialog: () => ipcRenderer.invoke(IPC_CHANNELS.DIALOG_OPEN_COURSE_FILE) as Promise<string | null>
+  },
+  tutorRules: {
+    get: (ruleSetId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TUTOR_RULES_GET, { ruleSetId }) as Promise<TutorRule[] | null>,
+    save: (ruleSetId: string, rules: TutorRuleInput[]) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TUTOR_RULES_SAVE, { ruleSetId, rules }) as Promise<void>,
+    checkFileWrite: (lessonId: string, filePath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TUTOR_RULES_CHECK_FILE_WRITE, {
+        lessonId,
+        filePath
+      }) as Promise<TutorFileWriteCheckResult>
+  },
+  lessonContent: {
+    listBlocks: (lessonId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.LESSON_CONTENT_LIST_BLOCKS, { lessonId }) as Promise<LessonBlock[]>,
+    saveBlocks: (lessonId: string, blocks: LessonBlockInput[]) =>
+      ipcRenderer.invoke(IPC_CHANNELS.LESSON_CONTENT_SAVE_BLOCKS, { lessonId, blocks }) as Promise<void>,
+    generateFromDescription: (description: string, audience?: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.LESSON_CONTENT_GENERATE_FROM_DESCRIPTION, {
+        description,
+        audience
+      }) as Promise<GenerateLessonContentResult>,
+    gradeOpenEnded: (questionId: string, learnerResponse: string, model?: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.LESSON_CONTENT_GRADE_OPEN_ENDED, {
+        questionId,
+        learnerResponse,
+        model
+      }) as Promise<GradeOpenEndedQuizResponseResult>
+  },
+  lessonActivity: {
+    list: (lessonId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.LESSON_ACTIVITY_LIST, { lessonId }) as Promise<LessonActivityEntry[]>,
+    recordAsk: (lessonId: string, text: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.LESSON_ACTIVITY_RECORD_ASK, { lessonId, text }) as Promise<LessonActivityEntry>
+  },
+  tutorAgent: {
+    invokeFileWrite: (params: {
+      lessonId: string
+      learnerAsk: string
+      sandboxDir: string
+      courseDefaultRulesRef: string | null
+      lessonRulesRef: string | null | undefined
+      attempt: TutorWriteAttempt
+    }) => ipcRenderer.invoke(IPC_CHANNELS.TUTOR_AGENT_INVOKE_FILE_WRITE, params) as Promise<TutorActionOutcome>
+  },
+  codeTask: {
+    listStages: (lessonId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.CODE_TASK_LIST_STAGES, { lessonId }) as Promise<CodeTaskStageSummary[]>,
+    saveStages: (lessonId: string, stages: CodeTaskStageInput[]) =>
+      ipcRenderer.invoke(IPC_CHANNELS.CODE_TASK_SAVE_STAGES, { lessonId, stages }) as Promise<
+        CodeTaskStageSummary[]
+      >,
+    dryRunStage: (stageId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.CODE_TASK_DRY_RUN_STAGE, { stageId }) as Promise<CodeTaskCheckRunResult>,
+    submitStage: (stageId: string, learnerFiles?: Array<{ path: string; content: string }>) =>
+      ipcRenderer.invoke(IPC_CHANNELS.CODE_TASK_SUBMIT_STAGE, { stageId, learnerFiles }) as Promise<
+        CodeTaskCheckRunResult
+      >,
+    checkPublishGate: (lessonId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.CODE_TASK_CHECK_PUBLISH_GATE, { lessonId }) as Promise<
+        CodeTaskPublishGateResult
+      >
   }
 }
 

@@ -426,6 +426,63 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           start: async () => ({ started: false, port: null }),
           stop: async () => undefined,
           hasStartScript: async () => false
+        },
+        courses: {
+          export: async () => ({ versionStamp: '', filePath: '' }),
+          import: async () => ({ courseId: '', reconciliation: { droppedLessonTitles: [], addedLessonCount: 0 } }),
+          get: async () => null,
+          setDefaultTutorRulesRef: async () => undefined,
+          getGraph: async () => ({ nodes: [], edges: [] }),
+          saveGraph: async () => undefined,
+          deleteLesson: async () => undefined,
+          setSandboxMode: async () => undefined,
+          getTrackDefinitions: async () => [],
+          saveTrackDefinitions: async () => undefined,
+          list: async () => [],
+          getSidebar: async () => ({
+            courseTitle: '',
+            lessons: [],
+            trackChoice: null,
+            currentTrack: null,
+            totalLessons: 0,
+            completedLessons: 0,
+            courseComplete: false
+          }),
+          chooseTrack: async () => undefined,
+          completeLesson: async () => undefined,
+          getEnrollment: async () => ({
+            enrollmentId: '',
+            currentTrack: null,
+            realProjectId: null,
+            lastSeenVersionStamp: null
+          }),
+          setRealProject: async () => undefined,
+          openImportDialog: async () => null
+        },
+        tutorRules: {
+          get: async () => null,
+          save: async () => undefined,
+          checkFileWrite: async () => ({ allowed: true, reason: null })
+        },
+        lessonContent: {
+          listBlocks: async () => [],
+          saveBlocks: async () => undefined,
+          generateFromDescription: async () => ({ ok: false, message: 'Not available in Storybook' }),
+          gradeOpenEnded: async () => ({ ok: false, message: 'Not available in Storybook' })
+        },
+        lessonActivity: {
+          list: async () => [],
+          recordAsk: async () => ({ id: '', lessonId: '', actor: 'learner' as const, kind: 'ask' as const, content: '', createdAt: 0 })
+        },
+        tutorAgent: {
+          invokeFileWrite: async () => ({ entries: [], blocked: false })
+        },
+        codeTask: {
+          listStages: async () => [],
+          saveStages: async () => [],
+          dryRunStage: async () => ({ passed: true, output: '' }),
+          submitStage: async () => ({ passed: true, output: '' }),
+          checkPublishGate: async () => ({ canPublish: true, failingStages: [] })
         }
       }
 

@@ -2,7 +2,7 @@ import { ipcMain, app, dialog, BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync, readFileSync } from 'fs'
 import { join, basename } from 'path'
 import Database from 'better-sqlite3'
-import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult } from '@shared/ipc-types'
+import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskPublishGateResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
 import { readStepOutputImageAsDataUrl } from '../game/step-output-images'
 import type { PipelineAST, Rule, RuleDraft } from '@shared/pipeline-types'
@@ -113,6 +113,42 @@ import {
 } from '../library/library-service'
 import { importClaudeDirectory, importCursorDirectory } from '../library/config-import'
 import { suggestLibraryContent } from '../library/content-assistant'
+import {
+  exportCourseToFile,
+  getCourseSummary,
+  setCourseDefaultTutorRulesRef
+} from '../courses/course-bundle-service'
+import { getLessonGraph, saveLessonGraph, deleteLessonNode } from '../courses/lesson-graph-service'
+import {
+  getTutorRuleSet,
+  replaceTutorRuleSet,
+  checkTutorFileWrite,
+  type TutorRuleTier
+} from '../courses/tutor-rules-service'
+import { listLessonBlocks, saveLessonBlocks, gradeOpenEndedQuizResponse } from '../courses/lesson-content-service'
+import { generateLessonContentFromDescription } from '../courses/lesson-content-generator'
+import { recordLearnerAsk, listLessonActivity } from '../courses/lesson-activity-service'
+import { invokeTutorFileWrite } from '../courses/tutor-agent-service'
+import { buildTutorInvocationContext } from '../courses/tutor-rules-service'
+import { listStages, saveStages } from '../courses/code-task-authoring-service'
+import {
+  gradeStage,
+  checkPublishGate,
+  setCourseSandboxMode,
+  ensureEnrollment
+} from '../courses/code-task-execution-service'
+import { getTrackDefinitions, saveTrackDefinitions } from '../courses/course-settings-service'
+import {
+  listCoursesForLearner,
+  getPlayerSidebar,
+  chooseTrack,
+  markLessonComplete,
+  getEnrollmentState,
+  getRealProjectForEnrollment,
+  setRealProjectForEnrollment,
+  importCourseFromFileWithNotice
+} from '../courses/course-player-service'
+import { seedStarterCourses } from '../courses/starter-courses'
 import { openSession, writeToSession, resizeSession, closeSession } from '../terminal/interactive-session'
 import {
   getDevServerOutputBuffer,
@@ -266,6 +302,16 @@ function assertValidLibraryItemKind(kind: unknown): asserts kind is LibraryItemK
 function assertNonEmptyString(value: unknown, field: string): asserts value is string {
   if (typeof value !== 'string' || value.trim().length === 0) {
     throw new Error(`${field} must be a non-empty string`)
+  }
+}
+
+const TUTOR_RULE_TIERS: readonly TutorRuleTier[] = ['locked', 'overridable', 'recommended']
+
+function assertValidTutorRuleTier(tier: unknown): asserts tier is TutorRuleTier {
+  if (typeof tier !== 'string' || !TUTOR_RULE_TIERS.includes(tier as TutorRuleTier)) {
+    throw new Error(
+      `Invalid tutor rule tier: ${JSON.stringify(tier)}. Must be one of: ${TUTOR_RULE_TIERS.join(', ')}`
+    )
   }
 }
 
@@ -470,6 +516,21 @@ export function registerHandlers(
       .prepare('SELECT * FROM runs WHERE task_id = ? ORDER BY rowid DESC LIMIT 1')
       .get(taskId) as RunRow | undefined
     return row ? rowToRun(row) : null
+  })
+
+  // ---- dialog:open-course-file ----------------------------------------------
+  // M6-14: "Import a course file…"'s real file picker — returns the chosen
+  // path, or null if canceled; the caller still makes the separate
+  // `courses:import` call (keeps the dialog and the actual import two
+  // explicit steps, same shape as `dialog:open-project` above does for
+  // project registration).
+  ipcMain.handle(IPC_CHANNELS.DIALOG_OPEN_COURSE_FILE, async (): Promise<string | null> => {
+    const result = await dialog.showOpenDialog({
+      properties: ['openFile'],
+      filters: [{ name: 'Shopfloor course packet', extensions: ['json', 'sfcourse'] }]
+    })
+    if (result.canceled || result.filePaths.length === 0) return null
+    return result.filePaths[0]
   })
 
   // ---- dialog:open-project ------------------------------------------------
@@ -1043,12 +1104,14 @@ integrations:
   )
 
   // ---- mastery:submit-solution --------------------------------------------
+  // M6-10 migration: `submitSolution` now runs for real in a disposable
+  // worktree (no more `vm.runInNewContext`) — async as a result.
   ipcMain.handle(
     IPC_CHANNELS.MASTERY_SUBMIT_SOLUTION,
-    (
+    async (
       _event,
       { challengeId, userCode }: { challengeId: string; userCode: string }
-    ): { passed: boolean; feedback: string } => submitSolution(db, challengeId, userCode)
+    ): Promise<{ passed: boolean; feedback: string }> => submitSolution(db, challengeId, userCode)
   )
 
   // ---- mastery:dismiss -----------------------------------------------------
@@ -2242,6 +2305,470 @@ integrations:
       }
     }
   )
+
+  // ---- courses:export -------------------------------------------------------
+  // M6-04: writes a self-contained bundle file for one course and returns
+  // its newly-stamped `version_stamp` — courses live in the global DB (`db`
+  // here), never a per-project DB, same tier as `library_items`.
+  ipcMain.handle(
+    IPC_CHANNELS.COURSES_EXPORT,
+    (_event, { courseId, filePath }: { courseId: string; filePath: string }): CourseExportResult => {
+      assertNonEmptyString(courseId, 'courseId')
+      assertNonEmptyString(filePath, 'filePath')
+      const versionStamp = exportCourseToFile(db, courseId, filePath)
+      return { versionStamp, filePath }
+    }
+  )
+
+  // ---- courses:import -------------------------------------------------------
+  // Reads a bundle file back and reconciles it against any existing course
+  // with the same id. See `course-bundle-service.ts`'s `importCourseBundle`
+  // for the keep/drop-by-lesson-ID mechanism this returns a summary of.
+  // M6-14: uses the `course-player-service.ts` wrapper so the result also
+  // reports `isReimport` — the player's version-update modal (grill
+  // decisions #28/#36/#38) fires only when this import reconciled against
+  // an already-present course, never on a course's first-ever import.
+  ipcMain.handle(
+    IPC_CHANNELS.COURSES_IMPORT,
+    (_event, { filePath }: { filePath: string }): CourseImportResult => {
+      assertNonEmptyString(filePath, 'filePath')
+      return importCourseFromFileWithNotice(db, filePath)
+    }
+  )
+
+  // ---- courses:get ------------------------------------------------------------
+  // The course's own row (no lessons/edges) — the builder shell's
+  // tutor-rules/settings tabs need this to know the course's
+  // `default_tutor_rules_ref`. `null` if the course doesn't exist.
+  ipcMain.handle(
+    IPC_CHANNELS.COURSES_GET,
+    (_event, { courseId }: { courseId: string }): CourseSummary | null => {
+      assertNonEmptyString(courseId, 'courseId')
+      return getCourseSummary(db, courseId) ?? null
+    }
+  )
+
+  // ---- courses:set-default-tutor-rules-ref ---------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.COURSES_SET_DEFAULT_TUTOR_RULES_REF,
+    (_event, { courseId, ruleSetId }: { courseId: string; ruleSetId: string }): void => {
+      assertNonEmptyString(courseId, 'courseId')
+      assertNonEmptyString(ruleSetId, 'ruleSetId')
+      setCourseDefaultTutorRulesRef(db, courseId, ruleSetId)
+    }
+  )
+
+  // ---- courses:get-graph ------------------------------------------------------
+  // M6-05: the lesson-unlock graph canvas's data source.
+  ipcMain.handle(
+    IPC_CHANNELS.COURSES_GET_GRAPH,
+    (_event, { courseId }: { courseId: string }): LessonGraph => {
+      assertNonEmptyString(courseId, 'courseId')
+      return getLessonGraph(db, courseId)
+    }
+  )
+
+  // ---- courses:save-graph -----------------------------------------------------
+  // Upsert-only save of the canvas's current nodes/edges — never deletes a
+  // lesson missing from `nodes` (see `lesson-graph-service.ts`'s header
+  // comment); use `courses:delete-lesson` for that explicit action.
+  ipcMain.handle(
+    IPC_CHANNELS.COURSES_SAVE_GRAPH,
+    (
+      _event,
+      { courseId, nodes, edges }: { courseId: string; nodes: LessonGraphNode[]; edges: LessonGraphEdge[] }
+    ): void => {
+      assertNonEmptyString(courseId, 'courseId')
+      saveLessonGraph(db, courseId, nodes, edges)
+    }
+  )
+
+  // ---- courses:delete-lesson ---------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.COURSES_DELETE_LESSON,
+    (_event, { lessonId }: { lessonId: string }): void => {
+      assertNonEmptyString(lessonId, 'lessonId')
+      deleteLessonNode(db, lessonId)
+    }
+  )
+
+  // ---- tutor-rules:get --------------------------------------------------------
+  // M6-07: a rule set by its opaque ref id — `null` if it doesn't exist
+  // (e.g. a lesson/course with no rules authored yet).
+  ipcMain.handle(
+    IPC_CHANNELS.TUTOR_RULES_GET,
+    (_event, { ruleSetId }: { ruleSetId: string }): TutorRule[] | null => {
+      assertNonEmptyString(ruleSetId, 'ruleSetId')
+      return getTutorRuleSet(db, ruleSetId) ?? null
+    }
+  )
+
+  // ---- tutor-rules:save -------------------------------------------------------
+  // Full-replace write (grill decision #23 — never layered). The caller
+  // (the course/lesson settings panel) is responsible for persisting the
+  // returned/given `ruleSetId` back onto `courses.default_tutor_rules_ref`
+  // or `lessons.tutor_rules_ref` via `courses:save-graph`/a future
+  // course-settings save — this handler only owns the rules content itself.
+  ipcMain.handle(
+    IPC_CHANNELS.TUTOR_RULES_SAVE,
+    (_event, { ruleSetId, rules }: { ruleSetId: string; rules: TutorRuleInput[] }): void => {
+      assertNonEmptyString(ruleSetId, 'ruleSetId')
+      for (const rule of rules ?? []) {
+        assertValidTutorRuleTier(rule.tier)
+        assertNonEmptyString(rule.label, 'label')
+      }
+      replaceTutorRuleSet(db, ruleSetId, rules ?? [])
+    }
+  )
+
+  // ---- tutor-rules:check-file-write ---------------------------------------------
+  // The hardcoded, always-on guardrail check — no rule of any tier can ever
+  // make this return `allowed: true` for a graded file.
+  ipcMain.handle(
+    IPC_CHANNELS.TUTOR_RULES_CHECK_FILE_WRITE,
+    (_event, { lessonId, filePath }: { lessonId: string; filePath: string }): TutorFileWriteCheckResult => {
+      assertNonEmptyString(lessonId, 'lessonId')
+      assertNonEmptyString(filePath, 'filePath')
+      return checkTutorFileWrite(db, lessonId, filePath)
+    }
+  )
+
+  // ---- lesson-content:list-blocks ----------------------------------------------
+  // M6-06: the lesson-content-block editor's data source (text/code-task/quiz blocks).
+  ipcMain.handle(
+    IPC_CHANNELS.LESSON_CONTENT_LIST_BLOCKS,
+    (_event, { lessonId }: { lessonId: string }): LessonBlock[] => {
+      assertNonEmptyString(lessonId, 'lessonId')
+      return listLessonBlocks(db, lessonId)
+    }
+  )
+
+  // ---- lesson-content:save-blocks ------------------------------------------------
+  // Full-replace write of a lesson's block list — see
+  // `lesson-content-service.ts`'s header comment for why that's safe here.
+  ipcMain.handle(
+    IPC_CHANNELS.LESSON_CONTENT_SAVE_BLOCKS,
+    (_event, { lessonId, blocks }: { lessonId: string; blocks: LessonBlockInput[] }): void => {
+      assertNonEmptyString(lessonId, 'lessonId')
+      saveLessonBlocks(db, lessonId, blocks ?? [])
+    }
+  )
+
+  // ---- lesson-content:generate-from-description -----------------------------
+  // M6-12: like `pipeline:generate-from-description`, never throws back to
+  // the renderer — `generateLessonContentFromDescription` itself catches
+  // every failure mode and always resolves with a `{ ok, message }`-shaped
+  // result. Nothing is saved here — the renderer feeds the returned
+  // `blocks` straight into `LessonContentEditor`'s existing editable state;
+  // only an explicit `lesson-content:save-blocks` call persists anything.
+  // Model resolution: unlike `pipeline:generate-from-description`, there is
+  // no "active project"'s `shopfloor.yaml` to resolve a model from for a
+  // global-tier course draft — this falls back directly to the same default
+  // model string the pipeline handler uses. Documented judgment call per
+  // the M6-12 handoff.
+  ipcMain.handle(
+    IPC_CHANNELS.LESSON_CONTENT_GENERATE_FROM_DESCRIPTION,
+    async (
+      _event,
+      { description, audience }: { description: string; audience?: string }
+    ): Promise<GenerateLessonContentResult> => {
+      assertNonEmptyString(description, 'description')
+      const model = 'anthropic/claude-sonnet-5-5'
+      return generateLessonContentFromDescription(description, audience, model)
+    }
+  )
+
+  // ---- lesson-content:grade-open-ended ---------------------------------------
+  // M6-13: closes the seam Phase 2 left in `gradeOpenEndedAnswer` — grades a
+  // learner's open-ended quiz response via `gradeOpenEndedQuizResponse`,
+  // which calls `grading-engine.ts`'s `gradeRun` directly (see that
+  // function's own comment for why/how). No player UI calls this yet
+  // (that's M6-14) — reachable here so this milestone's IPC-level
+  // reachability convention is satisfied without waiting on the player.
+  // Same never-throws-to-renderer convention as the AI-backed handlers
+  // above; no project context exists for quiz content either, so the model
+  // fallback is the same documented judgment call as the generator above.
+  ipcMain.handle(
+    IPC_CHANNELS.LESSON_CONTENT_GRADE_OPEN_ENDED,
+    async (
+      _event,
+      { questionId, learnerResponse, model }: { questionId: string; learnerResponse: string; model?: string }
+    ): Promise<GradeOpenEndedQuizResponseResult> => {
+      assertNonEmptyString(questionId, 'questionId')
+      try {
+        const grade = await gradeOpenEndedQuizResponse(
+          db,
+          questionId,
+          learnerResponse ?? '',
+          model ?? 'anthropic/claude-sonnet-5-5'
+        )
+        return { ok: true, grade }
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err)
+        return { ok: false, message: `Open-ended grading failed (${detail}).` }
+      }
+    }
+  )
+
+  // ---- lesson-activity:list ----------------------------------------------------
+  // M6-08: the lesson-scoped tutor/learner activity feed.
+  ipcMain.handle(
+    IPC_CHANNELS.LESSON_ACTIVITY_LIST,
+    (_event, { lessonId }: { lessonId: string }): LessonActivityEntry[] => {
+      assertNonEmptyString(lessonId, 'lessonId')
+      return listLessonActivity(db, lessonId)
+    }
+  )
+
+  // ---- lesson-activity:record-ask -----------------------------------------------
+  // The learner ask a tutor action must be anchored to (reactive-only
+  // invariant) — recorded as its own feed entry before any tutor action.
+  ipcMain.handle(
+    IPC_CHANNELS.LESSON_ACTIVITY_RECORD_ASK,
+    (_event, { lessonId, text }: { lessonId: string; text: string }): LessonActivityEntry => {
+      assertNonEmptyString(lessonId, 'lessonId')
+      assertNonEmptyString(text, 'text')
+      return recordLearnerAsk(db, lessonId, text)
+    }
+  )
+
+  // ---- tutor-agent:invoke-file-write ---------------------------------------------
+  // M6-08: the tutor's actual sandbox file-write action. Builds the
+  // `TutorInvocationContext` from the given learner ask (throws — surfaced
+  // to the renderer as a rejected promise — if it's empty), enforcing the
+  // reactive-only invariant at this entry point, then delegates to
+  // `invokeTutorFileWrite` for the refusal/redirect two-step moment.
+  ipcMain.handle(
+    IPC_CHANNELS.TUTOR_AGENT_INVOKE_FILE_WRITE,
+    (
+      _event,
+      {
+        lessonId,
+        learnerAsk,
+        sandboxDir,
+        courseDefaultRulesRef,
+        lessonRulesRef,
+        attempt
+      }: {
+        lessonId: string
+        learnerAsk: string
+        sandboxDir: string
+        courseDefaultRulesRef: string | null
+        lessonRulesRef: string | null | undefined
+        attempt: { filePath: string; content: string }
+      }
+    ): TutorActionOutcome => {
+      assertNonEmptyString(lessonId, 'lessonId')
+      assertNonEmptyString(sandboxDir, 'sandboxDir')
+      assertNonEmptyString(attempt?.filePath, 'attempt.filePath')
+      const context = buildTutorInvocationContext(db, { learnerAsk, courseDefaultRulesRef, lessonRulesRef })
+      return invokeTutorFileWrite(db, context, lessonId, sandboxDir, attempt)
+    }
+  )
+
+  // ---- code-task:list-stages -----------------------------------------------------
+  // M6-09: the authoring editor's stage/hint data source.
+  ipcMain.handle(
+    IPC_CHANNELS.CODE_TASK_LIST_STAGES,
+    (_event, { lessonId }: { lessonId: string }): CodeTaskStageSummary[] => {
+      assertNonEmptyString(lessonId, 'lessonId')
+      return listStages(db, lessonId)
+    }
+  )
+
+  // ---- code-task:save-stages -----------------------------------------------------
+  // Upsert-by-id save of a lesson's whole stage list — see
+  // `code-task-authoring-service.ts`'s header comment for why this is
+  // upsert, not the full-replace `lesson-content:save-blocks` uses.
+  ipcMain.handle(
+    IPC_CHANNELS.CODE_TASK_SAVE_STAGES,
+    (
+      _event,
+      { lessonId, stages }: { lessonId: string; stages: CodeTaskStageInput[] }
+    ): CodeTaskStageSummary[] => {
+      assertNonEmptyString(lessonId, 'lessonId')
+      return saveStages(db, lessonId, stageAuthoringRootDir(), stages ?? [])
+    }
+  )
+
+  // ---- code-task:dry-run-stage ----------------------------------------------------
+  // M6-09's mandatory pre-publish dry run — real worktree execution against
+  // the author's own starting files (the same real-execution model M6-10
+  // builds for the learner's explicit submit).
+  ipcMain.handle(
+    IPC_CHANNELS.CODE_TASK_DRY_RUN_STAGE,
+    async (_event, { stageId }: { stageId: string }): Promise<CodeTaskCheckRunResult> => {
+      assertNonEmptyString(stageId, 'stageId')
+      return gradeStage(db, stageId, {
+        mode: 'dry-run',
+        sandboxRootDir: courseSandboxRootDir(),
+        getProjectDb
+      })
+    }
+  )
+
+  // ---- code-task:submit-stage ------------------------------------------------------
+  // M6-10: the learner's explicit "Check my work" submit — never automatic.
+  // M6-14 closes the gap Phase 3 flagged: for a 'real-project' course,
+  // `getRealProjectForEnrollment` resolves the learner's own already-
+  // registered project (linked once via `courses:set-real-project`'s
+  // one-time picker) and passes it through as `gradeStage`'s `realProject`.
+  // Sandbox-mode courses pass `undefined`, which `gradeStage` never reads
+  // for that mode.
+  ipcMain.handle(
+    IPC_CHANNELS.CODE_TASK_SUBMIT_STAGE,
+    async (
+      _event,
+      { stageId, learnerFiles }: { stageId: string; learnerFiles?: { path: string; content: string }[] }
+    ): Promise<CodeTaskCheckRunResult> => {
+      assertNonEmptyString(stageId, 'stageId')
+      const stageRow = db.prepare(`SELECT lesson_id FROM code_task_stages WHERE id = ?`).get(stageId) as
+        | { lesson_id: string }
+        | undefined
+      if (!stageRow) throw new Error(`Code task stage not found: ${stageId}`)
+      const lessonRow = db.prepare(`SELECT course_id FROM lessons WHERE id = ?`).get(stageRow.lesson_id) as
+        | { course_id: string }
+        | undefined
+      if (!lessonRow) throw new Error(`Lesson not found: ${stageRow.lesson_id}`)
+      const enrollmentId = ensureEnrollment(db, lessonRow.course_id)
+      const realProject = getRealProjectForEnrollment(db, lessonRow.course_id) ?? undefined
+      return gradeStage(db, stageId, {
+        mode: 'submit',
+        enrollmentId,
+        realProject,
+        learnerFiles,
+        sandboxRootDir: courseSandboxRootDir(),
+        getProjectDb
+      })
+    }
+  )
+
+  // ---- code-task:check-publish-gate -------------------------------------------------
+  // M6-09's AC: Publish is blocked, naming the failing stage(s), until every
+  // stage (not only the one being edited) passes its own dry run.
+  ipcMain.handle(
+    IPC_CHANNELS.CODE_TASK_CHECK_PUBLISH_GATE,
+    (_event, { lessonId }: { lessonId: string }): CodeTaskPublishGateResult => {
+      assertNonEmptyString(lessonId, 'lessonId')
+      return checkPublishGate(db, lessonId)
+    }
+  )
+
+  // ---- courses:set-sandbox-mode ----------------------------------------------------
+  // M6-11: the course settings panel's sandbox-vs-real-project choice.
+  // Actually determines which environment M6-10's `gradeStage` uses — read
+  // directly from `courses.sandbox_mode` by `getCourseForLesson`, not just
+  // persisted inertly.
+  ipcMain.handle(
+    IPC_CHANNELS.COURSES_SET_SANDBOX_MODE,
+    (_event, { courseId, sandboxMode }: { courseId: string; sandboxMode: CourseSandboxMode }): void => {
+      assertNonEmptyString(courseId, 'courseId')
+      if (sandboxMode !== 'sandbox' && sandboxMode !== 'real-project') {
+        throw new Error(`Invalid sandboxMode: ${String(sandboxMode)}`)
+      }
+      setCourseSandboxMode(db, courseId, sandboxMode)
+    }
+  )
+
+  // ---- courses:get-track-definitions ------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.COURSES_GET_TRACK_DEFINITIONS,
+    (_event, { courseId }: { courseId: string }): CourseTrackDefinition[] => {
+      assertNonEmptyString(courseId, 'courseId')
+      return getTrackDefinitions(db, courseId)
+    }
+  )
+
+  // ---- courses:save-track-definitions ------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.COURSES_SAVE_TRACK_DEFINITIONS,
+    (
+      _event,
+      { courseId, tracks }: { courseId: string; tracks: CourseTrackDefinition[] }
+    ): void => {
+      assertNonEmptyString(courseId, 'courseId')
+      saveTrackDefinitions(db, courseId, tracks ?? [])
+    }
+  )
+
+  // ---- courses:list ------------------------------------------------------------
+  // M6-14: `/learn`'s course list, with per-course lesson progress (never
+  // XP, grill decision #7) and the set-vs-imported `source` the list page
+  // uses to visually distinguish cards.
+  ipcMain.handle(IPC_CHANNELS.COURSES_LIST, (): LearnerCourseSummary[] => {
+    return listCoursesForLearner(db)
+  })
+
+  // ---- courses:get-sidebar -------------------------------------------------------
+  // M6-14: the player's flattened sidebar — see `course-player-service.ts`'s
+  // header comment for the full algorithm.
+  ipcMain.handle(
+    IPC_CHANNELS.COURSES_GET_SIDEBAR,
+    (_event, { courseId }: { courseId: string }): PlayerSidebar => {
+      assertNonEmptyString(courseId, 'courseId')
+      return getPlayerSidebar(db, courseId)
+    }
+  )
+
+  // ---- courses:choose-track -------------------------------------------------------
+  // The explicit track-choice moment (grill decision #21) — never silently auto-assigned.
+  ipcMain.handle(
+    IPC_CHANNELS.COURSES_CHOOSE_TRACK,
+    (_event, { courseId, trackName }: { courseId: string; trackName: string }): void => {
+      assertNonEmptyString(courseId, 'courseId')
+      assertNonEmptyString(trackName, 'trackName')
+      chooseTrack(db, courseId, trackName)
+    }
+  )
+
+  // ---- courses:complete-lesson -------------------------------------------------------
+  // For 'view'/'quiz' completion-kind lessons (a code-task lesson completes
+  // automatically once its last stage's `code-task:submit-stage` passes —
+  // the player calls this explicitly only for the non-code-task cases).
+  ipcMain.handle(
+    IPC_CHANNELS.COURSES_COMPLETE_LESSON,
+    (_event, { courseId, lessonId }: { courseId: string; lessonId: string }): void => {
+      assertNonEmptyString(courseId, 'courseId')
+      assertNonEmptyString(lessonId, 'lessonId')
+      markLessonComplete(db, courseId, lessonId)
+    }
+  )
+
+  // ---- courses:get-enrollment -------------------------------------------------------
+  // The player's read of its own enrollment state (current track,
+  // real-project link, last-seen version stamp) — e.g. to decide whether to
+  // show the one-time real-project picker.
+  ipcMain.handle(
+    IPC_CHANNELS.COURSES_GET_ENROLLMENT,
+    (_event, { courseId }: { courseId: string }): EnrollmentState => {
+      assertNonEmptyString(courseId, 'courseId')
+      return getEnrollmentState(db, courseId)
+    }
+  )
+
+  // ---- courses:set-real-project -------------------------------------------------------
+  // M6-14: closes the real-project↔course link gap M6-10 flagged — the
+  // one-time "choose your project" picker (reusing `projects:list`, the
+  // same registered-project list every other picker in the app already
+  // uses) writes the learner's choice here.
+  ipcMain.handle(
+    IPC_CHANNELS.COURSES_SET_REAL_PROJECT,
+    (_event, { courseId, projectId }: { courseId: string; projectId: string }): void => {
+      assertNonEmptyString(courseId, 'courseId')
+      assertNonEmptyString(projectId, 'projectId')
+      setRealProjectForEnrollment(db, courseId, projectId)
+    }
+  )
+}
+
+/** Where sandbox-mode disposable course projects live on disk. */
+function courseSandboxRootDir(): string {
+  return join(app.getPath('userData'), 'course-sandboxes')
+}
+
+/** Where a code task's authoring-time starting/check file directories live on disk. */
+function stageAuthoringRootDir(): string {
+  return join(app.getPath('userData'), 'course-authoring', 'code-task-stages')
 }
 
 // ---------------------------------------------------------------------------
@@ -2255,6 +2782,20 @@ export function initHandlers(): {
   // Global registry DB — holds the projects list and app-level settings.
   const dbPath = join(app.getPath('userData'), 'shopfloor.db')
   const db = getDatabase(dbPath, 'global')
+  // M6-15: seeds Shopfloor's own starter courses once, idempotently, on
+  // every app start — the natural first-run hook, since there is no
+  // separate app-bootstrap module and this is the one place the global DB
+  // is opened for the real app (as opposed to a test's own `getDatabase`
+  // call). Safe to call every launch — `seedStarterCourses` no-ops once the
+  // primary starter course id already exists. Wrapped defensively: a
+  // seeding failure (e.g. disk issue writing stage directories) must never
+  // prevent the rest of the app's real IPC handlers from registering.
+  try {
+    seedStarterCourses(db, stageAuthoringRootDir())
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('Failed to seed starter courses:', err)
+  }
   // Per-project data (tasks, runs, worktree_sessions, agent_messages) lives in
   // <projectDir>/.shopfloor/state.db, opened on demand by getOrOpenProjectDb.
   registerHandlers(db, getOrOpenProjectDb)

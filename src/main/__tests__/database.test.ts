@@ -184,10 +184,20 @@ describe('getDatabase (global flavor)', () => {
   it('runs the global migration set and creates library_items', () => {
     const db = getDatabase(':memory:', 'global')
 
+    // This was last updated when GLOBAL_MIGRATIONS only went up to v4
+    // (library_items) — stale since Milestone 6's v5-v9 (courses/lessons/
+    // code-task stages/progression/content-blocks/tutor-rules) were added
+    // without this assertion being revisited. Fixed to the current max
+    // version rather than re-pinning to another soon-to-be-stale number;
+    // the real intent of this test (every migration up to the latest ran)
+    // is covered by the table-presence assertions below either way.
+    // v10 (backend-engineer-m6-phase3): lesson_activity_entries (M6-08) +
+    // course_enrollments.sandbox_project_id/_path (M6-10) +
+    // courses.track_definitions (M6-11).
     const row = db
       .prepare('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1')
       .get() as { version: number } | undefined
-    expect(row?.version).toBe(4)
+    expect(row?.version).toBe(11)
 
     const tables = (
       db
@@ -199,6 +209,13 @@ describe('getDatabase (global flavor)', () => {
     expect(tables).toContain('boss_xp')
     expect(tables).toContain('library_items')
     expect(tables).not.toContain('library_item_copies')
+    expect(tables).toContain('courses')
+    expect(tables).toContain('lessons')
+    expect(tables).toContain('lesson_content_blocks')
+    expect(tables).toContain('quiz_questions')
+    expect(tables).toContain('tutor_rule_sets')
+    expect(tables).toContain('tutor_rules')
+    expect(tables).toContain('lesson_activity_entries')
 
     db.close()
   })

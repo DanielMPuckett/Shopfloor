@@ -1,15 +1,9 @@
 import * as React from 'react'
-import { GraduationCap } from 'lucide-react'
-import { ComingSoonPanel } from '@components/ComingSoonPanel'
+import { CourseListPage } from '@components/courses/CourseListPage'
 
-// App-wide "coming soon" destination for the TopBar's Learn item.
+// M6-14 — replaces the `ComingSoonPanel` placeholder with the real course
+// list (see `CourseListPage.tsx`). The player itself lives at
+// `/learn/:courseId`, see `LearnCourse.tsx`.
 export function Learn(): React.JSX.Element {
-  return (
-    <ComingSoonPanel
-      icon={<GraduationCap size={48} />}
-      title="Learn"
-      milestone="Planned — Milestone 6"
-      blurb="Course list, drag-and-drop builder, and course player land in a later milestone."
-    />
-  )
+  return <CourseListPage />
 }
