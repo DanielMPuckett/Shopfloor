@@ -49,12 +49,12 @@ export interface AttentionItem {
   to: string
 }
 
-/** How many of a project's runs are in each live state, for the Hub's project list. */
+/** What a project is doing, for the Hub's project list. */
 export interface ProjectActivity {
   running: number
   queued: number
-  /** Paused runs, open PRs and failing checks. */
-  needsYou: number
+  /** When a task or run last changed; null when the project has no tasks. */
+  lastActiveAt: number | null
 }
 
 interface HubState {
@@ -66,6 +66,9 @@ interface HubState {
    *  not just "no GitHub repo configured") — shown as a quiet warning, same
    *  spirit as CrossProjectBoard's `failedProjects` banner. */
   failedProjectNames: string[]
+  /** The project last picked in the task box, kept while the app is open. */
+  taskProjectId: string | null
+  setTaskProjectId: (projectId: string) => void
   refresh: (projects: Project[]) => Promise<void>
 }
 
@@ -83,7 +86,8 @@ const KIND_PRIORITY: Record<AttentionItemKind, number> = {
 
 interface ProjectAttentionResult {
   items: AttentionItem[]
-  activity: ProjectActivity
+  /** Undefined when the project's tasks could not be read. */
+  activity?: ProjectActivity
   /** True when the queued-run fetch or the paused-run fetch (both reuse
    *  tasks:list/runs:get) threw — not when a project simply has no GitHub
    *  repo configured. */
@@ -92,7 +96,7 @@ interface ProjectAttentionResult {
 
 async function loadQueuedRunItems(
   project: Project
-): Promise<{ items: AttentionItem[]; runningRunIds: string[]; failed: boolean }> {
+): Promise<{ items: AttentionItem[]; runningRunIds: string[]; lastActiveAt: number | null; failed: boolean }> {
   try {
     const tasks = await window.shopfloor.tasks.list(project.id)
     const candidates = tasks.filter((t) => t.status === 'pending' || t.status === 'running')
@@ -100,8 +104,10 @@ async function loadQueuedRunItems(
 
     const items: AttentionItem[] = []
     const runningRunIds: string[] = []
+    const times = tasks.map((t) => t.updatedAt)
     runResults.forEach((result, i) => {
       if (result.status !== 'fulfilled' || result.value == null) return
+      times.push(result.value.startedAt ?? 0, result.value.completedAt ?? 0)
       if (result.value.status === 'running') runningRunIds.push(result.value.id)
       if (result.value.status !== 'queued') return
       const task = candidates[i]
@@ -115,9 +121,9 @@ async function loadQueuedRunItems(
         to: `/projects/${project.id}/tasks?taskId=${task.id}`
       })
     })
-    return { items, runningRunIds, failed: false }
+    return { items, runningRunIds, lastActiveAt: times.length > 0 ? Math.max(...times) : null, failed: false }
   } catch {
-    return { items: [], runningRunIds: [], failed: true }
+    return { items: [], runningRunIds: [], lastActiveAt: null, failed: true }
   }
 }
 
@@ -226,11 +232,11 @@ async function loadProjectAttention(project: Project): Promise<ProjectAttentionR
   ])
   return {
     items: [...queued.items, ...githubItems, ...paused.items],
-    activity: {
+    activity: queued.failed ? undefined : {
       // A paused run keeps the status 'running', but it is waiting for the person.
       running: queued.runningRunIds.filter((id) => !paused.pausedRunIds.includes(id)).length,
       queued: queued.items.length,
-      needsYou: githubItems.length + paused.items.length
+      lastActiveAt: queued.lastActiveAt
     },
     taskFetchFailed: queued.failed || paused.failed
   }
@@ -241,6 +247,9 @@ export const useHubStore = create<HubState>((set) => ({
   activity: {},
   loading: false,
   failedProjectNames: [],
+  taskProjectId: null,
+
+  setTaskProjectId: (projectId) => set({ taskProjectId: projectId }),
 
   refresh: async (projects) => {
     if (projects.length === 0) {
@@ -257,7 +266,7 @@ export const useHubStore = create<HubState>((set) => ({
     results.forEach((result, i) => {
       if (result.status === 'fulfilled') {
         items.push(...result.value.items)
-        activity[projects[i].id] = result.value.activity
+        if (result.value.activity !== undefined) activity[projects[i].id] = result.value.activity
         if (result.value.taskFetchFailed) failedProjectNames.push(projects[i].name)
       } else {
         failedProjectNames.push(projects[i].name)
