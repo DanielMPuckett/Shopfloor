@@ -1,3 +1,4 @@
+import { defined } from '../../shared/testing/defined'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { EventEmitter } from 'events'
 import { getDatabase } from '../db/database'
@@ -317,7 +318,7 @@ describe('WorktreeHandle.cleanup', () => {
     expect(devRow).not.toBeNull()
     const rawRow = db
       .prepare('SELECT status FROM dev_server_sessions WHERE id = ?')
-      .get(devHandle!.id) as { status: string }
+      .get(defined(devHandle).id) as { status: string }
     expect(rawRow.status).toBe('stopped')
 
     // The existing teardown script still ran too — composed, not replaced

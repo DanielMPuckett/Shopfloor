@@ -917,6 +917,8 @@ export function ProviderSettings(): React.JSX.Element {
     void loadAll()
     const off = window.shopfloor.providers.onStatusChanged(handleStatusUpdate)
     return off
+    // Load and subscribe once, on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   async function loadAll(): Promise<void> {
@@ -942,9 +944,9 @@ export function ProviderSettings(): React.JSX.Element {
       const newHasKeys = new Map<string, boolean>()
 
       PROVIDERS.forEach((meta, i) => {
-        const ping = (pingResults as ProviderStatus[]).find(s => s.name === meta.id)
+        const ping = pingResults.find(s => s.name === meta.id)
         newStatuses.set(meta.id, deriveStatus(meta, ping, keyResults[i]))
-        newConfigs.set(meta.id, configResults[i] as ProviderConfig)
+        newConfigs.set(meta.id, configResults[i])
         newHasKeys.set(meta.id, keyResults[i])
       })
 

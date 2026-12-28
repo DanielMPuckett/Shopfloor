@@ -90,7 +90,6 @@ export function FileEditorPane({ rootPath, theme, openPath, onDirtyChange, onClo
     return () => {
       cancelled = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rootPath, openPath])
 
   // Stop watching on unmount too (not just on path change).
@@ -111,7 +110,7 @@ export function FileEditorPane({ rootPath, theme, openPath, onDirtyChange, onClo
     const unsub = window.shopfloor.files.onChanged((event) => {
       if (event.rootPath !== rootPath || event.path !== watchedPathRef.current) return
       setLoaded((prev) => {
-        if (prev == null || prev.path !== event.path) return prev
+        if (prev?.path !== event.path) return prev
         if (prev.buffer !== prev.savedContent) {
           // Unsaved local edits exist — surface the conflict banner instead
           // of silently clobbering them (PipelineBuilder.tsx's precedent).
@@ -122,7 +121,6 @@ export function FileEditorPane({ rootPath, theme, openPath, onDirtyChange, onClo
       })
     })
     return unsub
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rootPath])
 
   React.useEffect(() => {

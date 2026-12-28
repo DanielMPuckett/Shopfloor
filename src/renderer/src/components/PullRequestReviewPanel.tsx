@@ -100,6 +100,9 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
         setDiffError(err instanceof Error ? err.message : 'Failed to load the diff')
       })
       .finally(() => setDiffLoading(false))
+  // Keyed on the PR number: refreshing the list creates a new selectedPr object
+  // for the same PR, which must not discard an in-progress review.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectPath, selectedPr?.number])
 
   async function startGate(): Promise<void> {

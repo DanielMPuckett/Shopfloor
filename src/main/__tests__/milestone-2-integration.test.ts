@@ -1,3 +1,4 @@
+import { defined } from '../../shared/testing/defined'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { IpcMainInvokeEvent } from 'electron'
 import { EventEmitter } from 'events'
@@ -262,9 +263,9 @@ describe('Milestone 2 — integration & regression sweep (M2-11)', () => {
     const result = (await invoke(IPC_CHANNELS.LIBRARY_COMMIT_IMPORT, {
       items: [
         {
-          kind: backendEngineerDraft!.kind,
-          name: backendEngineerDraft!.name,
-          content: backendEngineerDraft!.content
+          kind: defined(backendEngineerDraft).kind,
+          name: defined(backendEngineerDraft).name,
+          content: defined(backendEngineerDraft).content
         }
       ],
       targetProjectPath: projectPath
@@ -276,7 +277,7 @@ describe('Milestone 2 — integration & regression sweep (M2-11)', () => {
     expect(result.committed[0].copy).toBeDefined()
 
     importedLibraryItemId = result.committed[0].item.id
-    importedCopyId = result.committed[0].copy!.id
+    importedCopyId = defined(result.committed[0].copy).id
 
     // Lands in the global library (M2-02) ...
     const globalItem = (await invoke(IPC_CHANNELS.LIBRARY_GET_ITEM, { id: importedLibraryItemId })) as LibraryItem
@@ -362,7 +363,7 @@ describe('Milestone 2 — integration & regression sweep (M2-11)', () => {
         (async function* () {
           yield { type: 'token' as const, content: JSON.stringify(plannedPipelineJson), timestamp: Date.now() }
         })()
-    } as never)
+    })
 
     const result = (await invoke(IPC_CHANNELS.PIPELINE_GENERATE_FROM_DESCRIPTION, {
       projectPath,
@@ -511,7 +512,7 @@ describe('Milestone 2 — integration & regression sweep (M2-11)', () => {
             timestamp: Date.now()
           }
         })()
-    } as never)
+    })
 
     const planner = shellNode('planner', 'planner', 'unused', {
       inputPorts: [{ id: 'in', type: 'any', minItems: 0, maxItems: null, allowsMixedTypes: true }],

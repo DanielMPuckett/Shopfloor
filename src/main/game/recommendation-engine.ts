@@ -88,8 +88,9 @@ export function getRecommendations(
   // Group steps by step name
   const byStep = new Map<string, WaveStep[]>()
   for (const ws of waveSteps) {
-    if (!byStep.has(ws.stepName)) byStep.set(ws.stepName, [])
-    byStep.get(ws.stepName)!.push(ws)
+    const group = byStep.get(ws.stepName)
+    if (group == null) byStep.set(ws.stepName, [ws])
+    else group.push(ws)
   }
 
   for (const pStep of pipeline.steps) {

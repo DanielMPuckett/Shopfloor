@@ -331,7 +331,7 @@ export class AstService {
   private startWatcher(): void {
     // chokidar v6 is ESM-only; this main-process module is CJS, so it must
     // be loaded via dynamic import rather than a static `require`.
-    import('chokidar').then(({ watch }) => {
+    void import('chokidar').then(({ watch }) => {
       this.watcher = watch(this.yamlPath, { persistent: false, ignoreInitial: true })
       this.watcher.on('change', () => {
         if (this._ignoreNextChange) {

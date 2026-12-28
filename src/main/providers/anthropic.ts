@@ -1,4 +1,3 @@
-import { query, tool, createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk'
 import type { SDKUserMessage, McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
 import type { Provider, RunContext, RunContextImage, AgentMessage, McpTool } from '../../shared/provider-types'
 import { ProviderError } from '../../shared/provider-types'
@@ -6,6 +5,10 @@ import type { InvokeModelStep } from '../../shared/pipeline-types'
 import { saveCredential, loadCredential, clearCredential } from './keychain'
 import { supportsVision } from './vision'
 import { buildOcrFallbackText } from '../ocr/extract-text'
+
+// The Agent SDK is ESM-only and this main-process bundle is CommonJS, so it is
+// loaded with a dynamic import() where it is used. A static import becomes a
+// require(), which Electron's Node refuses, and the app fails to launch.
 
 // ---------------------------------------------------------------------------
 // MCP tool wiring — wraps the pipeline's attached `McpTool` registry (shared
@@ -21,7 +24,8 @@ import { buildOcrFallbackText } from '../ocr/extract-text'
 // use the generic (non-Anthropic) tool-call loop until schemas are modeled.
 // ---------------------------------------------------------------------------
 
-function buildMcpServer(mcpTools: Map<string, McpTool>): McpSdkServerConfigWithInstance {
+async function buildMcpServer(mcpTools: Map<string, McpTool>): Promise<McpSdkServerConfigWithInstance> {
+  const { tool, createSdkMcpServer } = await import('@anthropic-ai/claude-agent-sdk')
   const tools = Array.from(mcpTools.values()).map((mcpTool) =>
     tool(mcpTool.name, `Shopfloor-attached MCP tool: ${mcpTool.name}`, {}, async () => {
       const result = await mcpTool.call({})
@@ -169,8 +173,10 @@ export class AnthropicProvider implements Provider {
         ? buildMultimodalPrompt(promptText, images)
         : promptText
 
-    const hasAttachedTools =
+    const attachedTools =
       step.mcp_servers != null && step.mcp_servers.length > 0 && context.mcpTools != null && context.mcpTools.size > 0
+        ? context.mcpTools
+        : null
 
     // tool_result blocks only carry the originating tool_use's id, not its
     // name — tracked here so the shared transcript's tool-result message can
@@ -179,13 +185,14 @@ export class AnthropicProvider implements Provider {
 
     try {
       const apiKey = resolveApiKey()
+      const { query } = await import('@anthropic-ai/claude-agent-sdk')
       const stream = query({
         prompt,
         options: {
           model: modelId,
           systemPrompt: step.system_prompt ?? 'You are a skilled software engineer.',
           cwd: context.worktreePath,
-          ...(hasAttachedTools ? { mcpServers: { shopfloor: buildMcpServer(context.mcpTools!) } } : {}),
+          ...(attachedTools != null ? { mcpServers: { shopfloor: await buildMcpServer(attachedTools) } } : {}),
           // Omitted when no key is configured — the bundled CLI then uses
           // its own subscription OAuth session instead of an API key.
           ...(apiKey != null ? { env: { ANTHROPIC_API_KEY: apiKey } } : {})
@@ -277,6 +284,7 @@ export class AnthropicProvider implements Provider {
   async testConnection(): Promise<boolean> {
     try {
       const apiKey = resolveApiKey()
+      const { query } = await import('@anthropic-ai/claude-agent-sdk')
       const stream = query({
         prompt: 'ping',
         options: {

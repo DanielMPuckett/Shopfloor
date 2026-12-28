@@ -2,7 +2,6 @@ import { spawn as ptySpawn } from 'node-pty'
 import type { AgentMessage } from '../../shared/provider-types'
 
 export function stripAnsi(str: string): string {
-  // eslint-disable-next-line no-control-regex
   return str.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*\x07/g, '').replace(/\r/g, '')
 }
 

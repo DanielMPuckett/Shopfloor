@@ -603,7 +603,7 @@ integrations:
   // ---- providers:ping -----------------------------------------------------
   ipcMain.handle(IPC_CHANNELS.PROVIDERS_PING, async (_event, { name }: { name: string }): Promise<boolean> => {
     const provider = providerRegistry.get(name)
-    if (!provider || provider.ping == null) return false
+    if (provider?.ping == null) return false
     return provider.ping()
   })
 
@@ -615,7 +615,7 @@ integrations:
     IPC_CHANNELS.PROVIDERS_TEST_CONNECTION,
     async (_event, { name }: { name: string }): Promise<boolean> => {
       const provider = providerRegistry.get(name)
-      if (!provider || provider.testConnection == null) return false
+      if (provider?.testConnection == null) return false
       return provider.testConnection()
     }
   )
@@ -643,7 +643,7 @@ integrations:
       for (const status of providerRegistry.getStatuses()) {
         if (!status.online) continue
         const provider = providerRegistry.get(status.name)
-        if (!provider || provider.listModels == null) continue
+        if (provider?.listModels == null) continue
 
         let rawIds: string[]
         try {
@@ -973,7 +973,9 @@ integrations:
       if (Object.keys(restFields).length > 0) {
         updateQuestFields(projectDb, questId, restFields)
       }
-      return getQuestById(projectDb, questId)!
+      const updated = getQuestById(projectDb, questId)
+      if (updated == null) throw new Error(`Quest ${questId} not found`)
+      return updated
     }
   )
 

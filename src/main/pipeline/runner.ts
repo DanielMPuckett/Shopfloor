@@ -727,20 +727,32 @@ async function executeStep(
     }
 
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(customStep.exec, [], { shell: true, cwd: worktreePath, env })
+      // `detached` puts the shell and everything it starts in one process
+      // group on macOS/Linux, so a timeout can stop all of it (see below).
+      const child = spawn(customStep.exec, [], {
+        shell: true,
+        cwd: worktreePath,
+        env,
+        detached: process.platform !== 'win32'
+      })
 
       let timedOut = false
       const timer =
         customStep.timeout != null
           ? setTimeout(() => {
               timedOut = true
-              // child.kill() alone doesn't reliably stop the process tree on
-              // Windows when shell:true spawns it via cmd.exe — the shell
-              // dies but the actual grandchild process can keep running.
-              if (process.platform === 'win32' && child.pid != null) {
+              // child.kill() alone only stops the shell that shell:true
+              // starts; the actual command can keep running, on any OS.
+              if (child.pid == null) {
+                child.kill()
+              } else if (process.platform === 'win32') {
                 spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'])
               } else {
-                child.kill()
+                try {
+                  process.kill(-child.pid, 'SIGKILL')
+                } catch {
+                  // The group has already exited.
+                }
               }
             }, customStep.timeout * 1000)
           : null

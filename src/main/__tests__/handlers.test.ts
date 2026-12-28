@@ -1,3 +1,4 @@
+import { defined } from '../../shared/testing/defined'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'fs'
 import { join } from 'path'
@@ -139,7 +140,7 @@ afterEach(() => {
 describe('projects:register', () => {
   it('registers a new project and returns a Project object', () => {
     // Use a path that exists (temp dir) so mkdirSync does not fail
-    const projectPath = 'C:\\Users\\danie\\AppData\\Local\\Temp\\test-shopfloor-project'
+    const projectPath = join(tmpdir(), 'test-shopfloor-project')
     const project = invoke('projects:register', projectPath) as Project
 
     expect(project.id).toBeDefined()
@@ -149,7 +150,7 @@ describe('projects:register', () => {
   })
 
   it('is idempotent — re-registering the same path returns the original record', () => {
-    const projectPath = 'C:\\Users\\danie\\AppData\\Local\\Temp\\test-shopfloor-idempotent'
+    const projectPath = join(tmpdir(), 'test-shopfloor-idempotent')
     const first = invoke('projects:register', projectPath) as Project
     const second = invoke('projects:register', projectPath) as Project
 
@@ -164,7 +165,7 @@ describe('projects:clone', () => {
 
   it('registers a project row when the clone succeeds', async () => {
     mockCloneProject.mockResolvedValue({
-      path: 'C:\\Users\\danie\\AppData\\Local\\Temp\\sf-clone-ok',
+      path: join(tmpdir(), 'sf-clone-ok'),
       name: 'sf-clone-ok'
     })
 
@@ -172,7 +173,7 @@ describe('projects:clone', () => {
 
     expect(mockCloneProject).toHaveBeenCalledWith('https://github.com/owner/repo.git')
     expect(project.name).toBe('sf-clone-ok')
-    expect(project.path).toBe('C:\\Users\\danie\\AppData\\Local\\Temp\\sf-clone-ok')
+    expect(project.path).toBe(join(tmpdir(), 'sf-clone-ok'))
 
     const projects = invoke('projects:list') as Project[]
     expect(projects.some((p) => p.id === project.id)).toBe(true)
@@ -197,7 +198,7 @@ describe('projects:create-new', () => {
 
   it('registers a project row when scaffolding succeeds', () => {
     mockScaffoldNewProject.mockReturnValue({
-      path: 'C:\\Users\\danie\\AppData\\Local\\Temp\\sf-new-ok',
+      path: join(tmpdir(), 'sf-new-ok'),
       name: 'sf-new-ok'
     })
 
@@ -224,8 +225,8 @@ describe('projects:create-new', () => {
 
 describe('projects:list', () => {
   it('lists all registered projects', () => {
-    invoke('projects:register', 'C:\\Users\\danie\\AppData\\Local\\Temp\\sf-list-a')
-    invoke('projects:register', 'C:\\Users\\danie\\AppData\\Local\\Temp\\sf-list-b')
+    invoke('projects:register', join(tmpdir(), 'sf-list-a'))
+    invoke('projects:register', join(tmpdir(), 'sf-list-b'))
 
     const projects = invoke('projects:list') as Project[]
     expect(projects.length).toBe(2)
@@ -236,7 +237,7 @@ describe('tasks:create and tasks:list', () => {
   it('creates a task and reads it back via list', () => {
     const project = invoke(
       'projects:register',
-      'C:\\Users\\danie\\AppData\\Local\\Temp\\sf-tasks-proj'
+      join(tmpdir(), 'sf-tasks-proj')
     ) as Project
 
     const task = invoke('tasks:create', project.id, {
@@ -257,7 +258,7 @@ describe('tasks:create and tasks:list', () => {
   it('persists sourceIssueNumber/sourceIssueUrl when the task is created from a GitHub issue', () => {
     const project = invoke(
       'projects:register',
-      'C:\\Users\\danie\\AppData\\Local\\Temp\\sf-tasks-issue-proj'
+      join(tmpdir(), 'sf-tasks-issue-proj')
     ) as Project
 
     const task = invoke('tasks:create', project.id, {
@@ -278,7 +279,7 @@ describe('tasks:create and tasks:list', () => {
   it('defaults sourceIssueNumber/sourceIssueUrl to null for free-form tasks', () => {
     const project = invoke(
       'projects:register',
-      'C:\\Users\\danie\\AppData\\Local\\Temp\\sf-tasks-nosource-proj'
+      join(tmpdir(), 'sf-tasks-nosource-proj')
     ) as Project
 
     const task = invoke('tasks:create', project.id, {
@@ -297,7 +298,7 @@ describe('tasks:create and tasks:list', () => {
   it('excludes is_evaluation tasks from tasks:list, while keeping real tasks', () => {
     const project = invoke(
       'projects:register',
-      'C:\\Users\\danie\\AppData\\Local\\Temp\\sf-tasks-eval-proj'
+      join(tmpdir(), 'sf-tasks-eval-proj')
     ) as Project
 
     const realTask = invoke('tasks:create', project.id, {
@@ -308,7 +309,7 @@ describe('tasks:create and tasks:list', () => {
     // Evaluation tasks are never created through tasks:create (that's a
     // real-task-only IPC channel) — evaluation-service.ts inserts them
     // directly with is_evaluation = 1, so the test does the same here.
-    const db = currentDb!
+    const db = defined(currentDb)
     const now = Date.now()
     db.prepare(
       `INSERT INTO tasks (id, project_id, title, description, status, created_at, updated_at, is_evaluation)
@@ -323,7 +324,7 @@ describe('tasks:create and tasks:list', () => {
 
 describe('tasks:create with images / tasks:get-images', () => {
   it('persists attached images to disk and returns their metadata', () => {
-    const projectPath = 'C:\\Users\\danie\\AppData\\Local\\Temp\\sf-tasks-images'
+    const projectPath = join(tmpdir(), 'sf-tasks-images')
     const project = invoke('projects:register', projectPath) as Project
 
     // 1x1 transparent PNG, base64-encoded
@@ -349,7 +350,7 @@ describe('tasks:create with images / tasks:get-images', () => {
   })
 
   it('returns an empty array for a task with no images', () => {
-    const projectPath = 'C:\\Users\\danie\\AppData\\Local\\Temp\\sf-tasks-no-images'
+    const projectPath = join(tmpdir(), 'sf-tasks-no-images')
     const project = invoke('projects:register', projectPath) as Project
     const task = invoke('tasks:create', project.id, {
       title: 'Plain task',
@@ -362,7 +363,7 @@ describe('tasks:create with images / tasks:get-images', () => {
 
 describe('run:get-message-image', () => {
   it('reads a persisted step-output image back as a data URL', () => {
-    const projectPath = 'C:\\Users\\danie\\AppData\\Local\\Temp\\sf-step-output-image-test'
+    const projectPath = join(tmpdir(), 'sf-step-output-image-test')
     const [persisted] = saveStepOutputImages(projectPath, 'run-1', 'msg-1', [
       { name: 'shot.png', dataUrl: 'data:image/png;base64,AAAA' }
     ])
@@ -526,7 +527,7 @@ pipelines:
   }
 
   function seedWorktreeSession(withStartScript: boolean): void {
-    const db = currentDb!
+    const db = defined(currentDb)
     const now = Date.now()
     const projectId = crypto.randomUUID()
     const taskId = crypto.randomUUID()
@@ -587,8 +588,8 @@ pipelines:
       port: number
     } | null
     expect(status).not.toBeNull()
-    expect(status!.running).toBe(true)
-    expect(status!.port).toBe(result.port)
+    expect(defined(status).running).toBe(true)
+    expect(defined(status).port).toBe(result.port)
   })
 
   it('start is a no-op (started: false) when no environment.start is configured', () => {
@@ -610,12 +611,12 @@ pipelines:
 
     invoke('dev-server:stop', { projectPath, worktreeSessionId })
 
-    expect(lastSpawnedDevServerChild!.kill).toHaveBeenCalledTimes(1)
+    expect(defined(lastSpawnedDevServerChild).kill).toHaveBeenCalledTimes(1)
     const status = invoke('dev-server:get-status', { projectPath, worktreeSessionId }) as {
       running: boolean
     } | null
     expect(status).not.toBeNull()
-    expect(status!.running).toBe(false)
+    expect(defined(status).running).toBe(false)
   })
 
   it('start throws for an unknown worktree session rather than silently no-opping', () => {
@@ -646,7 +647,7 @@ describe('github:merge-pull-request (run attribution) + held-after-merge handler
       'utf8'
     )
 
-    const db = currentDb!
+    const db = defined(currentDb)
     const now = Date.now()
     const projectId = crypto.randomUUID()
     taskId = crypto.randomUUID()
@@ -720,7 +721,7 @@ describe('github:merge-pull-request (run attribution) + held-after-merge handler
     // suggestion (the git-blame job itself is exercised in
     // held-after-merge.test.ts) by inserting directly — this test is about
     // the confirm/reject IPC handlers, not re-deriving the blame.
-    const db = currentDb!
+    const db = defined(currentDb)
     const flagId = crypto.randomUUID()
     db.prepare(
       `INSERT INTO held_after_merge_flags (id, run_id, source, status, rationale, created_at)
@@ -742,7 +743,7 @@ describe('github:merge-pull-request (run attribution) + held-after-merge handler
     mockMergePullRequest.mockResolvedValue({ merged: true, sha: 'sha-1', message: 'ok' })
     await invoke('github:merge-pull-request', { projectPath, prNumber: 7, headRef: 'shopfloor/run-abc12345' })
 
-    const db = currentDb!
+    const db = defined(currentDb)
     const flagId = crypto.randomUUID()
     db.prepare(
       `INSERT INTO held_after_merge_flags (id, run_id, source, status, rationale, created_at)
@@ -770,7 +771,7 @@ describe('rewrite-skill-proposals handlers', () => {
 
   beforeEach(() => {
     projectDir = mkdtempSync(join(tmpdir(), 'shopfloor-rewrite-handlers-'))
-    currentDb!
+    defined(currentDb)
       .prepare('INSERT INTO projects (id, name, path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
       .run(projectId, 'rewrite-test-project', projectDir, Date.now(), Date.now())
   })
@@ -785,7 +786,7 @@ describe('rewrite-skill-proposals handlers', () => {
 
   function insertProposal(status: 'pending' | 'approved' | 'rejected' = 'pending'): string {
     const id = crypto.randomUUID()
-    currentDb!
+    defined(currentDb)
       .prepare(
         `INSERT INTO rewrite_skill_proposals
            (id, project_id, dimension, target_path, old_content, new_content, rationale, status, created_at)
@@ -829,10 +830,10 @@ describe('metrics:get-pipeline', () => {
   const projectPath = '/tmp/metrics-project'
 
   beforeEach(() => {
-    currentDb!
+    defined(currentDb)
       .prepare('INSERT INTO projects (id, name, path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
       .run(projectId, 'metrics-test-project', projectPath, Date.now(), Date.now())
-    currentDb!
+    defined(currentDb)
       .prepare(
         `INSERT INTO tasks (id, project_id, title, description, status, created_at, updated_at)
          VALUES ('task-1', ?, 't', '', 'pending', ?, ?)`
@@ -842,29 +843,29 @@ describe('metrics:get-pipeline', () => {
 
   it('exercises the real IPC entry point end-to-end against a mixed rework/held fixture', () => {
     // run-A: no rework. run-B: HAS rework (retry_task).
-    currentDb!
+    defined(currentDb)
       .prepare(
         `INSERT INTO runs (id, task_id, status, started_at, completed_at, pipeline_name) VALUES ('run-A', 'task-1', 'success', 1000, 2000, 'default')`
       )
       .run()
-    currentDb!
+    defined(currentDb)
       .prepare(
         `INSERT INTO runs (id, task_id, status, started_at, completed_at, pipeline_name) VALUES ('run-B', 'task-1', 'success', 1000, 3000, 'default')`
       )
       .run()
-    currentDb!
+    defined(currentDb)
       .prepare(
         `INSERT INTO grade_results (id, run_id, dimension, grade, rationale, trigger_action, created_at)
          VALUES ('gr-1', 'run-B', 'spec_adherence', 'D', 'needs rework', 'retry_task', ?)`
       )
       .run(Date.now())
-    currentDb!
+    defined(currentDb)
       .prepare(
         `INSERT INTO wave_steps (id, run_id, step_name, step_type, status, input_tokens, output_tokens, duration_ms)
          VALUES ('ws-a', 'run-A', 'build', 'invoke-model', 'complete', 100, 50, 500)`
       )
       .run()
-    currentDb!
+    defined(currentDb)
       .prepare(
         `INSERT INTO wave_steps (id, run_id, step_name, step_type, status, input_tokens, output_tokens, duration_ms)
          VALUES ('ws-b', 'run-B', 'build', 'invoke-model', 'complete', 150, 60, 700)`
@@ -1002,7 +1003,7 @@ describe('rule-overrides:list-for-run', () => {
   it('returns a seeded override for the run, read back through the IPC channel', () => {
     const project = invoke(
       'projects:register',
-      'C:\\Users\\danie\\AppData\\Local\\Temp\\sf-rule-overrides-proj'
+      join(tmpdir(), 'sf-rule-overrides-proj')
     ) as Project
 
     const task = invoke('tasks:create', project.id, {
@@ -1011,10 +1012,10 @@ describe('rule-overrides:list-for-run', () => {
     }) as Task
 
     const runId = crypto.randomUUID()
-    currentDb!.prepare("INSERT INTO runs (id, task_id, status) VALUES (?, ?, 'success')").run(runId, task.id)
+    defined(currentDb).prepare("INSERT INTO runs (id, task_id, status) VALUES (?, ?, 'success')").run(runId, task.id)
 
     const overrideId = crypto.randomUUID()
-    currentDb!
+    defined(currentDb)
       .prepare(
         `INSERT INTO rule_overrides (id, run_id, node_id, rule_id, overridden_by, reason, created_at)
          VALUES (?, ?, 'node-1', 'rule-no-console-log', 'human', 'Needed for debugging this release', ?)`
@@ -1044,7 +1045,7 @@ describe('rule-overrides:list-for-run', () => {
   it('returns an empty array for a run with no recorded overrides', () => {
     const project = invoke(
       'projects:register',
-      'C:\\Users\\danie\\AppData\\Local\\Temp\\sf-rule-overrides-none-proj'
+      join(tmpdir(), 'sf-rule-overrides-none-proj')
     ) as Project
 
     const task = invoke('tasks:create', project.id, {
@@ -1053,7 +1054,7 @@ describe('rule-overrides:list-for-run', () => {
     }) as Task
 
     const runId = crypto.randomUUID()
-    currentDb!.prepare("INSERT INTO runs (id, task_id, status) VALUES (?, ?, 'success')").run(runId, task.id)
+    defined(currentDb).prepare("INSERT INTO runs (id, task_id, status) VALUES (?, ?, 'success')").run(runId, task.id)
 
     const result = invoke('rule-overrides:list-for-run', { projectPath: project.path, runId })
 

@@ -701,7 +701,7 @@ integrations:
         (async function* () {
           yield { type: 'token' as const, content: questionJson, timestamp: Date.now() }
         })()
-    } as never)
+    })
 
     const generated1 = (await invoke(IPC_CHANNELS.GITHUB_GENERATE_PR_COMPREHENSION_QUESTION, {
       projectPath: project.path,

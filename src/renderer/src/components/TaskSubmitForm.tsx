@@ -62,7 +62,6 @@ export function TaskSubmitForm({
     setTitle(prefill.title)
     setDescription(prefill.description)
     setSourceIssue({ number: prefill.sourceIssueNumber, url: prefill.sourceIssueUrl })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefill])
   const [loading, setLoading] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)

@@ -198,12 +198,12 @@ function OptimizePanel({
       {recs == null && (
         <div style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>Loading…</div>
       )}
-      {recs != null && recs.length === 0 && (
+      {recs?.length === 0 && (
         <div style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>
           No suggestions yet — run more waves to build history.
         </div>
       )}
-      {recs != null && recs.map((rec) => (
+      {recs?.map((rec) => (
         <div
           key={rec.id}
           style={{
@@ -696,14 +696,14 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
       setWaveStatus('running')
       setCards((prev) => {
         const next = new Map(prev)
-        if (!next.has(stepName)) {
+        const existing = next.get(stepName)
+        if (existing == null) {
           next.set(stepName, {
             stepName, stepType: p.stepType ?? 'unknown',
             status: 'running', inputTokens: null, outputTokens: null,
             durationMs: null, log: [], images: [], startedAt: Date.now(),
           })
         } else {
-          const existing = next.get(stepName)!
           next.set(stepName, { ...existing, status: 'running' })
         }
         return next
@@ -822,7 +822,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
       if (typeof cleanupRunCompleted === 'function') cleanupRunCompleted()
       if (typeof cleanupRunFailed === 'function') cleanupRunFailed()
     }
-  }, [runId])
+  }, [runId, navigate, pipelineName, projectId, projectPath])
 
   if (runId === null) return <EmptyState />
 

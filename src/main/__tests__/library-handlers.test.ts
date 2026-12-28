@@ -1,3 +1,4 @@
+import { defined } from '../../shared/testing/defined'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { IpcMainInvokeEvent } from 'electron'
 import type Database from 'better-sqlite3'
@@ -87,8 +88,8 @@ beforeEach(async () => {
 
   const { registerHandlers } = await import('../ipc/handlers')
   registerHandlers(globalDb, (path: string) => {
-    if (path === PROJECT_PATH) return projectDb!
-    if (path === OTHER_PROJECT_PATH) return otherProjectDb!
+    if (path === PROJECT_PATH) return defined(projectDb)
+    if (path === OTHER_PROJECT_PATH) return defined(otherProjectDb)
     throw new Error(`Unexpected projectPath in test: ${path}`)
   })
 })

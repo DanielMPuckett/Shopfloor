@@ -1,3 +1,4 @@
+import { defined } from '../../shared/testing/defined'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { EventEmitter } from 'events'
 import { PassThrough } from 'stream'
@@ -1499,10 +1500,10 @@ improvement_loop:
     // against the handed-off run (the same function the IPC handlers
     // delegate to) is refused — proving the target's own rule, not the
     // sender's, actually governed this run.
-    expect(getPendingRuleOverride(receivedRun!.id, 'received')).toBeUndefined()
-    const bypassed = resolveGate(receivedRun!.id, 'received', 'approve', { reason: 'I know what I am doing' })
+    expect(getPendingRuleOverride(defined(receivedRun).id, 'received')).toBeUndefined()
+    const bypassed = resolveGate(defined(receivedRun).id, 'received', 'approve', { reason: 'I know what I am doing' })
     expect(bypassed).toBe(false)
-    expect(getRuleOverridesForRun(db, receivedRun!.id)).toHaveLength(0)
+    expect(getRuleOverridesForRun(db, defined(receivedRun).id)).toHaveLength(0)
   })
 
   it("the receiving project's own rules govern the handed-off run, not the sender's", async () => {
@@ -1709,7 +1710,7 @@ describe('per-item node (M2-08)', () => {
   it('references to an unknown sub-pipeline fail the node rather than silently doing nothing', async () => {
     mockSpawn.mockImplementation(() => makeFakeChild(0))
     const config = buildGraph(true)
-    ;(config.pipelines['default'].nodes!.find((n) => n.id === 'per-item')!.step as { subPipelineName: string }).subPipelineName =
+    ;(defined(defined(config.pipelines['default'].nodes).find((n) => n.id === 'per-item')).step as { subPipelineName: string }).subPipelineName =
       'does-not-exist'
 
     await executePipeline({
@@ -2533,7 +2534,7 @@ improvement_loop:
           yield { type: 'token' as const, content: 'ok', timestamp: Date.now() }
         })()
       }
-    } as never)
+    })
     return { calls }
   }
 
