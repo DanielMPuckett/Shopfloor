@@ -5,7 +5,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import type Database from 'better-sqlite3'
 import type { BrowserWindow } from 'electron'
-import type { PipelineStep, ShopfloorConfig } from '../../shared/pipeline-types'
+import type { InvokeModelStep, PipelineStep, ShopfloorConfig } from '../../shared/pipeline-types'
 import type { RunContext } from '../../shared/provider-types'
 
 // How a run ends and what is left of its work: with real git, real worktrees
@@ -19,6 +19,7 @@ vi.mock('../providers/registry', () => ({
 }))
 
 import { getDatabase } from '../db/database'
+import { copyLibraryItemIntoProject, createLibraryItem, updateLocalCopy } from '../library/library-service'
 import { checkOutRunWork, deleteUnfinishedWork, listRunFiles } from '../output/unfinished-work'
 import { executePipeline, resolveGate, stopRun } from '../pipeline/runner'
 
@@ -104,6 +105,46 @@ describe('a run that changed nothing', () => {
     await start([shell('echo new > new.txt && git add -A && git commit -q -m mine')])
     expect(row()).toMatchObject({ no_changes: 0, branch_name: branch })
     expect(onBranch('new.txt')).toBe('new')
+  })
+})
+
+describe('library items on an agent step', () => {
+  const step: PipelineStep = {
+    ...agent,
+    system_prompt: 'Only the login page.',
+    library: [
+      { kind: 'skill', name: 'Accessibility' },
+      { kind: 'persona', name: 'Careful reviewer' }
+    ]
+  }
+
+  it('reach the agent as the project has them, and the run says which', async () => {
+    const globalDb = getDatabase(':memory:', 'global')
+    const persona = createLibraryItem(globalDb, { kind: 'persona', name: 'Careful reviewer', content: 'You double-check.' })
+    const skill = createLibraryItem(globalDb, { kind: 'skill', name: 'Accessibility', content: 'Label every control.' })
+    copyLibraryItemIntoProject(globalDb, db, persona.id)
+    updateLocalCopy(db, copyLibraryItemIntoProject(globalDb, db, skill.id).id, 'Label every control twice.')
+    globalDb.close()
+    mockExecute.mockImplementation(async function* () {
+      yield { type: 'token', content: 'done' }
+    })
+
+    await start([step])
+
+    expect(row().status).toBe('success')
+    expect((mockExecute.mock.calls[0][0] as InvokeModelStep).system_prompt).toBe(
+      'You double-check.\n\nOnly the login page.\n\n# Skill: Accessibility\n\nLabel every control twice.'
+    )
+    expect(sent('run:message')?.['content']).toBe(
+      'Given to the agent: skill "Accessibility" version 1, changed in this project; persona "Careful reviewer" version 1'
+    )
+  })
+
+  it('stop the step when the project has no copy, and are named', async () => {
+    await start([step])
+    expect(mockExecute).not.toHaveBeenCalled()
+    expect(row().status).toBe('failed')
+    expect(row().error).toContain('skill "Accessibility", persona "Careful reviewer"')
   })
 })
 

@@ -256,6 +256,7 @@ export function PipelineBuilder({ projectId, projectPath, focusStep }: PipelineB
             {selected != null ? (
               <StepPanel
                 key={selected.id}
+                projectPath={projectPath}
                 node={selected}
                 nodes={nodes}
                 edges={edges}

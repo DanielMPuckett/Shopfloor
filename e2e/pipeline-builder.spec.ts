@@ -33,10 +33,27 @@ test('a pipeline built on the flowchart is saved as it is shown', async ({ page,
       await expect(step(name)).toBeVisible()
     }
 
+    const typeModel = async (model: string): Promise<void> => {
+      await page.getByRole('combobox', { name: 'Model' }).click()
+      await page.getByRole('option', { name: 'Type another…' }).click()
+      await page.getByLabel('Model name').fill(model)
+    }
+
     await open(`#/projects/${id}/pipeline`)
     await step('generate').click()
-    await page.locator('input[value="ollama/tinyllama"]').fill('ollama/first')
+    await typeModel('ollama/first')
     await expect.poll(yaml).toContain('ollama/first')
+
+    // A library item gets a copy in the project when a step uses it.
+    await page.evaluate(() =>
+      window.shopfloor.library.createItem({ kind: 'skill', name: 'Accessibility', content: 'Label every control.' })
+    )
+    await step('generate').click()
+    await step('generate').click()
+    await page.getByRole('checkbox', { name: 'Accessibility' }).check()
+    await expect.poll(yaml).toContain('name: Accessibility')
+    const copies = await page.evaluate((dir) => window.shopfloor.library.listLocalCopies(dir, 'skill'), projectDir)
+    expect(copies.map((c) => c.name)).toEqual(['Accessibility'])
 
     await addStep('Command', 'lint')
     await addStep('Command', 'types', true)
@@ -58,7 +75,7 @@ test('a pipeline built on the flowchart is saved as it is shown', async ({ page,
     await expect(page.getByRole('button', { name: 'Add step' })).toHaveCount(0)
     await open(`#/projects/${id}/pipeline`)
     await step('generate').click()
-    await page.locator('input[value="ollama/first"]').fill('ollama/second')
+    await typeModel('ollama/second')
     await expect.poll(yaml).toContain('ollama/second')
     await page.waitForTimeout(1000)
     await expect(page.getByText('was edited on disk')).toHaveCount(0)

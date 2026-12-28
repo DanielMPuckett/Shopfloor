@@ -228,6 +228,12 @@ export type PipelineStep =
   | PerItemStep
   | UnknownStep
 
+/** A library item an agent step uses, by name, so that shopfloor.yaml stays readable. */
+export interface StepLibraryItem {
+  kind: 'persona' | 'prompt' | 'skill'
+  name: string
+}
+
 export interface InvokeModelStep {
   type: 'invoke-model'
   name: string
@@ -239,6 +245,8 @@ export interface InvokeModelStep {
   // model for this step. Only invoke-model steps support tool attachment —
   // custom/human-gate/if-grade-below steps deliberately do not.
   mcp_servers?: string[]
+  // The agent gets the project's copies of these (src/main/library/step-library.ts).
+  library?: StepLibraryItem[]
   // M2-09: marks this step as a "planner" whose raw output is parsed as
   // structured JSON (the same "ask for bare JSON, strip markdown fences,
   // JSON.parse, decode defensively" convention `pipeline-generator.ts`'s

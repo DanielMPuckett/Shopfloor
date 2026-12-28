@@ -122,6 +122,7 @@ function PortType({ side, port, onCommit }: { side: Side; port: Port; onCommit: 
 }
 
 export interface StepPanelProps {
+  projectPath: string
   node: GraphNode
   nodes: GraphNode[]
   edges: Edge[]
@@ -136,6 +137,7 @@ export interface StepPanelProps {
 
 /** The selected step's settings, below the flowchart. */
 export function StepPanel({
+  projectPath,
   node,
   nodes,
   edges,
@@ -166,7 +168,13 @@ export function StepPanel({
               onChange={(e) => onChangeNode({ ...node, name: e.target.value, step: { ...node.step, name: e.target.value } })}
             />
           </div>
-          <StepFields step={node.step} pipelineNames={pipelineNames} mcpServers={mcpServers} onChange={onChangeStep} />
+          <StepFields
+            projectPath={projectPath}
+            step={node.step}
+            pipelineNames={pipelineNames}
+            mcpServers={mcpServers}
+            onChange={onChangeStep}
+          />
         </div>
         <div className="flex flex-col gap-4">
           <PortList
