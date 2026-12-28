@@ -724,8 +724,15 @@ export function getDatabase(
   }
 
   const db = new Database(dbPath)
-  db.pragma('journal_mode = WAL')
-  db.pragma('foreign_keys = ON')
-  runMigrations(db, flavor === 'global' ? GLOBAL_MIGRATIONS : PROJECT_MIGRATIONS)
+  try {
+    db.pragma('journal_mode = WAL')
+    db.pragma('foreign_keys = ON')
+    runMigrations(db, flavor === 'global' ? GLOBAL_MIGRATIONS : PROJECT_MIGRATIONS)
+  } catch (err) {
+    // Otherwise the unusable file stays open, and on Windows nobody can
+    // repair, replace or delete it until the app quits.
+    db.close()
+    throw err
+  }
   return db
 }

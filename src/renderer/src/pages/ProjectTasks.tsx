@@ -106,6 +106,24 @@ export function ProjectTasks(): React.JSX.Element {
     return () => clearInterval(timer)
   }, [tasks])
 
+  // Polling only covers unfinished tasks, so a finished one's run is loaded
+  // when it is selected.
+  React.useEffect(() => {
+    if (selectedTaskId === null) return
+    let cancelled = false
+    window.shopfloor.runs
+      .get(selectedTaskId)
+      .then((run) => {
+        if (!cancelled) setRuns((prev) => ({ ...prev, [selectedTaskId]: run }))
+      })
+      .catch(() => {
+        // Polling retries for unfinished tasks
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [selectedTaskId])
+
   // When a new task is created, add it to the list and select it
   function handleTaskCreated(taskId: string): void {
     if (projectId === undefined) return
@@ -281,6 +299,22 @@ export function ProjectTasks(): React.JSX.Element {
             backgroundColor: 'var(--color-bg-subtle)'
           }}
         >
+          {selectedRun?.status === 'failed' && selectedRun.error != null && (
+            <p
+              role="alert"
+              data-testid="run-error"
+              style={{
+                padding: '10px 16px',
+                fontSize: 12,
+                color: 'var(--color-error)',
+                backgroundColor: 'color-mix(in srgb, var(--color-error) 10%, transparent)',
+                borderBottom: '1px solid color-mix(in srgb, var(--color-error) 25%, transparent)',
+                overflowWrap: 'anywhere'
+              }}
+            >
+              {selectedRun.error}
+            </p>
+          )}
           <MissionHUD
             runId={activeRunId}
             projectPath={project.path}

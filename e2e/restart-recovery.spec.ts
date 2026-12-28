@@ -77,6 +77,21 @@ pipelines:
     expect(await statusOf(projectId, second)).toBe('running')
     await expect.poll(() => pausedRuns(projectId)).toBe(1)
 
+    // The developer can see why the first run failed, and answer the second
+    // run's gate even though it opened before any page was listening.
+    const openTask = (taskId: string): Promise<void> =>
+      page.evaluate(
+        ([pid, tid]) => {
+          window.location.hash = '#/hub'
+          setTimeout(() => (window.location.hash = `#/projects/${pid}/tasks?taskId=${tid}`), 200)
+        },
+        [projectId, taskId]
+      )
+    await openTask(first)
+    await expect(page.getByTestId('run-error')).toContainText('Shopfloor closed before it finished')
+    await openTask(second)
+    await expect(page.getByTestId('human-gate-approve')).toBeVisible()
+
     // A second copy on the same data must quit instead of "recovering" the live run.
     const executable = await app.evaluate(() => process.execPath)
     const flags = process.platform === 'linux' ? ['--no-sandbox'] : []
@@ -93,6 +108,9 @@ pipelines:
     })
     expect(copyExit).toBe(0)
     expect(await statusOf(projectId, second)).toBe('running')
+
+    await page.getByTestId('human-gate-approve').click()
+    await expect.poll(() => statusOf(projectId, second)).toBe('success')
   } finally {
     await app.close().catch(() => undefined)
     await cleanup()

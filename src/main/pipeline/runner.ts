@@ -1622,8 +1622,13 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
 
     win.webContents.send(IPC_CHANNELS.RUN_COMPLETED, { runId, branchUrl, prUrl, outputError })
 
-    // 8. Cleanup worktree
-    await handle.cleanup()
+    // 8. Cleanup worktree. The run has already succeeded and handed its slot to
+    // the next queued run, so a failure here must not reach the catch below:
+    // that would mark this run failed and start a second queued run.
+    await handle.cleanup().catch((err: unknown) => {
+      // eslint-disable-next-line no-console
+      console.error(`[shopfloor] could not clean up the worktree of run ${runId}:`, err)
+    })
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err)
     db.prepare(

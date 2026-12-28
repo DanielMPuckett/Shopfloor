@@ -448,6 +448,31 @@ describe('executePipeline', () => {
     expect(row.status).toBe('failed')
   })
 
+  it('keeps a successful run successful when removing its worktree fails', async () => {
+    mockSpawn.mockReturnValue(makeFakeChild(0))
+    mockCleanup.mockRejectedValue(new Error('worktree is locked'))
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    await executePipeline({
+      db,
+      globalDb: db,
+      win: win as never,
+      projectId,
+      projectPath: '/tmp/test-project',
+      taskId,
+      runId,
+      config: makeConfig([{ type: 'run-shell', name: 'build', command: 'echo hello' }] as never),
+      pipelineName: 'default'
+    })
+
+    expect(db.prepare('SELECT status, error FROM runs WHERE id = ?').get(runId)).toEqual({
+      status: 'success',
+      error: null
+    })
+    expect(mockCleanup).toHaveBeenCalledOnce()
+    logged.mockRestore()
+  })
+
   it('emits RUN_STEP_STARTED, RUN_STEP_COMPLETED, and RUN_COMPLETED events', async () => {
     // A simple run-shell step
     mockSpawn.mockReturnValue(makeFakeChild(0))

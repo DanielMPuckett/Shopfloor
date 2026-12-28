@@ -19,6 +19,7 @@ function setupMocks(steps: Array<{
 }>): void {
   const win = window as unknown as { shopfloor?: Record<string, unknown> }
   const sf = (win.shopfloor ??= {})
+  sf.runs = { getActivePauses: async () => [] }
   sf.waves = {
     getSteps: async () => steps.map((s) => ({ id: `id-${s.stepName}`, runId: 'run-1', ...s })),
     getSummary: async () => ({
