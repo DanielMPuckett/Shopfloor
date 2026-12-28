@@ -224,6 +224,17 @@ N: none of these exist as modules yet, though some extend features listed above.
   power are out of scope.
 - Red team and Blue team users are both fully supported, for professional work as well as learning, on
   systems the user is authorized to test.
+- Rebuilt products are studied through public documentation, open file formats and lawful use. Their
+  code, artwork, manuals and brand names are not copied, and each product's terms are checked first.
+- Modules reuse permissively licensed engines for work such as circuit solving, compiling and
+  decompiling. Shopfloor builds the screens, workflow, rules and links between modules.
+- Pipeline items gain new types: circuits, firmware, captures, findings, evidence,
+  designs, test runs, datasets and app builds.
+- Each security engagement records its authorized targets and dates as a locked rule. A step aimed at
+  any other target does not run.
+- Mobile store releases and notifications to real phones talk to Apple and Google, and cloud checks talk
+  to the user's own cloud account, because nothing else can do that work.
+- Command-and-control implants, hidden tunnels, login capture and copied exploit code are not built.
 - Black-box work covers safe sandboxes, security testing without inside knowledge, and software testing
   from inputs and outputs alone.
 
@@ -310,6 +321,10 @@ attempt that has not been reviewed.
   step. Codex and Cursor run their own tool loops, so risky-action stops may not work there.
   This needs to be verified.
 - **Custom scripts and MCP servers** run outside code, so rules must cover them.
+- **Module scope**: circuit boards, reverse engineering, radio and chip design are each full products.
+  Finish and test each stage in daily use before starting the next.
+- **Security tools**: antivirus programs may flag them, and some countries restrict supplying them. Get
+  legal advice before release.
 - **High school users**: check hosted-provider age terms. Local Ollama may be the student path.
 
 ## Internal milestones (one public release)
@@ -324,7 +339,17 @@ attempt that has not been reviewed.
    not a handful of widgets alongside the hub/queue/board work
 5. Metrics, improvement, evaluation
 6. Tutorials and courses
-7. Engineering modules
+7. Engineering modules, in four internal stages:
+   - Stage 1: Diagrams and wireframes, Safe sandbox, API client and web traffic inspector, Code
+     and dependency security, Circuit lab, Terminal and remote access, Code workspace
+   - Stage 2: Design studio, QA workspace, Test lab, Device simulator, Digital logic lab,
+     Database workbench, Containers and infrastructure, Security engagement workspace,
+     Detection and log analysis, Documentation studio, Mobile studio
+   - Stage 3: Project and product planning, Delivery and release, Data studio, Attack and
+     defense exercises, Network lab and packet analyzer, Monitoring, Circuit board designer,
+     Reverse engineering and malware analysis, Forensics, Notebooks and reports, Local services
+   - Stage 4: Service desk and device management, Image and motion editor, Identity and
+     password auditing, Device buses and industrial protocols, Wireless and radio, Chip design
 
 ## Decision records
 
