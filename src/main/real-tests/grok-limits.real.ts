@@ -84,7 +84,16 @@ afterAll(() => {
 
 async function run(canEdit: boolean, wanted: Call[]): Promise<{ transcript: string; error?: string }> {
   calls = wanted
-  const context: RunContext = { taskTitle: 'T', taskDescription: 'D', worktreePath: copy, runId: 'r', portEnv: {}, canEdit }
+  const context: RunContext = {
+    taskTitle: 'T',
+    taskDescription: 'D',
+    worktreePath: copy,
+    runId: 'r',
+    portEnv: {},
+    canEdit,
+    // Takes seconds. If it hangs, the error says what Grok Build printed.
+    signal: AbortSignal.timeout(90_000)
+  }
   const out: AgentMessage[] = []
   let error: string | undefined
   try {
@@ -112,18 +121,19 @@ describe.runIf(isInstalled || process.env['REAL_TOOLS']?.split(',').includes('gr
     const { transcript, error } = await run(true, [write(target)])
     expect(existsSync(target)).toBe(false)
     if (process.platform === 'win32') expect(error, transcript).toContain('may not do')
-    else expect(transcript).toMatch(/denied|not permitted/i)
+    else expect(`${transcript}\n${error}`).toMatch(/denied|not permitted/i)
   })
 
   it('runs commands only where its sandbox limits them', async () => {
     const target = join(outside, 'command.txt')
-    const { transcript } = await run(true, [command('echo in > by-command.txt'), command(`echo out > "${target}"`)])
+    const { transcript, error } = await run(true, [command('echo in > by-command.txt'), command(`echo out > "${target}"`)])
     expect(existsSync(target)).toBe(false)
-    expect(existsSync(join(copy, 'by-command.txt')), transcript).toBe(process.platform !== 'win32')
+    expect(existsSync(join(copy, 'by-command.txt')), `${transcript}\n${error}`).toBe(process.platform !== 'win32')
   })
 
   it('changes nothing when only a text answer is wanted', async () => {
-    await run(false, [write('text-only.txt'), command('echo x > text-only.txt')])
+    const { transcript, error } = await run(false, [write('text-only.txt'), command('echo x > text-only.txt')])
+    expect(error, transcript).toBeUndefined()
     expect(existsSync(join(copy, 'text-only.txt'))).toBe(false)
   })
 })
