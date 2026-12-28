@@ -47,6 +47,7 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
   const [blockMessage, setBlockMessage] = React.useState<string | null>(null)
 
   const [reviewSubmitting, setReviewSubmitting] = React.useState(false)
+  const [reviewComment, setReviewComment] = React.useState('')
   const [reviewError, setReviewError] = React.useState<string | null>(null)
   const [reviewResult, setReviewResult] = React.useState<'approved' | 'changes_requested' | null>(null)
 
@@ -85,6 +86,7 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
     setQuestion(null)
     setSelectedChoiceId(null)
     setBlockMessage(null)
+    setReviewComment('')
     setReviewError(null)
     setReviewResult(null)
     setMergeError(null)
@@ -100,6 +102,9 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
         setDiffError(err instanceof Error ? err.message : 'Failed to load the diff')
       })
       .finally(() => setDiffLoading(false))
+    // Keyed on the PR number: refreshing the list creates a new selectedPr object
+    // for the same PR, which must not discard an in-progress review.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectPath, selectedPr?.number])
 
   async function startGate(): Promise<void> {
@@ -164,7 +169,13 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
     setReviewSubmitting(true)
     setReviewError(null)
     try {
-      await window.shopfloor.github.submitReview(projectPath, selectedPr.number, { event })
+      const body = reviewComment.trim()
+      await window.shopfloor.github.submitReview(
+        projectPath,
+        selectedPr.number,
+        body === '' ? { event } : { event, body },
+        selectedPr.headRef
+      )
       setReviewResult(event === 'APPROVE' ? 'approved' : 'changes_requested')
     } catch (err) {
       setReviewError(err instanceof Error ? err.message : 'Failed to submit the review')
@@ -216,6 +227,7 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
     // generating / asking / blocked: button is disabled, nothing to do.
   }
 
+  const requestChangesDisabled = reviewSubmitting || reviewResult != null || reviewComment.trim() === ''
   const approveDisabled =
     reviewSubmitting ||
     reviewResult != null ||
@@ -384,6 +396,32 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
               </p>
             )}
 
+            <label
+              htmlFor="pr-review-comment"
+              style={{ display: 'block', paddingTop: 14, fontSize: 12.5, color: 'var(--color-text-muted, #9eabaf)' }}
+            >
+              Review comment (required to request changes)
+            </label>
+            <textarea
+              id="pr-review-comment"
+              data-testid="pr-review-comment"
+              value={reviewComment}
+              onChange={(e): void => setReviewComment(e.target.value)}
+              disabled={reviewSubmitting || reviewResult != null}
+              rows={3}
+              style={{
+                width: '100%',
+                marginTop: 6,
+                padding: '8px 10px',
+                fontSize: 13,
+                resize: 'vertical',
+                borderRadius: 'var(--radius-md, 4px)',
+                border: '1px solid var(--color-border, #414b4f)',
+                background: 'var(--color-bg-subtle, #262c2f)',
+                color: 'var(--color-text, #e9ece7)'
+              }}
+            />
+
             <div style={{ display: 'flex', gap: 10, paddingTop: 14 }}>
               <button
                 type="button"
@@ -410,7 +448,8 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
                 onClick={(): void => {
                   void submitReview('REQUEST_CHANGES')
                 }}
-                disabled={reviewSubmitting || reviewResult != null}
+                // GitHub rejects a "request changes" review that has no comment.
+                disabled={requestChangesDisabled}
                 style={{
                   padding: '7px 16px',
                   fontSize: 13,
@@ -419,7 +458,7 @@ export function PullRequestReviewPanel({ projectPath }: PullRequestReviewPanelPr
                   border: '1px solid var(--color-border, #414b4f)',
                   background: 'transparent',
                   color: 'var(--color-text-muted, #9eabaf)',
-                  cursor: reviewSubmitting || reviewResult != null ? 'not-allowed' : 'pointer'
+                  cursor: requestChangesDisabled ? 'not-allowed' : 'pointer'
                 }}
               >
                 Request changes

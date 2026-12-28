@@ -390,23 +390,14 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       // M5-01: the two "rework" signals that have nowhere to live today.
       // (The third, `retry_task`, already exists as
       // `grade_results.trigger_action = 'retry_task'` — see grading-engine.ts
-      // `recordTriggerAction`.) This migration only adds storage; nothing
-      // writes to any of it yet — that's a later backend-engineer phase's job
-      // (runner.ts's `resolveGate`/`if-grade-below` branch, and the future
-      // PR-review IPC path), deliberately not touched here. See
-      // rework-signals.ts's `getHadRework` for how these are rolled up.
+      // `recordTriggerAction`.) See rework-signals.ts for where each one is
+      // written and how `getHadRework` rolls them up.
 
       // Signal A (human-gate half): `run_pauses` (v11) already records that a
       // human-gate pause happened, but not what the developer decided.
       // Nullable because not every gate kind has an approve/reject decision
-      // (e.g. 'file-overlap' doesn't) — only 'human-gate' (and, loosely,
-      // other approve/reject/human-resolved gates) will ever populate this.
-      // TODO(backend-engineer, later phase): `runner.ts`'s `resolveGate`
-      // should write the resolving `decision` here (e.g.
-      // `UPDATE run_pauses SET decision = ? WHERE run_id = ? AND step_name = ?
-      // AND resolved_at IS NOT NULL ORDER BY resolved_at DESC LIMIT 1`, or a
-      // dedicated helper next to `recordPauseResolved` in
-      // run-concurrency-service.ts) at the same point it currently calls
+      // (e.g. 'file-overlap' doesn't), and because a pause closed by restart
+      // recovery had no decision. Written by run-concurrency-service.ts's
       // `recordPauseResolved`.
       `ALTER TABLE run_pauses ADD COLUMN decision TEXT`,
 
@@ -416,9 +407,8 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       // keyed by run_id, since a run's PR can be reviewed more than once
       // (append-only log, same idiom as `run_file_touches`), not a single
       // current-state column.
-      // TODO(backend-engineer, later phase): the future PR-review IPC path
-      // (github.ts / handlers.ts) should INSERT a row here when GitHub
-      // reports a "changes requested" review against the run's PR.
+      // Written by the `github:submit-review` handler once GitHub accepts a
+      // review submitted from Shopfloor.
       `CREATE TABLE IF NOT EXISTS pr_review_events (
         id TEXT PRIMARY KEY,
         run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
@@ -435,10 +425,7 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       // success branch (`else_pipeline`). One row per `if-grade-below` step
       // evaluation (a run can have more than one such step, or retry
       // through the same one more than once).
-      // TODO(backend-engineer, later phase — M5-03): `runner.ts`'s
-      // `if-grade-below` branch (around `branchName = evaluateCondition(...)
-      // ? ifStep.then_pipeline : ifStep.else_pipeline`) should INSERT a row
-      // here recording which side was taken.
+      // Written by `runner.ts`'s `if-grade-below` step.
       `CREATE TABLE IF NOT EXISTS if_grade_branch_routes (
         id TEXT PRIMARY KEY,
         run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
@@ -562,12 +549,8 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       // executed, written once at run-start time. Nullable because
       // historical rows (pre-migration) never had it, and because not every
       // run necessarily originates from a named pipeline.
-      // TODO(backend-engineer, later phase): runner.ts's `submitRun`/
-      // `executePipeline` (the `pipelineName` parameter already exists on
-      // both — it's just never persisted) should INSERT/UPDATE this column
-      // on the `runs` row at run-start. metrics-service.ts's pipeline-scoped
-      // queries should swap their current project-wide proxy for a real
-      // `WHERE pipeline_name = ?` once this lands.
+      // Written by runner.ts's `submitRun`; metrics-service.ts's
+      // pipeline-scoped queries filter on it.
       `ALTER TABLE runs ADD COLUMN pipeline_name TEXT`,
 
       // 2. `tasks.is_evaluation` (M5-09 follow-up): replaces the
@@ -586,6 +569,19 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       // The old `EVALUATION_TASK_TITLE_PREFIX` title-marker convention has
       // been fully removed — no code reads or writes it anymore.
       `ALTER TABLE tasks ADD COLUMN is_evaluation INTEGER NOT NULL DEFAULT 0`
+    ]
+  },
+  {
+    version: 17,
+    statements: [
+      // runs.launch_params: JSON of the per-run options a queued run needs to
+      // start in a later app session (`StoredLaunchParams` in
+      // run-concurrency-service.ts: entry point and model override; the
+      // pipeline is already in `pipeline_name`). Written once at submit.
+      // One JSON column rather than one per option, so that null means
+      // exactly "submitted before this was stored, options unknown" instead
+      // of being confused with "no override chosen".
+      `ALTER TABLE runs ADD COLUMN launch_params TEXT`
     ]
   }
 ]
@@ -1213,8 +1209,15 @@ export function getDatabase(
   }
 
   const db = new Database(dbPath)
-  db.pragma('journal_mode = WAL')
-  db.pragma('foreign_keys = ON')
-  runMigrations(db, flavor === 'global' ? GLOBAL_MIGRATIONS : PROJECT_MIGRATIONS)
+  try {
+    db.pragma('journal_mode = WAL')
+    db.pragma('foreign_keys = ON')
+    runMigrations(db, flavor === 'global' ? GLOBAL_MIGRATIONS : PROJECT_MIGRATIONS)
+  } catch (err) {
+    // Otherwise the unusable file stays open, and on Windows nobody can
+    // repair, replace or delete it until the app quits.
+    db.close()
+    throw err
+  }
   return db
 }

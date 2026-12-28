@@ -67,7 +67,7 @@ function withMockBosses(list: () => Promise<Boss[]>) {
       ;(window as Window & { shopfloor?: typeof window.shopfloor }).shopfloor = {
         ...original,
         bosses: { list }
-      } as typeof window.shopfloor
+      }
 
       return () => {
         ;(window as Window & { shopfloor?: typeof window.shopfloor }).shopfloor = original

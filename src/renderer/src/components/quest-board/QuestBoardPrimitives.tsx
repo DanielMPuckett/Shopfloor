@@ -273,7 +273,7 @@ export function SwimlaneColumn({
       {/* Column body */}
       <div className="flex-1 overflow-y-auto px-2.5 pb-2.5 flex flex-col gap-2">
         {addForm}
-        {quests.length === 0 && !addForm && (
+        {quests.length === 0 && addForm == null && (
           <div className="flex flex-col items-center justify-center py-8 text-center">
             <div className="text-2xl mb-2">
               {status === 'active' ? '⚙️' : status === 'cleared' ? '✓' : '📋'}

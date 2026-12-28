@@ -21,6 +21,11 @@ export async function createTempProject(): Promise<TempProject> {
   execSync('git add README.md', { cwd: projectDir, stdio: 'pipe' })
   execSync('git commit -m "initial commit"', { cwd: projectDir, stdio: 'pipe' })
 
+  // Local bare repository as `origin`, so branch output has somewhere to push
+  const originDir = `${projectDir}-origin.git`
+  execSync(`git init --bare "${originDir}"`, { stdio: 'pipe' })
+  execSync(`git remote add origin "${originDir}"`, { cwd: projectDir, stdio: 'pipe' })
+
   // Write shopfloor.yaml
   const yaml = `version: 1
 project:
@@ -49,7 +54,9 @@ integrations: {}
   return {
     projectDir,
     cleanup: async () => {
-      await fs.rm(projectDir, { recursive: true, force: true })
+      const options = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }
+      await fs.rm(projectDir, options)
+      await fs.rm(originDir, options)
     },
   }
 }

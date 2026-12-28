@@ -1,7 +1,7 @@
 # Shopfloor
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-![Build](https://img.shields.io/badge/build-passing-brightgreen)
+[![CI](https://github.com/DanielMPuckett/Shopfloor/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DanielMPuckett/Shopfloor/actions/workflows/ci.yml)
 
 Shopfloor is a local-first desktop app that orchestrates AI coding agents — Ollama, Claude Code,
 Codex, and Cursor CLI — across your projects. You define a pipeline in `shopfloor.yaml` (or
@@ -23,7 +23,7 @@ happens on your machine. No data leaves without your explicit opt-in.
 ## Supported Providers
 
 - **Ollama** — local models via REST API
-- **Anthropic / Claude Code** — via the official Anthropic Node.js SDK
+- **Anthropic / Claude Code** — via the Claude Agent SDK
 - **Codex CLI** — via PTY subprocess
 - **Cursor CLI** — via PTY subprocess
 
@@ -31,38 +31,27 @@ happens on your machine. No data leaves without your explicit opt-in.
 
 ## Quick Start
 
-**1. Install Shopfloor**
+There are no packaged releases yet, so run Shopfloor from source. You need Git, Node.js 20 or
+newer, pnpm 10, and the build tools for native Node modules (a C++ compiler and Python).
+
+**1. Get and start Shopfloor**
 
 ```bash
-# macOS
-brew install shopfloor
-
-# Windows
-winget install shopfloor
-
-# Linux / manual
-# Download the latest binary from the Releases page
+git clone https://github.com/DanielMPuckett/Shopfloor.git
+cd Shopfloor
+pnpm install
+pnpm dev
 ```
 
-Or download a release directly from [GitHub Releases](https://github.com/DanielMPuckett/Shopfloor/releases).
+**2. Add a project**
 
-**2. Register a project**
-
-Open Shopfloor and click **Open Project** to select a local directory, or run:
-
-```bash
-cd /path/to/your-project
-shopfloor init
-```
-
-If the project does not have a `shopfloor.yaml`, the setup wizard will walk you through
-creating one.
+Click **Open Project** and choose a local Git repository, or clone one by URL. If the project
+does not have a `shopfloor.yaml`, the setup wizard walks you through creating one.
 
 **3. Run your first task**
 
-In the Task Queue view, click **New Task**, enter a description (or paste a GitHub Issue URL),
-and click **Run**. Shopfloor will allocate a worktree, run the pipeline, and show you the
-output when it completes.
+Open the project, enter a task title and description (or import a GitHub issue), and submit it.
+Shopfloor creates a worktree, runs the pipeline, and shows each step as it happens.
 
 ---
 
@@ -110,7 +99,7 @@ keychain. No data leaves your machine without your opt-in.
 
 ### Multi-Project Hub
 
-Add as many projects as you want. The sidebar lists all registered projects; click to switch
+Add as many projects as you want. The project menu lists all registered projects; click to switch
 or use **Cmd+K** / **Ctrl+K** for a quick switcher. Each project has its own pipeline config,
 task queue, and worktree pool.
 
@@ -172,12 +161,14 @@ integrations:
 
 For the full schema reference and architecture overview, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
+For the tools planned for Shopfloor, none of them built yet, see [`docs/tools/`](docs/tools/README.md).
+
 ---
 
 ## Contributing
 
-Contributions are welcome. Please read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening
-a pull request. For bugs and feature requests, open a GitHub Issue.
+Contributions are welcome. Before opening a pull request, run `pnpm lint`, `pnpm typecheck` and
+`pnpm test`. For bugs and feature requests, open a GitHub Issue.
 
 For security vulnerabilities, do not open a public issue — use a
 [GitHub Security Advisory](https://github.com/DanielMPuckett/Shopfloor/security/advisories/new)

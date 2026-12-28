@@ -154,7 +154,9 @@ export function flagHeldAfterMergeManually(
   ).run(id, runId, rationale, now)
   // Re-read rather than trust the just-generated id, since an ON CONFLICT
   // update keeps the original row's id.
-  return getHeldAfterMergeFlags(db, runId).find((f) => f.source === 'manual')!
+  const flag = getHeldAfterMergeFlags(db, runId).find((f) => f.source === 'manual')
+  if (flag == null) throw new Error(`Held-after-merge flag for run ${runId} was not saved`)
+  return flag
 }
 
 // ---------------------------------------------------------------------------

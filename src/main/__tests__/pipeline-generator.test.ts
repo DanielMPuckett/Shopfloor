@@ -96,10 +96,9 @@ describe('generatePipelineFromDescription (M2-06)', () => {
       name: 'mock',
       execute: async function* () {
         throw new Error('network error')
-        // eslint-disable-next-line no-unreachable
         yield { type: 'token' as const, content: '', timestamp: Date.now() }
       }
-    } as unknown as ReturnType<typeof providerRegistry.get>)
+    })
 
     const result = await generatePipelineFromDescription('implement the ticket', 'anthropic/claude-sonnet-5-5')
 

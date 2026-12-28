@@ -1,3 +1,4 @@
+import { defined } from '../../shared/testing/defined'
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
@@ -120,9 +121,9 @@ describe('generateChallenge', () => {
   })
 
   it('returns null when git diff is empty', async () => {
-    mockExecSync.mockReturnValue('' as unknown as ReturnType<typeof execSync>)
+    mockExecSync.mockReturnValue('')
     mockGetStatuses.mockReturnValue([{ name: 'ollama', online: true, checkedAt: Date.now() }])
-    mockGetProvider.mockReturnValue(makeProvider(JSON.stringify(VALID_CHALLENGE)) as ReturnType<typeof providerRegistry.get>)
+    mockGetProvider.mockReturnValue(makeProvider(JSON.stringify(VALID_CHALLENGE)))
 
     const db = makeGlobalDb()
     const result = await generateChallenge(makeProjectPath(), db, 'proj-1', 'run-1')
@@ -131,7 +132,7 @@ describe('generateChallenge', () => {
   })
 
   it('returns null when no provider is online', async () => {
-    mockExecSync.mockReturnValue('diff --git a/foo.ts b/foo.ts\n+added line' as unknown as ReturnType<typeof execSync>)
+    mockExecSync.mockReturnValue('diff --git a/foo.ts b/foo.ts\n+added line')
     mockGetStatuses.mockReturnValue([{ name: 'ollama', online: false, checkedAt: Date.now() }])
 
     const db = makeGlobalDb()
@@ -141,7 +142,7 @@ describe('generateChallenge', () => {
   })
 
   it('returns null when no model is provided', async () => {
-    mockExecSync.mockReturnValue('diff --git a/foo.ts b/foo.ts\n+added line' as unknown as ReturnType<typeof execSync>)
+    mockExecSync.mockReturnValue('diff --git a/foo.ts b/foo.ts\n+added line')
     mockGetStatuses.mockReturnValue([{ name: 'ollama', online: true, checkedAt: Date.now() }])
 
     const db = makeGlobalDb()
@@ -151,9 +152,9 @@ describe('generateChallenge', () => {
   })
 
   it('returns challengeId and inserts row on valid provider response', async () => {
-    mockExecSync.mockReturnValue('diff --git a/foo.ts b/foo.ts\n+added line' as unknown as ReturnType<typeof execSync>)
+    mockExecSync.mockReturnValue('diff --git a/foo.ts b/foo.ts\n+added line')
     mockGetStatuses.mockReturnValue([{ name: 'ollama', online: true, checkedAt: Date.now() }])
-    mockGetProvider.mockReturnValue(makeProvider(JSON.stringify(VALID_CHALLENGE)) as ReturnType<typeof providerRegistry.get>)
+    mockGetProvider.mockReturnValue(makeProvider(JSON.stringify(VALID_CHALLENGE)))
 
     const db = makeGlobalDb()
     db.prepare(`INSERT INTO projects (id, name, path, created_at, updated_at) VALUES ('p1', 'P', '/p', 1, 1)`).run()
@@ -165,16 +166,16 @@ describe('generateChallenge', () => {
 
     const challenge = getChallengeForRun(db, 'run-1')
     expect(challenge).not.toBeNull()
-    expect(challenge!.title).toBe(VALID_CHALLENGE.title)
-    expect(challenge!.challengeType).toBe('implement')
-    expect(challenge!.completed).toBe(false)
+    expect(defined(challenge).title).toBe(VALID_CHALLENGE.title)
+    expect(defined(challenge).challengeType).toBe('implement')
+    expect(defined(challenge).completed).toBe(false)
     db.close()
   })
 
   it('returns null and inserts nothing on malformed provider JSON', async () => {
-    mockExecSync.mockReturnValue('diff --git a/foo.ts b/foo.ts\n+added line' as unknown as ReturnType<typeof execSync>)
+    mockExecSync.mockReturnValue('diff --git a/foo.ts b/foo.ts\n+added line')
     mockGetStatuses.mockReturnValue([{ name: 'ollama', online: true, checkedAt: Date.now() }])
-    mockGetProvider.mockReturnValue(makeProvider('not valid json at all') as ReturnType<typeof providerRegistry.get>)
+    mockGetProvider.mockReturnValue(makeProvider('not valid json at all'))
 
     const db = makeGlobalDb()
     const result = await generateChallenge(makeProjectPath(), db, 'proj-1', 'run-1', 'ollama/llama3.1:8b')
@@ -186,9 +187,9 @@ describe('generateChallenge', () => {
   })
 
   it('handles markdown-wrapped JSON from provider', async () => {
-    mockExecSync.mockReturnValue('diff --git a/foo.ts b/foo.ts\n+added line' as unknown as ReturnType<typeof execSync>)
+    mockExecSync.mockReturnValue('diff --git a/foo.ts b/foo.ts\n+added line')
     mockGetStatuses.mockReturnValue([{ name: 'anthropic', online: true, checkedAt: Date.now() }])
-    mockGetProvider.mockReturnValue(makeProvider('```json\n' + JSON.stringify(VALID_CHALLENGE) + '\n```') as ReturnType<typeof providerRegistry.get>)
+    mockGetProvider.mockReturnValue(makeProvider('```json\n' + JSON.stringify(VALID_CHALLENGE) + '\n```'))
 
     const db = makeGlobalDb()
     db.prepare(`INSERT INTO projects (id, name, path, created_at, updated_at) VALUES ('p1', 'P', '/p', 1, 1)`).run()

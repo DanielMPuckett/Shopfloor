@@ -159,7 +159,8 @@ declare global {
         submitReview: (
           projectPath: string,
           prNumber: number,
-          review: SubmitPullRequestReviewParams
+          review: SubmitPullRequestReviewParams,
+          headRef?: string
         ) => Promise<GithubReviewResult>
         mergePullRequest: (
           projectPath: string,

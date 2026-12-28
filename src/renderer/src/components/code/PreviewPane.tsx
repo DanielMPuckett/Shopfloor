@@ -114,7 +114,7 @@ export function PreviewPane({ projectPath, worktreeSessionId }: PreviewPaneProps
     )
   } else if (!loaded) {
     body = <EmptyState testId="preview-pane-loading" message="Checking dev server status…" />
-  } else if (status === null || !status.running) {
+  } else if (!status?.running) {
     body = (
       <EmptyState
         testId="preview-pane-not-running"
@@ -140,7 +140,7 @@ export function PreviewPane({ projectPath, worktreeSessionId }: PreviewPaneProps
           {url ?? 'No preview URL yet'}
         </span>
         <div className="flex items-center gap-2">
-          {status != null && status.running ? (
+          {status?.running ? (
             <button
               type="button"
               data-testid="preview-pane-stop"
