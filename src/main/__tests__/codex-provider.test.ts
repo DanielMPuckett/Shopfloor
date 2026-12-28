@@ -1,91 +1,131 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { delimiter, join } from 'path'
 import type { InvokeModelStep } from '@shared/pipeline-types'
-import type { RunContext, AgentMessage } from '@shared/provider-types'
-
-const mockSpawnPtyAndStream = vi.hoisted(() => vi.fn())
-vi.mock('../providers/pty-utils', () => ({
-  spawnPtyAndStream: mockSpawnPtyAndStream
-}))
-
-const mockReadLatestCodexUsage = vi.hoisted(() => vi.fn())
-vi.mock('../providers/codex-usage', () => ({
-  readLatestCodexUsage: mockReadLatestCodexUsage
-}))
-
+import type { AgentMessage, RunContext } from '@shared/provider-types'
 import { CodexProvider } from '../providers/codex-provider'
 
-// Drains an AsyncIterable the way spawnPtyAndStream (a real async generator)
-// would be consumed by `yield*` inside execute().
-async function* ptyMessages(messages: AgentMessage[]): AsyncGenerator<AgentMessage> {
-  for (const m of messages) yield m
+// A small program named `codex` stands in for the real one: it notes how it was
+// called, prints the given events and exits with the given code. The events are
+// the ones Codex 0.180.0 prints.
+
+let dir: string
+let context: RunContext
+const step: InvokeModelStep = { type: 'invoke-model', name: 'agent', model: 'codex' }
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'shopfloor-codex-'))
+  context = { taskTitle: 'Title', taskDescription: 'Description', worktreePath: dir, runId: 'r1', portEnv: {} }
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+function installCodex(events: object[], { exitCode = 0, stderr = '', hang = false } = {}): void {
+  const script = `
+const { readFileSync, writeFileSync } = require('fs')
+writeFileSync(${JSON.stringify(join(dir, 'call.json'))}, JSON.stringify({ args: process.argv.slice(2), prompt: readFileSync(0, 'utf8') }))
+process.stdout.write(${JSON.stringify(events.map((event) => `${JSON.stringify(event)}\n`).join(''))})
+process.stderr.write(${JSON.stringify(stderr)})
+process.exitCode = ${exitCode}
+if (${hang}) setInterval(() => {}, 1000)
+`
+  writeFileSync(join(dir, 'codex.cjs'), script)
+  writeFileSync(join(dir, 'codex'), `#!/bin/sh\nexec "${process.execPath}" "${join(dir, 'codex.cjs')}" "$@"\n`)
+  chmodSync(join(dir, 'codex'), 0o755)
+  writeFileSync(join(dir, 'codex.cmd'), `@"${process.execPath}" "${join(dir, 'codex.cjs')}" %*\r\n`)
+  vi.stubEnv('PATH', `${dir}${delimiter}${process.env['PATH'] ?? ''}`)
 }
 
-describe('CodexProvider — usage capture (M5-05)', () => {
-  const worktreePath = '/tmp/sf-codex-provider-test'
-  const baseContext: RunContext = {
-    taskTitle: 'Title',
-    taskDescription: 'Description',
-    worktreePath,
-    runId: 'r1',
-    portEnv: {}
-  }
-  const step: InvokeModelStep = { type: 'invoke-model', name: 'agent', model: 'codex' }
+const call = (): { args: string[]; prompt: string } => JSON.parse(readFileSync(join(dir, 'call.json'), 'utf8'))
 
-  afterEach(() => {
-    mockSpawnPtyAndStream.mockReset()
-    mockReadLatestCodexUsage.mockReset()
+async function run(ctx: Partial<RunContext> = {}, s = step): Promise<AgentMessage[]> {
+  const out: AgentMessage[] = []
+  for await (const message of new CodexProvider().execute(s, { ...context, ...ctx })) out.push(message)
+  return out
+}
+
+const completed = { type: 'turn.completed', usage: { input_tokens: 150, output_tokens: 35 } }
+
+describe('CodexProvider', () => {
+  it('uses the non-interactive command, and lets only an agent step write', async () => {
+    installCodex([completed])
+    await run({ canEdit: true, inputText: 'INPUT' }, { ...step, model: 'codex/some-model' })
+    expect(call().args).toEqual(['exec', '--json', '--skip-git-repo-check', '--sandbox', 'workspace-write', '--model', 'some-model', '-'])
+    expect(call().prompt).toContain('Description\nINPUT\nExecute step')
+
+    await run()
+    expect(call().args).toEqual(['exec', '--json', '--skip-git-repo-check', '--sandbox', 'read-only', '-'])
   })
 
-  it('yields a final tool-result message carrying usage read from the session log', async () => {
-    mockSpawnPtyAndStream.mockReturnValue(ptyMessages([{ type: 'token', content: 'hi', timestamp: 1 }]))
-    mockReadLatestCodexUsage.mockReturnValue({ inputTokens: 150, outputTokens: 35, cachedInputTokens: 80 })
-
-    const provider = new CodexProvider()
-    const messages: AgentMessage[] = []
-    for await (const msg of provider.execute(step, baseContext)) messages.push(msg)
-
-    expect(mockReadLatestCodexUsage).toHaveBeenCalledWith(worktreePath, expect.any(Number))
-    expect(messages).toHaveLength(2)
-    expect(messages[1]).toMatchObject({ type: 'tool-result', inputTokens: 150, outputTokens: 35 })
+  it("shows Codex's answer, commands, file changes and usage", async () => {
+    const command = { id: 'c1', type: 'command_execution', command: 'ls', aggregated_output: 'a.txt\n', exit_code: 0 }
+    installCodex([
+      { type: 'thread.started', thread_id: 't' },
+      { type: 'item.started', item: { ...command, aggregated_output: '', exit_code: null } },
+      { type: 'item.completed', item: command },
+      { type: 'item.completed', item: { id: 'f1', type: 'file_change', changes: [{ path: 'a.txt', kind: 'update' }], status: 'completed' } },
+      { type: 'item.completed', item: { id: 'm1', type: 'agent_message', text: 'Done.' } },
+      completed
+    ])
+    const out = await run()
+    expect(out.map((m) => m.type)).toEqual(['tool-call', 'tool-result', 'tool-result', 'token', 'token'])
+    expect(JSON.parse(out[1].content)).toMatchObject({ id: 'c1', name: 'shell', content: expect.stringContaining('a.txt') })
+    expect(JSON.parse(out[2].content)).toMatchObject({ content: 'update a.txt' })
+    expect(out[3].content).toBe('Done.\n')
+    expect(out[4]).toMatchObject({ inputTokens: 150, outputTokens: 35 })
   })
 
-  it('puts the input from earlier steps in the prompt', async () => {
-    mockSpawnPtyAndStream.mockReturnValue(ptyMessages([]))
-    mockReadLatestCodexUsage.mockReturnValue({})
-    for await (const _ of new CodexProvider().execute(step, { ...baseContext, inputText: 'INPUT' })) {
-      // drain
+  it('passes attached MCP servers along', async () => {
+    installCodex([completed])
+    await run(
+      { mcpServerDefinitions: { github: { command: 'npx', args: ['-y', 'server'] } } },
+      { ...step, mcp_servers: ['github'] }
+    )
+    expect(call().args).toEqual(
+      expect.arrayContaining(['mcp_servers.github.command="npx"', 'mcp_servers.github.args=["-y","server"]'])
+    )
+  })
+
+  it('fails with the reason when the turn fails', async () => {
+    installCodex([{ type: 'turn.failed', error: { message: 'no credit left' } }], { exitCode: 1 })
+    await expect(run()).rejects.toThrow('Codex did not finish (exit code 1): no credit left')
+  })
+
+  it('fails when Codex exits with an error before it starts working', async () => {
+    installCodex([], { exitCode: 2, stderr: "error: unexpected argument '--approval-mode'" })
+    await expect(run()).rejects.toThrow(/exit code 2.*unexpected argument/)
+  })
+
+  it('fails when Codex exits normally without finishing a turn', async () => {
+    installCodex([])
+    await expect(run()).rejects.toThrow('did not finish')
+  })
+
+  it('does not fail on an error Codex recovered from', async () => {
+    installCodex([{ type: 'error', message: 'Reconnecting... 1/5' }, completed])
+    await expect(run()).resolves.toHaveLength(1)
+  })
+
+  it('ends Codex when the run is stopped', async () => {
+    installCodex([{ type: 'item.completed', item: { type: 'agent_message', text: 'working' } }], { hang: true })
+    const controller = new AbortController()
+    const running = async (): Promise<void> => {
+      for await (const _ of new CodexProvider().execute(step, { ...context, signal: controller.signal })) controller.abort()
     }
-    const { args } = mockSpawnPtyAndStream.mock.calls[0][0] as { args: string[] }
-    expect(args[args.length - 1]).toContain('Description\nINPUT\nExecute step')
+    await expect(running()).rejects.toThrow('did not finish')
   })
+})
 
-  it('yields an explicit "unavailable" tool-result message with no token fields when the session log has no usage', async () => {
-    mockSpawnPtyAndStream.mockReturnValue(ptyMessages([{ type: 'token', content: 'hi', timestamp: 1 }]))
-    mockReadLatestCodexUsage.mockReturnValue({})
-
-    const provider = new CodexProvider()
-    const messages: AgentMessage[] = []
-    for await (const msg of provider.execute(step, baseContext)) messages.push(msg)
-
-    const usageMessage = messages[messages.length - 1]
-    expect(usageMessage.type).toBe('tool-result')
-    expect(usageMessage.content).toMatch(/unavailable/i)
-    expect(usageMessage.inputTokens).toBeUndefined()
-    expect(usageMessage.outputTokens).toBeUndefined()
-  })
-
-  it('never calls readLatestCodexUsage, and lets the error propagate, when the PTY session itself throws', async () => {
-    mockSpawnPtyAndStream.mockImplementation(async function* () {
-      throw new Error('pty died')
+describe('CodexProvider without Codex', () => {
+  it('fails and says how to install it', async () => {
+    vi.stubEnv('PATH', dir)
+    await expect(run()).rejects.toMatchObject({
+      message: expect.stringContaining('could not be started'),
+      recoveryHint: expect.stringContaining('npm install -g @openai/codex')
     })
-
-    const provider = new CodexProvider()
-    await expect(async () => {
-      for await (const _ of provider.execute(step, baseContext)) {
-        // drain
-      }
-    }).rejects.toThrow(/Codex CLI failed/)
-
-    expect(mockReadLatestCodexUsage).not.toHaveBeenCalled()
   })
 })

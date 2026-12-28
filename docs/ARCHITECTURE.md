@@ -170,7 +170,7 @@ shopfloor/
 │   │   └── providers/          # Provider adapters
 │   │       ├── ollama.ts       # REST API adapter
 │   │       ├── anthropic.ts    # Anthropic SDK adapter
-│   │       ├── codex.ts        # PTY subprocess adapter
+│   │       ├── codex.ts        # `codex exec` adapter
 │   │       └── cursor.ts       # PTY subprocess adapter
 │   ├── worktree/               # Worktree pool & port allocation
 │   ├── improvement/            # Self-improvement agent

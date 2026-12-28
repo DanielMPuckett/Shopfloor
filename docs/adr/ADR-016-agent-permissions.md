@@ -19,7 +19,7 @@ other use of a model, such as grading, gets text only.
 | | Change files | Run commands |
 |---|---|---|
 | Claude | In the copy only | In Claude Code's sandbox: writes in the copy and the temporary folder, no network |
-| Codex | Doesn't work yet (issue 43) | Doesn't work yet |
+| Codex | In the copy only | In Codex's sandbox: the same limits |
 | Ollama | No, it only answers in text for now | No |
 | Cursor | Not limited or set up by Shopfloor yet | Not limited or set up by Shopfloor yet |
 
@@ -35,7 +35,8 @@ other use of a model, such as grading, gets text only.
 
 - Agents can read files outside the copy, and what they read is sent to the model's provider.
 - Later shell and test steps run with the user's full rights, including on code an agent just wrote.
-- The sandbox belongs to Claude Code, whose maker doesn't call it a complete security boundary.
+- The sandboxes belong to Claude Code and Codex, whose makers don't call them a complete security
+  boundary.
 
 So this guards against mistakes, not against a model that means harm.
 

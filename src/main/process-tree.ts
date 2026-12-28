@@ -1,11 +1,15 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'child_process'
+import crossSpawn from 'cross-spawn'
 
 /**
  * Starts a command so that `killTree` can later stop it and everything it
  * started: on macOS and Linux it leads its own process group.
  */
 export function spawnTree(command: string, args: string[], options: SpawnOptions): ChildProcess {
-  return spawn(command, args, { ...options, detached: process.platform !== 'win32' })
+  const treeOptions: SpawnOptions = { ...options, detached: process.platform !== 'win32' }
+  // Command-line tools installed by npm are .cmd files on Windows, which plain
+  // spawn can't start. With `shell` the command is already a whole shell line.
+  return options.shell === true ? spawn(command, args, treeOptions) : crossSpawn(command, args, treeOptions)
 }
 
 /**

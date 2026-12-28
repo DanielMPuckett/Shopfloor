@@ -189,9 +189,7 @@ export interface RunPause {
 }
 
 // M4-04: an interactive PTY session for the human developer's own in-app
-// terminal — distinct from `AgentMessage`'s one-shot `spawnPtyAndStream`
-// (`src/main/providers/pty-utils.ts`), which streams a single command's
-// output and never takes further input. Each terminal the developer opens
+// terminal. Each terminal the developer opens
 // is its own independent PTY (`src/main/terminal/interactive-session.ts`) —
 // no shared session, ever, so closing one never touches another's process.
 export interface TerminalOpenParams {

@@ -1,59 +1,101 @@
 import { exec } from 'child_process'
-import type { Provider, RunContext, AgentMessage } from '../../shared/provider-types'
+import { createInterface } from 'readline'
+import type { Provider, RunContext, AgentMessage, McpServerDefinition } from '../../shared/provider-types'
 import { ProviderError } from '../../shared/provider-types'
 import type { InvokeModelStep } from '../../shared/pipeline-types'
-import { spawnPtyAndStream } from './pty-utils'
-import { resolveAttachedMcpServers, writeCodexMcpConfig } from './mcp-config-files'
-import { readLatestCodexUsage } from './codex-usage'
+import { killTree, killTreeOnAbort, spawnTree } from '../process-tree'
+import { resolveAttachedMcpServers } from './mcp-config-files'
+import { buildCliPrompt } from './prompt'
+
+// One line of `codex exec --json`. Only the fields read here are listed:
+// https://developers.openai.com/codex/noninteractive
+interface CodexEvent {
+  type: string
+  usage?: { input_tokens?: number; output_tokens?: number }
+  error?: { message?: string }
+  message?: string
+  item?: CodexItem
+}
+
+interface CodexItem {
+  id?: string
+  type?: string
+  text?: string
+  message?: string
+  command?: string
+  aggregated_output?: string
+  exit_code?: number | null
+  changes?: Array<{ path: string; kind: string }>
+  server?: string
+  tool?: string
+  arguments?: unknown
+  result?: unknown
+  error?: { message?: string } | null
+  status?: string
+}
 
 export class CodexProvider implements Provider {
   readonly name = 'codex'
 
   async *execute(step: InvokeModelStep, context: RunContext): AsyncIterable<AgentMessage> {
-    const prompt = buildPrompt(step, context)
-    const attachedServers = resolveAttachedMcpServers(step.mcp_servers, context.mcpServerDefinitions)
-    if (Object.keys(attachedServers).length > 0) {
-      await writeCodexMcpConfig(context.worktreePath, attachedServers)
-    }
-    // Recorded before the PTY session starts so codex-usage's "modified
-    // at/after this time" filter can't miss the session log this run just
-    // wrote (clock skew aside, the log is always written after this point).
-    const startedAtMs = Date.now()
-    try {
-      yield* spawnPtyAndStream({
-        exe: 'codex',
-        args: ['--approval-mode', 'full-auto', prompt],
-        cwd: context.worktreePath
-      })
-    } catch (err) {
-      throw new ProviderError(
-        `Codex CLI failed: ${String(err)}`,
-        'codex',
-        'Is the Codex CLI installed? Run: npm install -g @openai/codex',
-        err
-      )
-    }
+    const child = spawnTree('codex', codexArgs(step, context), {
+      cwd: context.worktreePath,
+      stdio: ['pipe', 'pipe', 'pipe']
+    })
+    killTreeOnAbort(child, context.signal)
 
-    // M5-05: usage capture, read from Codex's own session log after the PTY
-    // session has exited — never scraped from terminal output. A failure to
-    // find/parse the log is an explicit "unavailable" state, not a run
-    // failure, so this never throws.
-    const usage = readLatestCodexUsage(context.worktreePath, startedAtMs)
-    if (usage.inputTokens != null || usage.outputTokens != null) {
-      const cachedSuffix = usage.cachedInputTokens != null ? `, cached ${usage.cachedInputTokens}` : ''
-      yield {
-        type: 'tool-result',
-        content: `Codex session usage — input ${usage.inputTokens ?? '?'}, output ${usage.outputTokens ?? '?'}${cachedSuffix}`,
-        timestamp: Date.now(),
-        inputTokens: usage.inputTokens,
-        outputTokens: usage.outputTokens
+    let stderr = ''
+    child.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
+      stderr = (stderr + chunk).slice(-4000)
+    })
+    const ended = new Promise<{ code: number | null; startError?: Error }>((resolve) => {
+      child.once('error', (startError) => resolve({ code: null, startError }))
+      child.once('close', (code) => resolve({ code }))
+    })
+    // The prompt goes in through stdin: it can be longer than a command line
+    // may be, and needs no quoting there. If Codex exits before reading it,
+    // the exit code below says so.
+    child.stdin?.on('error', () => undefined)
+    child.stdin?.end(buildCliPrompt(step, context))
+
+    let failure: string | undefined
+    let completed = false
+    try {
+      if (child.stdout != null) {
+        for await (const line of createInterface({ input: child.stdout })) {
+          const event = parseEvent(line)
+          if (event == null) continue
+          if (event.type === 'turn.failed') failure = event.error?.message ?? 'the turn failed'
+          else if (event.type === 'error') failure = event.message ?? failure
+          else if (event.type === 'turn.completed') {
+            // Codex also reports errors it recovered from, such as a lost
+            // connection that it opened again.
+            completed = true
+            failure = undefined
+          }
+          yield* toMessages(event)
+        }
       }
-    } else {
-      yield {
-        type: 'tool-result',
-        content: 'Codex session usage unavailable (no session log or token_count event found)',
-        timestamp: Date.now()
+      const { code, startError } = await ended
+      if (startError != null) {
+        throw new ProviderError(
+          `Codex could not be started: ${startError.message}`,
+          'codex',
+          'Is the Codex CLI installed? Run: npm install -g @openai/codex',
+          startError
+        )
       }
+      if (code !== 0 || !completed) {
+        const reason = failure ?? (stderr.trim() || 'it gave no reason')
+        throw new ProviderError(
+          `Codex did not finish (exit code ${code ?? 'none'}): ${reason}`,
+          'codex',
+          'Run "codex login" if you are signed out, and "npm install -g @openai/codex" to update Codex'
+        )
+      }
+    } finally {
+      // The step can end early, e.g. when a message could not be saved.
+      if (child.exitCode == null && child.signalCode == null) killTree(child)
     }
   }
 
@@ -68,14 +110,90 @@ export class CodexProvider implements Provider {
   }
 }
 
-function buildPrompt(step: InvokeModelStep, context: RunContext): string {
+function codexArgs(step: InvokeModelStep, context: RunContext): string[] {
+  const model = step.model.startsWith('codex/') ? step.model.slice('codex/'.length) : ''
+  const servers = resolveAttachedMcpServers(step.mcp_servers, context.mcpServerDefinitions)
   return [
-    `Task: ${context.taskTitle}`,
-    context.taskDescription,
-    context.inputText ?? '',
-    `Execute step "${step.name}".`,
-    step.system_prompt != null ? `\nInstructions: ${step.system_prompt}` : ''
+    'exec',
+    '--json',
+    // Answers can be asked for outside a project, such as for a course.
+    '--skip-git-repo-check',
+    // Codex's own sandbox: with workspace-write, the operating system lets it
+    // and its commands write only in the working folder and the temporary folder.
+    '--sandbox',
+    context.canEdit === true ? 'workspace-write' : 'read-only',
+    ...(model !== '' ? ['--model', model] : []),
+    ...mcpArgs(servers),
+    '-'
   ]
-    .filter((s) => s !== '')
-    .join('\n')
+}
+
+/**
+ * Attached MCP servers as config overrides. A `.codex/config.toml` in the
+ * run's copy would be ignored, because Codex reads one only in a project the
+ * person has marked as trusted, and it would end up in the run's changes.
+ */
+export function mcpArgs(servers: Record<string, McpServerDefinition>): string[] {
+  return Object.entries(servers).flatMap(([name, { command, args }]) => {
+    const key = `mcp_servers.${/^[\w-]+$/.test(name) ? name : JSON.stringify(name)}`
+    // TOML strings and arrays of strings are written the same way as in JSON.
+    return [
+      '-c',
+      `${key}.command=${JSON.stringify(command)}`,
+      ...(args != null ? ['-c', `${key}.args=${JSON.stringify(args)}`] : [])
+    ]
+  })
+}
+
+function parseEvent(line: string): CodexEvent | null {
+  try {
+    const value: unknown = JSON.parse(line)
+    return value != null && typeof value === 'object' && 'type' in value ? (value as CodexEvent) : null
+  } catch {
+    return null
+  }
+}
+
+function* toMessages(event: CodexEvent): Generator<AgentMessage> {
+  const timestamp = Date.now()
+  if (event.type === 'turn.completed') {
+    const { input_tokens: inputTokens, output_tokens: outputTokens } = event.usage ?? {}
+    if (inputTokens != null || outputTokens != null) {
+      yield { type: 'token', content: '', timestamp, inputTokens, outputTokens }
+    }
+    return
+  }
+
+  const item = event.item
+  if (item == null) return
+  const id = item.id ?? ''
+  const call = (name: string, args: unknown): AgentMessage => ({
+    type: 'tool-call',
+    content: JSON.stringify({ id, name, args }),
+    timestamp
+  })
+  const result = (name: string, content: string): AgentMessage => ({
+    type: 'tool-result',
+    content: JSON.stringify({ id, name, content }),
+    timestamp
+  })
+
+  const toolName = item.type === 'mcp_tool_call' ? `${item.server ?? ''}.${item.tool ?? ''}` : 'shell'
+  if (event.type === 'item.started') {
+    if (item.type === 'command_execution') yield call(toolName, { command: item.command })
+    if (item.type === 'mcp_tool_call') yield call(toolName, item.arguments ?? {})
+  } else if (event.type === 'item.completed') {
+    if (item.type === 'agent_message') yield { type: 'token', content: `${item.text ?? ''}\n`, timestamp }
+    if (item.type === 'command_execution') {
+      yield result(toolName, `${item.aggregated_output ?? ''}\n(exit code ${item.exit_code ?? 'none'})`.trim())
+    }
+    if (item.type === 'mcp_tool_call') {
+      yield result(toolName, item.error?.message ?? JSON.stringify(item.result ?? null))
+    }
+    if (item.type === 'file_change') {
+      const changes = (item.changes ?? []).map((change) => `${change.kind} ${change.path}`).join('\n')
+      yield result('file_change', item.status === 'failed' ? `Failed: ${changes}` : changes)
+    }
+    if (item.type === 'error') yield { type: 'error', content: item.message ?? 'Codex reported an error', timestamp }
+  }
 }
