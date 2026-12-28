@@ -42,3 +42,7 @@ be tagged as human-produced. That's an accepted gap, not an oversight: scoping i
 manual-takeover was the explicit developer decision for this milestone (see the question/answer
 pair above), and widening it to other human-touch points is a future decision, not implied by
 this one.
+
+Later (issue #49): a person can also take over a step that is already running. The step is
+interrupted, waits for them like any other takeover, and doesn't count as failed.
+`wave_steps.done_by` is `person` for a step they did themselves.

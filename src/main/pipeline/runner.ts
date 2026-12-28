@@ -45,6 +45,8 @@ import { GithubOutputError } from '../integrations/github'
 import {
   startWaveStep,
   completeWaveStep,
+  interruptWaveStep,
+  recordPersonStep,
   blockWaveStep,
   getRecentWaveStepsForProject,
   getWaveSteps
@@ -154,26 +156,31 @@ interface PendingRuleOverride {
 
 const pendingRuleOverrides = new Map<string, PendingRuleOverride>()
 
-// M1-07 manual takeover: a developer-initiated request to pause an arbitrary
-// node the next time it's about to run — not only nodes a rule marked as a
-// gate. Keyed by the same `gateKey` shape (runId:nodeId here, nodeId stands
-// in for "step name" since the node hasn't started yet and may not even
-// carry a human-authored prompt).
+// M1-07 manual takeover: a person asks to do a step themselves — any step, not
+// only one a rule marked as a gate. Keyed by `gateKey`, with the step's name or
+// its node's id.
 const manualTakeoverRequests = new Set<string>()
 
-/** Called from the `run:manual-takeover` IPC handler. */
-export function requestManualTakeover(runId: string, nodeId: string): void {
-  manualTakeoverRequests.add(gateKey(runId, nodeId))
+/** The steps running right now, by `gateKey` with the step's name. Aborting one interrupts only that step. */
+const runningSteps = new Map<string, AbortController>()
+
+/**
+ * Called from the `run:manual-takeover` IPC handler. A step that is running is
+ * interrupted and then waits for the person. One that hasn't started waits when
+ * its turn comes.
+ */
+export function requestManualTakeover(runId: string, step: string): void {
+  const running = runningSteps.get(gateKey(runId, step))
+  if (running != null) running.abort(new Error('A person took over this step'))
+  else manualTakeoverRequests.add(gateKey(runId, step))
 }
 
-function consumeManualTakeoverRequest(runId: string, nodeId: string): boolean {
-  const key = gateKey(runId, nodeId)
-  if (!manualTakeoverRequests.has(key)) return false
-  manualTakeoverRequests.delete(key)
-  return true
+function consumeManualTakeoverRequest(runId: string, node: GraphNode): boolean {
+  const byName = manualTakeoverRequests.delete(gateKey(runId, node.step.name))
+  return manualTakeoverRequests.delete(gateKey(runId, node.id)) || byName
 }
 
-/** Called from the `rules:override` IPC handler, to validate a bypass before recording it. */
+/** The rule a paused step waits to have overridden, if any. */
 export function getPendingRuleOverride(runId: string, stepName: string): PendingRuleOverride | undefined {
   return pendingRuleOverrides.get(gateKey(runId, stepName))
 }
@@ -1181,7 +1188,8 @@ async function runNode(
   ctx: PipelineContext,
   worktreePath: string,
   providerContext: ProviderRunContext,
-  inputs: StepInputs
+  inputs: StepInputs,
+  takeover: AbortSignal
 ): Promise<{ recorded: RecordedResult; error: Error | null; output: StepOutput }> {
   const { db, win, runId } = ctx
   const step = node.step
@@ -1219,6 +1227,11 @@ async function runNode(
     // runNode entirely.
     return { recorded: { kind: 'check', passed: checkPassed !== false, producedBy: 'agent' }, error: null, output }
   } catch (err) {
+    if (takeover.aborted) {
+      // Not a failure: the person carries on from here.
+      interruptWaveStep(db, waveStepId)
+      throw err
+    }
     completeWaveStep(db, waveStepId, false, null, null)
     win.webContents.send(IPC_CHANNELS.RUN_STEP_COMPLETED, {
       runId,
@@ -1237,6 +1250,29 @@ async function runNode(
     if (!hasRecoveryRule) throw error
     const output: StepOutput = err instanceof CommandFailure ? err.output : { kind: 'text', text: error.message }
     return { recorded: { kind: 'failure', producedBy: 'agent' }, error, output }
+  }
+}
+
+/** Runs a node that a person can take over while it runs. Returns null when they did. */
+async function runNodeUnlessTakenOver(
+  node: GraphNode,
+  ctx: PipelineContext,
+  worktreePath: string,
+  providerContext: ProviderRunContext,
+  inputs: StepInputs
+): Promise<Awaited<ReturnType<typeof runNode>> | null> {
+  const key = gateKey(ctx.runId, node.step.name)
+  const takeover = new AbortController()
+  const signal = ctx.signal != null ? AbortSignal.any([ctx.signal, takeover.signal]) : takeover.signal
+  runningSteps.set(key, takeover)
+  try {
+    const result = await runNode(node, { ...ctx, signal }, worktreePath, { ...providerContext, signal }, inputs, takeover.signal)
+    return takeover.signal.aborted ? null : result
+  } catch (err) {
+    if (takeover.signal.aborted && ctx.signal?.aborted !== true) return null
+    throw err
+  } finally {
+    if (runningSteps.get(key) === takeover) runningSteps.delete(key)
   }
 }
 
@@ -1435,7 +1471,8 @@ async function runGraph(
     // governanceScope: 'agent' rule correctly skips it.
     let humanProducedResult: RecordedResult | undefined
 
-    if (consumeManualTakeoverRequest(runId, node.id)) {
+    if (consumeManualTakeoverRequest(runId, node)) {
+      const takenOverAt = Date.now()
       const resolution = await pauseForStopGate(ctx, node.step.name, 'manual-takeover', { nodeId: node.id })
       forcedForwardEdgeId = resolution.redirectEdgeId
       if (resolution.decision === 'human-resolved') {
@@ -1455,6 +1492,13 @@ async function runGraph(
           passed: resolution.humanResolvedPassed !== false,
           producedBy: 'human'
         }
+        recordPersonStep(ctx.db, runId, node.step.name, node.step.type, humanProducedResult.passed, takenOverAt)
+        ctx.win.webContents.send(IPC_CHANNELS.RUN_STEP_COMPLETED, {
+          runId,
+          stepName: node.step.name,
+          success: humanProducedResult.passed,
+          doneBy: 'person'
+        })
       } else if (resolution.decision === 'reject') {
         if (forcedForwardEdgeId != null) {
           // Redirect: skip running this node, forward straight to the edge instead.
@@ -1500,9 +1544,18 @@ async function runGraph(
         humanProducedResult != null ? `A person did "${node.name}"` : `"${node.name}" was skipped`
       )
     } else {
-      ;({ recorded, error, output } = await runNode(node, ctx, worktreePath, providerContext, inputs))
+      const result = await runNodeUnlessTakenOver(node, ctx, worktreePath, providerContext, inputs)
       // No rule may turn a stop into a fallback or another try.
       ctx.signal?.throwIfAborted()
+      if (result == null) {
+        // Back to the front of the line, where it waits for the person.
+        requestManualTakeover(runId, node.step.name)
+        executed.delete(nodeId)
+        queued.add(nodeId)
+        queue.unshift(nodeId)
+        continue
+      }
+      ;({ recorded, error, output } = result)
     }
 
     // M3-03b: `governanceScope` wiring — a rule scoped to 'agent' only

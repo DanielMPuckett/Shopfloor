@@ -545,7 +545,7 @@ improvement_loop:
     // on its own judgment-call gate, which blocks the pipeline well before
     // n-human is dequeued) — same ordering graph-runner.test.ts's own
     // governanceScope tests rely on, just driven from the real submit path.
-    await invoke(IPC_CHANNELS.RUN_MANUAL_TAKEOVER, { runId, nodeId: 'n-human' })
+    await invoke(IPC_CHANNELS.RUN_MANUAL_TAKEOVER, { runId, step: 'n-human' })
 
     await waitFor(
       () => gateCalls(win).some((g) => g.runId === runId && g.stepName === 'n-agent'),

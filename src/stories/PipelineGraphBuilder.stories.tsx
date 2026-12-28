@@ -4,59 +4,13 @@
  * from), the components exercised here are the real production ones:
  * src/renderer/src/components/pipeline/graph/{GraphCanvas,EntryPointPanel}.tsx,
  * wired against the real graph model (src/shared/pipeline-types.ts,
- * pipeline-graph.ts) and the real `rules:override` IPC flow (mocked below,
- * the same way MissionHUD.stories.tsx mocks window.shopfloor/window.electron).
+ * pipeline-graph.ts).
  */
 import React, { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { GraphCanvas } from '../renderer/src/components/pipeline/graph/GraphCanvas'
 import { EntryPointPanel } from '../renderer/src/components/pipeline/graph/EntryPointPanel'
-import { IPC_CHANNELS } from '@shared/ipc-types'
 import type { GraphNode, Edge, EntryPoint, Port } from '@shared/pipeline-types'
-
-// ---------------------------------------------------------------------------
-// window.shopfloor / window.electron mocks (same convention as
-// MissionHUD.stories.tsx) — GraphCanvas calls window.shopfloor.rules.override
-// and subscribes to RUN_* events via window.electron.ipcRenderer.
-// ---------------------------------------------------------------------------
-
-type IpcHandler = (event: unknown, payload: unknown) => void
-
-function installIpcMock(): { fire: (channel: string, payload: unknown) => void } {
-  const handlers = new Map<string, Set<IpcHandler>>()
-  ;(window as unknown as Record<string, unknown>).electron = {
-    ipcRenderer: {
-      on: (channel: string, handler: IpcHandler) => {
-        if (!handlers.has(channel)) handlers.set(channel, new Set())
-        handlers.get(channel)?.add(handler)
-      },
-      removeListener: (channel: string, handler: IpcHandler) => {
-        handlers.get(channel)?.delete(handler)
-      },
-      removeAllListeners: (channel: string) => {
-        handlers.delete(channel)
-      }
-    }
-  }
-  return {
-    fire: (channel: string, payload: unknown) => {
-      for (const h of handlers.get(channel) ?? []) h(null, payload)
-    }
-  }
-}
-
-/** Resolves true only when `reason` is non-empty — mirrors runner.ts's resolveGate server-side check. */
-function installRulesOverrideMock(onOverride?: (runId: string, stepName: string, reason: string) => void): void {
-  const win = window as unknown as { shopfloor?: Record<string, unknown> }
-  const sf = (win.shopfloor ??= {})
-  sf.rules = {
-    override: async (runId: string, stepName: string, reason: string): Promise<boolean> => {
-      if (reason.trim() === '') return false
-      onOverride?.(runId, stepName, reason)
-      return true
-    }
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Sample graph data
@@ -197,10 +151,6 @@ type Story = StoryObj
 function StatefulGraph({ initialNodes, initialEdges }: { initialNodes: GraphNode[]; initialEdges: Edge[] }): React.JSX.Element {
   const [nodes, setNodes] = useState(initialNodes)
   const [edges, setEdges] = useState(initialEdges)
-  React.useEffect(() => {
-    installIpcMock()
-    installRulesOverrideMock()
-  }, [])
   return (
     <div style={{ height: '100vh' }}>
       <GraphCanvas
@@ -240,57 +190,24 @@ export const IncompatibleEdgeRefused: Story = {
   render: () => <StatefulGraph initialNodes={INCOMPATIBLE_NODES} initialEdges={[]} />
 }
 
-// ---------------------------------------------------------------------------
-// Override-reason prompt, wired to a mocked rules:override IPC call and a
-// simulated pending 'rule-override' stop gate (AC3) — empty submit is
-// blocked client-side regardless of the mock; a valid submit calls through.
-// ---------------------------------------------------------------------------
-
-function OverridePromptDemo(): React.JSX.Element {
-  const [nodes] = useState(RULE_TIER_NODES)
-  const [overrideLog, setOverrideLog] = useState<string[]>([])
-
-  React.useEffect(() => {
-    const { fire } = installIpcMock()
-    installRulesOverrideMock((runId, stepName, reason) => {
-      setOverrideLog((prev) => [...prev, `${runId}/${stepName}: "${reason}"`])
-    })
-    // Simulate the run pausing on the overridable rule, same payload shape
-    // runner.ts's pauseForStopGate sends for a 'rule-override' gate.
-    const timer = setTimeout(() => {
-      fire(IPC_CHANNELS.RUN_GATE_PENDING, {
-        runId: 'run-1',
-        stepName: 'open-pr',
-        kind: 'rule-override',
-        nodeId: 'n-open-pr',
-        ruleId: 'r-overridable'
-      })
-    }, 0)
-    return () => clearTimeout(timer)
-  }, [])
-
-  return (
-    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <div style={{ color: '#9eabaf', fontFamily: 'sans-serif', fontSize: 12, padding: 8 }}>
-        A run is simulated as paused on the overridable rule. Click its "Override" button: submitting empty is
-        blocked with an inline error; submitting text calls through to the mocked rules:override IPC and records
-        below.
-      </div>
-      <div style={{ flex: 1, minHeight: 0 }}>
-        <GraphCanvas nodes={nodes} edges={[]} onChangeGraph={() => undefined} />
-      </div>
-      {overrideLog.length > 0 && (
-        <div style={{ color: '#4fb3a9', fontFamily: 'monospace', fontSize: 11, padding: 8 }}>
-          Recorded via rules:override: {overrideLog[overrideLog.length - 1]}
-        </div>
-      )}
+export const FollowingARun: Story = {
+  name: '6. Following a run',
+  render: () => (
+    <div style={{ height: '100vh' }}>
+      <GraphCanvas
+        nodes={LINEAR_NODES}
+        edges={LINEAR_EDGES}
+        onChangeGraph={() => undefined}
+        runStates={
+          new Map([
+            [LINEAR_NODES[0].step.name, { state: 'done' as const, label: 'Done by you' }],
+            [LINEAR_NODES[1].step.name, { state: 'running' as const }],
+            [LINEAR_NODES[2].step.name, { state: 'needs-you' as const }]
+          ])
+        }
+      />
     </div>
   )
-}
-
-export const OverrideReasonPrompt: Story = {
-  name: '6. Override-reason prompt (empty reason blocked, valid submit wired to rules:override)',
-  render: () => <OverridePromptDemo />
 }
 
 // ---------------------------------------------------------------------------

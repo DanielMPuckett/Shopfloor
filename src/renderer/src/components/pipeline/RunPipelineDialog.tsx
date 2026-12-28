@@ -1,5 +1,4 @@
 import * as React from 'react'
-import { useNavigate } from 'react-router-dom'
 import { errorReason } from '@renderer/lib/error-reason'
 import { titleFromDescription } from '@renderer/lib/task-title'
 import { Button } from '../ui/Button'
@@ -10,11 +9,11 @@ interface RunPipelineDialogProps {
   projectId: string
   pipelineName: string
   onClose: () => void
+  onStarted: () => void
 }
 
-/** Asks what the pipeline should work on, starts it, and opens the run. */
-export function RunPipelineDialog({ projectId, pipelineName, onClose }: RunPipelineDialogProps): React.JSX.Element {
-  const navigate = useNavigate()
+/** Asks what the pipeline should work on, and starts it. */
+export function RunPipelineDialog({ projectId, pipelineName, onClose, onStarted }: RunPipelineDialogProps): React.JSX.Element {
   const [description, setDescription] = React.useState('')
   const [starting, setStarting] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
@@ -33,7 +32,7 @@ export function RunPipelineDialog({ projectId, pipelineName, onClose }: RunPipel
       }
       const { taskId } = unstarted.current
       await window.shopfloor.runs.submit(taskId, pipelineName)
-      navigate(`/projects/${projectId}/tasks?taskId=${taskId}`)
+      onStarted()
     } catch (err) {
       setError(errorReason(err, 'Could not start the run. Please try again.'))
       setStarting(false)

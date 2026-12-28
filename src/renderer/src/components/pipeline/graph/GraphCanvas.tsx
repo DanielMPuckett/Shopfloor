@@ -2,9 +2,8 @@ import * as React from 'react'
 import { X, Check } from 'lucide-react'
 import type { Edge, GraphNode, Port as PortSpec } from '@shared/pipeline-types'
 import { connectionProblem, loopBackEdgeIds, removeEdge } from '@shared/pipeline-graph'
-import { IPC_CHANNELS } from '@shared/ipc-types'
-import { T, type GraphRunState, alpha } from './tokens'
-import { WORK_STATE } from '@components/ui/StateLabel'
+import { T, alpha } from './tokens'
+import { WORK_STATE, type WorkState } from '@components/ui/StateLabel'
 import { nodeShapeKind, nodeSize, portOffset, shapePath } from './shapes'
 import { stepKind } from '../stepKinds'
 import { layoutGraph, RULE_HEIGHT } from './layout'
@@ -25,9 +24,10 @@ interface PendingPortEnd {
   port: PortSpec
 }
 
-interface PendingGate {
-  runId: string
-  stepName: string
+export interface StepRunState {
+  state: WorkState
+  /** Replaces the state's own name. */
+  label?: string
 }
 
 export interface GraphCanvasProps {
@@ -46,6 +46,8 @@ export interface GraphCanvasProps {
   onRemoveNode?: (nodeId: string) => void
   /** What stops each step from running, by node id. */
   problems?: Map<string, string[]>
+  /** How far a run is, by step name. */
+  runStates?: Map<string, StepRunState>
 }
 
 /** What a rule's connection means, so that it can be told apart from a plain one. */
@@ -80,7 +82,8 @@ export function GraphCanvas({
   selectedNodeId: selectedFromOutside,
   onSelectNode,
   onRemoveNode,
-  problems
+  problems,
+  runStates
 }: GraphCanvasProps): React.JSX.Element {
   const [pendingEnd, setPendingEnd] = React.useState<PendingPortEnd | null>(null)
   const [refusal, setRefusal] = React.useState<string | null>(null)
@@ -91,17 +94,7 @@ export function GraphCanvas({
     setOwnSelection(nodeId)
     onSelectNode?.(nodeId)
   }
-  const [runStates, setRunStates] = React.useState<Map<string, GraphRunState>>(new Map())
-  // Keyed by `${nodeId}:${ruleId}` — a stop gate currently paused on exactly
-  // this node's rule, awaiting a bypass decision (M1-07/M1-06).
-  const [pendingOverrides, setPendingOverrides] = React.useState<Map<string, PendingGate>>(new Map())
-  const [overrideNotes, setOverrideNotes] = React.useState<Map<string, string>>(new Map())
-
   const nodesById = React.useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes])
-  const stepNameToNodeId = React.useMemo(
-    () => new Map(nodes.map((n) => [n.step.name, n.id])),
-    [nodes]
-  )
   const positions = React.useMemo(() => layoutGraph(nodes, edges), [nodes, edges])
 
   // M2-07 — builder assistant: many-into-one detection & recommendation.
@@ -138,52 +131,6 @@ export function GraphCanvas({
     const timer = setTimeout(() => setJustConnected(false), 2500)
     return () => clearTimeout(timer)
   }, [justConnected])
-
-  // Live run-state lamps + pending rule-override detection. The builder has
-  // no runId of its own (unlike MissionHUD, which is handed one for a
-  // specific task) — events are matched to nodes rendered on this canvas by
-  // step name / nodeId, the same identifiers runner.ts already sends on
-  // every RUN_* event, rather than by filtering on a particular run.
-  React.useEffect(() => {
-    const ipc = window.electron.ipcRenderer
-
-    function onStepStarted(_e: unknown, payload: unknown): void {
-      const p = payload as { stepName?: string }
-      if (p.stepName == null || !stepNameToNodeId.has(p.stepName)) return
-      setRunStates((prev) => new Map(prev).set(p.stepName as string, 'running'))
-    }
-
-    function onStepCompleted(_e: unknown, payload: unknown): void {
-      const p = payload as { stepName?: string; success?: boolean }
-      if (p.stepName == null || !stepNameToNodeId.has(p.stepName)) return
-      setRunStates((prev) => new Map(prev).set(p.stepName as string, p.success !== false ? 'done' : 'failed'))
-    }
-
-    function onGatePending(_e: unknown, payload: unknown): void {
-      const p = payload as {
-        runId?: string
-        stepName?: string
-        kind?: string
-        nodeId?: string
-        ruleId?: string
-      }
-      if (p.stepName == null || !stepNameToNodeId.has(p.stepName)) return
-      setRunStates((prev) => new Map(prev).set(p.stepName as string, 'needs-you'))
-      if (p.kind === 'rule-override' && p.nodeId != null && p.ruleId != null && p.runId != null) {
-        const key = `${p.nodeId}:${p.ruleId}`
-        setPendingOverrides((prev) => new Map(prev).set(key, { runId: p.runId as string, stepName: p.stepName as string }))
-      }
-    }
-
-    ipc.on(IPC_CHANNELS.RUN_STEP_STARTED, onStepStarted)
-    ipc.on(IPC_CHANNELS.RUN_STEP_COMPLETED, onStepCompleted)
-    ipc.on(IPC_CHANNELS.RUN_GATE_PENDING, onGatePending)
-    return () => {
-      ipc.removeListener(IPC_CHANNELS.RUN_STEP_STARTED, onStepStarted)
-      ipc.removeListener(IPC_CHANNELS.RUN_STEP_COMPLETED, onStepCompleted)
-      ipc.removeListener(IPC_CHANNELS.RUN_GATE_PENDING, onGatePending)
-    }
-  }, [stepNameToNodeId])
 
   function handlePortClick(nodeId: string, side: 'in' | 'out', port: PortSpec): void {
     setRefusal(null)
@@ -228,24 +175,6 @@ export function GraphCanvas({
   function handleRemoveEdge(edgeId: string): void {
     const next = removeEdge({ steps: [], nodes, edges }, edgeId)
     onChangeGraph(next.nodes ?? [], next.edges ?? [])
-  }
-
-  async function submitOverride(nodeId: string, ruleId: string, reason: string): Promise<{ ok: boolean; error?: string }> {
-    const gate = pendingOverrides.get(`${nodeId}:${ruleId}`)
-    if (gate == null) {
-      return { ok: false, error: 'No run is currently paused on this rule to override.' }
-    }
-    const ok = await window.shopfloor.rules.override(gate.runId, gate.stepName, reason)
-    if (ok) {
-      setPendingOverrides((prev) => {
-        const next = new Map(prev)
-        next.delete(`${nodeId}:${ruleId}`)
-        return next
-      })
-      setOverrideNotes((prev) => new Map(prev).set(`${nodeId}:${ruleId}`, reason))
-      return { ok: true }
-    }
-    return { ok: false, error: 'Could not record the override — the run may have already moved on.' }
   }
 
   const back = loopBackEdgeIds(nodes)
@@ -326,13 +255,15 @@ export function GraphCanvas({
                 const size = nodeSize(node)
                 const kind = nodeShapeKind(node)
                 const { icon: Icon, label: kindLabel, summary } = stepKind(node.step)
-                const state = runStates.get(node.step.name) ?? null
+                const runState = runStates?.get(node.step.name)
+                const state = runState?.state ?? null
+                const stateLabel = state != null ? (runState?.label ?? WORK_STATE[state].label) : null
                 const problem = problems?.get(node.id)?.[0]
                 const selected = selectedNodeId === node.id
                 const path = shapePath(kind, size)
                 const lit = state === 'running' || state === 'needs-you'
                 const outline = lit ? WORK_STATE[state].lamp : selected ? T.ink : T.line
-                const sub = problem ?? (state != null ? WORK_STATE[state].label : summary(node.step as Record<string, unknown>))
+                const sub = problem ?? stateLabel ?? summary(node.step as Record<string, unknown>)
                 return (
                   <div
                     key={node.id}
@@ -344,7 +275,7 @@ export function GraphCanvas({
                       <button
                         type="button"
                         aria-pressed={selected}
-                        aria-label={[node.name, kindLabel, state != null ? WORK_STATE[state].label : null, problem].filter(Boolean).join(', ')}
+                        aria-label={[node.name, kindLabel, stateLabel, problem].filter(Boolean).join(', ')}
                         className="absolute inset-0 flex items-center justify-center text-text-muted"
                         onClick={() => select(selected ? null : node.id)}
                         onKeyDown={(e) => {
@@ -428,13 +359,7 @@ export function GraphCanvas({
                         onClick={(e) => e.stopPropagation()}
                       >
                         {node.rules.map((r) => (
-                          <RuleBadge
-                            key={r.id}
-                            rule={r}
-                            hasPendingGate={pendingOverrides.has(`${node.id}:${r.id}`)}
-                            overriddenNote={overrideNotes.get(`${node.id}:${r.id}`)}
-                            onSubmitOverride={(reason) => submitOverride(node.id, r.id, reason)}
-                          />
+                          <RuleBadge key={r.id} rule={r} />
                         ))}
                       </div>
                     )}

@@ -380,26 +380,6 @@ describe('runs:get', () => {
   })
 })
 
-describe('rules:override', () => {
-  it('refuses a bypass when no rule-override gate is pending for that run/step (e.g. a locked rule, which never pauses)', () => {
-    // A locked rule's failure never registers a pending gate (see
-    // runner.ts's fallback-tier handling), so attempting a bypass directly
-    // via this IPC handler — not just a UI affordance — is refused the same
-    // way as a genuine 'locked' tier would be: there is nothing to resolve.
-    const result = invoke('rules:override', {
-      runId: crypto.randomUUID(),
-      stepName: 'some-step',
-      reason: 'I want to bypass this'
-    })
-    expect(result).toBe(false)
-  })
-
-  it('refuses a bypass with an empty reason', () => {
-    const result = invoke('rules:override', { runId: crypto.randomUUID(), stepName: 'some-step', reason: '' })
-    expect(result).toBe(false)
-  })
-})
-
 describe('runs:get-limit / runs:set-limit', () => {
   // M3 Phase G: these handlers are pure wiring over run-concurrency-service's
   // getRunLimit/setRunLimit (already tested in run-concurrency-service.test.ts)
@@ -431,7 +411,7 @@ describe('runs:get-limit / runs:set-limit', () => {
 
 describe('run:manual-takeover', () => {
   it('accepts a takeover request without throwing', () => {
-    expect(() => invoke('run:manual-takeover', { runId: crypto.randomUUID(), nodeId: 'some-node' })).not.toThrow()
+    expect(() => invoke('run:manual-takeover', { runId: crypto.randomUUID(), step: 'some-step' })).not.toThrow()
   })
 })
 

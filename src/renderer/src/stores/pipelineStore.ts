@@ -18,7 +18,8 @@ interface PipelineState {
   activePipeline: string
   conflict: PipelineConflict | null
 
-  load: (projectPath: string) => Promise<void>
+  /** Opens `pipelineName`, or stays on the pipeline that was open in this project. */
+  load: (projectPath: string, pipelineName?: string) => Promise<void>
   setActivePipeline: (name: string) => void
   /** Returns the new step's node id. */
   addStep: (pipelineName: string, step: PipelineStep, placement?: StepPlacement) => string | null
@@ -107,7 +108,7 @@ export const usePipelineStore = create<PipelineState>((set, get) => ({
   conflict: null,
   draft: null,
 
-  load: async (projectPath) => {
+  load: async (projectPath, pipelineName) => {
     unsubscribe?.()
     // Subscribed before loading, because loading repeats a conflict that was never settled.
     const unsubUpdated = window.shopfloor.pipeline.onUpdated((path, ast) => {
@@ -122,11 +123,12 @@ export const usePipelineStore = create<PipelineState>((set, get) => ({
     }
 
     // Another project's pipelines must not stay on screen, where an edit would save them into this one.
+    const wanted = pipelineName ?? (get().projectPath === projectPath ? get().activePipeline : null)
     if (get().projectPath !== projectPath) set({ ast: null })
     set({ projectPath, conflict: null, draft: null })
     const ast = await window.shopfloor.pipeline.load(projectPath)
     if (get().projectPath !== projectPath) return
-    set({ ast, activePipeline: ast.activePipeline })
+    set({ ast, activePipeline: wanted != null && ast.pipelines[wanted] != null ? wanted : ast.activePipeline })
   },
 
   setActivePipeline: (name) => {

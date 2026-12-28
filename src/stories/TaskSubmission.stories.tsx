@@ -185,6 +185,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           deleteWork: () => Promise.resolve(),
       resolveGate: async () => true,
           getMessageImage: async () => '',
+          getLatest: async () => null,
           manualTakeover: async () => undefined,
           getActivePauses: async () => [],
           getLimit: async () => 1,
@@ -202,7 +203,6 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
         },
         rules: {
           draftFromText: async () => ({ instructionText: '', check: null, reasoning: '' }),
-          override: async () => true
         },
         heldAfterMerge: {
           listPending: async () => [],

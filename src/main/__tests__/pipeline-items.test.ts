@@ -7,7 +7,8 @@ import type { Edge, GraphNode, Pipeline, Port, PortItem, Rule, ShopfloorConfig }
 import type { InvokeModelStep, RunContext } from '../../shared/provider-types'
 import { IPC_CHANNELS } from '../../shared/ipc-types'
 import { getDatabase } from '../db/database'
-import { executePipeline, resolveGate, type PipelineContext } from '../pipeline/runner'
+import { getWaveSteps } from '../game/wave-service'
+import { executePipeline, requestManualTakeover, resolveGate, type PipelineContext } from '../pipeline/runner'
 import { describeInputs, parseReturnedItems, type StepInputs } from '../pipeline/step-items'
 
 // ---------------------------------------------------------------------------
@@ -288,6 +289,42 @@ describe('a step where two ways meet again', () => {
     expect(received('polish')).toHaveLength(fixes)
     expect(received('ship')).toHaveLength(1)
   })
+})
+
+describe('taking over a step that is running', () => {
+  /** Runs far longer than the test, unless `quick` says it may end. */
+  const slow = (): GraphNode =>
+    script('slow', `if (!fs.existsSync(${JSON.stringify(join(dir, 'quick'))})) setTimeout(() => {}, 60000)`)
+  const waiting = async (): Promise<void> => {
+    await vi.waitFor(() => expect(received('slow')).toHaveLength(1), 10000)
+    requestManualTakeover(runId, 'slow')
+    await vi.waitFor(() => expect(send).toHaveBeenCalledWith(IPC_CHANNELS.RUN_GATE_PENDING, expect.objectContaining({ kind: 'manual-takeover' })), 10000)
+  }
+
+  it('interrupts it, and records that a person did it', async () => {
+    const result = run(graph([slow(), script('next', '')], ['slow.out>next.in']))
+    await waiting()
+    expect(resolveGate(runId, 'slow', 'human-resolved')).toBe(true)
+    expect(await result).toEqual(ok)
+    expect(received('slow')).toHaveLength(1)
+    expect(received('next')).toHaveLength(1)
+    expect(getWaveSteps(db, runId).map((s) => [s.stepName, s.status, s.doneBy])).toEqual([
+      ['slow', 'blocked', undefined],
+      ['slow', 'complete', 'person'],
+      ['next', 'complete', undefined]
+    ])
+  }, 20000)
+
+  it('starts it again when the person hands it back, and never as a failure', async () => {
+    const passes: Rule = { id: 'p', kind: 'fallback', tier: 'locked', governanceScope: 'both', condition: { source: 'check' } }
+    const result = run(graph([{ ...slow(), rules: [passes] }, script('next', '')], ['slow.out>next.in']))
+    await waiting()
+    writeFileSync(join(dir, 'quick'), '')
+    resolveGate(runId, 'slow', 'approve')
+    expect(await result).toEqual(ok)
+    expect(received('slow')).toHaveLength(2)
+    expect(received('next')).toHaveLength(1)
+  }, 20000)
 })
 
 describe('rules on a step', () => {

@@ -105,6 +105,11 @@ export interface Run {
   pipelineName: string | null
 }
 
+/** A run with the name of its task, for showing it away from the task. */
+export interface RunWithTitle extends Run {
+  taskTitle: string
+}
+
 /** A file that differs between a run's branch and the project. */
 export interface RunFile {
   path: string
@@ -310,6 +315,7 @@ export const IPC_CHANNELS = {
   TASKS_LIST: 'tasks:list',
   TASKS_GET_IMAGES: 'tasks:get-images',
   RUNS_GET: 'runs:get',
+  RUNS_GET_LATEST: 'runs:get-latest',
   RUN_STEP_STARTED: 'run:step-started',
   RUN_MESSAGE: 'run:message',
   RUN_STEP_COMPLETED: 'run:step-completed',
@@ -459,7 +465,6 @@ export const IPC_CHANNELS = {
   UPDATE_DOWNLOADED: 'update:downloaded',
   RUN_GET_MESSAGE_IMAGE: 'run:get-message-image',
   RULES_DRAFT_FROM_TEXT: 'rules:draft-from-text',
-  RULES_OVERRIDE: 'rules:override',
   RUN_MANUAL_TAKEOVER: 'run:manual-takeover',
   LIBRARY_LIST_ITEMS: 'library:list-items',
   LIBRARY_GET_ITEM: 'library:get-item',
@@ -678,6 +683,8 @@ export interface WaveStep {
   durationMs: number | null
   startedAt: number | null
   completedAt: number | null
+  /** 'person' when a person took the step over and did it themselves. */
+  doneBy?: 'person'
 }
 
 // M3-02: how many non-terminal runs of the same task are currently at or past
