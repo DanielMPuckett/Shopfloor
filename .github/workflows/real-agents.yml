@@ -98,6 +98,8 @@ jobs:
           sudo apt-get install -y bubblewrap
           # Ubuntu doesn't let programs make their own sandbox by default.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - if: runner.os == 'Linux'
+        run: bash .github/diag.sh
       - run: pnpm test:real grok-limits
         env:
           REAL_TOOLS: grok
