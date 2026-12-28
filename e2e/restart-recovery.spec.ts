@@ -19,6 +19,18 @@ async function launch(userDataArg: string): Promise<{ app: ElectronApplication; 
   return { app, page }
 }
 
+/**
+ * Ends the app the way a crash would. Kills the Electron process itself: on
+ * Windows, Playwright's own handle is the shell that started it, and the app
+ * would live on and keep its single-instance lock.
+ */
+async function killApp(app: ElectronApplication): Promise<void> {
+  const pid = await app.evaluate(() => process.pid)
+  const closed = app.waitForEvent('close')
+  process.kill(pid, 'SIGKILL')
+  await closed
+}
+
 test('after a crash, the interrupted run fails and the queued run starts', async () => {
   const userData = createTempUserData()
   const { projectDir, cleanup } = await createTempProject()
@@ -68,9 +80,7 @@ pipelines:
     expect(await statusOf(projectId, first)).toBe('running')
     expect(await statusOf(projectId, second)).toBe('queued')
 
-    const exited = new Promise((resolve) => app.process().once('exit', resolve))
-    app.process().kill('SIGKILL')
-    await exited
+    await killApp(app)
     ;({ app, page } = await launch(userData.arg))
 
     expect(await statusOf(projectId, first)).toBe('failed')
