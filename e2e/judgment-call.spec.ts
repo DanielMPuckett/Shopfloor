@@ -1,12 +1,12 @@
 import { expect } from '@playwright/test'
 import fs from 'fs/promises'
 import path from 'path'
-import { test } from './fixtures/electron'
+import { test } from './fixtures/electron-app'
 import { createTempProject } from './fixtures/temp-project'
 
 // A judgment-call gate opens after its step has finished, so no later event for
 // that step takes the buttons away. Answering the gate has to.
-test('approving a judgment call removes its buttons', async ({ page }) => {
+test('approving a judgment call removes its buttons', async ({ page, electronApp }) => {
   const { projectDir, cleanup } = await createTempProject()
   await fs.writeFile(
     path.join(projectDir, 'shopfloor.yaml'),
@@ -70,6 +70,8 @@ pipelines:
     await expect(approve).toHaveCount(0)
     await expect(page.getByTestId('human-gate-reject')).toHaveCount(0)
   } finally {
+    // Close the app first: Windows can't delete the project's open database.
+    await electronApp.close()
     await cleanup()
   }
 })
