@@ -34,6 +34,7 @@ vi.mock('../worktree/manager', () => ({
 }))
 
 vi.mock('../output/branch-output', () => ({
+  hasChanges: vi.fn(async () => true),
   saveUnfinishedWork: vi.fn(async () => false),
   writeBranchOutput: vi.fn().mockResolvedValue({
     mode: 'local',

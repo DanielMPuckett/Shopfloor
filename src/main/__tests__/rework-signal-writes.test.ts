@@ -40,6 +40,7 @@ vi.mock('../providers/registry', () => ({
 }))
 vi.mock('child_process', () => ({ spawn: vi.fn(), execFile: vi.fn() }))
 vi.mock('../output/branch-output', () => ({
+  hasChanges: async () => true,
   saveUnfinishedWork: async () => false,
   writeBranchOutput: vi.fn(async () => ({ mode: 'local', branchName: 'b', branchUrl: null, prUrl: null }))
 }))

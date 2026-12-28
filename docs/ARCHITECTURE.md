@@ -127,6 +127,8 @@ After the pipeline completes, the output is handled according to the `output.mod
 - **`branch`**: commits and pushes the branch; the developer opens the PR manually.
 - **`local`**: leaves changes in the worktree; the developer decides what to commit.
 
+A run that changed no file makes no branch, and the app says that nothing changed.
+
 A run that fails, is rejected at a gate or is stopped by the developer keeps its work so far as a
 commit on its own local branch. It is never pushed. If the work can't be committed, its folder is
 kept instead and the run's error names it.

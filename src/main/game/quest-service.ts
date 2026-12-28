@@ -187,7 +187,7 @@ export function getQuestProgress(db: Database.Database, questId: string): QuestP
   const result = db
     .prepare(
       `SELECT COUNT(*) as linked_runs,
-              SUM(CASE WHEN r.status = 'success' THEN 1 ELSE 0 END) as succeeded_runs
+              SUM(CASE WHEN r.status = 'success' AND r.no_changes = 0 THEN 1 ELSE 0 END) as succeeded_runs
        FROM quest_runs qr
        JOIN runs r ON r.id = qr.run_id
        WHERE qr.quest_id = ?`

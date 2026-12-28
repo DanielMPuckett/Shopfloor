@@ -60,3 +60,15 @@ test('stopping a run keeps its work', async ({ page, electronApp }) => {
     await cleanup()
   }
 })
+
+test('a run that changed nothing says so', async ({ page, electronApp }) => {
+  const { projectDir, cleanup } = await createTempProject()
+  try {
+    await submitTask(page, projectDir, 'echo hello')
+    await expect(page.getByTestId('run-no-changes')).toBeVisible()
+    expect(execSync('git branch -a', { cwd: projectDir, encoding: 'utf8' })).not.toContain('shopfloor/')
+  } finally {
+    await electronApp.close()
+    await cleanup()
+  }
+})
