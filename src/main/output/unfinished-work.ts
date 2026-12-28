@@ -3,27 +3,62 @@ import { existsSync } from 'fs'
 import { join } from 'path'
 import { promisify } from 'util'
 import type Database from 'better-sqlite3'
+import type { RunFile } from '../../shared/ipc-types'
 
 const execFileAsync = promisify(execFile)
 
 /** Where a run's copy of the project was, and where its kept work is opened. */
 const folderOf = (projectPath: string, runId: string): string => join(projectPath, '.shopfloor', 'worktrees', runId)
 
-function keptBranch(db: Database.Database, runId: string): string {
+function savedWork(db: Database.Database, runId: string): { status: string; branch: string } {
   const run = db.prepare('SELECT status, branch_name FROM runs WHERE id = ?').get(runId) as
     | { status: string; branch_name: string | null }
     | undefined
-  if (run?.status !== 'failed' || run.branch_name == null) throw new Error('This run has no unfinished work.')
-  return run.branch_name
+  if (run?.branch_name == null) throw new Error('This run has no saved work.')
+  return { status: run.status, branch: run.branch_name }
 }
 
-/** Puts the kept work of a run into a folder again, and returns that folder. */
-export async function checkOutUnfinishedWork(db: Database.Database, projectPath: string, runId: string): Promise<string> {
-  const branch = keptBranch(db, runId)
+/**
+ * The last commit of a run's branch. A pushed branch is only kept on the remote,
+ * and its local copy may be deleted at any moment, so its name can't be relied on.
+ */
+async function lastCommitOf(projectPath: string, branch: string): Promise<string> {
+  const commitOf = async (ref: string): Promise<string> =>
+    (await execFileAsync('git', ['-C', projectPath, 'rev-parse', '--verify', '--quiet', ref])).stdout.trim()
+  return commitOf(`refs/heads/${branch}`).catch(() => commitOf(`refs/remotes/origin/${branch}`))
+}
+
+/** The files that the branch of a run adds, changes or deletes. None once the project has the work. */
+export async function listRunFiles(db: Database.Database, projectPath: string, runId: string): Promise<RunFile[]> {
+  const { branch } = savedWork(db, runId)
+  const commit = await lastCommitOf(projectPath, branch)
+  // Three dots: compared with where the branch started, not with later work.
+  const diff = async (format: string): Promise<string[]> => {
+    const { stdout } = await execFileAsync('git', ['-C', projectPath, 'diff', '--no-renames', '-z', format, `HEAD...${commit}`], {
+      maxBuffer: 64 * 1024 * 1024
+    })
+    return stdout.split('\0').filter((part) => part !== '')
+  }
+  const statuses = await diff('--name-status') // status, path, status, path ...
+  const noLines = new Set((await diff('--numstat')).filter((line) => line.startsWith('0\t0\t')).map((line) => line.slice(4)))
+
+  const files: RunFile[] = []
+  for (let i = 0; i + 1 < statuses.length; i += 2) {
+    const path = statuses[i + 1]
+    const change = statuses[i] === 'A' ? 'added' : statuses[i] === 'D' ? 'deleted' : 'changed'
+    files.push({ path, change, empty: change === 'added' && noLines.has(path) })
+  }
+  return files
+}
+
+/** Puts the saved work of a run, finished or not, into a folder again, and returns that folder. */
+export async function checkOutRunWork(db: Database.Database, projectPath: string, runId: string): Promise<string> {
+  const { branch } = savedWork(db, runId)
   const folder = folderOf(projectPath, runId)
   if (!existsSync(folder)) {
     // Git may still list a folder that was deleted by hand.
     await execFileAsync('git', ['-C', projectPath, 'worktree', 'prune'])
+    // For a branch that is only on the remote, git makes the local one again.
     await execFileAsync('git', ['-C', projectPath, 'worktree', 'add', folder, branch])
   }
   return folder
@@ -31,7 +66,8 @@ export async function checkOutUnfinishedWork(db: Database.Database, projectPath:
 
 /** Deletes the kept work of a run for good: its branch, and its folder if it was opened. */
 export async function deleteUnfinishedWork(db: Database.Database, projectPath: string, runId: string): Promise<void> {
-  const branch = keptBranch(db, runId)
+  const { status, branch } = savedWork(db, runId)
+  if (status !== 'failed') throw new Error('This run finished, so its work is kept.')
   const folder = folderOf(projectPath, runId)
   if (existsSync(folder)) {
     await execFileAsync('git', ['-C', projectPath, 'worktree', 'remove', '--force', folder])

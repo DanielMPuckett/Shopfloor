@@ -22,6 +22,8 @@ export interface StreamChunk {
   inputTokens?: number
   outputTokens?: number
   toolCalls?: OllamaToolCall[]
+  /** The answer stopped because the model's context was full. */
+  cutOff?: boolean
 }
 
 // Re-export the canonical Provider interface from the shared layer so existing

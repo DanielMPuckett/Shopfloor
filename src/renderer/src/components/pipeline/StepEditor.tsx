@@ -203,7 +203,7 @@ function InvokeModelEditor({
           placeholder="anthropic/claude-sonnet-5-5"
         />
         <p className="text-xs text-[var(--color-text-muted)] mt-1">
-          Format: <code>anthropic/model</code>, <code>ollama/model</code>, <code>codex</code>, or <code>cursor</code>
+          Format: <code>anthropic/model</code>, <code>ollama/model</code>, <code>codex</code>, or <code>grok</code>
         </p>
         {step.model.trim().length > 0 && (
           supportsVision(step.model) ? (

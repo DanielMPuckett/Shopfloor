@@ -103,6 +103,14 @@ export interface Run {
   stopped: boolean
 }
 
+/** A file that differs between a run's branch and the project. */
+export interface RunFile {
+  path: string
+  change: 'added' | 'changed' | 'deleted'
+  /** The file exists on the branch, but has nothing in it. */
+  empty: boolean
+}
+
 export interface AgentMessage {
   id: string
   runId: string
@@ -308,6 +316,7 @@ export const IPC_CHANNELS = {
   RUN_GATE_PENDING: 'run:gate-pending',
   RUN_RESOLVE_GATE: 'run:resolve-gate',
   RUN_STOP: 'run:stop',
+  RUN_LIST_FILES: 'run:list-files',
   RUN_OPEN_WORK: 'run:open-work',
   RUN_DELETE_WORK: 'run:delete-work',
   // M3-07b: read-only, project-scoped — every currently-active (unresolved)
