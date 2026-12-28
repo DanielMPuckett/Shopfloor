@@ -10,19 +10,19 @@ Runs apps on pretend phones and tablets in many sizes and versions.
 ## What it must do
 
 - Create Android phones and tablets in many sizes and versions.
-- Control iPhone simulators when Shopfloor runs on a Mac.
+- Control iPhone and iPad simulators, on this Mac or on the user's own Mac reached over SSH.
 - Change location, language, theme, text size, battery and network.
 - Save and restore a phone's state.
 - Show several phones side by side.
 
-**It is finished when** one app is shown on three Android sizes at once, and a saved state returns in seconds.
+**It is finished when** one app is shown on three Android sizes at once, and a saved state returns in seconds. On a Mac, the same app also runs on an iPhone and an iPad simulator.
 
 ## How it interacts with the system
 
 - **Receives:** `app-build`
 - **Produces:** `host`, `image`, `video`, `log`
 - **Saves:** Phone settings are in the project. System images are large shared downloads.
-- **Limits and approvals:** iPhone simulators run only on macOS. On Windows and Linux the tool offers web preview and connected phones instead.
+- **Limits and approvals:** Apple's simulators run only on macOS. Without a Mac, the tool offers web preview and connected phones instead.
 - **Works with:** [Mobile app workspace](../mobile-studio/mobile-app-workspace.md), [Browser and device testing](../qa-workspace/browser-and-device-testing.md), [Connected phone manager](../mobile-studio/connected-phone-manager.md)
 
 ## How it is used in a pipeline
