@@ -70,7 +70,7 @@ Every tool can be a pipeline step. A person picks it from the list of tools, cho
 - No input is required on its own. A step that needs something it did not get fails and says what is missing.
 - The user's own scripts can be steps too, with ports they name themselves.
 
-**Needed first:** the pipeline engine counts the items that arrive at a step, but does not hand the items over yet. Passing the real items between steps must be built before the first tool can work in a pipeline.
+Steps already pass items to each other: [ADR-015](../adr/ADR-015-items-between-steps.md) has the rules, and [Custom Steps](../ARCHITECTURE.md#62-custom-steps) has the file format a tool's action reads and writes. **Still to build:** the `shopfloor tool` command, and giving a run's task to its first step as a `task` item.
 
 ## Parts and other things users make
 
