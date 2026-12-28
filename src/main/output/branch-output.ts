@@ -39,6 +39,8 @@ export interface BranchOutputResult {
   branchName: string
   branchUrl: string | null
   prUrl: string | null
+  /** The branch holds commits that exist nowhere else, so it must not be deleted. */
+  unpushedWork: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -86,10 +88,6 @@ export async function writeBranchOutput(opts: BranchOutputOptions): Promise<Bran
   const { db, projectPath, runId, worktreePath, branchName, config, taskTitle, sourceIssueNumber } = opts
   const mode = config.project.output.mode
 
-  if (mode === 'local') {
-    return { mode: 'local', branchName, branchUrl: null, prUrl: null }
-  }
-
   // Stage all changes in the worktree, then commit if there is anything to commit.
   await execFileAsync('git', ['-C', worktreePath, 'add', '-A'])
 
@@ -110,6 +108,8 @@ export async function writeBranchOutput(opts: BranchOutputOptions): Promise<Bran
     console.warn(`[shopfloor] writeBranchOutput: nothing to commit for run ${runId} — pushing existing branch HEAD`)
   }
 
+  if (mode === 'local') return keepLocalBranch(opts)
+
   // Push the branch (shared by both 'branch' and 'pr' modes)
   let branchUrl: string | null = null
   let prUrl: string | null = null
@@ -117,8 +117,8 @@ export async function writeBranchOutput(opts: BranchOutputOptions): Promise<Bran
   try {
     await execFileAsync('git', ['-C', projectPath, 'push', 'origin', branchName])
   } catch {
-    // Non-fatal — push failed, return null URLs
-    return { mode, branchName, branchUrl: null, prUrl: null }
+    // Non-fatal — the work stays on the local branch
+    return keepLocalBranch(opts)
   }
 
   // Construct the branch URL from the remote
@@ -174,5 +174,29 @@ export async function writeBranchOutput(opts: BranchOutputOptions): Promise<Bran
     runId
   )
 
-  return { mode, branchName, branchUrl, prUrl }
+  return { mode, branchName, branchUrl, prUrl, unpushedWork: false }
+}
+
+/** The result for a branch that was not pushed. A run that changed nothing has nothing to keep. */
+async function keepLocalBranch(opts: BranchOutputOptions): Promise<BranchOutputResult> {
+  const { db, projectPath, runId, branchName, config } = opts
+  const unpushedWork = await hasOwnCommits(projectPath, branchName)
+  if (unpushedWork) {
+    db.prepare(`UPDATE runs SET branch_name = ? WHERE id = ?`).run(branchName, runId)
+  }
+  return { mode: config.project.output.mode, branchName, branchUrl: null, prUrl: null, unpushedWork }
+}
+
+/** Whether `branchName` has commits that no other branch, tag or remote has. */
+async function hasOwnCommits(projectPath: string, branchName: string): Promise<boolean> {
+  try {
+    const { stdout } = await execFileAsync('git', [
+      '-C', projectPath, 'rev-list', '--max-count=1', branchName,
+      '--not', `--exclude=${branchName}`, '--branches', '--tags', '--remotes'
+    ])
+    return stdout.trim() !== ''
+  } catch {
+    // Can't tell: an extra branch is harmless, a deleted one is lost work.
+    return true
+  }
 }

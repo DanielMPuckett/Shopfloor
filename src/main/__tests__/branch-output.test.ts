@@ -187,8 +187,10 @@ describe('writeBranchOutput', () => {
     expect(result.branchUrl).toBeNull()
     expect(result.prUrl).toBeNull()
 
-    // execFile should never have been called
-    expect(mockExecFile).not.toHaveBeenCalled()
+    const pushCall = mockExecFile.mock.calls.find(
+      (c: unknown[]) => Array.isArray(c[1]) && (c[1] as string[]).includes('push')
+    )
+    expect(pushCall).toBeUndefined()
   })
 
   // ---- branch mode — SSH remote --------------------------------------------

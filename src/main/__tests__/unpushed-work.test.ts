@@ -1,0 +1,121 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { execFileSync } from 'child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import type Database from 'better-sqlite3'
+import { getDatabase } from '../db/database'
+import { executePipeline } from '../pipeline/runner'
+import type { ShopfloorConfig } from '../../shared/pipeline-types'
+
+// ---------------------------------------------------------------------------
+// Runs the real pipeline, worktree and branch code against a real git
+// repository: a run's work must still exist after the run cleans up.
+// ---------------------------------------------------------------------------
+
+vi.mock('electron', () => ({ app: { getPath: vi.fn(() => ':memory:') } }))
+
+const WRITE_FILE = `node -e "require('fs').writeFileSync('result.txt', 'work')"`
+
+let root: string
+let repo: string
+let db: Database.Database
+let runId: string
+const win = { webContents: { send: vi.fn() } }
+
+function git(...args: string[]): string {
+  return execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: 'pipe' }).trim()
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'shopfloor-unpushed-'))
+  repo = join(root, 'repo')
+  execFileSync('git', ['init', '-q', repo])
+  git('config', 'user.email', 'test@shopfloor.test')
+  git('config', 'user.name', 'Shopfloor Test')
+  git('commit', '-q', '--allow-empty', '-m', 'initial')
+
+  db = getDatabase(':memory:')
+  runId = crypto.randomUUID()
+  db.prepare(
+    `INSERT INTO projects (id, name, path, created_at, updated_at) VALUES ('p', 'test', ?, 0, 0)`
+  ).run(repo)
+  db.prepare(
+    `INSERT INTO tasks (id, project_id, title, description, status, created_at, updated_at)
+     VALUES ('t', 'p', 'My task', '', 'pending', 0, 0)`
+  ).run()
+  db.prepare(`INSERT INTO runs (id, task_id, status) VALUES (?, 't', 'pending')`).run(runId)
+})
+
+afterEach(() => {
+  db.close()
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+})
+
+async function run(mode: 'local' | 'branch' | 'pr', command = WRITE_FILE): Promise<{ branch: string; worktree: string }> {
+  const config: ShopfloorConfig = {
+    version: 1,
+    project: { name: 'test', max_worktrees: 1, output: { mode } },
+    pipelines: { default: { steps: [{ type: 'run-shell', name: 'work', command }] } },
+    gates: {},
+    environment: { ports: [] },
+    improvement_loop: { dimensions: [], triggers: { manual: true } },
+    integrations: { github: { repo: 'owner/repo' } }
+  }
+  await executePipeline({
+    db, globalDb: db, win: win as never, projectId: 'p', projectPath: repo, taskId: 't', runId, config, pipelineName: 'default'
+  })
+  return {
+    branch: `shopfloor/run-${runId.slice(0, 8)}`,
+    worktree: join(repo, '.shopfloor', 'worktrees', runId)
+  }
+}
+
+function runRow(): { status: string; branch_name: string | null; error: string | null } {
+  return db.prepare('SELECT status, branch_name, error FROM runs WHERE id = ?').get(runId) as ReturnType<typeof runRow>
+}
+
+describe('work that was not pushed', () => {
+  it.each([
+    ['local output', 'local'],
+    ['a failed push in branch mode', 'branch'],
+    ['a failed push in pr mode', 'pr']
+  ] as const)('is kept on its branch after %s', async (_name, mode) => {
+    // Nothing is configured as `origin` target that exists, so a push fails.
+    git('remote', 'add', 'origin', join(root, 'missing.git'))
+
+    const { branch, worktree } = await run(mode)
+
+    expect(git('show', `${branch}:result.txt`)).toBe('work')
+    expect(existsSync(worktree)).toBe(false)
+    expect(runRow()).toEqual({ status: 'success', branch_name: branch, error: null })
+  })
+
+  it('leaves no branch behind when the run changed nothing', async () => {
+    const { branch } = await run('local', 'node -e ""')
+
+    expect(git('branch', '--list', branch)).toBe('')
+    expect(runRow()).toMatchObject({ status: 'success', branch_name: null })
+  })
+
+  it('leaves the worktree in place, and says where, when the work cannot be committed', async () => {
+    const hook = join(repo, '.git', 'hooks', 'pre-commit')
+    writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+
+    const { worktree } = await run('local')
+
+    expect(readFileSync(join(worktree, 'result.txt'), 'utf8')).toBe('work')
+    expect(runRow().status).toBe('success')
+    expect(runRow().error).toContain(worktree)
+  })
+
+  it('still removes the local branch once it has been pushed', async () => {
+    execFileSync('git', ['init', '-q', '--bare', join(root, 'origin.git')])
+    git('remote', 'add', 'origin', join(root, 'origin.git'))
+
+    const { branch } = await run('branch')
+
+    expect(git('branch', '--list', branch)).toBe('')
+    expect(git('ls-remote', '--heads', 'origin', branch)).toContain(branch)
+  })
+})

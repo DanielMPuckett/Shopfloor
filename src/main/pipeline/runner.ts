@@ -1598,6 +1598,7 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
     let branchUrl: string | null = null
     let prUrl: string | null = null
     let outputError: { message: string; reason: string } | null = null
+    let keep: 'branch' | 'worktree' | undefined
     if (!ctx.isEvaluation) {
       try {
         const outputResult = await writeBranchOutput({
@@ -1612,11 +1613,20 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
         })
         branchUrl = outputResult.branchUrl
         prUrl = outputResult.prUrl
+        if (outputResult.unpushedWork) keep = 'branch'
       } catch (err) {
         if (err instanceof GithubOutputError) {
+          // Only thrown once the branch has been pushed, so nothing is lost.
           outputError = { message: err.message, reason: err.reason }
+        } else {
+          // Still non-fatal to the run, but its work may not be committed
+          // (e.g. git has no user name, or a commit hook refused).
+          keep = 'worktree'
+          const cause = err instanceof Error ? err.message : String(err)
+          const message = `This run's work could not be saved to a branch, so it was left in ${handle.path}. ${cause}`
+          outputError = { message, reason: 'save_failed' }
+          db.prepare('UPDATE runs SET error = ? WHERE id = ?').run(message, runId)
         }
-        // Non-GitHub branch-output failures remain non-fatal to the run.
       }
     }
 
@@ -1625,7 +1635,7 @@ export async function executePipeline(ctx: PipelineContext): Promise<void> {
     // 8. Cleanup worktree. The run has already succeeded and handed its slot to
     // the next queued run, so a failure here must not reach the catch below:
     // that would mark this run failed and start a second queued run.
-    await handle.cleanup().catch((err: unknown) => {
+    await handle.cleanup(keep).catch((err: unknown) => {
       // eslint-disable-next-line no-console
       console.error(`[shopfloor] could not clean up the worktree of run ${runId}:`, err)
     })

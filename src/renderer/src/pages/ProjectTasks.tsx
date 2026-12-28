@@ -6,6 +6,7 @@ import { TaskList } from '@components/TaskList'
 import { TaskSubmitForm } from '@components/TaskSubmitForm'
 import { GithubIssuePicker } from '@components/GithubIssuePicker'
 import { MissionHUD } from '@components/MissionHUD'
+import { IPC_CHANNELS } from '@shared/ipc-types'
 import type { GithubIssueSummary } from '@shared/ipc-types'
 
 const POLL_INTERVAL_MS = 2000
@@ -123,6 +124,22 @@ export function ProjectTasks(): React.JSX.Element {
       cancelled = true
     }
   }, [selectedTaskId])
+
+  // A run is marked successful before its work is saved, and polling stops
+  // there, so it is read again once everything is done.
+  React.useEffect(() => {
+    return window.electron.ipcRenderer.on(IPC_CHANNELS.RUN_COMPLETED, (_e: unknown, payload: unknown) => {
+      const { runId } = payload as { runId: string }
+      const taskId = Object.keys(runs).find((id) => runs[id]?.id === runId)
+      if (taskId == null) return
+      window.shopfloor.runs
+        .get(taskId)
+        .then((run) => setRuns((prev) => ({ ...prev, [taskId]: run })))
+        .catch(() => {
+          // The run's status is already shown; only the branch note is missing
+        })
+    })
+  }, [runs])
 
   // When a new task is created, add it to the list and select it
   function handleTaskCreated(taskId: string): void {
@@ -299,7 +316,7 @@ export function ProjectTasks(): React.JSX.Element {
             backgroundColor: 'var(--color-bg-subtle)'
           }}
         >
-          {selectedRun?.status === 'failed' && selectedRun.error != null && (
+          {selectedRun?.error != null && (
             <p
               role="alert"
               data-testid="run-error"
@@ -313,6 +330,20 @@ export function ProjectTasks(): React.JSX.Element {
               }}
             >
               {selectedRun.error}
+            </p>
+          )}
+          {selectedRun?.branchName != null && (
+            <p
+              data-testid="run-branch"
+              style={{
+                padding: '10px 16px',
+                fontSize: 12,
+                color: 'var(--color-text-muted)',
+                borderBottom: '1px solid var(--color-border)',
+                overflowWrap: 'anywhere'
+              }}
+            >
+              This run&apos;s work is on the branch <code>{selectedRun.branchName}</code>.
             </p>
           )}
           <MissionHUD

@@ -814,7 +814,9 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
       if (p.runId !== runId) return
       setWaveStatus('complete')
 
-      if (p.outputError != null) {
+      if (p.outputError?.reason === 'save_failed') {
+        toast.error("Could not save this run's work to a branch", { description: p.outputError.message })
+      } else if (p.outputError != null) {
         toast.error('Could not create the pull request', {
           description: p.outputError.message,
           action: { label: 'Open Settings', onClick: () => navigate('/settings') }
