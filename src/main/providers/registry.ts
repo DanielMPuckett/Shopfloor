@@ -7,7 +7,7 @@ import type { ProviderStatus } from '../../shared/ipc-types'
 import { OllamaProvider } from './ollama'
 import { AnthropicProvider } from './anthropic'
 import { CodexProvider } from './codex-provider'
-import { CursorProvider } from './cursor-provider'
+import { GrokProvider } from './grok-provider'
 
 // ---------------------------------------------------------------------------
 // Global config (~/.shopfloor/config.yaml)
@@ -125,7 +125,7 @@ const ollamaBaseUrl =
 providerRegistry.register(new OllamaProvider({ baseUrl: ollamaBaseUrl }))
 providerRegistry.register(new AnthropicProvider())
 providerRegistry.register(new CodexProvider())
-providerRegistry.register(new CursorProvider())
+providerRegistry.register(new GrokProvider())
 
 // Keep the status cache warm from app start — getStatuses() is read synchronously
 // (e.g. by the critic agent) and would otherwise stay empty until the renderer's

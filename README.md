@@ -4,7 +4,7 @@
 [![CI](https://github.com/DanielMPuckett/Shopfloor/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DanielMPuckett/Shopfloor/actions/workflows/ci.yml)
 
 Shopfloor is a local-first desktop app that orchestrates AI coding agents — Ollama, Claude Code,
-Codex, and Cursor CLI — across your projects. You define a pipeline in `shopfloor.yaml` (or
+Codex, and Grok Build — across your projects. You define a pipeline in `shopfloor.yaml` (or
 through the visual builder), point Shopfloor at a task, and it handles running the agents in
 isolated git worktrees, managing ports and environment setup, collecting the output, and
 optionally grading the result and improving agent skill files for the next run. All of this
@@ -25,7 +25,7 @@ happens on your machine. No data leaves without your explicit opt-in.
 - **Ollama** — local models via REST API
 - **Anthropic / Claude Code** — via the Claude Agent SDK
 - **Codex CLI** — via `codex exec`
-- **Cursor CLI** — via `cursor-agent -p`
+- **Grok Build** (formerly Cursor) — via `grok --prompt-file`
 
 Agents work in the run's own copy of the project. What each one can do there, and what it can't, is
 in [ADR-016](docs/adr/ADR-016-agent-permissions.md).

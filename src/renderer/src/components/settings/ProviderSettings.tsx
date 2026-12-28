@@ -55,13 +55,13 @@ const PROVIDERS: ProviderMeta[] = [
     binaryName: 'codex'
   },
   {
-    id: 'cursor',
-    label: 'Cursor',
-    description: 'Cursor\'s background agent. Requires the cursor binary on your PATH.',
+    id: 'grok',
+    label: 'Grok Build',
+    description: 'xAI\'s coding agent, which Cursor became. Requires the grok binary on your PATH.',
     category: 'cli',
     authType: 'oauth',
     icon: <Cpu size={18} />,
-    binaryName: 'cursor'
+    binaryName: 'grok'
   },
   {
     id: 'github',
@@ -395,7 +395,7 @@ function ApiKeyForm({
 }
 
 // ---------------------------------------------------------------------------
-// CLI binary form (Codex, Cursor)
+// CLI binary form (Codex, Grok Build)
 // ---------------------------------------------------------------------------
 
 function CliBinaryForm({

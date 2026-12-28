@@ -962,7 +962,7 @@ describe('providers:list-evaluation-models', () => {
     })
   })
 
-  it('renders a single-model provider (Codex/Cursor) as singleModel: true with one row', async () => {
+  it('renders a single-model provider (Codex/Grok Build) as singleModel: true with one row', async () => {
     mockGetStatuses.mockReturnValue([{ name: 'codex', online: true, checkedAt: Date.now() }])
     mockGetProvider.mockReturnValue({ name: 'codex', listModels: () => ['codex'] })
 

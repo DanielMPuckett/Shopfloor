@@ -1,20 +1,21 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import type { BrowserWindow } from 'electron'
 
-// One run per AI tool with the real tool and a real model: does the agent get what
-// an earlier step returned, change a file, and pass its answer on? Run with `pnpm test:real` before a release;
-// docs/RELEASING.md says what each one needs. Tools that aren't set up on this
-// computer are skipped, but one named in REAL_TOOLS has to work.
+// One run per AI tool with the real tool: does the agent get what an earlier step
+// returned, change a file, and pass its answer on? No test uses an account or a
+// key: the models of Claude, Codex and Grok Build are stand-ins. Ollama needs
+// neither, so its model is real. Run with `pnpm test:real`; docs/RELEASING.md
+// says what each tool needs. Tools that aren't set up on this computer are
+// skipped, but one named in REAL_TOOLS has to work.
 
 vi.mock('electron', () => ({ app: { getPath: () => ':memory:' } }))
-// Keys come from the environment here, and not from the app's own store.
 vi.mock('../providers/keychain', () => ({
   saveCredential: () => undefined,
-  loadCredential: () => null,
+  loadCredential: () => 'sk-test',
   clearCredential: () => undefined
 }))
 
@@ -22,11 +23,45 @@ import { getDatabase } from '../db/database'
 import { executePipeline } from '../pipeline/runner'
 import { providerRegistry } from '../providers/registry'
 import type { ShopfloorConfig } from '../../shared/pipeline-types'
+import { startFakeClaudeModel } from '../../shared/testing/fake-claude-model'
+import { codexConfig, grokConfig, startFakeOpenAiModel } from '../../shared/testing/fake-openai-model'
+
+const WORD = `marmot${Math.floor(Math.random() * 10_000)}`
 
 const MODELS: Record<string, string> = {
-  claude: process.env['REAL_CLAUDE_MODEL'] ?? 'anthropic/claude-haiku-5-5',
-  codex: process.env['REAL_CODEX_MODEL'] ?? 'codex',
+  claude: 'anthropic/claude-haiku-5-5',
+  codex: 'codex',
+  grok: 'grok',
   ollama: process.env['REAL_OLLAMA_MODEL'] ?? 'ollama/qwen3:4b'
+}
+
+/**
+ * Puts a stand-in behind the tool that asks it to write WORD to word.txt, and
+ * keeps the person's own settings, sign-in and keys out. Returns what it was sent.
+ */
+async function standIn(tool: string, home: string): Promise<{ requests: string[]; stop: () => Promise<void> }> {
+  for (const name of Object.keys(process.env)) {
+    if (/^(CLAUDE|ANTHROPIC|CODEX|OPENAI|GROK|XAI)/.test(name)) vi.stubEnv(name, undefined)
+  }
+  if (tool === 'claude') {
+    const model = await startFakeClaudeModel()
+    model.answers.push({ type: 'tool_use', name: 'Write', input: { file_path: 'word.txt', content: WORD } })
+    vi.stubEnv('ANTHROPIC_BASE_URL', model.url)
+    vi.stubEnv('CLAUDE_CONFIG_DIR', home)
+    vi.stubEnv('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', '1')
+    return model
+  }
+  const model = await startFakeOpenAiModel()
+  if (tool === 'codex') {
+    model.answers.push({ name: 'exec_command', args: { cmd: `echo ${WORD} > word.txt` } })
+    writeFileSync(join(home, 'config.toml'), codexConfig(model.url))
+    vi.stubEnv('CODEX_HOME', home)
+  } else {
+    model.answers.push({ name: 'write', args: { file_path: 'word.txt', content: WORD } })
+    writeFileSync(join(home, 'config.toml'), grokConfig(model.url))
+    vi.stubEnv('GROK_HOME', home)
+  }
+  return model
 }
 
 // E.g. REAL_TOOLS=ollama,codex
@@ -34,7 +69,6 @@ const required = process.env['REAL_TOOLS']?.split(',')
 const isSetUp = (tool: string): Promise<boolean> =>
   providerRegistry.get(MODELS[tool].split('/')[0])?.ping?.() ?? Promise.resolve(false)
 
-const WORD = `marmot${Math.floor(Math.random() * 10_000)}`
 const COPY_INPUT = "require('fs').copyFileSync(process.env.SHOPFLOOR_INPUT_ITEMS_PATH, 'received.json')"
 
 const configFor = (model: string): ShopfloorConfig => ({
@@ -51,6 +85,8 @@ const configFor = (model: string): ShopfloorConfig => ({
   improvement_loop: { dimensions: [], triggers: { manual: true } }
 })
 
+afterEach(() => vi.unstubAllEnvs())
+
 describe('a real run', () => {
   it.for(required ?? Object.keys(MODELS))('with %s changes a file', async (tool, { skip }) => {
     const model = MODELS[tool]
@@ -58,6 +94,8 @@ describe('a real run', () => {
     if (required == null && !(await isSetUp(tool))) return skip()
 
     const project = mkdtempSync(join(tmpdir(), 'shopfloor-real-'))
+    const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'shopfloor-home-')))
+    const mocked = tool === 'ollama' ? undefined : await standIn(tool, home)
     const git = (...args: string[]): string => execFileSync('git', ['-C', project, ...args], { encoding: 'utf8' })
     const db = getDatabase(':memory:')
     try {
@@ -94,12 +132,15 @@ describe('a real run', () => {
         branch_name: string | null
       }
       expect(run, transcript.join('\n')).toMatchObject({ status: 'success', error: null, no_changes: 0 })
+      // The stand-in knows the word anyway, so look at what it was sent.
+      if (mocked != null) expect(mocked.requests.join('\n')).toContain(`The secret word is ${WORD}`)
       expect(git('show', `${run.branch_name}:word.txt`)).toContain(WORD)
       const received = JSON.parse(git('show', `${run.branch_name}:received.json`)) as { in: Array<{ value: string }> }
       expect(received.in[0].value.trim()).not.toBe('')
     } finally {
       db.close()
-      rmSync(project, { recursive: true, force: true, maxRetries: 5 })
+      await mocked?.stop()
+      for (const folder of [project, home]) rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
     }
   })
 })

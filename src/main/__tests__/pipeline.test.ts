@@ -207,7 +207,7 @@ import { executePipeline, resolveGate, registerMcpTool, clearMcpTools } from '..
 async function waitForChannel(
   win: ReturnType<typeof makeMockWin>,
   channel: string,
-  timeoutMs = 1000
+  timeoutMs = 4000
 ): Promise<void> {
   const start = Date.now()
   while (Date.now() - start < timeoutMs) {

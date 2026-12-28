@@ -48,7 +48,7 @@ export interface ShopfloorConfig {
   // Connection details for MCP servers a step's `mcp_servers: string[]` can
   // name. Keyed by the same names used there and in the in-process McpTool
   // registry — this is the subset of that information an external CLI
-  // (Codex, Cursor) needs to spawn the server itself, since those CLIs run
+  // (Codex, Grok Build) needs to spawn the server itself, since those CLIs run
   // their own agentic tool-calling loop rather than going through Shopfloor's.
   mcp_servers?: Record<string, McpServerDefinition>
 }

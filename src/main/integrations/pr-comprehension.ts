@@ -30,6 +30,7 @@
 //    `correctId` out of the IPC payload (see `ipc-types.ts`) means the
 //    renderer never has direct access to the answer it's supposed to be
 //    reasoning toward.
+import { missingProviderMessage } from '../providers/missing-provider'
 import { providerRegistry } from '../providers/registry'
 import { getPullRequestDiff, type GithubPullRequestFile } from './github'
 import type {
@@ -94,7 +95,7 @@ export async function generatePrComprehensionQuestion(
     }
     const provider = providerRegistry.get(onlineName)
     if (provider == null) {
-      return { ok: false, message: `Unknown provider "${onlineName}" — approval stays blocked.` }
+      return { ok: false, message: `${missingProviderMessage(onlineName)} — approval stays blocked.` }
     }
 
     const files = await getPullRequestDiff(repo, prNumber)

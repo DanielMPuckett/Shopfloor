@@ -41,9 +41,8 @@ Item files live in a temporary folder, not the worktree: the worktree is committ
 and per-item runs share it. Commands get paths because environment variables have size limits.
 
 An agent is shown at most 16,000 characters of input. The longest items are cut in the middle, and
-when there are too many items the last ones are left out; the prompt says so either way. Codex and
-Cursor take the prompt on the command line, which Windows limits to 32,767 characters after quotes
-are escaped.
+when there are too many items the last ones are left out; the prompt says so either way. That leaves
+a model with a small context, such as a local one, room to work.
 
 ## Consequences
 

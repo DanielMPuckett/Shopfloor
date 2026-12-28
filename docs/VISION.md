@@ -141,7 +141,7 @@ Status comes from project docs and a light code search and was not re-tested.
   blocks adding one without a schema change) and no DB-path env convention beyond ports.
   Separately, `InvokeModelStep.mcp_servers` is a real half-built mechanism: today it's a
   boolean "unlock the entire global tool registry" switch, not per-step filtering by name —
-  `codex`/`cursor` providers do pass it through to their own CLIs correctly, but the in-
+  `codex`/`grok` providers do pass it through to their own CLIs correctly, but the in-
   process tool loop (Anthropic/Ollama path) ignores it. Split into its own milestone (see
   Internal milestones) given its size.
 - N: CI and deploy status — verified: 100% missing, no code reads check runs, workflow runs or
@@ -183,7 +183,7 @@ Status comes from project docs and a light code search and was not re-tested.
   general per-node rule model can build on rather than replace outright. (Milestone 1, built.)
   "Generate a pipeline from a description" itself verified separately for Milestone 2: no LLM
   call that drafts a pipeline from text exists anywhere yet — fully new.
-- B: worktrees, ports; Ollama, Anthropic, Codex, Cursor
+- B: worktrees, ports; Ollama, Anthropic, Codex, Grok Build
 - N: board, editor, review and checks work with no model connected
 
 ### Tools and skills
@@ -322,7 +322,7 @@ attempt that has not been reviewed.
 - **One release**: everything ships at once, including all engineering modules, so there is no
   outside feedback until it all works.
 - **Enforcement limits**: the engine guarantees order, gates and checks, not behaviour inside a
-  step. Codex and Cursor run their own tool loops, so risky-action stops may not work there.
+  step. Codex and Grok Build run their own tool loops, so risky-action stops may not work there.
   This needs to be verified.
 - **Custom scripts and MCP servers** run outside code, so rules must cover them.
 - **Module scope**: circuit boards, reverse engineering, radio and chip design are each full products.

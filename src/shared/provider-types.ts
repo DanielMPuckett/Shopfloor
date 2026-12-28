@@ -56,7 +56,7 @@ export interface RunContext {
   images?: RunContextImage[]
   /** MCP tools attached to this step, keyed by name, for providers with native tool-calling support. */
   mcpTools?: Map<string, McpTool>
-  /** Connection details for MCP servers attached to this step, for CLIs (Codex, Cursor) that spawn servers themselves. */
+  /** Connection details for MCP servers attached to this step, for CLIs (Codex, Grok Build) that spawn servers themselves. */
   mcpServerDefinitions?: Record<string, McpServerDefinition>
 }
 

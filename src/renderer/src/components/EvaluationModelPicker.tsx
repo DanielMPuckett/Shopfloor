@@ -14,7 +14,7 @@ import type { EvaluationProviderGroup } from '@shared/ipc-types'
 // Key behavior (mirrors the prototype's annotated decisions):
 //   - Offline/never-configured providers are absent, not shown-disabled —
 //     enforced server-side by the IPC handler, not filtered here.
-//   - A provider with exactly one model (Codex/Cursor today) renders as a
+//   - A provider with exactly one model (Codex/Grok Build today) renders as a
 //     single fixed checkable row, never an expandable group.
 //   - Multi-model providers (Ollama/Anthropic today) get a group
 //     "select all" checkbox in addition to one checkbox per model.

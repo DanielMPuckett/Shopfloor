@@ -20,7 +20,7 @@
  * Open questions:
  *   - Should models from offline providers be selectable? (Currently: yes, with warning on save.)
  *   - Should the dropdown show model descriptions / context windows?
- *   - Should Cursor/Codex show as a single "model" entry or be excluded from this dropdown?
+ *   - Should Grok Build/Codex show as a single "model" entry or be excluded from this dropdown?
  *     (They don't have model choices — they're the model.)
  *
  * Variants to consider:
@@ -297,10 +297,10 @@ const GROUPS_ALL_AVAILABLE: ProviderGroup[] = [
     models: [{ id: 'claude-code', label: 'claude code (subscription)' }]
   },
   {
-    id: 'cursor',
-    label: 'Cursor',
+    id: 'grok',
+    label: 'Grok Build',
     online: true,
-    models: [{ id: 'cursor', label: 'cursor (subscription)' }]
+    models: [{ id: 'grok', label: 'grok (subscription)' }]
   }
 ]
 
@@ -340,10 +340,10 @@ const GROUPS_OLLAMA_OFFLINE: ProviderGroup[] = [
     models: [{ id: 'claude-code', label: 'claude code (subscription)', offline: true }]
   },
   {
-    id: 'cursor',
-    label: 'Cursor',
+    id: 'grok',
+    label: 'Grok Build',
     online: false,
-    models: [{ id: 'cursor', label: 'cursor (subscription)', offline: true }]
+    models: [{ id: 'grok', label: 'grok (subscription)', offline: true }]
   }
 ]
 
