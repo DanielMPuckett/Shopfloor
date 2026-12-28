@@ -265,6 +265,10 @@ export function PipelineBuilder({ projectId, projectPath, focusStep }: PipelineB
                 mcpServers={ast.mcpServers}
                 onChangeStep={(step) => updateStep(activePipeline, selected.id, step)}
                 onChangeNode={(node) => updateGraph(activePipeline, nodes.map((n) => (n.id === node.id ? node : n)), edges)}
+                onChangePipeline={(edit) => {
+                  const next = edit(pipeline)
+                  updateGraph(activePipeline, next.nodes ?? [], next.edges ?? [])
+                }}
                 onRemove={() => setRemovingNodeId(selected.id)}
                 onClose={() => setSelectedNodeId(null)}
               />

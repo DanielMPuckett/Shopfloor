@@ -15,7 +15,7 @@ branches, loops, parallel work, handoffs between pipelines and work split into m
 - A node accepts and produces one or more typed items, each "one" or "many". Connections that do
   not match are refused.
 - Rules on a node decide what happens next: branches, loops with limits, fallbacks. Parallel
-  branches join and wait for all.
+  branches join and wait for all. A step where two ways meet doesn't wait for a way the run didn't take.
 - A pipeline can feed another, in any project, automatically unless a human stop is placed
   between them.
 - Entry points are user-defined: manual, another pipeline, an event or a schedule.

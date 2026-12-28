@@ -206,12 +206,6 @@ declare global {
       }
       rules: {
         draftFromText: (nodeId: string, sentence: string) => Promise<RuleDraft>
-        saveDraft: (
-          projectPath: string,
-          pipelineName: string,
-          nodeId: string,
-          draft: RuleDraft
-        ) => Promise<Rule>
         override: (runId: string, stepName: string, reason: string) => Promise<boolean>
       }
       updater: {

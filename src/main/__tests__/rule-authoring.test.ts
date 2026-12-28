@@ -1,18 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { classifyRuleText, buildRuleFromDraft, mergeInstructionIntoStep, UnroutableCheckError } from '../pipeline/rule-authoring'
-import type { GraphNode, Edge } from '@shared/pipeline-types'
-import { validateRule } from '@shared/pipeline-graph'
-
-function makeNode(id: string, step: GraphNode['step'] = { type: 'invoke-model', name: 'implement', model: 'anthropic/claude-sonnet-5-5' }): GraphNode {
-  return {
-    id,
-    name: 'node',
-    step,
-    inputPorts: [],
-    outputPorts: [],
-    rules: []
-  }
-}
+import { classifyRuleText } from '../pipeline/rule-authoring'
 
 describe('classifyRuleText — happy paths (a concrete check can be derived)', () => {
   it('classifies a test-pass sentence into a run-tests exit-code check', () => {
@@ -86,63 +73,5 @@ describe('classifyRuleText — ambiguous/judgment-call path', () => {
   it('never fabricates a check for an unrecognized sentence — check is strictly null, not a guess', () => {
     const draft = classifyRuleText('Make sure this is appropriate.', { nodeId: 'node-0' })
     expect(draft.check).toBeNull()
-  })
-})
-
-describe('buildRuleFromDraft', () => {
-  it('builds an explicit judgment-call marker (not a silent no-op) when check is null', () => {
-    const node = makeNode('node-0')
-    const rule = buildRuleFromDraft(null, node, [])
-
-    expect(rule.kind).toBe('judgment-call')
-    expect(rule.id).toBeTruthy()
-    expect(rule.condition).toBeUndefined()
-    // A judgment-call rule must pass the shared validator with no edges/condition required.
-    expect(validateRule(rule)).toEqual([])
-  })
-
-  it('wires a concrete check to the node\'s outbound edge as fallbackEdgeId', () => {
-    const node = makeNode('node-0')
-    const edges: Edge[] = [{ id: 'edge-0', sourceNodeId: 'node-0', sourcePortId: 'out', targetNodeId: 'node-1', targetPortId: 'in' }]
-    const rule = buildRuleFromDraft(
-      { kind: 'fallback', tier: 'overridable', governanceScope: 'both', condition: { source: 'exit-code', expectedExitCode: 0 } },
-      node,
-      edges
-    )
-
-    expect(rule.kind).toBe('fallback')
-    expect(rule.fallbackEdgeId).toBe('edge-0')
-    expect(validateRule(rule)).toEqual([])
-  })
-
-  it('throws UnroutableCheckError rather than saving an invalid rule when the node has no outbound edge', () => {
-    const node = makeNode('node-0')
-    expect(() =>
-      buildRuleFromDraft(
-        { kind: 'fallback', tier: 'overridable', governanceScope: 'both', condition: { source: 'check' } },
-        node,
-        []
-      )
-    ).toThrow(UnroutableCheckError)
-  })
-})
-
-describe('mergeInstructionIntoStep', () => {
-  it('appends the instruction to an invoke-model step\'s system_prompt', () => {
-    const step = makeNode('node-0').step
-    const merged = mergeInstructionIntoStep(step, 'Always write tests first.')
-    expect(merged).toMatchObject({ type: 'invoke-model', system_prompt: 'Always write tests first.' })
-  })
-
-  it('appends onto an existing system_prompt rather than overwriting it', () => {
-    const step = { type: 'invoke-model' as const, name: 'implement', model: 'm', system_prompt: 'Be concise.' }
-    const merged = mergeInstructionIntoStep(step, 'Always write tests first.')
-    expect(merged).toMatchObject({ system_prompt: 'Be concise.\nAlways write tests first.' })
-  })
-
-  it('leaves a step with no prompt-carrying field unchanged', () => {
-    const step = { type: 'run-tests' as const, name: 'verify' }
-    const merged = mergeInstructionIntoStep(step, 'Always write tests first.')
-    expect(merged).toEqual(step)
   })
 })

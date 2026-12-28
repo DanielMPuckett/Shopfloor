@@ -166,17 +166,9 @@ export function RuleBadge({
   )
 }
 
+/** Short enough to stand under a step. The step's settings have the whole sentence. */
 function ruleText(rule: Rule): string {
-  switch (rule.kind) {
-    case 'branch':
-      return rule.condition?.source === 'grade' ? 'Branches by grade' : 'Branches by result'
-    case 'loop':
-      return 'Goes back if it fails'
-    case 'fallback':
-      return 'Has a fallback'
-    case 'judgment-call':
-      return 'Judgment call'
-    default:
-      return rule.kind
-  }
+  if (rule.kind === 'judgment-call') return 'A person accepts it'
+  const { condition } = rule
+  return condition?.source === 'grade' ? `${condition.dimension} ${condition.threshold} or better` : 'Must not fail'
 }

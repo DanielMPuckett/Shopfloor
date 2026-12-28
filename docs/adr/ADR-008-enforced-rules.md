@@ -18,6 +18,9 @@ cannot be only text in a prompt.
   counted in scores) or recommended (advice).
 - The user chooses whether a rule covers agent work, their own edits, or both.
 - Pipeline conditions read recorded results, never an agent's say-so.
+- Every rule on a step counts. Rules that go back and try again come first; the others decide once
+  the tries are used up. A rule about a grade judges finished work, so a step that breaks down
+  stops the run unless another rule covers failures. A grade that can't be had stops the run too.
 - A receiving project's rules apply to work handed to it.
 
 ## Consequences

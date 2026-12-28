@@ -459,7 +459,6 @@ export const IPC_CHANNELS = {
   UPDATE_DOWNLOADED: 'update:downloaded',
   RUN_GET_MESSAGE_IMAGE: 'run:get-message-image',
   RULES_DRAFT_FROM_TEXT: 'rules:draft-from-text',
-  RULES_SAVE_DRAFT: 'rules:save-draft',
   RULES_OVERRIDE: 'rules:override',
   RUN_MANUAL_TAKEOVER: 'run:manual-takeover',
   LIBRARY_LIST_ITEMS: 'library:list-items',

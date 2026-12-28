@@ -202,7 +202,6 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
         },
         rules: {
           draftFromText: async () => ({ instructionText: '', check: null, reasoning: '' }),
-          saveDraft: async () => ({ id: '', kind: 'judgment-call', tier: 'overridable', governanceScope: 'both' }),
           override: async () => true
         },
         heldAfterMerge: {

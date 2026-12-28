@@ -269,6 +269,94 @@ describe('items after a failure', () => {
   })
 })
 
+describe('a step where two ways meet again', () => {
+  const pipeline = (exitCode: number): Pipeline => {
+    const fallback: Rule = {
+      id: 'f', kind: 'fallback', tier: 'locked', governanceScope: 'both', condition: { source: 'check' }, fallbackEdgeId: 'test.out>fix.in'
+    }
+    return graph(
+      [script('test', `process.exitCode = ${exitCode}`, { rules: [fallback] }), script('fix', ''), script('polish', ''), script('ship', '')],
+      ['test.out>fix.in', 'fix.out>polish.in', 'polish.out>ship.in', 'test.out>ship.in']
+    )
+  }
+
+  it.each([
+    [0, 0],
+    [1, 1]
+  ])('runs once, after the way that was taken (exit code %i)', async (exitCode, fixes) => {
+    expect(await run(pipeline(exitCode))).toEqual(ok)
+    expect(received('polish')).toHaveLength(fixes)
+    expect(received('ship')).toHaveLength(1)
+  })
+})
+
+describe('rules on a step', () => {
+  const grade = (more: Partial<Rule>): Rule => ({
+    id: 'g', kind: 'fallback', tier: 'locked', governanceScope: 'both', text: 'Keep it simple',
+    condition: { source: 'grade', dimension: 'quality', threshold: 'B' }, ...more
+  })
+  const writer = (rules: Rule[]): GraphNode => node('write', { type: 'invoke-model', name: 'write', model: 'ollama/x' }, { rules })
+  /** The writer always says "done"; the grades come from `grades`, one for each time it is asked. */
+  const grades = (...given: string[]): void => {
+    agent.mockImplementation((name: string) =>
+      name === 'grading' ? JSON.stringify([{ dimension: 'quality', grade: given.shift(), rationale: '' }]) : 'done'
+    )
+  }
+  const asked = (name: string): number => agent.mock.calls.filter(([step]) => step === name).length
+
+  it('about a grade stop the run when it is too low, and say why', async () => {
+    grades('C')
+    const result = await run(graph([writer([grade({})]), script('next', '')], ['write.out>next.in']))
+    expect(result.status).toBe('failed')
+    expect(result.error).toContain('Keep it simple')
+    expect(received('next')).toEqual([])
+  })
+
+  it('about a grade let the run go on when it is good enough', async () => {
+    grades('B')
+    expect(await run(graph([writer([grade({})]), script('next', '')], ['write.out>next.in']))).toEqual(ok)
+    expect(received('next')).toHaveLength(1)
+  })
+
+  it('never count as met when no grade came back', async () => {
+    agent.mockImplementation((name: string) => (name === 'grading' ? '[]' : 'done'))
+    const result = await run(graph([writer([grade({})])]))
+    expect(result.error).toContain('could not be graded on quality')
+  })
+
+  it('try again first, and only then go another way', async () => {
+    grades('C', 'C', 'C')
+    const again = grade({ id: 'l', kind: 'loop', loopBackEdgeId: 'write.out>write.in', maxIterations: 2 })
+    const giveUp = grade({ fallbackEdgeId: 'write.out>help.in' })
+    const nodes = [writer([giveUp, again]), script('next', ''), script('help', '')]
+    expect(await run(graph(nodes, ['write.out>write.in', 'write.out>next.in', 'write.out>help.in']))).toEqual(ok)
+    expect(asked('write')).toBe(3)
+    expect(received('help')).toHaveLength(1)
+    expect(received('next')).toEqual([])
+  })
+
+  it('about a grade never hide that the step itself failed', async () => {
+    const broken = script('broken', 'process.exitCode = 1', { rules: [grade({ tier: 'recommended' })] })
+    const result = await run(graph([broken, script('next', '')], ['broken.out>next.in']))
+    expect(result.error).toContain('exited with code 1')
+    expect(received('next')).toEqual([])
+  })
+
+  it('that go back all count, not only the first', async () => {
+    grades('C', 'A')
+    const back: Partial<Rule> = { kind: 'loop', loopBackEdgeId: 'write.out>write.in', maxIterations: 1 }
+    const passes = grade({ ...back, id: 'l1', condition: { source: 'check' } })
+    expect(await run(graph([writer([passes, grade({ ...back, id: 'l2' })])], ['write.out>write.in']))).toEqual(ok)
+    expect(asked('write')).toBe(2)
+  })
+
+  it('all count, not only the first', async () => {
+    grades('F')
+    const passes: Rule = { id: 'p', kind: 'fallback', tier: 'locked', governanceScope: 'both', condition: { source: 'check' } }
+    expect((await run(graph([writer([passes, grade({})])]))).status).toBe('failed')
+  })
+})
+
 describe('items in a loop', () => {
   it('replace those of a side branch that joins the path again later', async () => {
     const nodes = [
@@ -432,9 +520,9 @@ describe('items at a per-item step', () => {
           script('a', '', { rules: [branch] }),
           script('x', ''),
           script('y', "give({ out: [{ value: 'from y' }] })"),
-          script('j', '')
+          script('j', '', { inputPorts: [port('left', 'any', 1), port('right', 'any', 1)] })
         ],
-        ['a.out>x.in', 'a.out>y.in', 'x.out>j.in', 'y.out>j.in']
+        ['a.out>x.in', 'a.out>y.in', 'x.out>j.left', 'y.out>j.right']
       )
     }
     expect(await run(pipelines)).toEqual(ok)

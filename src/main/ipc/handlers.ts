@@ -5,8 +5,8 @@ import Database from 'better-sqlite3'
 import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskPublishGateResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
 import { readStepOutputImageAsDataUrl } from '../game/step-output-images'
-import type { SaveSourceResult, PipelineAST, Rule, RuleDraft } from '@shared/pipeline-types'
-import { classifyRuleText, buildRuleFromDraft, mergeInstructionIntoStep } from '../pipeline/rule-authoring'
+import type { SaveSourceResult, PipelineAST, RuleDraft } from '@shared/pipeline-types'
+import { classifyRuleText } from '../pipeline/rule-authoring'
 import { generatePipelineFromDescription } from '../pipeline/pipeline-generator'
 import { getDatabase } from '../db/database'
 import { ensureProjectRow } from '../db/project-row'
@@ -1801,39 +1801,6 @@ integrations:
     IPC_CHANNELS.RULES_DRAFT_FROM_TEXT,
     (_event, { nodeId, sentence }: { nodeId: string; sentence: string }): RuleDraft => {
       return classifyRuleText(sentence, { nodeId })
-    }
-  )
-
-  // ---- rules:save-draft ------------------------------------------------------
-  // The explicit approval gate: the only path that writes a `Rule` onto a
-  // node. Goes through AstService.update() like every other graph mutation
-  // — no second write path.
-  ipcMain.handle(
-    IPC_CHANNELS.RULES_SAVE_DRAFT,
-    (
-      _event,
-      {
-        projectPath,
-        pipelineName,
-        nodeId,
-        draft
-      }: { projectPath: string; pipelineName: string; nodeId: string; draft: RuleDraft }
-    ): Rule => {
-      const svc = getAstService(projectPath, () => undefined)
-      const ast = svc.load()
-      const pipeline = ast.pipelines[pipelineName]
-      if (pipeline == null) throw new Error(`Unknown pipeline "${pipelineName}"`)
-
-      const nodes = pipeline.nodes ?? []
-      const node = nodes.find((n) => n.id === nodeId)
-      if (node == null) throw new Error(`Unknown node "${nodeId}" in pipeline "${pipelineName}"`)
-
-      const rule = buildRuleFromDraft(draft.check, node, pipeline.edges ?? [])
-      node.rules = [...node.rules, rule]
-      node.step = mergeInstructionIntoStep(node.step, draft.instructionText)
-
-      svc.update(ast)
-      return rule
     }
   )
 
