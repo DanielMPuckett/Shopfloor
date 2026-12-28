@@ -79,7 +79,8 @@ jobs:
     timeout-minutes: 20
     strategy:
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04]
+        # The older Ubuntu has a kernel that Grok Build's sandbox works on.
+        os: [ubuntu-latest, ubuntu-22.04, windows-latest, macos-latest]
       fail-fast: false
     steps:
       - uses: actions/checkout@v4
@@ -96,10 +97,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y bubblewrap
-          # Ubuntu doesn't let programs make their own sandbox by default.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - if: runner.os == 'Linux'
-        run: bash .github/diag.sh
+          # Newer Ubuntu versions don't let programs make their own sandbox by default.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: pnpm test:real grok-limits
         env:
           REAL_TOOLS: grok

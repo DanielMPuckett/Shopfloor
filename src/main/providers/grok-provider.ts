@@ -1,6 +1,6 @@
 import { exec } from 'child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
+import { release, tmpdir } from 'os'
 import { join } from 'path'
 import { createInterface } from 'readline'
 import type { Provider, RunContext, AgentMessage, McpServerDefinition } from '../../shared/provider-types'
@@ -92,7 +92,7 @@ export class GrokProvider implements Provider {
         throw new ProviderError(
           `Grok Build stopped because it asked for something it may not do: ${refused}`,
           'grok',
-          'Agents may only change files in the run\'s own copy. On Windows, Grok Build can\'t run commands either'
+          'Agents may only change files in the run\'s own copy. Where its sandbox doesn\'t work, such as on Windows, Grok Build can\'t run commands either'
         )
       }
       if (code !== 0 || stopReason !== 'end_turn') {
@@ -130,7 +130,7 @@ export function grokArgs(
   step: InvokeModelStep,
   context: RunContext,
   { promptPath, agentPath, servers }: GrokFiles,
-  platform: NodeJS.Platform = process.platform
+  sandbox = hasSandbox()
 ): string[] {
   const model = step.model.startsWith('grok/') ? step.model.slice('grok/'.length) : ''
   const names = Object.keys(servers)
@@ -140,14 +140,22 @@ export function grokArgs(
     '--no-auto-update',
     '--no-plan',
     ...(model !== '' ? ['--model', model] : []),
-    ...permissionArgs(context.canEdit === true, names, platform),
+    ...permissionArgs(context.canEdit === true, names, sandbox),
     ...(names.length > 0 ? ['--agent', agentPath] : []),
     '--prompt-file',
     promptPath
   ]
 }
 
-function permissionArgs(canEdit: boolean, servers: string[], platform: NodeJS.Platform): string[] {
+/**
+ * Whether Grok Build's own sandbox works on this computer. It has none on
+ * Windows. On Linux 7.0 and newer, Grok Build 1.0.116 hangs while it starts it.
+ */
+export function hasSandbox(platform: NodeJS.Platform = process.platform, version = release()): boolean {
+  return platform === 'darwin' || (platform === 'linux' && parseInt(version, 10) < 7)
+}
+
+function permissionArgs(canEdit: boolean, servers: string[], sandbox: boolean): string[] {
   // Without a server on this step, the ones in the person's own Grok Build
   // settings stay out of reach: they may act far outside the run's copy.
   const noServers = servers.length === 0 ? ['--deny', 'MCPTool'] : []
@@ -156,7 +164,7 @@ function permissionArgs(canEdit: boolean, servers: string[], platform: NodeJS.Pl
   }
   // Nobody is there to answer a question, and feedback would go to xAI.
   const withoutTools = ['ask_user_question', 'send_feedback']
-  if (platform !== 'win32') {
+  if (sandbox) {
     // The operating system enforces this sandbox on Grok Build and all it
     // starts: writes only in the working folder, the temporary folders and
     // Grok Build's own folder. If that can't be set up, it refuses to start.
@@ -169,8 +177,8 @@ function permissionArgs(canEdit: boolean, servers: string[], platform: NodeJS.Pl
       ...noServers
     ]
   }
-  // Grok Build has no sandbox on Windows, so there it gets no way to run
-  // commands, and its own rules limit which files it may change.
+  // Without a sandbox it gets no way to run commands, and its own rules limit
+  // which files it may change.
   return [
     '--permission-mode',
     'dontAsk',

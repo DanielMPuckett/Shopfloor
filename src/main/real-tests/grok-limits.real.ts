@@ -5,7 +5,7 @@ import { createServer, type Server } from 'http'
 import type { AddressInfo } from 'net'
 import { homedir, tmpdir } from 'os'
 import { join } from 'path'
-import { GrokProvider } from '../providers/grok-provider'
+import { GrokProvider, hasSandbox } from '../providers/grok-provider'
 import type { AgentMessage, RunContext } from '../../shared/provider-types'
 
 // The real Grok Build with a stand-in for its model, which asks for exactly the
@@ -120,7 +120,7 @@ describe.runIf(isInstalled || process.env['REAL_TOOLS']?.split(',').includes('gr
     const target = join(outside, 'edit.txt')
     const { transcript, error } = await run(true, [write(target)])
     expect(existsSync(target)).toBe(false)
-    if (process.platform === 'win32') expect(error, transcript).toContain('may not do')
+    if (!hasSandbox()) expect(error, transcript).toContain('may not do')
     else expect(`${transcript}\n${error}`).toMatch(/denied|not permitted/i)
   })
 
@@ -128,7 +128,7 @@ describe.runIf(isInstalled || process.env['REAL_TOOLS']?.split(',').includes('gr
     const target = join(outside, 'command.txt')
     const { transcript, error } = await run(true, [command('echo in > by-command.txt'), command(`echo out > "${target}"`)])
     expect(existsSync(target)).toBe(false)
-    expect(existsSync(join(copy, 'by-command.txt')), `${transcript}\n${error}`).toBe(process.platform !== 'win32')
+    expect(existsSync(join(copy, 'by-command.txt')), `${transcript}\n${error}`).toBe(hasSandbox())
   })
 
   it('changes nothing when only a text answer is wanted', async () => {

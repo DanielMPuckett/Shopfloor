@@ -4,7 +4,7 @@ import { tmpdir } from 'os'
 import { delimiter, join } from 'path'
 import type { InvokeModelStep } from '@shared/pipeline-types'
 import type { AgentMessage, RunContext } from '@shared/provider-types'
-import { GrokProvider, agentFile, grokArgs } from '../providers/grok-provider'
+import { GrokProvider, agentFile, grokArgs, hasSandbox } from '../providers/grok-provider'
 import { missingProviderMessage } from '../providers/missing-provider'
 
 // A small program named `grok` stands in for the real one: it notes how it was
@@ -145,29 +145,34 @@ describe('GrokProvider', () => {
 
 describe('what Grok Build may do', () => {
   const files = { promptPath: 'p', agentPath: 'a', servers: {} }
-  const args = (canEdit: boolean, platform: NodeJS.Platform, servers = {}): string =>
-    grokArgs(step, { ...context, canEdit }, { ...files, servers }, platform).join(' ')
+  const args = (canEdit: boolean, sandbox: boolean, servers = {}): string =>
+    grokArgs(step, { ...context, canEdit }, { ...files, servers }, sandbox).join(' ')
 
   it('works without asking only inside its sandbox', () => {
-    for (const platform of ['linux', 'darwin'] as const) {
-      expect(args(true, platform)).toContain('--sandbox workspace --always-approve')
-    }
-    expect(args(true, 'win32')).not.toContain('--always-approve')
-    expect(args(false, 'linux')).not.toContain('--always-approve')
+    expect(args(true, true)).toContain('--sandbox workspace --always-approve')
+    expect(args(true, false)).not.toContain('--always-approve')
+    expect(args(false, true)).not.toContain('--always-approve')
   })
 
-  it('has no commands on Windows, where there is no sandbox', () => {
-    expect(args(true, 'win32')).toContain('--permission-mode dontAsk --allow Edit(./**)')
-    expect(args(true, 'win32')).toMatch(/--disallowed-tools \S*run_terminal_command/)
+  it('knows where the sandbox works', () => {
+    expect(hasSandbox('darwin', '25.1.0')).toBe(true)
+    expect(hasSandbox('linux', '6.8.0-1044-azure')).toBe(true)
+    expect(hasSandbox('linux', '7.0.0-1024-azure')).toBe(false)
+    expect(hasSandbox('win32', '10.0.26100')).toBe(false)
+  })
+
+  it('has no commands without a sandbox', () => {
+    expect(args(true, false)).toContain('--permission-mode dontAsk --allow Edit(./**)')
+    expect(args(true, false)).toMatch(/--disallowed-tools \S*run_terminal_command/)
   })
 
   it('can only read when a text answer is wanted', () => {
-    expect(args(false, 'win32')).toContain('--permission-mode dontAsk --tools read_file,grep,list_dir')
+    expect(args(false, false)).toContain('--permission-mode dontAsk --tools read_file,grep,list_dir')
   })
 
   it("does not reach the person's own MCP servers when the step has none", () => {
-    expect(args(true, 'linux')).toContain('--deny MCPTool')
-    expect(args(true, 'win32', { github: { command: 'x' } })).toContain('--allow MCPTool(github__*)')
+    expect(args(true, true)).toContain('--deny MCPTool')
+    expect(args(true, false, { github: { command: 'x' } })).toContain('--allow MCPTool(github__*)')
   })
 
   it('describes the servers in a header that Grok Build can read', () => {
