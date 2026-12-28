@@ -400,6 +400,10 @@ export const IPC_CHANNELS = {
   GITHUB_START_DEVICE_FLOW: 'github:start-device-flow',
   GITHUB_POLL_DEVICE_FLOW: 'github:poll-device-flow',
   GITHUB_DISCONNECT: 'github:disconnect',
+  GITHUB_CONNECT_TOKEN: 'github:connect-token',
+  GITHUB_GET_PROJECT_SETUP: 'github:get-project-setup',
+  GITHUB_CONNECT_REPO: 'github:connect-repo',
+  GITHUB_CREATE_REPO: 'github:create-repo',
   GITHUB_LIST_ISSUES: 'github:list-issues',
   GITHUB_LIST_PULL_REQUESTS: 'github:list-pull-requests',
   GITHUB_GET_PULL_REQUEST_DIFF: 'github:get-pull-request-diff',
@@ -761,6 +765,24 @@ export interface ToolingConfig {
 
 export interface GithubStatus {
   connected: boolean
+  /** Whether this build can sign in through the browser; a token always works. */
+  browserSignIn: boolean
+}
+
+/** What Review needs to know to connect a project to GitHub. */
+export interface GithubProjectSetup extends GithubStatus {
+  /** Null while signed out, or when GitHub can't be reached. */
+  login: string | null
+  /** The repository in shopfloor.yaml, as owner/name. */
+  repo: string | null
+  /** Where the project pushes now. */
+  originUrl: string | null
+  /** The same as owner/name, or null when it isn't on GitHub. */
+  originRepo: string | null
+  hasCommits: boolean
+  opensPullRequests: boolean
+  /** The folder's name, as GitHub would write it. */
+  suggestedName: string
 }
 
 export interface GithubDeviceFlowStart {
