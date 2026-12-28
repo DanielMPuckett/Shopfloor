@@ -28,7 +28,6 @@ export interface TerminalPaneProps {
   onExit?: (exitCode: number | null) => void
 }
 
-// eslint-disable-next-line no-control-regex
 const ANSI_PATTERN = /\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07|\x1b[=>]/g
 
 function stripAnsiForDisplay(input: string): string {
@@ -69,7 +68,6 @@ export function TerminalPane({ cwd, label, onExit }: TerminalPaneProps): React.J
         void window.shopfloor.terminal.close(sessionIdRef.current)
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cwd])
 
   React.useEffect(() => {

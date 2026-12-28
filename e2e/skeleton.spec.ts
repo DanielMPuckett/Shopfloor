@@ -1,4 +1,5 @@
 import { execSync } from 'child_process'
+import path from 'path'
 import { test as smokeTest, expect } from './fixtures/electron'
 import { test as e2eTest } from './fixtures/electron-app'
 import { createTempProject } from './fixtures/temp-project'
@@ -67,7 +68,7 @@ smokeTest.describe('Project Registration', () => {
 e2eTest.describe('Pipeline Happy Path', () => {
   e2eTest(
     'walking skeleton: register → task → pipeline → branch',
-    async ({ page }) => {
+    async ({ page, electronApp }) => {
       // 1. Create a temp git project with shopfloor.yaml + local bare origin
       const { projectDir, cleanup } = await createTempProject()
 
@@ -79,13 +80,14 @@ e2eTest.describe('Pipeline Happy Path', () => {
           window.dispatchEvent(new CustomEvent('shopfloor:refresh-projects'))
         }, projectDir)
 
-        // 3. Wait for the project to appear in the sidebar
-        await expect(page.getByTestId('sidebar-project-test-project')).toBeVisible({
-          timeout: 10000
-        })
+        // 3. Wait for the project to appear in the project list. Projects are
+        //    named after their folder, not shopfloor.yaml's project.name.
+        const slug = path.basename(projectDir).toLowerCase().replace(/\s+/g, '-')
+        const projectItem = page.getByTestId(`sidebar-project-${slug}`)
+        await expect(projectItem).toBeVisible({ timeout: 10000 })
 
-        // 4. Click the sidebar item to navigate to the tasks page
-        await page.getByTestId('sidebar-project-test-project').click()
+        // 4. Click the project to navigate to the tasks page
+        await projectItem.click()
 
         // 5. Wait for the task submission form to be visible
         await expect(page.getByTestId('task-title-input')).toBeVisible({ timeout: 5000 })
@@ -96,13 +98,13 @@ e2eTest.describe('Pipeline Happy Path', () => {
         // Focus must be on the description textarea for the Ctrl+Enter shortcut to fire
         await page.getByTestId('task-description-input').press('Control+Enter')
 
-        // 7. Wait for the pipeline to start — step progress bar should appear
-        await expect(page.getByTestId('step-progress-bar')).toBeVisible({ timeout: 15000 })
+        // 7. Wait for the pipeline to complete — the Mission HUD header says so.
+        //    (A failed run shows "Wave failed" instead.)
+        await expect(page.getByText('Wave complete', { exact: true }).first()).toBeVisible({
+          timeout: 30000
+        })
 
-        // 8. Wait for the pipeline to complete — the status badge renders
-        await expect(page.getByTestId('run-status-badge')).toBeVisible({ timeout: 60000 })
-
-        // 9. Verify that the shopfloor branch was pushed to the bare origin remote.
+        // 8. Verify that the shopfloor branch was pushed to the bare origin remote.
         //    writeBranchOutput pushes origin/<branch> even though it then deletes
         //    the local branch during worktree cleanup, so we check remote refs.
         const remoteBranches = execSync('git branch -r', {
@@ -111,6 +113,8 @@ e2eTest.describe('Pipeline Happy Path', () => {
         })
         expect(remoteBranches).toMatch(/shopfloor\//)
       } finally {
+        // Close the app first: Windows can't delete the project's open database.
+        await electronApp.close()
         await cleanup()
       }
     }

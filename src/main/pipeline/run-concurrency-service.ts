@@ -157,6 +157,106 @@ export function getOldestQueuedRunForProject(
   return row != null ? { runId: row.run_id, taskId: row.task_id } : undefined
 }
 
+// ---- Recovery after a restart ----------------------------------------------
+//
+// Storage half of `run-recovery.ts`. Everything here is only valid at app
+// startup, before this session has started any run: that is the one moment
+// when a 'pending'/'running' row is certain to have no live process behind it.
+
+/** What a queued run needs, beyond `pipeline_name`, to start in a later session. */
+export interface StoredLaunchParams {
+  entryPointId?: string
+  modelOverride?: string
+}
+
+export interface QueuedRun {
+  runId: string
+  taskId: string
+  pipelineName: string | null
+  /** Raw `runs.launch_params` JSON — null on rows older than migration v17. */
+  launchParamsJson: string | null
+  isEvaluation: boolean
+}
+
+/** Every queued run for a project, oldest first (same order as `getOldestQueuedRunForProject`). */
+export function getQueuedRunsForProject(db: Database.Database, projectId: string): QueuedRun[] {
+  const rows = db
+    .prepare(
+      `SELECT r.id, r.task_id, r.pipeline_name, r.launch_params, t.is_evaluation
+       FROM runs r
+       JOIN tasks t ON t.id = r.task_id
+       WHERE t.project_id = ? AND r.status = 'queued'
+       ORDER BY r.rowid ASC`
+    )
+    .all(projectId) as Array<{
+    id: string
+    task_id: string
+    pipeline_name: string | null
+    launch_params: string | null
+    is_evaluation: number
+  }>
+  return rows.map((row) => ({
+    runId: row.id,
+    taskId: row.task_id,
+    pipelineName: row.pipeline_name,
+    launchParamsJson: row.launch_params,
+    isEvaluation: row.is_evaluation === 1
+  }))
+}
+
+/** Marks a queued run that can't be started as failed, so it stops waiting. */
+export function failQueuedRun(db: Database.Database, runId: string, error: string): void {
+  db.prepare(`UPDATE runs SET status = 'failed', error = ?, completed_at = ? WHERE id = ?`).run(
+    error,
+    Date.now(),
+    runId
+  )
+}
+
+/**
+ * Closes out every run the previous session left 'pending' or 'running':
+ * the run fails, its open pauses resolve with no decision (nobody made one),
+ * and its unfinished steps and worktree session are marked failed. The
+ * worktree folder and branch stay on disk, since they may hold work the
+ * developer wants; ending the session row only gives its port block back.
+ *
+ * `completed_at`/`duration_ms` stay null on purpose: when the work stopped is
+ * unknown, and using "now" would count the time the app was closed as run
+ * time in the metrics.
+ */
+export function failInterruptedRuns(db: Database.Database, projectId: string): number {
+  const failAll = db.transaction((): number => {
+    const runs = db
+      .prepare(
+        `SELECT r.id, (SELECT ws.path FROM worktree_sessions ws
+                       WHERE ws.run_id = r.id AND ws.status = 'active'
+                       ORDER BY ws.started_at DESC LIMIT 1) AS worktree_path
+         FROM runs r
+         JOIN tasks t ON t.id = r.task_id
+         WHERE t.project_id = ? AND r.status IN (${ACTIVE_RUN_STATUSES.map(() => '?').join(',')})`
+      )
+      .all(projectId, ...ACTIVE_RUN_STATUSES) as Array<{ id: string; worktree_path: string | null }>
+
+    const now = Date.now()
+    for (const run of runs) {
+      const kept = run.worktree_path != null ? ` Any unfinished work was left in ${run.worktree_path}.` : ''
+      db.prepare(`UPDATE runs SET status = 'failed', error = ? WHERE id = ?`).run(
+        `Run interrupted: Shopfloor closed before it finished.${kept}`,
+        run.id
+      )
+      db.prepare(`UPDATE run_pauses SET resolved_at = ? WHERE run_id = ? AND resolved_at IS NULL`).run(now, run.id)
+      db.prepare(`UPDATE wave_steps SET status = 'failed' WHERE run_id = ? AND status IN ('running', 'blocked')`).run(
+        run.id
+      )
+      db.prepare(
+        `UPDATE worktree_sessions SET status = 'failed', completed_at = ? WHERE run_id = ? AND status = 'active'`
+      ).run(now, run.id)
+    }
+    return runs.length
+  })
+  return failAll()
+}
+
 // ---- M3-02: single-writer-per-file-path mutex ------------------------------
 //
 // The file-overlap check-then-record (runner.ts's guardFileOverlap) is a
@@ -258,17 +358,27 @@ export function recordPauseStart(
 
 /**
  * Marks the currently-active pause (if any) for `runId`/`stepName` as
- * resolved. No-op (returns false) if none is active — a stale/duplicate
- * call, or a pause never recorded in the first place, is never an error
- * here.
+ * resolved, storing the developer's `decision` on it. No-op (returns false)
+ * if none is active — a stale/duplicate call, or a pause never recorded in
+ * the first place, is never an error here.
+ *
+ * 'file-overlap' always keeps a null decision: it asks "is it safe to write
+ * this file now?", not "is this work acceptable?", so rejecting it must never
+ * be read as rework by `getHadRework`.
  */
-export function recordPauseResolved(db: Database.Database, runId: string, stepName: string): boolean {
+export function recordPauseResolved(
+  db: Database.Database,
+  runId: string,
+  stepName: string,
+  decision: string | null = null
+): boolean {
   const result = db
     .prepare(
-      `UPDATE run_pauses SET resolved_at = ?
+      `UPDATE run_pauses
+       SET resolved_at = ?, decision = CASE WHEN gate_kind = 'file-overlap' THEN NULL ELSE ? END
        WHERE run_id = ? AND step_name = ? AND resolved_at IS NULL`
     )
-    .run(Date.now(), runId, stepName)
+    .run(Date.now(), decision, runId, stepName)
   return result.changes > 0
 }
 

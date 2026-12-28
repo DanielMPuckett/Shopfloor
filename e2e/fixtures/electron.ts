@@ -2,6 +2,7 @@
 import { test as base, _electron as electron } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import path from 'path'
+import { createTempUserData } from './user-data'
 
 // A fixture that launches the built Electron app.
 // The `use` parameter here is Playwright's fixture `use`, not a React hook —
@@ -11,8 +12,9 @@ export const test = base.extend<{
   page: Page
 }>({
   electronApp: async ({}, use) => {
+    const userData = createTempUserData()
     const app = await electron.launch({
-      args: [path.join(process.cwd(), 'out/main/index.js')],
+      args: [path.join(process.cwd(), 'out/main/index.js'), userData.arg],
       env: {
         ...process.env,
         NODE_ENV: 'test',
@@ -23,6 +25,7 @@ export const test = base.extend<{
     })
     await use(app)
     await app.close()
+    userData.cleanup()
   },
   page: async ({ electronApp }, use) => {
     const win = await electronApp.firstWindow()

@@ -1,3 +1,4 @@
+import { defined } from '../../shared/testing/defined'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
@@ -415,7 +416,7 @@ improvement_loop:
       prNumber: 1,
       params: {},
       headRef: branchM
-    }) as unknown
+    })
     await expect(mergeResultM).resolves.toMatchObject({ runId: runM })
 
     mockMergePullRequest.mockResolvedValueOnce({ merged: true, sha: SHA_N, message: 'merged' })
@@ -424,7 +425,7 @@ improvement_loop:
       prNumber: 2,
       params: {},
       headRef: branchN
-    }) as unknown
+    })
     await expect(mergeResultN).resolves.toMatchObject({ runId: runN })
 
     // The automatic (git-blame) path — M5-12 wired this into the real
@@ -459,8 +460,8 @@ improvement_loop:
       const list = getPendingSuggestions(db)
       return list.length >= 2 ? list : null
     })
-    const suggestionM = pending.find((p) => p.runId === runM)!
-    const suggestionN = pending.find((p) => p.runId === runN)!
+    const suggestionM = defined(pending.find((p) => p.runId === runM))
+    const suggestionN = defined(pending.find((p) => p.runId === runN))
     expect(suggestionM).toBeDefined()
     expect(suggestionN).toBeDefined()
 
@@ -614,8 +615,8 @@ improvement_loop:
       const result = await evalPromise
       expect(result.results).toHaveLength(2)
 
-      const happyRow = result.results.find((r) => r.model === 'ollama/model-a')!
-      const unavailableRow = result.results.find((r) => r.model === 'codex/model-x')!
+      const happyRow = defined(result.results.find((r) => r.model === 'ollama/model-a'))
+      const unavailableRow = defined(result.results.find((r) => r.model === 'codex/model-x'))
       expect(happyRow.status).toBe('success')
       expect(happyRow.inputTokens).toBe(10)
       expect(happyRow.outputTokens).toBe(20)
@@ -635,7 +636,7 @@ improvement_loop:
       for (const row of result.results) {
         const session = getSessionForRun(db, row.runId)
         expect(session).not.toBeNull()
-        expect(session!.status).toBe('completed')
+        expect(defined(session).status).toBe('completed')
       }
 
       // Hub/Board exclusion: only the real task shows up through the real
@@ -832,7 +833,7 @@ improvement_loop:
         | { dimension: string; suggested_action: string }
         | undefined
     })
-    expect(notification!.dimension).toBe('spec_adherence')
-    expect(notification!.suggested_action).toMatch(/locked/i)
+    expect(notification.dimension).toBe('spec_adherence')
+    expect(notification.suggested_action).toMatch(/locked/i)
   })
 })

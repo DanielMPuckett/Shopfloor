@@ -17,8 +17,9 @@ function setupMocks(steps: Array<{
   inputTokens: number | null; outputTokens: number | null;
   durationMs: number | null; startedAt: number | null; completedAt: number | null;
 }>): void {
-  if (!window.shopfloor) (window as unknown as Record<string, unknown>).shopfloor = {}
-  const sf = window.shopfloor as Record<string, unknown>
+  const win = window as unknown as { shopfloor?: Record<string, unknown> }
+  const sf = (win.shopfloor ??= {})
+  sf.runs = { getActivePauses: async () => [] }
   sf.waves = {
     getSteps: async () => steps.map((s) => ({ id: `id-${s.stepName}`, runId: 'run-1', ...s })),
     getSummary: async () => ({
@@ -34,10 +35,9 @@ function setupMocks(steps: Array<{
 function IpcDecorator({ children, steps }: { children: React.ReactNode; steps: Parameters<typeof setupMocks>[0] }): React.JSX.Element {
   React.useEffect(() => {
     setupMocks(steps)
-    if (!window.electron) {
-      (window as unknown as Record<string, unknown>).electron = {
-        ipcRenderer: { on: () => () => {}, removeAllListeners: () => {} },
-      }
+    const win = window as unknown as { electron?: unknown }
+    win.electron ??= {
+      ipcRenderer: { on: () => () => {}, removeAllListeners: () => {} },
     }
   }, [steps])
   return <>{children}</>

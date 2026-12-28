@@ -299,8 +299,10 @@ const shopfloorAPI = {
         prNumber,
         comment
       }) as Promise<GithubReviewComment>,
-    submitReview: (projectPath: string, prNumber: number, review: SubmitPullRequestReviewParams) =>
-      ipcRenderer.invoke(IPC_CHANNELS.GITHUB_SUBMIT_REVIEW, { projectPath, prNumber, review }) as Promise<
+    // `headRef` (the PR's head branch name) lets the main process record the
+    // review against the run that produced the PR, same as mergePullRequest.
+    submitReview: (projectPath: string, prNumber: number, review: SubmitPullRequestReviewParams, headRef?: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GITHUB_SUBMIT_REVIEW, { projectPath, prNumber, review, headRef }) as Promise<
         GithubReviewResult
       >,
     // M5-02: `headRef` (the PR's head branch name) is optional — pass it so

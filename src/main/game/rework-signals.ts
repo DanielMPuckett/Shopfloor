@@ -8,24 +8,21 @@ import type Database from 'better-sqlite3'
 // its sources (the alternative — a cached column someone forgets to update
 // at one of the three write sites — is exactly the kind of bug this avoids).
 //
-// The three signals, and where each one is (or will be) written:
-//   1. `retry_task` trigger-action — already persisted today via
-//      grading-engine.ts's `recordTriggerAction` (`grade_results.trigger_action
-//      = 'retry_task'`). No schema change needed for this one.
-//   2. A human-gate (or PR-review) rejection/edit decision against the run —
-//      either `run_pauses.decision = 'reject'` (migration v13; not yet
-//      written by runner.ts — see that migration's TODO) or a
-//      `pr_review_events` row with `decision = 'changes_requested'`
-//      (migration v13; not yet written by the future PR-review IPC path).
+// The three signals, and where each one is written:
+//   1. `retry_task` trigger-action — grading-engine.ts's `recordTriggerAction`
+//      (`grade_results.trigger_action = 'retry_task'`).
+//   2. A rejection against the run — either `run_pauses.decision = 'reject'`,
+//      written when any human decision gate resolves (run-concurrency-service's
+//      `recordPauseResolved`), or a `pr_review_events` row with
+//      `decision = 'changes_requested'`, written by `recordPrReviewEvent` from
+//      the `github:submit-review` handler. Reviews made on github.com itself
+//      are not seen.
 //   3. An `if-grade-below` step routing the run to its `then_pipeline`
-//      (remediation/failure) branch — `if_grade_branch_routes.branch = 'then'`
-//      (migration v13; not yet written by runner.ts — see that migration's
-//      TODO).
+//      (remediation/failure) branch — `if_grade_branch_routes.branch = 'then'`,
+//      written by `recordGradeBranchRoute` from runner.ts.
 //
-// Until the write call-sites above are wired in later phases, every run will
-// read back `hadRework: false` unless it already has a `retry_task`
-// trigger-action recorded — that's expected and correct: there's nothing to
-// roll up yet.
+// Runs that finished before these writers existed have no such rows and keep
+// reading as "no rework".
 // ---------------------------------------------------------------------------
 
 /**
@@ -55,4 +52,32 @@ export function getHadRework(db: Database.Database, runId: string): boolean {
   if (hadFailureBranch != null) return true
 
   return false
+}
+
+/** Logs which side an `if-grade-below` step took. Append-only: one row per evaluation. */
+export function recordGradeBranchRoute(
+  db: Database.Database,
+  runId: string,
+  stepName: string,
+  dimension: string,
+  branch: 'then' | 'else'
+): void {
+  db.prepare(
+    `INSERT INTO if_grade_branch_routes (id, run_id, step_name, dimension, branch, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(crypto.randomUUID(), runId, stepName, dimension, branch, Date.now())
+}
+
+/** Logs a PR review submitted from Shopfloor against the run that produced the PR. */
+export function recordPrReviewEvent(
+  db: Database.Database,
+  runId: string,
+  decision: 'changes_requested' | 'approved'
+): void {
+  db.prepare(`INSERT INTO pr_review_events (id, run_id, decision, created_at) VALUES (?, ?, ?, ?)`).run(
+    crypto.randomUUID(),
+    runId,
+    decision,
+    Date.now()
+  )
 }

@@ -1,3 +1,4 @@
+import { defined } from '../../shared/testing/defined'
 import { describe, it, expect, vi } from 'vitest'
 import { getDatabase } from '../db/database'
 import {
@@ -97,8 +98,8 @@ describe('quest-service', () => {
       updateQuestStatus(db, q1.id, 'active')
       updateQuestStatus(db, q2.id, 'active')
       const quests = listQuestsForProject(db, 'p1')
-      const first = quests.find((q) => q.id === q1.id)!
-      const second = quests.find((q) => q.id === q2.id)!
+      const first = defined(quests.find((q) => q.id === q1.id))
+      const second = defined(quests.find((q) => q.id === q2.id))
       expect(second.status).toBe('active')
       expect(first.status).toBe('backlog')
       expect(first.completedAt).toBeNull()

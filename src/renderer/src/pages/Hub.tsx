@@ -48,7 +48,7 @@ function groupByProject(items: AttentionItem[]): Array<{ projectId: string; proj
   const groups: Array<{ projectId: string; projectName: string; items: AttentionItem[] }> = []
   for (const item of items) {
     const last = groups[groups.length - 1]
-    if (last && last.projectId === item.projectId) {
+    if (last?.projectId === item.projectId) {
       last.items.push(item)
     } else {
       groups.push({ projectId: item.projectId, projectName: item.projectName, items: [item] })

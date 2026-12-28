@@ -1,3 +1,4 @@
+import { defined } from '../../shared/testing/defined'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { EventEmitter } from 'events'
 import { PassThrough } from 'stream'
@@ -223,7 +224,7 @@ describe('Milestone 4 — integration & regression sweep (M4-10)', () => {
           }
           yield { type: 'token' as const, content: 'done', timestamp: Date.now() }
         })()
-    } as never)
+    })
 
     const withTool = invokeModelNode('with-tool', 'with-tool', {
       step: { type: 'invoke-model', name: 'with-tool', model: 'ollama/x', mcp_servers: ['shopfloor-terminal'] }
@@ -259,7 +260,7 @@ describe('Milestone 4 — integration & regression sweep (M4-10)', () => {
       .all(runId) as { type: string; content: string }[]
     const withToolResult = withToolMessages.find((m) => m.type === 'tool-result')
     expect(withToolResult).toBeDefined()
-    const decodedResult = JSON.parse(withToolResult!.content) as { content: string }
+    const decodedResult = JSON.parse(defined(withToolResult).content) as { content: string }
     expect(JSON.parse(decodedResult.content)).toMatchObject({ stdout: 'gated-ok\n', exitCode: 0 })
 
     // The sibling step's identical tool-call attempt never actually ran:
@@ -334,19 +335,19 @@ describe('Milestone 4 — integration & regression sweep (M4-10)', () => {
       baseEnv: {}
     })
     expect(devHandle).not.toBeNull()
-    expect(typeof devHandle!.port).toBe('number')
+    expect(typeof defined(devHandle).port).toBe('number')
     expect(mockSpawn).toHaveBeenCalledWith('fake-dev-server', [], expect.objectContaining({ cwd: handle.path }))
 
     const statusWhileRunning = getDevServerStatus(db, handle.session.id)
     expect(statusWhileRunning).not.toBeNull()
-    expect(statusWhileRunning!.running).toBe(true)
-    expect(statusWhileRunning!.port).toBe(devHandle!.port)
+    expect(defined(statusWhileRunning).running).toBe(true)
+    expect(defined(statusWhileRunning).port).toBe(defined(devHandle).port)
 
     // 3 (M4-09) — the same handle's session resolves by run id.
     const sessionForRun = getSessionForRun(db, runId)
     expect(sessionForRun).not.toBeNull()
-    expect(sessionForRun!.id).toBe(handle.session.id)
-    expect(sessionForRun!.path).toBe(handle.path)
+    expect(defined(sessionForRun).id).toBe(handle.session.id)
+    expect(defined(sessionForRun).path).toBe(handle.path)
 
     // 4 (M4-05) — a write-then-diff-read round trip against that same
     // worktree path, not a hand-rolled temp dir. `gitShowState.stdout`
@@ -371,17 +372,17 @@ describe('Milestone 4 — integration & regression sweep (M4-10)', () => {
     // still resolvable by getSessionForRun (M4-09) afterward.
     await handle.cleanup()
 
-    expect(liveChild!.kill).toHaveBeenCalledTimes(1)
+    expect(defined(liveChild).kill).toHaveBeenCalledTimes(1)
     const statusAfterCleanup = getDevServerStatus(db, handle.session.id)
     expect(statusAfterCleanup).not.toBeNull()
-    expect(statusAfterCleanup!.running).toBe(false)
+    expect(defined(statusAfterCleanup).running).toBe(false)
 
     const teardownCall = mockExecFile.mock.calls.find((c) => c[0] === 'fake-teardown')
     expect(teardownCall).toBeDefined()
 
     const sessionAfterCleanup = getSessionForRun(db, runId)
     expect(sessionAfterCleanup).not.toBeNull()
-    expect(sessionAfterCleanup!.status).toBe('completed')
+    expect(defined(sessionAfterCleanup).status).toBe('completed')
 
     db.close()
   })
