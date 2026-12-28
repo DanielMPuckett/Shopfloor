@@ -104,6 +104,10 @@ e2eTest.describe('Pipeline Happy Path', () => {
           timeout: 30000
         })
 
+        // The page says what was made, since it is not in the project folder.
+        await expect(page.getByTestId('run-files')).toContainText('hello.txt (added)')
+        await expect(page.getByTestId('open-work')).toBeVisible()
+
         // 8. Verify that the shopfloor branch was pushed to the bare origin remote.
         //    writeBranchOutput pushes origin/<branch> even though it then deletes
         //    the local branch during worktree cleanup, so we check remote refs.

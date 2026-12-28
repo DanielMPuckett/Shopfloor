@@ -18,6 +18,7 @@ interface OllamaStreamLine {
     tool_calls?: Array<{ function: { name: string; arguments: Record<string, unknown> } }>
   }
   done: boolean
+  done_reason?: string
   prompt_eval_count?: number
   eval_count?: number
 }
@@ -36,6 +37,16 @@ function buildToolDefinitions(tools: Map<string, McpTool>): OllamaToolDefinition
       parameters: inputSchema ?? { type: 'object', properties: {} }
     }
   }))
+}
+
+/** Ollama's memory for a conversation, which is small by default and holds the task, the files read and the answers. */
+function contextFull(modelId: string, cause?: unknown): ProviderError {
+  return new ProviderError(
+    `The model "${modelId}" ran out of context, so it could not finish the task`,
+    'ollama',
+    'In the Ollama app, open Settings and raise the context length to 32k or more, then run the task again. A smaller task also helps',
+    cause
+  )
 }
 
 /** Stops a model that keeps calling tools without ever finishing. */
@@ -131,9 +142,11 @@ export class OllamaProvider implements Provider {
         }
 
         let answer = ''
+        let cutOff = false
         const calls: OllamaToolCall[] = []
         for await (const chunk of this.stream(messages, modelId, toolDefinitions, context.signal)) {
           answer += chunk.token
+          cutOff ||= chunk.cutOff === true
           calls.push(...(chunk.toolCalls ?? []))
           const reportsUsage = chunk.inputTokens != null || chunk.outputTokens != null
           used.inputTokens += chunk.inputTokens ?? 0
@@ -146,7 +159,19 @@ export class OllamaProvider implements Provider {
             ...(reportsUsage ? used : {})
           }
         }
-        if (calls.length === 0) return
+        if (cutOff) throw contextFull(modelId)
+        if (calls.length === 0) {
+          // A model may end without a word once its tools did the work, but
+          // one that never did anything must not look finished.
+          if (turn === 0 && answer.trim() === '') {
+            throw new ProviderError(
+              `The model "${modelId}" gave an empty answer and did no work`,
+              'ollama',
+              'Run the task again, or choose a larger model'
+            )
+          }
+          return
+        }
 
         messages.push({ role: 'assistant', content: answer, tool_calls: calls.map((call) => ({ function: call })) })
         for (const call of calls) {
@@ -170,6 +195,7 @@ export class OllamaProvider implements Provider {
     } catch (err) {
       if (err instanceof ProviderError) throw err
       const cause = err instanceof Error ? err.message : String(err)
+      if (/exceed.*context/i.test(cause)) throw contextFull(modelId, err)
       throw new ProviderError(
         `Ollama request failed: ${cause}`,
         'ollama',
@@ -227,7 +253,16 @@ export class OllamaProvider implements Provider {
       response = await fetch(`${this.baseUrl}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, messages, stream: true, ...(tools != null ? { tools } : {}) }),
+        // When its context is full, Ollama drops the oldest messages without a
+        // word, the task first. These two make it say so instead.
+        body: JSON.stringify({
+          model,
+          messages,
+          stream: true,
+          truncate: false,
+          shift: false,
+          ...(tools != null ? { tools } : {})
+        }),
         signal
       })
     } catch (err) {
@@ -237,7 +272,8 @@ export class OllamaProvider implements Provider {
     }
 
     if (!response.ok) {
-      throw new Error(`Ollama stream failed: ${response.status} ${response.statusText}`)
+      const reason = await response.text().catch(() => '')
+      throw new Error(`Ollama stream failed: ${response.status} ${response.statusText} ${reason}`.trim())
     }
 
     if (!response.body) {
@@ -312,6 +348,7 @@ function toStreamChunk(parsed: OllamaStreamLine): StreamChunk {
   return {
     token: parsed.message?.content ?? '',
     done: parsed.done,
+    ...(parsed.done_reason === 'length' ? { cutOff: true } : {}),
     inputTokens: parsed.prompt_eval_count,
     outputTokens: parsed.eval_count,
     ...(toolCalls != null && toolCalls.length > 0 ? { toolCalls } : {})

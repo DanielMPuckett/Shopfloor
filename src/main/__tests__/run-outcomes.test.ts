@@ -19,7 +19,7 @@ vi.mock('../providers/registry', () => ({
 }))
 
 import { getDatabase } from '../db/database'
-import { checkOutUnfinishedWork, deleteUnfinishedWork } from '../output/unfinished-work'
+import { checkOutRunWork, deleteUnfinishedWork, listRunFiles } from '../output/unfinished-work'
 import { executePipeline, resolveGate, stopRun } from '../pipeline/runner'
 
 let project: string
@@ -53,10 +53,10 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true, maxRetries: 5 })
 })
 
-function start(steps: PipelineStep[], extra: { isEvaluation?: boolean } = {}): Promise<void> {
+function start(steps: PipelineStep[], extra: { isEvaluation?: boolean } = {}, mode = 'local'): Promise<void> {
   const config = {
     version: 1,
-    project: { name: 'P', max_worktrees: 2, output: { mode: 'local' } },
+    project: { name: 'P', max_worktrees: 2, output: { mode } },
     pipelines: { default: { steps } },
     gates: {},
     environment: { ports: [] },
@@ -168,25 +168,71 @@ describe('kept work', () => {
   beforeEach(() => start([shell('echo half > half.txt && exit 1')]))
 
   it('can be opened in a folder again, twice', async () => {
-    const folder = await checkOutUnfinishedWork(db, project, runId)
+    const folder = await checkOutRunWork(db, project, runId)
     expect(readFileSync(join(folder, 'half.txt'), 'utf8')).toContain('half')
-    expect(await checkOutUnfinishedWork(db, project, runId)).toBe(folder)
+    expect(await checkOutRunWork(db, project, runId)).toBe(folder)
   })
 
   it('can be deleted, also while its folder is open', async () => {
-    const folder = await checkOutUnfinishedWork(db, project, runId)
+    const folder = await checkOutRunWork(db, project, runId)
     await deleteUnfinishedWork(db, project, runId)
     expect(existsSync(folder)).toBe(false)
     expect(branchExists()).toBe(false)
     expect(row().branch_name).toBeNull()
-    await expect(deleteUnfinishedWork(db, project, runId)).rejects.toThrow('no unfinished work')
+    await expect(deleteUnfinishedWork(db, project, runId)).rejects.toThrow('no saved work')
   })
 })
 
-it('never deletes the work of a finished run', async () => {
-  await start([shell('echo new > new.txt')])
-  await expect(deleteUnfinishedWork(db, project, runId)).rejects.toThrow('no unfinished work')
-  expect(onBranch('new.txt')).toBe('new')
+describe('the work of a finished run', () => {
+  it('can be opened, and is never deleted', async () => {
+    await start([shell('echo new > new.txt')])
+    expect(existsSync(join(project, 'new.txt'))).toBe(false)
+    expect(readFileSync(join(await checkOutRunWork(db, project, runId), 'new.txt'), 'utf8')).toContain('new')
+    await expect(deleteUnfinishedWork(db, project, runId)).rejects.toThrow('finished')
+    expect(onBranch('new.txt')).toBe('new')
+  })
+
+  it('can be listed and opened when its branch was pushed and is not kept here', async () => {
+    const origin = mkdtempSync(join(tmpdir(), 'shopfloor-origin-'))
+    try {
+      execFileSync('git', ['init', '-q', '--bare', origin])
+      git('remote', 'add', 'origin', origin)
+      await start([shell('echo new > new.txt')], {}, 'branch')
+      expect(branchExists()).toBe(false)
+      expect(await listRunFiles(db, project, runId)).toEqual([{ path: 'new.txt', change: 'added', empty: false }])
+      expect(readFileSync(join(await checkOutRunWork(db, project, runId), 'new.txt'), 'utf8')).toContain('new')
+    } finally {
+      rmSync(origin, { recursive: true, force: true, maxRetries: 5 })
+    }
+  })
+
+  it('is listed file by file, until the project has it', async () => {
+    const script = join(project, '.shopfloor', 'work.cjs')
+    mkdirSync(join(project, '.shopfloor'), { recursive: true })
+    writeFileSync(
+      script,
+      `const fs = require('fs')
+fs.mkdirSync('sub dir')
+fs.writeFileSync('sub dir/héllo.txt', 'hi')
+fs.writeFileSync('blank.txt', '')
+fs.appendFileSync('readme.txt', 'more')
+fs.rmSync('.gitignore')`
+    )
+    await start([shell(`${JSON.stringify(process.execPath)} ${JSON.stringify(script)}`)])
+    // Later work in the project is not the run's.
+    writeFileSync(join(project, 'later.txt'), 'later')
+    git('add', 'later.txt')
+    git('commit', '-q', '-m', 'later')
+
+    expect(await listRunFiles(db, project, runId)).toEqual([
+      { path: '.gitignore', change: 'deleted', empty: false },
+      { path: 'blank.txt', change: 'added', empty: true },
+      { path: 'readme.txt', change: 'changed', empty: false },
+      { path: 'sub dir/héllo.txt', change: 'added', empty: false }
+    ])
+    git('merge', '-q', '--no-edit', branch)
+    expect(await listRunFiles(db, project, runId)).toEqual([])
+  })
 })
 
 describe('stopping a run', () => {

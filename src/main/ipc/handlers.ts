@@ -2,7 +2,7 @@ import { ipcMain, app, dialog, shell, BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync, readFileSync } from 'fs'
 import { join, basename } from 'path'
 import Database from 'better-sqlite3'
-import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskPublishGateResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
+import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskPublishGateResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
 import { readStepOutputImageAsDataUrl } from '../game/step-output-images'
 import type { PipelineAST, Rule, RuleDraft } from '@shared/pipeline-types'
@@ -57,7 +57,7 @@ import {
   getMostRecentGradedRunId,
   getGradeHistory
 } from '../game/grading-engine'
-import { checkOutUnfinishedWork, deleteUnfinishedWork } from '../output/unfinished-work'
+import { checkOutRunWork, deleteUnfinishedWork, listRunFiles } from '../output/unfinished-work'
 import { resolveGate, stopRun, submitRun, requestManualTakeover } from '../pipeline/runner'
 import { getRuleOverridesForRun } from '../pipeline/rule-override-service'
 import { getActivePausesForProject, getRunLimit, setRunLimit } from '../pipeline/run-concurrency-service'
@@ -1624,11 +1624,16 @@ integrations:
     }
   )
 
-  // ---- run:open-work / run:delete-work: what a run that didn't finish left ---
+  // ---- run:open-work / run:delete-work: the work a run saved ---
+  ipcMain.handle(
+    IPC_CHANNELS.RUN_LIST_FILES,
+    (_event, { runId, projectPath }: { runId: string; projectPath: string }): Promise<RunFile[]> =>
+      listRunFiles(getProjectDb(projectPath), projectPath, runId)
+  )
   ipcMain.handle(
     IPC_CHANNELS.RUN_OPEN_WORK,
     async (_event, { runId, projectPath }: { runId: string; projectPath: string }): Promise<void> => {
-      const folder = await checkOutUnfinishedWork(getProjectDb(projectPath), projectPath, runId)
+      const folder = await checkOutRunWork(getProjectDb(projectPath), projectPath, runId)
       const problem = await shell.openPath(folder)
       if (problem !== '') throw new Error(`The work is in ${folder}, but the folder could not be opened: ${problem}`)
     }
