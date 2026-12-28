@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import { MemoryRouter } from 'react-router-dom'
 import { PipelineTabs } from '../renderer/src/components/pipeline/PipelineTabs'
 import { StepTypePicker } from '../renderer/src/components/pipeline/StepTypePicker'
 import { StepPanel } from '../renderer/src/components/pipeline/StepPanel'
@@ -14,7 +15,9 @@ const meta: Meta = {
   decorators: [
     (Story) => (
       <div className="flex h-screen flex-col bg-bg">
-        <Story />
+        <MemoryRouter>
+          <Story />
+        </MemoryRouter>
       </div>
     )
   ]
@@ -80,7 +83,25 @@ export const StepPicker: Story = {
 // StepPanel stories
 // ---------------------------------------------------------------------------
 
+function installLibraryMock(): void {
+  const item = (kind: string, name: string): object => ({ id: name, kind, name, content: '', version: 1, createdAt: 0, updatedAt: 0 })
+  const items = [item('persona', 'Careful reviewer'), item('prompt', 'Small change'), item('skill', 'Accessibility')]
+  const win = window as unknown as { shopfloor?: Record<string, unknown> }
+  const sf = (win.shopfloor ??= {})
+  sf.library = {
+    listItems: async (kind: string) => items.filter((i) => (i as { kind: string }).kind === kind),
+    listLocalCopies: async () => [],
+    copyItemIntoProject: async () => ({})
+  }
+  sf.providers = {
+    listEvaluationModels: async () => [
+      { id: 'ollama', label: 'Ollama', singleModel: true, models: [{ id: 'ollama/qwen3:8b', label: 'qwen3:8b' }] }
+    ]
+  }
+}
+
 function StepPanelDemo({ step }: { step: PipelineStep }): React.JSX.Element | null {
+  useState(installLibraryMock)
   const [pipeline, setPipeline] = useState<PipelineData>(
     () => insertStep(withGraph({ steps: [{ type: 'run-tests', name: 'test' }] }), step).pipeline
   )
@@ -89,6 +110,7 @@ function StepPanelDemo({ step }: { step: PipelineStep }): React.JSX.Element | nu
   return (
     <div className="mt-auto h-80 border-t border-border bg-bg-subtle">
       <StepPanel
+        projectPath="/project"
         node={node}
         nodes={nodes}
         edges={edges}

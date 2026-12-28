@@ -346,10 +346,22 @@
         "properties": {
           "model": {
             "type": "string",
-            "pattern": "^(ollama/.+|anthropic/.+|codex|cursor)$",
+            "pattern": "^(ollama/.+|anthropic/.+|codex|grok)$",
             "description": "Provider/model: ollama/<model>, anthropic/<model>, codex, or grok"
           },
-          "system_prompt": { "type": "string" }
+          "system_prompt": { "type": "string" },
+          "library": {
+            "type": "array",
+            "description": "Library items the agent receives, from this project's copies",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string", "enum": ["persona", "prompt", "skill"] },
+                "name": { "type": "string" }
+              },
+              "required": ["kind", "name"]
+            }
+          }
         },
         "required": ["model"]
       }

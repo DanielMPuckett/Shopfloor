@@ -36,6 +36,7 @@ import { IPC_CHANNELS, type AgentMessage, type StopGateKind } from '../../shared
 import type { RunContext as ProviderRunContext } from '../../shared/provider-types'
 import { createWorktree } from '../worktree/manager'
 import { killTree, killTreeOnAbort, spawnTree } from '../process-tree'
+import { describeLibraryItems, findStepLibraryItems, withLibraryItems } from '../library/step-library'
 import { missingProviderMessage } from '../providers/missing-provider'
 import { providerRegistry } from '../providers/registry'
 import { hasChanges, saveUnfinishedWork, writeBranchOutput } from '../output/branch-output'
@@ -732,11 +733,20 @@ async function executeStep(
     // would corrupt the in-memory config (and, for `if-grade-below`/`per-item`
     // sub-pipelines, is the exact same object graph) for every subsequent run
     // in this process, not just this one.
-    const effectiveStep: InvokeModelStep =
-      ctx.modelOverride != null ? { ...invokeStep, model: ctx.modelOverride } : invokeStep
+    const libraryItems = findStepLibraryItems(db, invokeStep.library ?? [])
+    const effectiveStep = withLibraryItems(
+      ctx.modelOverride != null ? { ...invokeStep, model: ctx.modelOverride } : invokeStep,
+      libraryItems
+    )
     const [providerName] = (effectiveStep.model ?? 'ollama').split('/')
     const provider = providerRegistry.get(providerName)
     if (!provider) throw new Error(missingProviderMessage(providerName))
+    if (libraryItems.length > 0) {
+      win.webContents.send(
+        IPC_CHANNELS.RUN_MESSAGE,
+        insertMessage(db, projectPath, runId, step.name, 'system', 'info', describeLibraryItems(libraryItems))
+      )
+    }
 
     let inputTokens: number | null = null
     let outputTokens: number | null = null

@@ -1,6 +1,9 @@
 import React from 'react'
 import { X, Plus, Wrench, Eye, ScanText } from 'lucide-react'
 import { supportsVision } from '@shared/vision'
+import { FieldRow } from './FieldRow'
+import { LibraryItemsField } from './LibraryItemsField'
+import { ModelPicker } from './ModelPicker'
 import type {
   PipelineStep,
   InvokeModelStep,
@@ -15,27 +18,11 @@ import type {
 } from '@shared/pipeline-types'
 
 interface StepFieldsProps {
+  projectPath: string
   step: PipelineStep
   mcpServers?: Record<string, McpServerDefinition>
   pipelineNames: string[]
   onChange: (step: PipelineStep) => void
-}
-
-function FieldRow({ label, group, children }: { label: string; group?: boolean; children: React.ReactNode }): React.JSX.Element {
-  if (group !== true) {
-    return (
-      <label className="mb-4 block">
-        <span className="mb-1 block text-xs font-medium text-text-muted">{label}</span>
-        {children}
-      </label>
-    )
-  }
-  return (
-    <fieldset className="mb-4 min-w-0">
-      <legend className="mb-1 text-xs font-medium text-text-muted">{label}</legend>
-      {children}
-    </fieldset>
-  )
 }
 
 function TextField({
@@ -194,25 +181,20 @@ function ToolsField({
 }
 
 function InvokeModelEditor({
+  projectPath,
   step,
   mcpServers,
   onChange
 }: {
+  projectPath: string
   step: InvokeModelStep
   mcpServers?: Record<string, McpServerDefinition>
   onChange: (s: PipelineStep) => void
 }): React.JSX.Element {
   return (
     <>
-      <FieldRow label="Model">
-        <TextField
-          value={step.model}
-          onChange={(v) => onChange({ ...step, model: v })}
-          placeholder="anthropic/claude-sonnet-5-5"
-        />
-        <p className="text-xs text-[var(--color-text-muted)] mt-1">
-          Format: <code>anthropic/model</code>, <code>ollama/model</code>, <code>codex</code>, or <code>grok</code>
-        </p>
+      <FieldRow label="Model" group>
+        <ModelPicker value={step.model} onChange={(model) => onChange({ ...step, model })} />
         {step.model.trim().length > 0 && (
           supportsVision(step.model) ? (
             <p className="flex items-center gap-1.5 text-xs mt-1.5" style={{ color: 'var(--color-text-muted)' }}>
@@ -225,11 +207,15 @@ function InvokeModelEditor({
           )
         )}
       </FieldRow>
-      <FieldRow label="System Prompt">
+      <LibraryItemsField
+        projectPath={projectPath}
+        items={step.library ?? []}
+        onChange={(items) => onChange({ ...step, library: items.length > 0 ? items : undefined })}
+      />
+      <FieldRow label="Instructions">
         <TextField
           value={step.system_prompt ?? ''}
           onChange={(v) => onChange({ ...step, system_prompt: v || undefined })}
-          placeholder="Optional system prompt…"
           multiline
         />
       </FieldRow>
@@ -513,10 +499,10 @@ function HandoffEditor({
 }
 
 /** The settings of one step. What it is called and what it is connected to are edited elsewhere. */
-export function StepFields({ step, pipelineNames, mcpServers, onChange }: StepFieldsProps): React.JSX.Element | null {
+export function StepFields({ projectPath, step, pipelineNames, mcpServers, onChange }: StepFieldsProps): React.JSX.Element | null {
   switch (step.type) {
     case 'invoke-model':
-      return <InvokeModelEditor step={step as InvokeModelStep} mcpServers={mcpServers} onChange={onChange} />
+      return <InvokeModelEditor projectPath={projectPath} step={step as InvokeModelStep} mcpServers={mcpServers} onChange={onChange} />
     case 'run-shell':
       return <RunShellEditor step={step as RunShellStep} onChange={onChange} />
     case 'run-tests':
