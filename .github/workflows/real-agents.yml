@@ -79,7 +79,6 @@ jobs:
     timeout-minutes: 20
     strategy:
       matrix:
-        # The older Ubuntu has a kernel that Grok Build's sandbox works on.
         os: [ubuntu-latest, ubuntu-22.04, windows-latest, macos-latest]
       fail-fast: false
     steps:

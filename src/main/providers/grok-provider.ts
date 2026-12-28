@@ -1,6 +1,6 @@
 import { exec } from 'child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'fs'
-import { release, tmpdir } from 'os'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
 import { join } from 'path'
 import { createInterface } from 'readline'
 import type { Provider, RunContext, AgentMessage, McpServerDefinition } from '../../shared/provider-types'
@@ -35,7 +35,8 @@ interface GrokEvent {
   content?: Array<{ type?: string; path?: string; content?: { text?: string } }>
 }
 
-const INSTALL_HINT = 'Is Grok Build installed? Run: npm install -g @xai-official/grok'
+const INSTALL_HINT =
+  'Is Grok Build installed? Run: npm install -g @xai-official/grok. On Linux it also needs bubblewrap'
 
 export class GrokProvider implements Provider {
   readonly name = 'grok'
@@ -50,14 +51,19 @@ export class GrokProvider implements Provider {
       const servers = resolveAttachedMcpServers(step.mcp_servers, context.mcpServerDefinitions)
       const agentPath = join(files, 'agent.md')
       if (Object.keys(servers).length > 0) writeFileSync(agentPath, agentFile(servers), { mode: 0o600 })
-      yield* this.run(grokArgs(step, context, { promptPath, agentPath, servers }), context)
+      const args = grokArgs(step, context, { promptPath, agentPath, servers })
+      const pipes = args.includes('--sandbox') && process.platform === 'linux' ? namedPipes('/tmp') : []
+      const emptyPath = join(files, 'empty')
+      if (pipes.length > 0) writeFileSync(emptyPath, '')
+      const [command, ...rest] = hidingPipes(['grok', ...args], pipes, emptyPath)
+      yield* this.run(command, rest, context)
     } finally {
       rmSync(files, { recursive: true, force: true, maxRetries: 5 })
     }
   }
 
-  private async *run(args: string[], context: RunContext): AsyncIterable<AgentMessage> {
-    const child = spawnTree('grok', args, { cwd: context.worktreePath, stdio: ['ignore', 'pipe', 'pipe'] })
+  private async *run(command: string, args: string[], context: RunContext): AsyncIterable<AgentMessage> {
+    const child = spawnTree(command, args, { cwd: context.worktreePath, stdio: ['ignore', 'pipe', 'pipe'] })
     killTreeOnAbort(child, context.signal)
 
     let stderr = ''
@@ -92,7 +98,7 @@ export class GrokProvider implements Provider {
         throw new ProviderError(
           `Grok Build stopped because it asked for something it may not do: ${refused}`,
           'grok',
-          'Agents may only change files in the run\'s own copy. Where its sandbox doesn\'t work, such as on Windows, Grok Build can\'t run commands either'
+          'Agents may only change files in the run\'s own copy. On Windows, Grok Build can\'t run commands either'
         )
       }
       if (code !== 0 || stopReason !== 'end_turn') {
@@ -120,6 +126,23 @@ export class GrokProvider implements Provider {
   }
 }
 
+function namedPipes(folder: string): string[] {
+  return readdirSync(folder, { withFileTypes: true })
+    .filter((entry) => entry.isFIFO())
+    .map((entry) => join(folder, entry.name))
+}
+
+/**
+ * Grok Build 1.0.116 opens everything in /tmp when its Linux sandbox starts, and
+ * waits forever on a named pipe. Every running .NET program leaves some there.
+ * So Grok Build, and only Grok Build, sees an empty file in place of each one.
+ */
+export function hidingPipes(command: string[], pipes: string[], emptyPath: string): string[] {
+  if (pipes.length === 0) return command
+  const hidden = pipes.flatMap((pipe) => ['--ro-bind', emptyPath, pipe])
+  return ['bwrap', '--dev-bind', '/', '/', ...hidden, '--', ...command]
+}
+
 interface GrokFiles {
   promptPath: string
   agentPath: string
@@ -130,7 +153,7 @@ export function grokArgs(
   step: InvokeModelStep,
   context: RunContext,
   { promptPath, agentPath, servers }: GrokFiles,
-  sandbox = hasSandbox()
+  platform: NodeJS.Platform = process.platform
 ): string[] {
   const model = step.model.startsWith('grok/') ? step.model.slice('grok/'.length) : ''
   const names = Object.keys(servers)
@@ -140,22 +163,14 @@ export function grokArgs(
     '--no-auto-update',
     '--no-plan',
     ...(model !== '' ? ['--model', model] : []),
-    ...permissionArgs(context.canEdit === true, names, sandbox),
+    ...permissionArgs(context.canEdit === true, names, platform),
     ...(names.length > 0 ? ['--agent', agentPath] : []),
     '--prompt-file',
     promptPath
   ]
 }
 
-/**
- * Whether Grok Build's own sandbox works on this computer. It has none on
- * Windows. On Linux 7.0 and newer, Grok Build 1.0.116 hangs while it starts it.
- */
-export function hasSandbox(platform: NodeJS.Platform = process.platform, version = release()): boolean {
-  return platform === 'darwin' || (platform === 'linux' && parseInt(version, 10) < 7)
-}
-
-function permissionArgs(canEdit: boolean, servers: string[], sandbox: boolean): string[] {
+function permissionArgs(canEdit: boolean, servers: string[], platform: NodeJS.Platform): string[] {
   // Without a server on this step, the ones in the person's own Grok Build
   // settings stay out of reach: they may act far outside the run's copy.
   const noServers = servers.length === 0 ? ['--deny', 'MCPTool'] : []
@@ -164,7 +179,7 @@ function permissionArgs(canEdit: boolean, servers: string[], sandbox: boolean): 
   }
   // Nobody is there to answer a question, and feedback would go to xAI.
   const withoutTools = ['ask_user_question', 'send_feedback']
-  if (sandbox) {
+  if (platform !== 'win32') {
     // The operating system enforces this sandbox on Grok Build and all it
     // starts: writes only in the working folder, the temporary folders and
     // Grok Build's own folder. If that can't be set up, it refuses to start.
@@ -177,8 +192,8 @@ function permissionArgs(canEdit: boolean, servers: string[], sandbox: boolean): 
       ...noServers
     ]
   }
-  // Without a sandbox it gets no way to run commands, and its own rules limit
-  // which files it may change.
+  // Grok Build has no sandbox on Windows, so there it gets no way to run
+  // commands, and its own rules limit which files it may change.
   return [
     '--permission-mode',
     'dontAsk',

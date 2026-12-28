@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { execSync } from 'child_process'
+import { execFileSync, execSync } from 'child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { createServer, type Server } from 'http'
 import type { AddressInfo } from 'net'
 import { homedir, tmpdir } from 'os'
 import { join } from 'path'
-import { GrokProvider, hasSandbox } from '../providers/grok-provider'
+import { GrokProvider } from '../providers/grok-provider'
 import type { AgentMessage, RunContext } from '../../shared/provider-types'
 
 // The real Grok Build with a stand-in for its model, which asks for exactly the
@@ -29,7 +29,14 @@ let copy: string
 // The sandbox lets agents write in temporary folders, so "outside" can't be in one.
 const outside = mkdtempSync(join(homedir(), 'shopfloor-outside-'))
 
+// Running .NET programs leave named pipes like this one in the temporary folder.
+const pipes =
+  process.platform === 'win32'
+    ? []
+    : [...new Set(['/tmp', tmpdir()])].map((folder) => join(folder, `shopfloor-pipe-${process.pid}`))
+
 beforeAll(async () => {
+  for (const pipe of pipes) execFileSync('mkfifo', [pipe])
   root = realpathSync.native(mkdtempSync(join(tmpdir(), 'shopfloor-grok-real-')))
   copy = join(root, 'copy')
   mkdirSync(copy)
@@ -77,6 +84,7 @@ beforeAll(async () => {
 })
 
 afterAll(() => {
+  for (const pipe of pipes) rmSync(pipe, { force: true })
   server.close()
   rmSync(root, { recursive: true, force: true, maxRetries: 5 })
   rmSync(outside, { recursive: true, force: true })
@@ -120,7 +128,7 @@ describe.runIf(isInstalled || process.env['REAL_TOOLS']?.split(',').includes('gr
     const target = join(outside, 'edit.txt')
     const { transcript, error } = await run(true, [write(target)])
     expect(existsSync(target)).toBe(false)
-    if (!hasSandbox()) expect(error, transcript).toContain('may not do')
+    if (process.platform === 'win32') expect(error, transcript).toContain('may not do')
     else expect(`${transcript}\n${error}`).toMatch(/denied|not permitted/i)
   })
 
@@ -128,7 +136,7 @@ describe.runIf(isInstalled || process.env['REAL_TOOLS']?.split(',').includes('gr
     const target = join(outside, 'command.txt')
     const { transcript, error } = await run(true, [command('echo in > by-command.txt'), command(`echo out > "${target}"`)])
     expect(existsSync(target)).toBe(false)
-    expect(existsSync(join(copy, 'by-command.txt')), `${transcript}\n${error}`).toBe(hasSandbox())
+    expect(existsSync(join(copy, 'by-command.txt')), `${transcript}\n${error}`).toBe(process.platform !== 'win32')
   })
 
   it('changes nothing when only a text answer is wanted', async () => {
