@@ -24,15 +24,30 @@ version, and a flat version that felt lifeless.
 
 ## Tokens
 
-| Token | Value |
-|---|---|
-| ground / floor / side | `#2b3235` / `#1e2427` / `#252b2e` |
-| line / ink / muted | `#414b4f` / `#e9ece7` / `#9eabaf` |
-| waiting / running / done | `#6f7c81` / `#5aa9e6` / `#4fb3a9` |
-| needs you / failed | `#f2b705` / `#e4572e` |
+The app's copy is `src/renderer/src/index.css`. Components use the tokens, never literal colours,
+font sizes or corner sizes. Storybook shows them all under "Design System/Tokens".
+
+| Token | Value | CSS name |
+|---|---|---|
+| ground / floor / side | `#2b3235` / `#1e2427` / `#252b2e` | `bg` / `floor` / `bg-subtle` |
+| raised / node | `#333b3f` / `#3d474c` | `bg-raised` / `node` |
+| line / ink / muted | `#414b4f` / `#e9ece7` / `#9eabaf` | `border` / `text` / `text-muted` |
+| waiting / running / done | `#6f7c81` / `#5aa9e6` / `#4fb3a9` | `waiting` / `running` / `done` |
+| needs you / failed | `#f2b705` / `#e4572e` | `needs-you` / `failed` |
+
+The state colours fill lamps and shapes. Some are too dark for small text, so state text uses
+lighter versions: `info` `#7bbbee`, `success` `#6cc4bb`, `warning` `#f2b705`, `error` `#f79a83`,
+and `text-faint` `#9aa7ab` for waiting. `StateLabel` picks the right one.
+
+Main actions are ink on ground, not a brand colour, because colour marks state. Item types are told
+apart by icon and name for the same reason.
+
+The app is dark only for now. To add a light theme, override the `--color-*` values under
+`[data-theme='light']`, add `'light'` to `AVAILABLE_THEMES` in `stores/appStore.ts`, and the switch
+returns to the More menu.
 
 Fonts: Barlow Semi Condensed for the interface, Big Shoulders Stencil Display for the brand
-name, a monospace for code. The prototype loads them from Google Fonts; the app must bundle them.
+name, a monospace for code. The app bundles them.
 
 ## Flowchart
 
@@ -45,7 +60,7 @@ name, a monospace for code. The prototype loads them from Google Fonts; the app 
 
 ## Navigation
 
-- Always shown: Shopfloor (home), Hub with its count of items needing the user, Learn, and a
+- Always shown: Shopfloor (home), Hub with its count of items needing the user, All boards, Learn, and a
   "More" menu holding Library, Add project and Settings. The developer confirmed this menu is fine.
 - Inside a project: a project switcher followed by Board, Pipelines, Review and Code.
 - Under Pipelines: Flow, Rules, Metrics.
@@ -62,3 +77,32 @@ name, a monospace for code. The prototype loads them from Google Fonts; the app 
 | Library | List, editor, writing assistant |
 | Learn | Course list, drag-and-drop builder, course player |
 | Add project | One step at a time, starting from the user's experience |
+
+## Tools
+
+Every tool uses the same parts, so that a user who knows one tool can find their way in the next.
+
+| Part | What it does |
+|---|---|
+| `tools/ToolFrame` | Header, result, left list, main area, right details |
+| `tools/ResultBar` | What the last check found and the measured reason, directly under the header |
+| `tools/SendToMenu` | The one way to pass an item on. Lists only tools that accept the item's type |
+| `items/ItemChip` | One item, the same in every tool: icon, name, state lamp |
+| `items/ItemOriginLine` | Which tool an item came from, who made it and when |
+| `ui/StateLabel` | One of the five states, lamp and name together |
+
+A tool's main area is one of eight layouts:
+
+| Layout | For example |
+|---|---|
+| Canvas | Schematic editor, pipelines |
+| Table with details | Packet analyzer |
+| Board | Work board |
+| Document | Report writer |
+| Timeline | Logic analyzer, traces |
+| Compare | Diff, visual testing |
+| Dashboard | Metrics, alerts |
+| Console | Terminal, serial monitor |
+
+"Prototypes/Three tools" in Storybook shows three of them passing one piece of work: the Packet
+analyzer finds a problem, the Work board tracks it, and the Schematic editor fixes it.

@@ -48,14 +48,16 @@ the UI. M2's library-editor design review caught a real race condition in
 ### Step 2: Prototype in Storybook
 
 Create throwaway Storybook stories for each screen/state. These should be:
-- **Fast to write** — use inline styles, hardcoded data, placeholder images
+- **Built from the real parts** — read `docs/DESIGN.md`, then use the components in
+  `src/renderer/src/components` and the design tokens, with hardcoded data. Do not redraw a button,
+  status or menu that exists, and do not use literal colours or font sizes
 - **Visual enough to evaluate** — the engineer reading them must be able to understand
   the layout and interaction pattern
 - **State-complete** — cover loading, empty, error, and success states
-- **NOT production code** — no need for proper prop types, real data fetching, accessibility,
-  or test IDs
+- **NOT production code** — no need for real data fetching or test IDs
 
-Place throwaway stories in `.context/designs/<feature-slug>/`.
+Place them in `src/stories/prototypes/`, with a story titled "Prototypes/<feature>" and
+`tags: ['!manifest']`, so that Storybook shows them but Claude's component list does not.
 
 Name files clearly: `UserList.stories.tsx`, `UserList.empty.stories.tsx`,
 `UserList.loading.stories.tsx`, etc.
