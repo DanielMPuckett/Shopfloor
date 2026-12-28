@@ -117,6 +117,7 @@ vi.mock('child_process', () => ({
 }))
 
 vi.mock('../output/branch-output', () => ({
+  saveUnfinishedWork: async () => false,
   writeBranchOutput: vi.fn().mockResolvedValue({ mode: 'local', branchName: 'b', branchUrl: null, prUrl: null })
 }))
 

@@ -88,26 +88,7 @@ export async function writeBranchOutput(opts: BranchOutputOptions): Promise<Bran
   const { db, projectPath, runId, worktreePath, branchName, config, taskTitle, sourceIssueNumber } = opts
   const mode = config.project.output.mode
 
-  // Stage all changes in the worktree, then commit if there is anything to commit.
-  await execFileAsync('git', ['-C', worktreePath, 'add', '-A'])
-
-  // Check whether the staging area is non-empty (exit code 1 = has staged changes).
-  let hasStagedChanges = false
-  try {
-    await execFileAsync('git', ['-C', worktreePath, 'diff', '--staged', '--quiet'])
-    // exit code 0 → nothing staged
-  } catch {
-    hasStagedChanges = true
-  }
-
-  if (hasStagedChanges) {
-    const commitMessage = `shopfloor: ${taskTitle} [run-${runId}]`
-    await execFileAsync('git', ['-C', worktreePath, 'commit', '-m', commitMessage])
-  } else {
-    // eslint-disable-next-line no-console
-    console.warn(`[shopfloor] writeBranchOutput: nothing to commit for run ${runId} — pushing existing branch HEAD`)
-  }
-
+  await commitAll(worktreePath, `shopfloor: ${taskTitle} [run-${runId}]`)
   await moveBranchToHead(worktreePath, branchName)
 
   if (mode === 'local') return keepLocalBranch(opts)
@@ -180,6 +161,62 @@ export async function writeBranchOutput(opts: BranchOutputOptions): Promise<Bran
   }
 
   return { mode, branchName, branchUrl, prUrl, unpushedWork: false }
+}
+
+// Where custom steps put their declared outputs for Shopfloor to read (see
+// runner.ts). It is not part of the run's work.
+const STEP_OUTPUTS_DIR = '.shopfloor-step-outputs'
+
+async function stageAll(worktreePath: string): Promise<void> {
+  await execFileAsync('git', ['-C', worktreePath, 'add', '-A', '--', '.', `:(exclude)${STEP_OUTPUTS_DIR}`])
+}
+
+/** Whether what is staged differs from `commit`. */
+async function stagedDiffersFrom(worktreePath: string, commit: string): Promise<boolean> {
+  try {
+    await execFileAsync('git', ['-C', worktreePath, 'diff', '--staged', '--quiet', commit])
+    return false
+  } catch (err) {
+    // Exit code 1 means "different"; anything else means git itself failed.
+    if ((err as { code?: unknown }).code === 1) return true
+    throw err
+  }
+}
+
+async function commitAll(worktreePath: string, message: string, options: string[] = []): Promise<void> {
+  await stageAll(worktreePath)
+  if (await stagedDiffersFrom(worktreePath, 'HEAD')) {
+    await execFileAsync('git', ['-C', worktreePath, 'commit', ...options, '-m', message])
+  }
+}
+
+/** Whether a run left any file different from how it found it, committed or not. */
+async function hasChanges(worktreePath: string, baseCommit: string): Promise<boolean> {
+  await stageAll(worktreePath)
+  return stagedDiffersFrom(worktreePath, baseCommit)
+}
+
+export interface UnfinishedWork {
+  db: Database.Database
+  runId: string
+  worktreePath: string
+  branchName: string
+  baseCommit: string
+  taskTitle: string
+}
+
+/**
+ * Keeps the work of a run that failed, was rejected or was stopped, on its own
+ * local branch. It is never pushed. Returns whether there was anything to keep.
+ */
+export async function saveUnfinishedWork(work: UnfinishedWork): Promise<boolean> {
+  const { db, runId, worktreePath, branchName, baseCommit, taskTitle } = work
+  if (!(await hasChanges(worktreePath, baseCommit))) return false
+  // Unfinished work can't be expected to pass the project's commit hooks.
+  await commitAll(worktreePath, `shopfloor (unfinished): ${taskTitle} [run-${runId}]`, ['--no-verify'])
+  await moveBranchToHead(worktreePath, branchName)
+  db.prepare(`UPDATE runs SET branch_name = ? WHERE id = ?`).run(branchName, runId)
+  return true
 }
 
 /**

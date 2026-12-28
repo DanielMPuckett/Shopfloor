@@ -184,12 +184,18 @@ export class AnthropicProvider implements Provider {
     // still include the tool name, consistent with the generic loop's shape.
     const toolCallNamesById = new Map<string, string>()
 
+    const abortController = new AbortController()
+    const abort = (): void => abortController.abort()
+    if (context.signal?.aborted === true) abort()
+    else context.signal?.addEventListener('abort', abort, { once: true })
+
     try {
       const apiKey = resolveApiKey()
       const { query } = await import('@anthropic-ai/claude-agent-sdk')
       const stream = query({
         prompt,
         options: {
+          abortController,
           model: modelId,
           systemPrompt: step.system_prompt ?? 'You are a skilled software engineer.',
           cwd: context.worktreePath,
@@ -266,6 +272,8 @@ export class AnthropicProvider implements Provider {
           : 'Check your network connection and Anthropic status',
         err
       )
+    } finally {
+      context.signal?.removeEventListener('abort', abort)
     }
   }
 

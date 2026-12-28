@@ -12,6 +12,7 @@ import { toast } from './ui/Toast'
 // Types
 // ---------------------------------------------------------------------------
 
+type WaveStatus = 'idle' | 'running' | 'complete' | 'failed' | 'stopped'
 type StepStatus = 'queued' | 'running' | 'complete' | 'failed' | 'blocked'
 
 interface GatePrompt {
@@ -584,7 +585,7 @@ function HUDHeader({
   totalOut: number
   stepsComplete: number
   stepsTotal: number
-  waveStatus: 'idle' | 'running' | 'complete' | 'failed'
+  waveStatus: WaveStatus
   projectId: string
   runId: string | null
 }): React.JSX.Element {
@@ -615,6 +616,11 @@ function HUDHeader({
           {waveStatus === 'complete' && (
             <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-success)', marginTop: 2 }}>
               Run complete
+            </div>
+          )}
+          {waveStatus === 'stopped' && (
+            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-muted)', marginTop: 2 }}>
+              Run stopped
             </div>
           )}
           {waveStatus === 'failed' && (
@@ -694,7 +700,7 @@ function EmptyState(): React.JSX.Element {
 export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', taskTitle = 'Run' }: MissionHUDProps): React.JSX.Element {
   const navigate = useNavigate()
   const [cards, setCards] = React.useState<Map<string, CardState>>(new Map())
-  const [waveStatus, setWaveStatus] = React.useState<'idle' | 'running' | 'complete' | 'failed'>('idle')
+  const [waveStatus, setWaveStatus] = React.useState<WaveStatus>('idle')
   const [showSummary, setShowSummary] = React.useState(false)
   const [summaryData, setSummaryData] = React.useState<WaveSummaryData | null>(null)
   const [challengeAvailable, setChallengeAvailable] = React.useState(false)
@@ -856,9 +862,9 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', t
     })
 
     const cleanupRunFailed = ipc.on(IPC_CHANNELS.RUN_FAILED, (_e: unknown, payload: unknown) => {
-      const p = payload as { runId?: string }
+      const p = payload as { runId?: string; stopped?: boolean }
       if (p.runId !== runId) return
-      setWaveStatus('failed')
+      setWaveStatus(p.stopped === true ? 'stopped' : 'failed')
       // Mark any queued/running cards as blocked
       setCards((prev) => {
         const next = new Map(prev)

@@ -203,7 +203,7 @@ describe('writeBranchOutput', () => {
   it('branch mode calls git push and constructs correct GitHub branch URL from SSH remote', async () => {
     setupExecFileMockSequence([
       { stdout: '' }, // git add -A
-      { error: new Error('exit code 1') }, // git diff --staged --quiet (1 = has staged changes)
+      { error: Object.assign(new Error('exit code 1'), { code: 1 }) }, // git diff --staged --quiet (1 = has staged changes)
       { stdout: '' }, // git commit
       { stdout: '' }, // git push
       { stdout: 'git@github.com:owner/repo.git\n' } // git remote get-url
@@ -243,7 +243,7 @@ describe('writeBranchOutput', () => {
   it('branch mode constructs correct URL from HTTPS remote', async () => {
     setupExecFileMockSequence([
       { stdout: '' }, // git add -A
-      { error: new Error('exit code 1') }, // git diff --staged --quiet (has changes)
+      { error: Object.assign(new Error('exit code 1'), { code: 1 }) }, // git diff --staged --quiet (has changes)
       { stdout: '' }, // git commit
       { stdout: '' }, // git push
       { stdout: 'https://github.com/owner/my-repo\n' } // git remote get-url
@@ -267,7 +267,7 @@ describe('writeBranchOutput', () => {
   it('error in git push returns null branchUrl (non-fatal)', async () => {
     setupExecFileMockSequence([
       { stdout: '' }, // git add -A
-      { error: new Error('exit code 1') }, // git diff --staged --quiet (has changes)
+      { error: Object.assign(new Error('exit code 1'), { code: 1 }) }, // git diff --staged --quiet (has changes)
       { stdout: '' }, // git commit
       { error: new Error('push failed') } // git push fails
     ])
@@ -291,7 +291,7 @@ describe('writeBranchOutput', () => {
   it('pr mode creates the PR via the GitHub API after pushing', async () => {
     setupExecFileMockSequence([
       { stdout: '' }, // git add -A
-      { error: new Error('exit code 1') }, // git diff --staged --quiet (has changes)
+      { error: Object.assign(new Error('exit code 1'), { code: 1 }) }, // git diff --staged --quiet (has changes)
       { stdout: '' }, // git commit
       { stdout: '' }, // git push
       { stdout: 'git@github.com:owner/repo.git\n' }, // git remote get-url
@@ -325,7 +325,7 @@ describe('writeBranchOutput', () => {
   it('PR body references the source issue with a closing keyword when the task has one', async () => {
     setupExecFileMockSequence([
       { stdout: '' },
-      { error: new Error('exit code 1') },
+      { error: Object.assign(new Error('exit code 1'), { code: 1 }) },
       { stdout: '' },
       { stdout: '' },
       { stdout: 'git@github.com:owner/repo.git\n' },
@@ -354,7 +354,7 @@ describe('writeBranchOutput', () => {
   it('PR body includes a rule-overrides section when the run has recorded overrides', async () => {
     setupExecFileMockSequence([
       { stdout: '' },
-      { error: new Error('exit code 1') },
+      { error: Object.assign(new Error('exit code 1'), { code: 1 }) },
       { stdout: '' },
       { stdout: '' },
       { stdout: 'git@github.com:owner/repo.git\n' },
@@ -389,7 +389,7 @@ describe('writeBranchOutput', () => {
   it('PR body has no rule-overrides section when the run has none', async () => {
     setupExecFileMockSequence([
       { stdout: '' },
-      { error: new Error('exit code 1') },
+      { error: Object.assign(new Error('exit code 1'), { code: 1 }) },
       { stdout: '' },
       { stdout: '' },
       { stdout: 'git@github.com:owner/repo.git\n' },
@@ -420,7 +420,7 @@ describe('writeBranchOutput', () => {
   it('throws a specific error when GitHub is not connected, instead of falling back silently', async () => {
     setupExecFileMockSequence([
       { stdout: '' },
-      { error: new Error('exit code 1') },
+      { error: Object.assign(new Error('exit code 1'), { code: 1 }) },
       { stdout: '' },
       { stdout: '' },
       { stdout: 'git@github.com:owner/repo.git\n' },
@@ -449,7 +449,7 @@ describe('writeBranchOutput', () => {
   it('throws a specific error when no GitHub repo is configured', async () => {
     setupExecFileMockSequence([
       { stdout: '' },
-      { error: new Error('exit code 1') },
+      { error: Object.assign(new Error('exit code 1'), { code: 1 }) },
       { stdout: '' },
       { stdout: '' },
       { stdout: 'git@github.com:owner/repo.git\n' }
@@ -474,7 +474,7 @@ describe('writeBranchOutput', () => {
   it('reports a network failure as a pull request problem, and still records the pushed branch', async () => {
     setupExecFileMockSequence([
       { stdout: '' },
-      { error: new Error('exit code 1') },
+      { error: Object.assign(new Error('exit code 1'), { code: 1 }) },
       { stdout: '' },
       { stdout: '' }, // git push
       { stdout: 'git@github.com:owner/repo.git\n' },
@@ -501,7 +501,7 @@ describe('writeBranchOutput', () => {
   it('GitLab URL parsing works correctly in branch mode', async () => {
     setupExecFileMockSequence([
       { stdout: '' }, // git add -A
-      { error: new Error('exit code 1') }, // git diff --staged --quiet (has changes)
+      { error: Object.assign(new Error('exit code 1'), { code: 1 }) }, // git diff --staged --quiet (has changes)
       { stdout: '' }, // git commit
       { stdout: '' }, // git push
       { stdout: 'git@gitlab.com:mygroup/myproject.git\n' } // git remote get-url

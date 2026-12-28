@@ -97,6 +97,8 @@ export interface Run {
   startedAt: number | null
   completedAt: number | null
   error: string | null
+  /** A person stopped the run, so its `failed` status is not a fault. */
+  stopped: boolean
 }
 
 export interface AgentMessage {
@@ -305,6 +307,9 @@ export const IPC_CHANNELS = {
   RUN_FAILED: 'run:failed',
   RUN_GATE_PENDING: 'run:gate-pending',
   RUN_RESOLVE_GATE: 'run:resolve-gate',
+  RUN_STOP: 'run:stop',
+  RUN_OPEN_WORK: 'run:open-work',
+  RUN_DELETE_WORK: 'run:delete-work',
   // M3-07b: read-only, project-scoped — every currently-active (unresolved)
   // pause across the project's runs, for the Hub's "needs you" list.
   RUN_GET_ACTIVE_PAUSES: 'run:get-active-pauses',

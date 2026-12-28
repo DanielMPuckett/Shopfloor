@@ -126,7 +126,11 @@ After the pipeline completes, the output is handled according to the `output.mod
 - **`branch`**: commits and pushes the branch; the developer opens the PR manually.
 - **`local`**: leaves changes in the worktree; the developer decides what to commit.
 
-The worktree is then returned to the pool (or torn down if the pool is at capacity).
+A run that fails, is rejected at a gate or is stopped by the developer keeps its work so far as a
+commit on its own local branch. It is never pushed. If the work can't be committed, its folder is
+kept instead and the run's error names it.
+
+The worktree is then removed.
 
 ### 2.4 Grading
 

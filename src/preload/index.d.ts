@@ -35,6 +35,10 @@ declare global {
         submit: (taskId: string, pipelineName?: string, modelOverride?: string) => Promise<{ runId: string }>
         get: (taskId: string) => Promise<Run | null>
         resolveGate: (payload: GateDecisionPayload) => Promise<boolean>
+        /** Stops a running or queued run. Resolves to false if it had already ended. */
+        stop: (runId: string, projectPath: string) => Promise<boolean>
+        openWork: (runId: string, projectPath: string) => Promise<void>
+        deleteWork: (runId: string, projectPath: string) => Promise<void>
         getMessageImage: (filePath: string) => Promise<string>
         manualTakeover: (runId: string, nodeId: string) => Promise<void>
         getActivePauses: (projectId: string, projectPath: string) => Promise<RunPause[]>
