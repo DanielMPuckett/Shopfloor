@@ -13,7 +13,7 @@ import type { ToolInfo } from '@components/tools/toolInfo'
 import { CIRCUIT, TOOLS } from './data'
 import { PartEditor } from './PartEditor'
 import { PartSymbol, symbolSize } from './PartSymbol'
-import { blankPart, BUILT_IN, copyOf, NETS, openPins, useParts, wrongPins, type PartDefinition, type PartsState, type PlacedPart } from './parts'
+import { blankPart, BUILT_IN, copyOf, NETS, openPins, samePart, useParts, wrongPins, type PartDefinition, type PartsState, type PlacedPart } from './parts'
 
 export type SchematicStage = 'missing-part' | 'checking' | 'passed'
 
@@ -58,7 +58,7 @@ function Capacitor({ x, label, value, ghost = false, isNew = false }: { x: numbe
   return (
     <g stroke={colour} strokeWidth={2.5} strokeDasharray={ghost ? '4 4' : undefined} fill="none">
       <path d={`M${x} 110 V150 M${x - 16} 150 H${x + 16} M${x - 16} 160 H${x + 16} M${x} 160 V220`} />
-      <g stroke="none" fill={ghost ? 'var(--color-warning)' : 'var(--color-text)'} fontSize={14}>
+      <g stroke="none" fill={ghost ? 'var(--color-warning)' : 'var(--color-text)'} className="text-xs">
         <text x={x + 24} y={152} fontWeight={600}>{label}</text>
         <text x={x + 24} y={169} fill={ghost ? 'var(--color-warning)' : 'var(--color-text-muted)'}>{value}</text>
       </g>
@@ -93,11 +93,11 @@ function layOut(placed: PlacedPart[]): { at: { placed: PlacedPart; x: number; y:
 function Drawing({ stage, placed, selected, onSelect }: { stage: SchematicStage; placed: PlacedPart[]; selected: string; onSelect: (id: string) => void }): React.JSX.Element {
   const { at, bottom } = layOut(placed)
   return (
-    <svg viewBox={`0 0 780 ${bottom}`} className="h-full w-full p-4" role="group" aria-label="Greenhouse node schematic">
+    <svg viewBox={`0 0 780 ${bottom}`} className="h-full w-full min-w-3xl p-4" role="group" aria-label="Greenhouse node schematic">
       {/* Supply wires */}
       <path d="M130 110 H210 M330 110 H580" {...wire} />
-      <text x={150} y={102} fontSize={13} fill="var(--color-text-muted)">5 V</text>
-      <text x={530} y={102} fontSize={13} fill="var(--color-text-muted)">3.3 V</text>
+      <text x={150} y={102} className="text-2xs" fill="var(--color-text-muted)">5 V</text>
+      <text x={530} y={102} className="text-2xs" fill="var(--color-text-muted)">3.3 V</text>
       {/* Grounds */}
       <path d="M130 170 H150 V220 M270 170 V220 M580 250 H556 V290 M400 390 V404" {...wire} />
       <Ground x={150} y={220} /><Ground x={270} y={220} /><Ground x={556} y={290} /><Ground x={400} y={404} />
@@ -105,8 +105,8 @@ function Drawing({ stage, placed, selected, onSelect }: { stage: SchematicStage;
       {/* Sensor supply and its two data wires */}
       <path d="M345 110 V300" {...wire} />
       <path d="M470 325 H620 V270 M470 355 H660 V270" {...wire} />
-      <text x={500} y={318} fontSize={13} fill="var(--color-text-muted)">Clock</text>
-      <text x={500} y={373} fontSize={13} fill="var(--color-text-muted)">Data</text>
+      <text x={500} y={318} className="text-2xs" fill="var(--color-text-muted)">Clock</text>
+      <text x={500} y={373} className="text-2xs" fill="var(--color-text-muted)">Data</text>
       <circle cx={345} cy={110} r={4} fill="var(--color-text-muted)" />
       <circle cx={375} cy={110} r={4} fill="var(--color-text-muted)" />
       <Capacitor x={375} label="C1" value="1 µF" />
@@ -136,8 +136,8 @@ function Drawing({ stage, placed, selected, onSelect }: { stage: SchematicStage;
             stroke={p.id === selected ? 'var(--color-text)' : 'var(--color-waiting)'}
             strokeWidth={p.id === selected ? 3 : 1.5}
           />
-          <text x={p.x + p.w / 2} y={p.y + p.h / 2 - 2} textAnchor="middle" fontSize={15} fontWeight={600} fill="var(--color-text)">{p.name}</text>
-          <text x={p.x + p.w / 2} y={p.y + p.h / 2 + 16} textAnchor="middle" fontSize={13} fill="var(--color-text-muted)">{p.id}</text>
+          <text x={p.x + p.w / 2} y={p.y + p.h / 2 - 2} textAnchor="middle" className="text-xs" fontWeight={600} fill="var(--color-text)">{p.name}</text>
+          <text x={p.x + p.w / 2} y={p.y + p.h / 2 + 16} textAnchor="middle" className="text-2xs" fill="var(--color-text-muted)">{p.id}</text>
         </g>
       ))}
       {at.map(({ placed: p, x, y }) => (
@@ -147,17 +147,17 @@ function Drawing({ stage, placed, selected, onSelect }: { stage: SchematicStage;
   )
 }
 
-function PlacedDetails({ placed, parts, onRemoved, onSend }: { placed: PlacedPart; parts: PartsState; onRemoved: () => void; onSend: SchematicEditorProps['onSend'] }): React.JSX.Element {
+function PlacedDetails({ placed, parts, onUpdated, onRemoved, onSend }: { placed: PlacedPart; parts: PartsState; onUpdated: (id: string) => void; onRemoved: () => void; onSend: SchematicEditorProps['onSend'] }): React.JSX.Element {
   const { part } = placed
   const latest = parts.mine.find((p) => p.id === part.id)
   return (
     <div className="p-4">
       <h2 className="text-lg font-semibold">{part.name}</h2>
       <p className="text-sm text-text-muted">{placed.id}{part.value !== '' && `, ${part.value}`}</p>
-      {latest != null && latest !== part && (
+      {latest != null && !samePart(latest, part) && (
         <div className="mt-3 flex items-center justify-between gap-3 border-y border-border py-2 text-sm">
           This part was changed after it was placed.
-          <Button size="sm" variant="secondary" onClick={() => parts.update(placed.id)}>Update</Button>
+          <Button size="sm" variant="secondary" onClick={() => onUpdated(parts.update(placed.id))}>Update</Button>
         </div>
       )}
       <h3 className="mt-5 text-sm text-text-muted">Connections</h3>
@@ -187,7 +187,9 @@ export function SchematicEditor({ workingOn, onOpenWorkingOn, stage, onPlace, on
   const parts = kept ?? own
   const [selectedId, setSelectedId] = React.useState('U2')
   const [search, setSearch] = React.useState('')
-  const [editing, setEditing] = React.useState<PartDefinition | null>(null)
+  const { draft: editing, setDraft: setEditing } = parts
+  const newPartRef = React.useRef<HTMLButtonElement>(null)
+  const wasEditing = React.useRef(editing != null)
   const [deleting, setDeleting] = React.useState<PartDefinition | null>(null)
   const selectedPlaced = parts.placed.find((p) => p.id === selectedId)
   const selected = PARTS.find((p) => p.id === selectedId) ?? PARTS[2]
@@ -197,10 +199,22 @@ export function SchematicEditor({ workingOn, onOpenWorkingOn, stage, onPlace, on
   const showCapacitor = matches('Capacitor 10 µF')
   const usedAs = deleting == null ? [] : parts.placed.filter((p) => p.part.id === deleting.id).map((p) => p.id)
 
+  React.useEffect(() => {
+    // The part editor's buttons are gone, so keyboard users continue from the parts library
+    if (wasEditing.current && editing == null) newPartRef.current?.focus()
+    wasEditing.current = editing != null
+  }, [editing])
+
+  function closeDelete(): void {
+    setDeleting(null)
+    setTimeout(() => newPartRef.current?.focus(), 50)
+  }
+
   if (editing != null) {
     return (
       <PartEditor
-        start={editing}
+        part={editing}
+        onChange={setEditing}
         others={[...parts.mine, ...BUILT_IN]}
         onCancel={() => setEditing(null)}
         onSave={(part) => {
@@ -220,7 +234,7 @@ export function SchematicEditor({ workingOn, onOpenWorkingOn, stage, onPlace, on
     if (stage === 'checking') return <ResultBar state="running" reason={`Checking ${connections} connections.`} />
     if (wrong.length > 0) {
       const { part, pin } = wrong[0]
-      return <ResultBar state="failed" reason={`${pin.name} on ${part.id} is on ${part.nets[pin.id]}. ${pin.kind === 'Ground' ? 'It belongs on ground.' : 'It needs a supply voltage.'}`} />
+      return <ResultBar state="failed" reason={`${pin.name} on ${part.id} is on ${part.nets[pin.id]}. ${pin.kind === 'Ground' ? 'It belongs on ground.' : pin.kind === 'Output' ? 'An output needs a signal, such as Data.' : 'It needs a supply voltage.'}`} />
     }
     if (open.length > 0) {
       const { part } = open[0]
@@ -280,7 +294,7 @@ export function SchematicEditor({ workingOn, onOpenWorkingOn, stage, onPlace, on
         side={
           <div>
             <div className="flex flex-col gap-2 p-3">
-              <Button variant="secondary" size="sm" leftIcon={<Plus size={14} />} onClick={() => setEditing(blankPart())}>New part</Button>
+              <Button ref={newPartRef} variant="secondary" size="sm" leftIcon={<Plus size={14} />} onClick={() => setEditing(blankPart())}>New part</Button>
               <Input type="search" aria-label="Search parts" placeholder="Search parts" value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch('')} />
             </div>
             {mine.length > 0 && (
@@ -312,7 +326,7 @@ export function SchematicEditor({ workingOn, onOpenWorkingOn, stage, onPlace, on
         detailsLabel="Selected part"
         details={
           selectedPlaced != null ? (
-            <PlacedDetails placed={selectedPlaced} parts={parts} onRemoved={() => setSelectedId('U2')} onSend={onSend} />
+            <PlacedDetails placed={selectedPlaced} parts={parts} onUpdated={setSelectedId} onRemoved={() => setSelectedId('U2')} onSend={onSend} />
           ) : (
             <div className="p-4">
               <h2 className="text-lg font-semibold">{selected.name}</h2>
@@ -327,14 +341,14 @@ export function SchematicEditor({ workingOn, onOpenWorkingOn, stage, onPlace, on
       >
         <Drawing stage={stage} placed={parts.placed} selected={selectedPlaced?.id ?? selected.id} onSelect={setSelectedId} />
       </ToolFrame>
-      <Dialog open={deleting != null} onOpenChange={(next) => !next && setDeleting(null)}>
+      <Dialog open={deleting != null} onOpenChange={(next) => !next && closeDelete()}>
         <DialogContent
           size="sm"
           title={`Delete ${deleting?.name ?? 'part'}?`}
           footer={
             <>
-              <Button variant="ghost" size="sm" onClick={() => setDeleting(null)}>Keep it</Button>
-              <Button size="sm" onClick={() => { if (deleting != null) parts.remove(deleting.id); setDeleting(null) }}>Delete part</Button>
+              <Button variant="ghost" size="sm" onClick={closeDelete}>Keep it</Button>
+              <Button size="sm" onClick={() => { if (deleting != null) parts.remove(deleting.id); closeDelete() }}>Delete part</Button>
             </>
           }
         >

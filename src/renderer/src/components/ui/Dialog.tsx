@@ -35,6 +35,15 @@ const dialogSizeClasses = {
   fullscreen: 'max-w-none w-screen h-screen rounded-none'
 }
 
+/** Notes what had the focus just before the dialog opened. Drawn inside it, so it runs before anything takes the focus. */
+function RememberOpener({ opener }: { opener: React.MutableRefObject<Element | null> }): null {
+  React.useState(() => {
+    opener.current = document.activeElement
+    return null
+  })
+  return null
+}
+
 export interface DialogContentProps extends React.HTMLAttributes<HTMLDivElement> {
   size?: 'sm' | 'md' | 'lg' | 'fullscreen'
   title: string
@@ -57,6 +66,7 @@ function DialogContent({
   onPointerDownOutside,
   ...props
 }: DialogContentProps): React.JSX.Element {
+  const opener = React.useRef<Element | null>(null)
   return (
     <RadixDialog.Portal>
       <RadixDialog.Overlay
@@ -73,8 +83,15 @@ function DialogContent({
           )}
           onEscapeKeyDown={onEscapeKeyDown}
           onPointerDownOutside={onPointerDownOutside}
+          onCloseAutoFocus={(e) => {
+            // Most dialogs here open without a Radix trigger, which would leave the focus on the page body
+            if (!(opener.current instanceof HTMLElement) || !opener.current.isConnected) return
+            e.preventDefault()
+            opener.current.focus()
+          }}
           {...props}
         >
+          <RememberOpener opener={opener} />
           {/* Header */}
           <div
             className="flex items-start justify-between gap-4 px-6 py-4 border-b shrink-0"

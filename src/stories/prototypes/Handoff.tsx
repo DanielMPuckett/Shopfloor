@@ -54,13 +54,13 @@ export function Handoff({ startAt = 'packets' }: { startAt?: ToolId }): React.JS
     if (found != null) setTool(found.id)
   }
 
-  function attach(item: WorkItem): void {
-    const isFix = item.type === CIRCUIT.type
+  function attach(item: WorkItem, forReview: boolean): void {
+    const isFix = forReview && item.type === CIRCUIT.type
     setTask((current) => {
       const base: BoardTask = current ?? {
         id: TASK_ID, name: TASK.name, column: 'Needs you', attached: [], doneWhen: 'The node stays connected and the wiring check passes.'
       }
-      return { ...base, column: isFix ? 'In review' : base.column, attached: [...base.attached.filter((a) => a.id !== item.id), item] }
+      return { ...base, column: isFix ? 'In review' : base.column === 'Done' ? 'Needs you' : base.column, attached: [...base.attached.filter((a) => a.id !== item.id), item] }
     })
     if (isFix) setCircuitSent(true)
     setSelectedId(TASK_ID)
@@ -70,7 +70,7 @@ export function Handoff({ startAt = 'packets' }: { startAt?: ToolId }): React.JS
     // A tool that can't open the item gets the task with the item attached
     const asTask = !opensItem(sent.type, target)
     const item = asTask ? TASK : sent
-    if (target.id === 'board' || asTask) attach(sent)
+    if (target.id === 'board' || asTask) attach(sent, target.id === 'board')
     if (target.id === 'schematic' && item.id === TASK.id) {
       // Sending the task back means the circuit needs another look, so it can be changed and sent again
       setFixing(true)

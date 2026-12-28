@@ -40,11 +40,10 @@ export function SendToMenu({ item, tools, onSend, currentToolId, variant = 'seco
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="end"
-          onCloseAutoFocus={(e) => {
-            // The search opens once the menu has closed, so the menu doesn't take the focus back
+          onCloseAutoFocus={() => {
+            // The search opens once the menu has given the focus back to its button, and returns it there
             if (!wantsSearch.current) return
             wantsSearch.current = false
-            e.preventDefault()
             setPicking(true)
           }}
         >

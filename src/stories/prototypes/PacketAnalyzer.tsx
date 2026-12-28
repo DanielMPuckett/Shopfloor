@@ -30,18 +30,18 @@ function Timeline({ packets, selected, onSelect }: { packets: Packet[]; selected
       <figcaption className="mb-2 text-xs text-text-muted">
         Every packet over {CAPTURE_SECONDS} seconds. The node signs in, goes quiet, then starts from the beginning.
       </figcaption>
-      <svg viewBox="0 0 780 132" className="w-full" role="group" aria-label="Packets over time">
+      <svg viewBox="0 0 780 132" className="w-full min-w-3xl" role="group" aria-label="Packets over time">
         {START_UPS.map((t, i) => (
           <g key={t}>
             <line x1={x(t)} x2={x(t)} y1={4} y2={112} stroke="var(--color-failed)" strokeDasharray="3 5" opacity={i === 0 ? 0 : 1} />
-            <text x={x(t) + 5} y={13} fontSize={12} fill={i === 0 ? 'var(--color-text-muted)' : 'var(--color-error)'}>
+            <text x={x(t) + 5} y={13} className="text-2xs" fill={i === 0 ? 'var(--color-text-muted)' : 'var(--color-error)'}>
               {i === 0 ? 'Start' : `Starts over (${i})`}
             </text>
           </g>
         ))}
         {LANES.map((lane, row) => (
           <g key={lane}>
-            <text x={0} y={40 + row * 30} fontSize={13} fill="var(--color-text-muted)">{lane}</text>
+            <text x={0} y={40 + row * 30} className="text-2xs" fill="var(--color-text-muted)">{lane}</text>
             <line x1={70} x2={770} y1={36 + row * 30} y2={36 + row * 30} stroke="var(--color-border)" />
             {packets.filter((p) => p.protocol === lane).map((p) => (
               <circle
@@ -57,7 +57,7 @@ function Timeline({ packets, selected, onSelect }: { packets: Packet[]; selected
           </g>
         ))}
         {[0, 3, 6, 9, 12].map((t) => (
-          <text key={t} x={x(t)} y={128} fontSize={12} textAnchor="middle" fill="var(--color-text-faint)">{t} s</text>
+          <text key={t} x={x(t)} y={128} className="text-2xs" textAnchor="middle" fill="var(--color-text-faint)">{t} s</text>
         ))}
       </svg>
     </figure>

@@ -51,9 +51,13 @@ function WithOwnPart(): React.JSX.Element {
   return <SchematicEditor workingOn={TASK} stage="passed" onPlace={nothing} onUndo={nothing} onSend={nothing} parts={parts} />
 }
 export const SchematicOwnPart: Story = { name: 'Schematic editor, own part placed', render: () => <WithOwnPart /> }
+function NewPartDemo(): React.JSX.Element {
+  const [part, setPart] = React.useState(blankPart)
+  return <PartEditor part={part} onChange={setPart} others={BUILT_IN} onSave={nothing} onCancel={nothing} />
+}
 export const NewPart: Story = {
   name: 'Schematic editor, new part',
-  render: () => <PartEditor start={blankPart()} others={BUILT_IN} onSave={nothing} onCancel={nothing} />
+  render: () => <NewPartDemo />
 }
 
 function PipelineDemo({ empty = false }: { empty?: boolean }): React.JSX.Element {

@@ -40,14 +40,17 @@ export function ToolPipeline({ value, onChange }: ToolPipelineProps): React.JSX.
   const { nodes, edges } = value
   /** The step the new tool goes after, or null while the picker is closed. */
   const [after, setAfter] = React.useState<string | 'start' | null>(null)
+  const addRef = React.useRef<HTMLButtonElement>(null)
   const nameOf = (id: string): string => nodes.find((n) => n.id === id)?.name ?? ''
   const toolOf = (node: GraphNode): ToolInfo | undefined => TOOLS.find((t) => node.step.type === 'custom' && t.command === node.step.exec)
   const afterNode = nodes.find((n) => n.id === after)
   const loose = nodes.length > 1 ? nodes.filter((n) => !edges.some((e) => e.sourceNodeId === n.id || e.targetNodeId === n.id)) : []
 
   function add(tool: ToolInfo): void {
-    const same = nodes.filter((n) => toolOf(n)?.id === tool.id).length
-    const node = toolNode(tool, `${tool.id}-${(nextNode += 1)}`, same > 0 ? `${tool.name} ${same + 1}` : tool.name)
+    // Steps are told apart by name, so each one gets its own
+    let name = tool.name
+    for (let n = 2; nodes.some((node) => node.name === name); n += 1) name = `${tool.name} ${n}`
+    const node = toolNode(tool, `${tool.id}-${(nextNode += 1)}`, name)
     const source = nodes.find((n) => n.id === after)
     if (source == null) {
       onChange({ nodes: [...nodes, node], edges })
@@ -62,18 +65,19 @@ export function ToolPipeline({ value, onChange }: ToolPipelineProps): React.JSX.
   }
 
   function remove(node: GraphNode): void {
-    const before = edges.filter((e) => e.targetNodeId === node.id).flatMap((e) => nodes.filter((n) => n.id === e.sourceNodeId))
-    const next = edges.filter((e) => e.sourceNodeId === node.id).flatMap((e) => nodes.filter((n) => n.id === e.targetNodeId))
+    const before = edges.filter((e) => e.targetNodeId === node.id && e.sourceNodeId !== node.id).flatMap((e) => nodes.filter((n) => n.id === e.sourceNodeId))
+    const next = edges.filter((e) => e.sourceNodeId === node.id && e.targetNodeId !== node.id).flatMap((e) => nodes.filter((n) => n.id === e.targetNodeId))
     const rest = edges.filter((e) => e.sourceNodeId !== node.id && e.targetNodeId !== node.id)
     const healed = before.flatMap((b) => next.flatMap((n) => (rest.some((e) => e.sourceNodeId === b.id && e.targetNodeId === n.id) ? [] : join(b, n))))
     onChange({ nodes: nodes.filter((n) => n !== node), edges: [...rest, ...healed] })
+    addRef.current?.focus()
   }
 
   return (
     <ToolFrame
       name="Pipeline"
       canvas
-      actions={<Button size="sm" leftIcon={<Plus size={14} />} onClick={() => setAfter(nodes[nodes.length - 1]?.id ?? 'start')}>Add tool</Button>}
+      actions={<Button ref={addRef} size="sm" leftIcon={<Plus size={14} />} onClick={() => setAfter(nodes[nodes.length - 1]?.id ?? 'start')}>Add tool</Button>}
       result={
         nodes.length === 0 ? undefined : loose.length > 0 ? (
           <ResultBar state="needs-you" reason={`${loose[0].name} is not joined to another step.`} />

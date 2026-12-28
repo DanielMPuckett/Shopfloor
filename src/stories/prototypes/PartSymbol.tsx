@@ -36,7 +36,7 @@ export function PartSymbol({ part, label, x, y, nets, selected = false, onSelect
     : {}
   return (
     <g {...select}>
-      <text x={x + w / 2} y={y - 10} textAnchor="middle" fontSize={15} fontWeight={600} fill="var(--color-text)">{part.name || 'New part'}</text>
+      <text x={x + w / 2} y={y - 10} textAnchor="middle" className="text-xs" fontWeight={600} fill="var(--color-text)">{part.name || 'New part'}</text>
       <rect x={x} y={y} width={w} height={h} rx={3} fill="var(--color-node)" stroke={selected ? 'var(--color-text)' : 'var(--color-waiting)'} strokeWidth={selected ? 3 : 1.5} />
       {(['Left', 'Right'] as const).flatMap((side) =>
         part.pins.filter((p) => p.side === side).map((pin, i) => {
@@ -50,16 +50,16 @@ export function PartSymbol({ part, label, x, y, nets, selected = false, onSelect
             <g key={pin.id}>
               <path d={`M${edge} ${py} H${end}`} stroke="var(--color-text-muted)" strokeWidth={2} />
               <circle cx={end} cy={py} r={4} fill={open ? 'var(--color-floor)' : 'var(--color-text-muted)'} stroke={open ? 'var(--color-needs-you)' : 'var(--color-text-muted)'} strokeWidth={2} />
-              <text x={left ? edge + 7 : edge - 7} y={py + 5} textAnchor={left ? 'start' : 'end'} fontSize={13} fill="var(--color-text)">{pin.name}</text>
-              <text x={left ? edge - 6 : edge + 6} y={py - 5} textAnchor={left ? 'end' : 'start'} fontSize={13} fill="var(--color-text-muted)">{pin.number}</text>
+              <text x={left ? edge + 7 : edge - 7} y={py + 5} textAnchor={left ? 'start' : 'end'} className="text-2xs" fill="var(--color-text)">{pin.name}</text>
+              <text x={left ? edge - 6 : edge + 6} y={py - 5} textAnchor={left ? 'end' : 'start'} className="text-2xs" fill="var(--color-text-muted)">{pin.number}</text>
               {net != null && (
-                <text x={left ? end - 9 : end + 9} y={py + 5} textAnchor={left ? 'end' : 'start'} fontSize={13} fill="var(--color-text)">{net}</text>
+                <text x={left ? end - 9 : end + 9} y={py + 5} textAnchor={left ? 'end' : 'start'} className="text-2xs" fill="var(--color-text)">{net}</text>
               )}
             </g>
           )
         })
       )}
-      <text x={x + w / 2} y={y + h + 18} textAnchor="middle" fontSize={13} fill="var(--color-text-muted)">
+      <text x={x + w / 2} y={y + h + 18} textAnchor="middle" className="text-2xs" fill="var(--color-text-muted)">
         {label}{part.value !== '' && `, ${part.value}`}
       </text>
     </g>

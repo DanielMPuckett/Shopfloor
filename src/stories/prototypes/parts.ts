@@ -91,18 +91,22 @@ export function partProblem(part: PartDefinition, others: PartDefinition[]): str
   return twice != null ? `Two pins have the number ${twice.number}.` : null
 }
 
+export function samePart(a: PartDefinition, b: PartDefinition): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
 export function openPins(placed: PlacedPart[]): { part: PlacedPart; pin: Pin }[] {
   return placed.flatMap((part) => part.part.pins.filter((pin) => part.nets[pin.id] == null).map((pin) => ({ part, pin })))
 }
 
-/** A supply pin on ground, or a ground pin on a supply. */
+/** A supply pin without a supply, a ground pin that isn't on ground, or an output held at a fixed voltage. */
 export function wrongPins(placed: PlacedPart[]): { part: PlacedPart; pin: Pin }[] {
   return placed.flatMap((part) =>
     part.part.pins
       .filter((pin) => {
         const net = part.nets[pin.id]
         if (net == null) return false
-        return (pin.kind === 'Ground' && net !== 'Ground') || (pin.kind === 'Power in' && !net.endsWith(' V'))
+        return (pin.kind === 'Ground' && net !== 'Ground') || (pin.kind === 'Power in' && !net.endsWith(' V')) || (pin.kind === 'Output' && (net === 'Ground' || net.endsWith(' V')))
       })
       .map((pin) => ({ part, pin }))
   )
@@ -116,12 +120,25 @@ export interface PartsState {
   place: (part: PartDefinition) => string
   takeOff: (id: string) => void
   connect: (placedId: string, pinId: string, net: string | null) => void
-  update: (placedId: string) => void
+  /** Brings a placed part up to date and returns its label, which changes with the part's own label letters. */
+  update: (placedId: string) => string
+  /** The part being made or changed, kept so it survives a visit to another tool. */
+  draft: PartDefinition | null
+  setDraft: (part: PartDefinition | null) => void
 }
 
-const TAKEN: Record<string, number> = { J: 1, U: 3, C: 2 }
+/** Labels the original circuit already uses. */
+const TAKEN = ['J1', 'U1', 'U2', 'U3', 'C1', 'C2']
+
+function freeLabel(prefix: string, placed: PlacedPart[]): string {
+  const used = [...TAKEN, ...placed.map((p) => p.id)]
+  let n = 1
+  while (used.includes(`${prefix}${n}`)) n += 1
+  return `${prefix}${n}`
+}
 
 export function useParts(onChange?: () => void, start?: { mine: PartDefinition[]; placed: PlacedPart[] }): PartsState {
+  const [draft, setDraft] = React.useState<PartDefinition | null>(null)
   const [mine, setMine] = React.useState<PartDefinition[]>(start?.mine ?? [])
   const [placed, setPlaced] = React.useState<PlacedPart[]>(start?.placed ?? [])
 
@@ -139,8 +156,7 @@ export function useParts(onChange?: () => void, start?: { mine: PartDefinition[]
     },
     remove: (id) => setMine((all) => all.filter((p) => p.id !== id)),
     place: (part) => {
-      const used = placed.filter((p) => p.part.prefix === part.prefix).map((p) => Number(p.id.slice(part.prefix.length)))
-      const id = `${part.prefix}${Math.max(TAKEN[part.prefix] ?? 0, ...used) + 1}`
+      const id = freeLabel(part.prefix, placed)
       changeDrawing([...placed, { id, part, nets: {} }])
       return id
     },
@@ -155,12 +171,17 @@ export function useParts(onChange?: () => void, start?: { mine: PartDefinition[]
           return { ...p, nets }
         })
       ),
-    update: (placedId) =>
-      changeDrawing(
-        placed.map((p) => {
-          const latest = mine.find((m) => m.id === p.part.id)
-          return p.id === placedId && latest != null ? { ...p, part: latest } : p
-        })
-      )
+    update: (placedId) => {
+      const old = placed.find((p) => p.id === placedId)
+      const latest = mine.find((m) => m.id === old?.part.id)
+      if (old == null || latest == null) return placedId
+      const id = latest.prefix === old.part.prefix ? old.id : freeLabel(latest.prefix, placed)
+      // A pin that is gone takes its connection with it
+      const nets = Object.fromEntries(Object.entries(old.nets).filter(([pin]) => latest.pins.some((p) => p.id === pin)))
+      changeDrawing(placed.map((p) => (p === old ? { id, part: latest, nets } : p)))
+      return id
+    },
+    draft,
+    setDraft
   }
 }

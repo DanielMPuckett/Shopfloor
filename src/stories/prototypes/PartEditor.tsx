@@ -11,18 +11,18 @@ import { PartSymbol, symbolSize } from './PartSymbol'
 const options = (values: readonly string[]): { value: string; label: string }[] => values.map((value) => ({ value, label: value }))
 
 export interface PartEditorProps {
-  start: PartDefinition
+  part: PartDefinition
+  onChange: (part: PartDefinition) => void
   others: PartDefinition[]
   onSave: (part: PartDefinition) => void
   onCancel: () => void
 }
 
 /** Makes or changes one part. The symbol is drawn from the pins, so there is nothing to draw by hand. */
-export function PartEditor({ start, others, onSave, onCancel }: PartEditorProps): React.JSX.Element {
-  const [part, setPart] = React.useState(start)
+export function PartEditor({ part, onChange, others, onSave, onCancel }: PartEditorProps): React.JSX.Element {
   const problem = partProblem(part, others)
   const { w, h } = symbolSize(part)
-  const change = (patch: Partial<PartDefinition>): void => setPart((p) => ({ ...p, ...patch }))
+  const change = (patch: Partial<PartDefinition>): void => onChange({ ...part, ...patch })
   const changePin = (id: string, patch: Partial<Pin>): void => change({ pins: part.pins.map((p) => (p.id === id ? { ...p, ...patch } : p)) })
 
   function addPin(): void {
