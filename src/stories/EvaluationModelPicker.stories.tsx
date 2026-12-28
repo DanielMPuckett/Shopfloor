@@ -407,6 +407,8 @@ const GROUPS_NONE_ONLINE: EvalProviderGroup[] = []
 // ---------------------------------------------------------------------------
 
 const meta: Meta = {
+  // Drawn by hand before the component existed, so Claude must not copy it
+  tags: ['!manifest'],
   title: 'Sprint5/EvaluationModelPicker',
   parameters: { layout: 'fullscreen' }
 }

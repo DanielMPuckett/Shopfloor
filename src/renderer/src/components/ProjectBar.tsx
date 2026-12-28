@@ -24,7 +24,7 @@ function ProjectSwitcher({ projectId, projectName }: { projectId: string; projec
     <RadixDropdown.Root>
       <RadixDropdown.Trigger asChild>
         <button
-          className="flex shrink-0 items-center gap-1.5 self-center rounded-md px-2 py-1.5 text-sm font-bold transition-colors hover:bg-accent-subtle"
+          className="flex shrink-0 items-center gap-1.5 self-center rounded-md px-2 py-1.5 text-sm font-bold -outline-offset-2 transition-colors hover:bg-accent-subtle"
           style={{ color: 'var(--color-text)' }}
         >
           {projectName}
@@ -71,7 +71,7 @@ function ProjectTab({
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'flex h-full shrink-0 items-center border-b-[3px] border-transparent px-2.5 pt-[3px] text-sm font-semibold text-text-muted transition-colors hover:text-text',
+        'flex h-full shrink-0 items-center border-b-[3px] border-transparent px-2.5 pt-[3px] text-sm font-semibold text-text-muted -outline-offset-2 transition-colors hover:text-text',
         active && 'border-text text-text'
       )}
     >

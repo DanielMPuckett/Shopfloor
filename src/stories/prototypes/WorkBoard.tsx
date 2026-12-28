@@ -89,9 +89,10 @@ export function WorkBoard({ tasks, selectedId, onSelect, onSend, onOpenTool, onA
             )}
             <div className="mt-6 flex gap-2">
               {selected.column === 'In review' && <Button size="sm" leftIcon={<Check size={14} />} onClick={onApprove}>Approve</Button>}
-              {selected.column !== 'Done' && (
+              {/* The other tasks are only there to fill the board */}
+              {selected.name === TASK.name && selected.column !== 'Done' && (
                 <SendToMenu
-                  item={{ ...TASK, id: `task-${selected.id}`, name: selected.name }}
+                  item={TASK}
                   tools={TOOLS}
                   currentToolId="board"
                   onSend={onSend}

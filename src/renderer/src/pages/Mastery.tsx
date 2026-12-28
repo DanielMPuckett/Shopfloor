@@ -19,11 +19,11 @@ function TypeBadge({ type }: { type: string }): React.JSX.Element {
         fontWeight: 700,
         padding: '2px 7px',
         borderRadius: 999,
-        background: color + '20',
+        background: `color-mix(in srgb, ${color} 12%, transparent)`,
         color,
       }}
     >
-      {type.toUpperCase()}
+      {type.charAt(0).toUpperCase() + type.slice(1).toLowerCase()}
     </span>
   )
 }
@@ -123,7 +123,7 @@ export function Mastery(): React.JSX.Element {
                           border: '1px solid var(--color-border)',
                         }}
                       >
-                        DISMISSED
+                        Dismissed
                       </span>
                       <button
                         onClick={() => navigate(`/mastery/challenge/${c.runId}`)}

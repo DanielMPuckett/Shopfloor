@@ -354,6 +354,8 @@ const GROUPS_NONE_CONFIGURED: ProviderGroup[] = []
 // ---------------------------------------------------------------------------
 
 const meta: Meta = {
+  // Drawn by hand before the component existed, so Claude must not copy it
+  tags: ['!manifest'],
   title: 'Sprint4/ModelDropdown',
   parameters: { layout: 'fullscreen' }
 }

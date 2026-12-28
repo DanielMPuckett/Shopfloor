@@ -29,7 +29,7 @@ function BarLink({
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'flex h-full shrink-0 items-center gap-1.5 border-b-[3px] border-transparent px-2.5 pt-[3px] text-sm font-semibold text-text-muted transition-colors hover:text-text',
+        'flex h-full shrink-0 items-center gap-1.5 border-b-[3px] border-transparent px-2.5 pt-[3px] text-sm font-semibold text-text-muted -outline-offset-2 transition-colors hover:text-text',
         active && 'border-text text-text'
       )}
     >
@@ -172,12 +172,13 @@ export function TopBar({
   return (
     <header
       data-testid="top-bar"
-      className="flex h-[52px] shrink-0 items-stretch gap-1 border-b border-border bg-bg-subtle px-4"
+      className="flex min-h-[52px] shrink-0 flex-wrap items-stretch gap-x-1 border-b border-border bg-bg-subtle px-4"
     >
-      <nav aria-label="Shopfloor" className="flex items-stretch">
+      <nav aria-label="Shopfloor" className="flex h-[52px] items-stretch">
         <button
           onClick={go('/')}
           aria-label="Shopfloor home"
+          aria-current={location.pathname === '/' || location.pathname === '/empty' ? 'page' : undefined}
           className="mr-3 shrink-0 self-center font-brand text-xl font-extrabold leading-none text-warning"
         >
           Shopfloor
@@ -185,15 +186,20 @@ export function TopBar({
         <BarLink label="Hub" active={location.pathname.startsWith('/hub')} badgeCount={hubCount} onClick={go('/hub')} />
         <BarLink label="All boards" active={location.pathname.startsWith('/board')} onClick={go('/board')} />
       </nav>
-      <div className="flex min-w-0 flex-1 items-stretch">{children}</div>
-      <BarLink label="Learn" active={location.pathname.startsWith('/learn')} soon onClick={go('/learn')} />
-      <MoreMenu
-        persistedTheme={persistedTheme}
-        onThemeToggle={onThemeToggle}
-        onAddProject={onAddProject}
-        onSettingsClick={onSettingsClick}
-        onLibraryClick={go('/library')}
-      />
+      {/* In a narrow window the project's tabs move to a row of their own */}
+      <div className="flex h-[52px] min-w-0 items-stretch max-lg:order-last max-lg:h-11 max-lg:w-full max-lg:empty:hidden lg:flex-1">
+        {children}
+      </div>
+      <div className="flex h-[52px] items-stretch max-lg:ml-auto">
+        <BarLink label="Learn" active={location.pathname.startsWith('/learn')} soon onClick={go('/learn')} />
+        <MoreMenu
+          persistedTheme={persistedTheme}
+          onThemeToggle={onThemeToggle}
+          onAddProject={onAddProject}
+          onSettingsClick={onSettingsClick}
+          onLibraryClick={go('/library')}
+        />
+      </div>
     </header>
   )
 }

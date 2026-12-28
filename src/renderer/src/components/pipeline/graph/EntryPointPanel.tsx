@@ -145,7 +145,7 @@ export function EntryPointPanel({
   return (
     <div style={{ width: 420, fontFamily: T.font, padding: 16, overflowY: 'auto' }}>
       <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: T.muted, marginBottom: 10 }}>
-        ENTRY POINTS
+        Entry points
       </div>
       {entryPoints.length === 0 && (
         <div style={{ color: T.muted, fontSize: 'var(--text-sm)', padding: '10px 0' }}>No entry points yet.</div>

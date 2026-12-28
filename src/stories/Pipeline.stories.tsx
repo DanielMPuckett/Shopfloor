@@ -119,7 +119,7 @@ function StepPickerDemo(): React.JSX.Element {
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, paddingTop: 32, backgroundColor: 'var(--color-bg)' }}>
       <button
         onClick={() => setOpen(true)}
-        style={{ padding: '8px 16px', background: 'var(--color-accent)', color: '#fff', borderRadius: 6, fontSize: 14 }}
+        style={{ padding: '8px 16px', background: 'var(--color-accent)', color: 'var(--color-on-accent)', borderRadius: 6, fontSize: 14 }}
       >
         Open Picker
       </button>

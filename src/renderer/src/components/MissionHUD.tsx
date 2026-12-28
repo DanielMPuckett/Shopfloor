@@ -254,7 +254,7 @@ function OptimizePanel({
       )}
       {recs?.length === 0 && (
         <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)' }}>
-          No suggestions yet — run more waves to build history.
+          No suggestions yet — complete more runs first.
         </div>
       )}
       {recs?.map((rec) => (

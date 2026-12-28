@@ -42,9 +42,11 @@ and `text-faint` `#9aa7ab` for waiting. `StateLabel` picks the right one.
 Main actions are ink on ground, not a brand colour, because colour marks state. Item types are told
 apart by icon and name for the same reason.
 
-The app is dark only for now. To add a light theme, override the `--color-*` values under
-`[data-theme='light']`, add `'light'` to `AVAILABLE_THEMES` in `stores/appStore.ts`, and the switch
-returns to the More menu.
+The app is dark only for now. To add a light theme:
+
+1. Override the `--color-*` values and set `color-scheme: light` under `[data-theme='light']`.
+2. Add a light version of the code editor theme in `components/code/monacoOptions.ts`.
+3. Add `'light'` to `AVAILABLE_THEMES` in `stores/appStore.ts`. The switch returns to the More menu.
 
 Fonts: Barlow Semi Condensed for the interface, Big Shoulders Stencil Display for the brand
 name, a monospace for code. The app bundles them.
@@ -62,8 +64,8 @@ name, a monospace for code. The app bundles them.
 
 - Always shown: Shopfloor (home), Hub with its count of items needing the user, All boards, Learn, and a
   "More" menu holding Library, Add project and Settings. The developer confirmed this menu is fine.
-- Inside a project: a project switcher followed by Board, Pipelines, Review and Code.
-- Under Pipelines: Flow, Rules, Metrics.
+- Inside a project: a project switcher followed by Board, Pipelines, Review, Code, Metrics and
+  Evaluate.
 
 ## Screens
 

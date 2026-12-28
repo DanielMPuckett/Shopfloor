@@ -115,7 +115,7 @@ export function RewriteSkillProposalsPanel({
         </p>
       )}
       <h2 className="text-xs font-bold text-text-faint mb-2">
-        PENDING SKILL REWRITE PROPOSALS
+        Pending skill rewrites
       </h2>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {pending.map((proposal) => (

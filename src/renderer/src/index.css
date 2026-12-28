@@ -10,10 +10,8 @@
 /*
  * Shopfloor design tokens. docs/DESIGN.md is the source of truth for the values.
  *
- * The app is dark first. To add a light theme later, override the --color-*
- * values under [data-theme='light'] and add 'light' to AVAILABLE_THEMES in
- * stores/appStore.ts. Nothing else should need to change, as long as components
- * use these tokens instead of literal colours.
+ * The app is dark first. The steps to add a light theme are in docs/DESIGN.md;
+ * they stay short as long as components use these tokens, not literal colours.
  *
  * `static` keeps every token in the output, because many are only read from
  * inline styles that Tailwind does not scan.
@@ -30,6 +28,7 @@
   --color-floor: #1e2427;
   --color-node: #3d474c;
   --color-border: #414b4f;
+  --color-grid-dot: #ffffff14;
   --color-scrim: rgb(13 17 19 / 0.65);
 
   /* Text */
@@ -120,7 +119,7 @@
 
 /* The dot grid behind every canvas */
 @utility floor-grid {
-  background: var(--color-floor) radial-gradient(#ffffff14 1.3px, transparent 1.6px) 0 0 / 26px 26px;
+  background: var(--color-floor) radial-gradient(var(--color-grid-dot) 1.3px, transparent 1.6px) 0 0 / 26px 26px;
 }
 
 /* A lamp that is lit because something is running right now */

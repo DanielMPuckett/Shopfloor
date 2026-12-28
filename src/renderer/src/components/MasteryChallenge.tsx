@@ -24,11 +24,11 @@ function TypeBadge({ type }: { type: ChallengeTypeKey }): React.JSX.Element {
         fontWeight: 700,
         padding: '2px 8px',
         borderRadius: 999,
-        background: color + '20',
+        background: `color-mix(in srgb, ${color} 12%, transparent)`,
         color,
       }}
     >
-      {type.toUpperCase()}
+      {type.charAt(0).toUpperCase() + type.slice(1).toLowerCase()}
     </span>
   )
 }
@@ -240,7 +240,7 @@ export function MasteryChallenge({
             className="text-2xs font-bold"
             style={{ color: 'var(--color-text-faint)' }}
           >
-            CONTEXT
+            Context
           </div>
           <pre
             className="flex-1 rounded-lg p-3 text-xs leading-relaxed overflow-auto"
@@ -261,7 +261,7 @@ export function MasteryChallenge({
             className="text-2xs font-bold"
             style={{ color: 'var(--color-text-faint)' }}
           >
-            YOUR IMPLEMENTATION
+            Your implementation
           </div>
           <textarea
             value={userCode}

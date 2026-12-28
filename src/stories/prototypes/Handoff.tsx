@@ -24,12 +24,20 @@ export function Handoff({ startAt = 'packets' }: { startAt?: ToolId }): React.JS
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
   const [stage, setStage] = React.useState<SchematicStage>('missing-part')
   const [fixing, setFixing] = React.useState(false)
+  const [circuitSent, setCircuitSent] = React.useState(false)
+  const mainRef = React.useRef<HTMLElement>(null)
 
   React.useEffect(() => {
     if (stage !== 'checking') return
     const timer = setTimeout(() => setStage('passed'), 1200)
     return () => clearTimeout(timer)
   }, [stage])
+
+  /** The button that was just used is gone, so keyboard users continue from the top of the tool. */
+  function keepFocus(): void {
+    // After the menu has closed, which puts focus back on its own button
+    setTimeout(() => mainRef.current?.focus(), 50)
+  }
 
   function openTool(name: string): void {
     const found = TOOLS.find((t) => t.name === name)
@@ -38,21 +46,27 @@ export function Handoff({ startAt = 'packets' }: { startAt?: ToolId }): React.JS
 
   function send(item: WorkItem, target: ToolInfo): void {
     if (target.id === 'board') {
-      setTask((current) =>
-        current == null
-          ? { id: TASK_ID, name: TASK.name, column: 'Needs you', attached: [item], doneWhen: 'The node stays connected and the wiring check passes.' }
-          : { ...current, column: item.type === CIRCUIT.type ? 'In review' : current.column, attached: [...current.attached.filter((a) => a.id !== item.id), item] }
-      )
+      const isFix = item.type === CIRCUIT.type
+      setTask((current) => {
+        const base: BoardTask = current ?? {
+          id: TASK_ID, name: TASK.name, column: 'Needs you', attached: [], doneWhen: 'The node stays connected and the wiring check passes.'
+        }
+        return { ...base, column: isFix ? 'In review' : base.column, attached: [...base.attached.filter((a) => a.id !== item.id), item] }
+      })
+      if (isFix) setCircuitSent(true)
       setSelectedId(TASK_ID)
     }
     if (target.id === 'schematic' && item.id === TASK.id) {
+      // Sending the task back means the circuit needs another look, so it can be changed and sent again
       setFixing(true)
+      setCircuitSent(false)
       setTask((current) => (current != null ? { ...current, column: 'Running' } : current))
     }
     setTool(target.id as ToolId)
+    keepFocus()
   }
 
-  const attached = (type: string): boolean => task?.attached.some((a) => a.type === type) ?? false
+  const evidenceSent = task?.attached.some((a) => a.type === 'evidence') ?? false
   const tasks = task != null ? [task, ...OTHER_TASKS] : OTHER_TASKS
 
   function openTask(): void {
@@ -82,9 +96,9 @@ export function Handoff({ startAt = 'packets' }: { startAt?: ToolId }): React.JS
             ))}
           </nav>
         </TopBar>
-        <main className="min-h-0 flex-1">
+        <main ref={mainRef} tabIndex={-1} className="min-h-0 flex-1 outline-none">
           {tool === 'packets' && (
-            <PacketAnalyzer sentTo={attached('evidence') ? 'Work board' : undefined} onSend={send} onOpenSentTo={openTask} />
+            <PacketAnalyzer sentTo={evidenceSent ? 'Work board' : undefined} onSend={send} onOpenSentTo={openTask} />
           )}
           {tool === 'board' && (
             <WorkBoard
@@ -101,9 +115,15 @@ export function Handoff({ startAt = 'packets' }: { startAt?: ToolId }): React.JS
               workingOn={fixing ? TASK : undefined}
               onOpenWorkingOn={openTask}
               stage={stage}
-              onPlace={() => setStage('checking')}
-              onUndo={() => setStage('missing-part')}
-              sentTo={attached('circuit') ? 'Work board' : undefined}
+              onPlace={() => {
+                setStage('checking')
+                keepFocus()
+              }}
+              onUndo={() => {
+                setStage('missing-part')
+                keepFocus()
+              }}
+              sentTo={circuitSent ? 'Work board' : undefined}
               onSend={send}
               onOpenSentTo={openTask}
             />
