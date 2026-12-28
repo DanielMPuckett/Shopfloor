@@ -1,7 +1,7 @@
 import {
   Activity, AppWindow, Bell, Binary, Box, BrainCircuit, Briefcase, Bug, CircuitBoard, ClipboardCheck,
   Cloud, Cpu, Database, FileText, Files, Fingerprint, FlaskConical, GitPullRequest, Image, KeyRound, LayoutTemplate,
-  LineChart, MessageSquareText, Monitor, Package, Radio, ScrollText, Server, Shapes, Type, Video, Workflow,
+  LineChart, MessageSquareText, Monitor, Package, Puzzle, Radio, ScrollText, Server, Shapes, Type, Video, Workflow,
   type LucideIcon
 } from 'lucide-react'
 
@@ -12,7 +12,7 @@ export interface ItemTypeInfo {
 
 /**
  * Every kind of item tools pass to each other. A type is shown by its icon and
- * name, never by colour: colour means state, and 31 colours cannot be told apart.
+ * name, never by colour: colour means state, and 32 colours cannot be told apart.
  */
 export const ITEM_TYPES = {
   text: { label: 'Text', icon: Type },
@@ -25,6 +25,7 @@ export const ITEM_TYPES = {
   design: { label: 'Design', icon: LayoutTemplate },
   video: { label: 'Video', icon: Video },
   circuit: { label: 'Circuit', icon: CircuitBoard },
+  part: { label: 'Part', icon: Puzzle },
   board: { label: 'Circuit board', icon: Cpu },
   'logic-design': { label: 'Logic design', icon: Shapes },
   firmware: { label: 'Firmware', icon: Cpu },
@@ -46,7 +47,7 @@ export const ITEM_TYPES = {
   binary: { label: 'Program', icon: Binary },
   'infra-plan': { label: 'Infrastructure plan', icon: Cloud },
   'secret-ref': { label: 'Secret name', icon: KeyRound },
-  // Used by pipeline ports today, not part of the 31 proposed in docs/tools/how-tools-work.md
+  // Used by pipeline ports today, not part of the 32 types in docs/tools/how-tools-work.md
   'agent-output': { label: 'Agent output', icon: MessageSquareText }
 } satisfies Record<string, ItemTypeInfo>
 

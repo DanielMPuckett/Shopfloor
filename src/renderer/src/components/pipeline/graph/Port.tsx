@@ -1,6 +1,7 @@
 import * as React from 'react'
 import type { Port as PortSpec } from '@shared/pipeline-types'
 import { itemTypeInfo } from '@components/items/itemTypes'
+import { portOffset } from './shapes'
 import { T, alpha } from './tokens'
 
 export function GraphPort({
@@ -26,8 +27,7 @@ export function GraphPort({
   manyIntoOneCount?: number
 }): React.JSX.Element {
   const { icon: Icon, label } = itemTypeInfo(port.type)
-  const spacing = size / (total + 1)
-  const top = spacing * (index + 1) - 9
+  const top = portOffset(size, index, total)
   // Input ports are diamonds, output ports are circles — a non-colour cue
   // for direction, alongside the type's icon inside the port.
   const shape: React.CSSProperties =

@@ -10,7 +10,7 @@ Runs a schematic and shows voltages and currents over time and frequency.
 ## What it must do
 
 - Run operating point, DC sweep, AC and time simulations.
-- Accept standard SPICE part models.
+- Accept standard SPICE part models, and let users add a model to their own parts.
 - Show voltage and current by clicking on the schematic.
 - Sweep values and run tolerance tests.
 - Compare a result with limits or an earlier run.
@@ -19,7 +19,7 @@ Runs a schematic and shows voltages and currents over time and frequency.
 
 ## How it interacts with the system
 
-- **Receives:** `circuit`
+- **Receives:** `circuit`, `part`
 - **Produces:** `waveform`, `test-run`
 - **Saves:** Simulation settings and limits are saved beside the schematic. Large results stay in the local data folder.
 - **Limits and approvals:** Agents may run simulations. Changing a limit needs a person.

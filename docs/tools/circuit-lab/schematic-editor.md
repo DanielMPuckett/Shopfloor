@@ -12,15 +12,16 @@ Draws circuits from a parts library and checks the wiring.
 - Place parts from a searchable library and wire them.
 - Support several sheets, buses, labels and repeated blocks.
 - Check for unconnected pins, clashing outputs and missing power.
-- Create and edit part symbols.
+- Create new parts: name, value, symbol and pins, from nothing, from a copy or from a KiCad file. See [parts and other things users make](../how-tools-work.md#parts-and-other-things-users-make).
+- Check a new part before it is saved, for example for two pins with the same number.
 - Import and export KiCad schematics and netlists.
 
-**It is finished when** a KiCad example project imports, passes the same wiring check, and exports with the same connections.
+**It is finished when** a KiCad example project imports, passes the same wiring check, and exports with the same connections. A part made here can be placed, wired and checked like a built-in one.
 
 ## How it interacts with the system
 
-- **Receives:** `project-files`, `text`
-- **Produces:** `circuit`, `image`, `document`
+- **Receives:** `project-files`, `text`, `part`
+- **Produces:** `circuit`, `part`, `image`, `document`
 - **Saves:** Schematics and part libraries are text files in the project.
 - **Limits and approvals:** Agents may edit schematics in a worktree. Ordering parts is never automatic.
 - **Works with:** [Circuit simulator](../circuit-lab/circuit-simulator.md), [Board layout editor](../circuit-board-designer/board-layout-editor.md), [Virtual circuit board](../device-simulator/virtual-circuit-board.md)

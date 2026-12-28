@@ -11,6 +11,7 @@ Places parts and routes copper, with rule checks.
 
 - Place parts from the schematic and route copper on several layers.
 - Check spacing, width and unconnected pins while drawing.
+- Create and edit part footprints.
 - Show the board in 3D.
 - Offer automatic routing for simple boards.
 - Import and export KiCad boards.
@@ -19,8 +20,8 @@ Places parts and routes copper, with rule checks.
 
 ## How it interacts with the system
 
-- **Receives:** `circuit`, `project-files`
-- **Produces:** `board`, `image`, `model`
+- **Receives:** `circuit`, `part`, `project-files`
+- **Produces:** `board`, `part`, `image`, `model`
 - **Saves:** Boards are text files beside their schematic.
 - **Limits and approvals:** Agents work on a copy. A person approves the layout before factory files are made.
 - **Works with:** [Schematic editor](../circuit-lab/schematic-editor.md), [Factory file exporter](../circuit-board-designer/factory-file-exporter.md), [Enclosure designer](../circuit-board-designer/enclosure-designer.md)

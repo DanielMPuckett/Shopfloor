@@ -3,18 +3,28 @@
  * circuit or measurement.
  */
 import type { ToolInfo } from '@components/tools/toolInfo'
+import { ALL_TOOLS } from './toolDocs'
 import type { WorkItem } from '@components/items/ItemChip'
 
-/**
- * What each tool accepts follows docs/tools, with two additions the prototype
- * needed: a tool can be sent the `task` it should work on, and the Work board
- * can be sent results to attach to a task.
- */
-export const TOOLS: readonly ToolInfo[] = [
-  { id: 'packets', name: 'Packet analyzer', accepts: ['capture', 'host', 'task'] },
-  { id: 'schematic', name: 'Schematic editor', accepts: ['project-files', 'text', 'task'] },
-  { id: 'board', name: 'Work board', accepts: ['text', 'task', 'evidence', 'circuit'] }
-]
+/** The three tools this prototype draws, under the short ids and names it uses. */
+const DRAWN: Record<string, { id: string; name: string }> = {
+  'packet-analyzer': { id: 'packets', name: 'Packet analyzer' },
+  'schematic-editor': { id: 'schematic', name: 'Schematic editor' },
+  'work-board-and-backlog': { id: 'board', name: 'Work board' }
+}
+const shortId = (id: string): string => DRAWN[id]?.id ?? id
+
+/** Every planned tool, with what it takes and makes as written in docs/tools. */
+export const TOOLS: readonly ToolInfo[] = ALL_TOOLS.map((t) => ({
+  ...t,
+  id: shortId(t.id),
+  name: DRAWN[t.id]?.name ?? t.name,
+  // The Work board can take anything, so it is always a likely next step
+  worksWith: ['board', ...(t.worksWith ?? []).map(shortId)]
+}))
+
+/** The tools with their own tab. */
+export const DRAWN_TOOLS = ['packets', 'schematic', 'board'].flatMap((id) => TOOLS.filter((t) => t.id === id))
 
 export interface Packet {
   no: number

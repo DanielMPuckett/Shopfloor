@@ -4,12 +4,17 @@ import { TopBar } from '@components/TopBar'
 import { cn } from '@renderer/lib/utils'
 import type { WorkItem } from '@components/items/ItemChip'
 import type { ToolInfo } from '@components/tools/toolInfo'
-import { CIRCUIT, TASK, TOOLS } from './data'
+import { CIRCUIT, DRAWN_TOOLS, TASK } from './data'
+import { OtherTool } from './OtherTool'
 import { PacketAnalyzer } from './PacketAnalyzer'
+import { useParts } from './parts'
 import { SchematicEditor, type SchematicStage } from './SchematicEditor'
+import { START_PIPELINE, ToolPipeline } from './ToolPipeline'
 import { OTHER_TASKS, WorkBoard, type BoardTask } from './WorkBoard'
 
-type ToolId = 'packets' | 'board' | 'schematic'
+type ToolId = 'packets' | 'board' | 'schematic' | 'pipeline' | 'other'
+
+const TABS: { id: ToolId; name: string }[] = [...DRAWN_TOOLS.map((t) => ({ id: t.id as ToolId, name: t.name })), { id: 'pipeline', name: 'Pipeline' }]
 
 const TASK_ID = '214'
 
@@ -25,6 +30,10 @@ export function Handoff({ startAt = 'packets' }: { startAt?: ToolId }): React.JS
   const [stage, setStage] = React.useState<SchematicStage>('missing-part')
   const [fixing, setFixing] = React.useState(false)
   const [circuitSent, setCircuitSent] = React.useState(false)
+  // A changed drawing has to be sent again
+  const parts = useParts(() => setCircuitSent(false))
+  const [pipeline, setPipeline] = React.useState(START_PIPELINE)
+  const [other, setOther] = React.useState<{ tool: ToolInfo; item: WorkItem; from: ToolId } | null>(null)
   const mainRef = React.useRef<HTMLElement>(null)
 
   React.useEffect(() => {
@@ -40,8 +49,8 @@ export function Handoff({ startAt = 'packets' }: { startAt?: ToolId }): React.JS
   }
 
   function openTool(name: string): void {
-    const found = TOOLS.find((t) => t.name === name)
-    if (found != null) setTool(found.id as ToolId)
+    const found = TABS.find((t) => t.name === name)
+    if (found != null) setTool(found.id)
   }
 
   function send(item: WorkItem, target: ToolInfo): void {
@@ -62,7 +71,9 @@ export function Handoff({ startAt = 'packets' }: { startAt?: ToolId }): React.JS
       setCircuitSent(false)
       setTask((current) => (current != null ? { ...current, column: 'Running' } : current))
     }
-    setTool(target.id as ToolId)
+    const drawn = TABS.find((t) => t.id === target.id)
+    if (drawn == null) setOther({ tool: target, item, from: tool === 'other' ? (other?.from ?? 'packets') : tool })
+    setTool(drawn?.id ?? 'other')
     keepFocus()
   }
 
@@ -80,12 +91,12 @@ export function Handoff({ startAt = 'packets' }: { startAt?: ToolId }): React.JS
         <TopBar persistedTheme="dark" onThemeToggle={() => {}} onAddProject={() => {}} onSettingsClick={() => {}}>
           <nav aria-label="Tools" className="flex items-stretch overflow-x-auto">
             <span aria-hidden="true" className="self-center px-2 text-xl text-waiting">/</span>
-            {TOOLS.map((t) => (
+            {TABS.map((t) => (
               <button
                 key={t.id}
                 type="button"
                 aria-current={t.id === tool ? 'page' : undefined}
-                onClick={() => setTool(t.id as ToolId)}
+                onClick={() => setTool(t.id)}
                 className={cn(
                   'shrink-0 border-b-[3px] border-transparent px-2.5 pt-[3px] text-sm font-semibold text-text-muted -outline-offset-2 hover:text-text',
                   t.id === tool && 'border-text text-text'
@@ -126,6 +137,20 @@ export function Handoff({ startAt = 'packets' }: { startAt?: ToolId }): React.JS
               sentTo={circuitSent ? 'Work board' : undefined}
               onSend={send}
               onOpenSentTo={openTask}
+              parts={parts}
+            />
+          )}
+          {tool === 'pipeline' && <ToolPipeline value={pipeline} onChange={setPipeline} />}
+          {tool === 'other' && other != null && (
+            <OtherTool
+              tool={other.tool}
+              received={other.item}
+              attached={task?.attached ?? []}
+              onSend={send}
+              onBack={() => {
+                setTool(other.from)
+                keepFocus()
+              }}
             />
           )}
         </main>

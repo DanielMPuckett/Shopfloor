@@ -1,0 +1,100 @@
+import * as React from 'react'
+import { Dialog, DialogContent } from '@components/ui/Dialog'
+import { Input } from '@components/ui/Input'
+import type { ToolInfo } from './toolInfo'
+
+export interface ToolPickerProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** For example "Add a tool" or "Send to". */
+  title: string
+  tools: readonly ToolInfo[]
+  /** Shown first, under their own heading. */
+  suggestedIds?: readonly string[]
+  onPick: (tool: ToolInfo) => void
+}
+
+/** Finds one tool among all of them, by its name, group or what it does. */
+export function ToolPicker({ open, onOpenChange, title, tools, suggestedIds = [], onPick }: ToolPickerProps): React.JSX.Element {
+  const [query, setQuery] = React.useState('')
+  const listRef = React.useRef<HTMLDivElement>(null)
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  const found = tools.filter((t) => {
+    const text = `${t.name} ${t.group ?? ''} ${t.summary ?? ''}`.toLowerCase()
+    return words.every((w) => text.includes(w))
+  })
+  // A tool whose name matches comes before one that only mentions the words
+  const named = (t: ToolInfo): boolean => words.every((w) => t.name.toLowerCase().includes(w))
+  const sorted = words.length > 0 ? [...found.filter(named), ...found.filter((t) => !named(t))] : found
+  const suggested = sorted.filter((t) => suggestedIds.includes(t.id))
+  const rest = sorted.filter((t) => !suggestedIds.includes(t.id))
+
+  function close(next: boolean): void {
+    if (!next) setQuery('')
+    onOpenChange(next)
+  }
+
+  function pick(tool: ToolInfo): void {
+    close(false)
+    onPick(tool)
+  }
+
+  function move(e: React.KeyboardEvent): void {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    const rows = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
+    const at = rows.indexOf(document.activeElement as HTMLButtonElement)
+    e.preventDefault()
+    rows[Math.max(0, Math.min(rows.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus()
+  }
+
+  const section = (heading: string, list: ToolInfo[]): React.JSX.Element | null =>
+    list.length === 0 ? null : (
+      <section aria-label={heading}>
+        <h3 className="px-2 pb-1 pt-3 text-xs text-text-muted">{heading}</h3>
+        <ul>
+          {list.map((t) => (
+            <li key={t.id}>
+              <button
+                type="button"
+                onClick={() => pick(t)}
+                className="flex w-full flex-col rounded-sm px-2 py-1.5 text-left -outline-offset-2 hover:bg-accent-subtle"
+              >
+                <span className="text-sm font-semibold">{t.name}</span>
+                {t.summary != null && <span className="text-xs text-text-muted">{t.summary}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+
+  return (
+    <Dialog open={open} onOpenChange={close}>
+      <DialogContent title={title}>
+        <div onKeyDown={move}>
+          <Input
+            type="search"
+            autoFocus
+            aria-label="Search tools"
+            placeholder={`Search ${tools.length} tools`}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onClear={() => setQuery('')}
+            onKeyDown={(e) => {
+              const first = suggested[0] ?? rest[0]
+              if (e.key === 'Enter' && first != null) {
+                e.preventDefault()
+                pick(first)
+              }
+            }}
+          />
+          <div ref={listRef} className="mt-1 h-80 overflow-auto">
+            {section('Works well with this', suggested)}
+            {section(suggested.length > 0 ? 'Every other tool' : 'Every tool', rest)}
+            {sorted.length === 0 && <p className="px-2 py-4 text-sm text-text-muted">No tool matches “{query}”.</p>}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

@@ -1,12 +1,19 @@
 import * as React from 'react'
+import { Ellipsis, Plus } from 'lucide-react'
 import { Button } from '@components/ui/Button'
+import { Dialog, DialogContent } from '@components/ui/Dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@components/ui/DropdownMenu'
 import { Input } from '@components/ui/Input'
+import { Select } from '@components/ui/Select'
 import type { WorkItem } from '@components/items/ItemChip'
 import { ResultBar } from '@components/tools/ResultBar'
 import { SendToMenu } from '@components/tools/SendToMenu'
 import { ToolFrame } from '@components/tools/ToolFrame'
 import type { ToolInfo } from '@components/tools/toolInfo'
 import { CIRCUIT, TOOLS } from './data'
+import { PartEditor } from './PartEditor'
+import { PartSymbol, symbolSize } from './PartSymbol'
+import { blankPart, BUILT_IN, copyOf, NETS, openPins, useParts, wrongPins, type PartDefinition, type PartsState, type PlacedPart } from './parts'
 
 export type SchematicStage = 'missing-part' | 'checking' | 'passed'
 
@@ -19,6 +26,8 @@ export interface SchematicEditorProps {
   sentTo?: string
   onSend: (item: WorkItem, tool: ToolInfo) => void
   onOpenSentTo?: () => void
+  /** The user's own parts. Kept by the caller when they must survive leaving the tool. */
+  parts?: PartsState
 }
 
 interface Part {
@@ -39,13 +48,8 @@ const PARTS: Part[] = [
   { id: 'U3', name: 'Air sensor', value: 'Temperature, humidity', x: 330, y: 300, w: 140, h: 90, note: 'Talks to the module over two wires.' }
 ]
 
-const LIBRARY = [
-  { id: 'cap10', name: 'Capacitor 10 µF', fits: true },
-  { id: 'cap01', name: 'Capacitor 0.1 µF', fits: false },
-  { id: 'res10', name: 'Resistor 10 kΩ', fits: false },
-  { id: 'led', name: 'LED, green', fits: false },
-  { id: 'button', name: 'Push button', fits: false }
-]
+const NOT_CONNECTED = 'Not connected'
+const NET_OPTIONS = [NOT_CONNECTED, ...NETS].map((value) => ({ value, label: value }))
 
 const wire = { fill: 'none', stroke: 'var(--color-text-muted)', strokeWidth: 2 } as const
 
@@ -66,9 +70,30 @@ function Ground({ x, y }: { x: number; y: number }): React.JSX.Element {
   return <path d={`M${x - 11} ${y} H${x + 11} M${x - 7} ${y + 5} H${x + 7} M${x - 3} ${y + 10} H${x + 3}`} {...wire} />
 }
 
-function Drawing({ stage, selected, onSelect }: { stage: SchematicStage; selected: string; onSelect: (id: string) => void }): React.JSX.Element {
+/** Placed parts go in rows below the original circuit. */
+function layOut(placed: PlacedPart[]): { at: { placed: PlacedPart; x: number; y: number }[]; bottom: number } {
+  let x = 110
+  let y = 470
+  let rowHeight = 0
+  const at = placed.map((p) => {
+    const { w, h } = symbolSize(p.part)
+    if (x > 110 && x + w > 690) {
+      x = 110
+      y += rowHeight + 70
+      rowHeight = 0
+    }
+    const spot = { placed: p, x, y }
+    x += w + 180
+    rowHeight = Math.max(rowHeight, h)
+    return spot
+  })
+  return { at, bottom: placed.length === 0 ? 430 : y + rowHeight + 40 }
+}
+
+function Drawing({ stage, placed, selected, onSelect }: { stage: SchematicStage; placed: PlacedPart[]; selected: string; onSelect: (id: string) => void }): React.JSX.Element {
+  const { at, bottom } = layOut(placed)
   return (
-    <svg viewBox="0 0 780 430" className="h-full w-full p-4" role="group" aria-label="Greenhouse node schematic">
+    <svg viewBox={`0 0 780 ${bottom}`} className="h-full w-full p-4" role="group" aria-label="Greenhouse node schematic">
       {/* Supply wires */}
       <path d="M130 110 H210 M330 110 H580" {...wire} />
       <text x={150} y={102} fontSize={13} fill="var(--color-text-muted)">5 V</text>
@@ -115,23 +140,99 @@ function Drawing({ stage, selected, onSelect }: { stage: SchematicStage; selecte
           <text x={p.x + p.w / 2} y={p.y + p.h / 2 + 16} textAnchor="middle" fontSize={13} fill="var(--color-text-muted)">{p.id}</text>
         </g>
       ))}
+      {at.map(({ placed: p, x, y }) => (
+        <PartSymbol key={p.id} part={p.part} label={p.id} x={x} y={y} nets={p.nets} selected={p.id === selected} onSelect={() => onSelect(p.id)} />
+      ))}
     </svg>
   )
 }
 
-export function SchematicEditor({ workingOn, onOpenWorkingOn, stage, onPlace, onUndo, sentTo, onSend, onOpenSentTo }: SchematicEditorProps): React.JSX.Element {
+function PlacedDetails({ placed, parts, onRemoved, onSend }: { placed: PlacedPart; parts: PartsState; onRemoved: () => void; onSend: SchematicEditorProps['onSend'] }): React.JSX.Element {
+  const { part } = placed
+  const latest = parts.mine.find((p) => p.id === part.id)
+  return (
+    <div className="p-4">
+      <h2 className="text-lg font-semibold">{part.name}</h2>
+      <p className="text-sm text-text-muted">{placed.id}{part.value !== '' && `, ${part.value}`}</p>
+      {latest != null && latest !== part && (
+        <div className="mt-3 flex items-center justify-between gap-3 border-y border-border py-2 text-sm">
+          This part was changed after it was placed.
+          <Button size="sm" variant="secondary" onClick={() => parts.update(placed.id)}>Update</Button>
+        </div>
+      )}
+      <h3 className="mt-5 text-sm text-text-muted">Connections</h3>
+      <ul className="mt-1.5 flex flex-col gap-2">
+        {part.pins.map((pin) => (
+          <li key={pin.id} className="grid grid-cols-[1fr_9rem] items-center gap-3 text-sm">
+            <span>{pin.number}. {pin.name}</span>
+            <Select
+              ariaLabel={`Connect ${pin.name}`}
+              value={placed.nets[pin.id] ?? NOT_CONNECTED}
+              onValueChange={(v) => parts.connect(placed.id, pin.id, v === NOT_CONNECTED ? null : v)}
+              options={NET_OPTIONS}
+            />
+          </li>
+        ))}
+      </ul>
+      <div className="mt-6 flex gap-2">
+        <SendToMenu item={{ id: `part-${part.id}`, type: 'part', name: part.name, origin: { tool: 'Schematic editor', madeBy: 'you', at: '10:46' } }} tools={TOOLS} currentToolId="schematic" onSend={onSend} />
+        <Button size="sm" variant="ghost" onClick={() => { parts.takeOff(placed.id); onRemoved() }}>Remove</Button>
+      </div>
+    </div>
+  )
+}
+
+export function SchematicEditor({ workingOn, onOpenWorkingOn, stage, onPlace, onUndo, sentTo, onSend, onOpenSentTo, parts: kept }: SchematicEditorProps): React.JSX.Element {
+  const own = useParts()
+  const parts = kept ?? own
   const [selectedId, setSelectedId] = React.useState('U2')
   const [search, setSearch] = React.useState('')
-  const selected = PARTS.find((p) => p.id === selectedId) ?? PARTS[0]
-  const parts = LIBRARY.filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase()))
+  const [editing, setEditing] = React.useState<PartDefinition | null>(null)
+  const [deleting, setDeleting] = React.useState<PartDefinition | null>(null)
+  const selectedPlaced = parts.placed.find((p) => p.id === selectedId)
+  const selected = PARTS.find((p) => p.id === selectedId) ?? PARTS[2]
+  const matches = (name: string): boolean => name.toLowerCase().includes(search.trim().toLowerCase())
+  const mine = parts.mine.filter((p) => matches(p.name))
+  const builtIn = BUILT_IN.filter((p) => matches(p.name))
+  const showCapacitor = matches('Capacitor 10 µF')
+  const usedAs = deleting == null ? [] : parts.placed.filter((p) => p.part.id === deleting.id).map((p) => p.id)
 
-  const result = {
-    'missing-part': (
-      <ResultBar state="needs-you" reason="The Wi-Fi module's 3.3 V supply has 1 µF next to it. This design's rule asks for at least 10 µF." />
-    ),
-    checking: <ResultBar state="running" reason="Checking 22 connections." />,
-    passed: (
-      <ResultBar state="done" reason="22 connections checked, no wiring errors. The 3.3 V supply now has 11 µF.">
+  if (editing != null) {
+    return (
+      <PartEditor
+        start={editing}
+        others={[...parts.mine, ...BUILT_IN]}
+        onCancel={() => setEditing(null)}
+        onSave={(part) => {
+          parts.save(part)
+          setEditing(null)
+        }}
+      />
+    )
+  }
+
+  const open = openPins(parts.placed)
+  const wrong = wrongPins(parts.placed)
+  const connections = 22 + parts.placed.reduce((sum, p) => sum + Object.keys(p.nets).length, 0)
+
+  function result(): React.JSX.Element {
+    if (stage === 'missing-part') return <ResultBar state="needs-you" reason="The Wi-Fi module's 3.3 V supply has 1 µF next to it. This design's rule asks for at least 10 µF." />
+    if (stage === 'checking') return <ResultBar state="running" reason={`Checking ${connections} connections.`} />
+    if (wrong.length > 0) {
+      const { part, pin } = wrong[0]
+      return <ResultBar state="failed" reason={`${pin.name} on ${part.id} is on ${part.nets[pin.id]}. ${pin.kind === 'Ground' ? 'It belongs on ground.' : 'It needs a supply voltage.'}`} />
+    }
+    if (open.length > 0) {
+      const { part } = open[0]
+      const count = open.filter((o) => o.part.id === part.id).length
+      return (
+        <ResultBar state="needs-you" reason={`${part.part.name} (${part.id}) has ${count} ${count === 1 ? 'pin' : 'pins'} not connected.`}>
+          {selectedId !== part.id && <Button size="sm" onClick={() => setSelectedId(part.id)}>Open</Button>}
+        </ResultBar>
+      )
+    }
+    return (
+      <ResultBar state="done" reason={`${connections} connections checked, no wiring errors. The 3.3 V supply now has 11 µF.`}>
         {sentTo == null ? (
           <SendToMenu item={CIRCUIT} tools={TOOLS} currentToolId="schematic" onSend={onSend} variant="primary" />
         ) : (
@@ -139,56 +240,110 @@ export function SchematicEditor({ workingOn, onOpenWorkingOn, stage, onPlace, on
         )}
       </ResultBar>
     )
-  }[stage]
+  }
+
+  const row = (part: PartDefinition, isMine: boolean): React.JSX.Element => (
+    <li key={part.id} className="flex items-center justify-between gap-2 border-b border-border py-2 pl-4 pr-2 first:border-t">
+      <span className="min-w-0 text-sm">
+        {part.name}
+        <span className="block truncate text-xs text-text-muted">{part.value || `${part.pins.length} pins`}</span>
+      </span>
+      <span className="flex shrink-0 items-center">
+        <Button size="sm" variant="ghost" aria-label={`Place ${part.name}`} onClick={() => setSelectedId(parts.place(part))}>Place</Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" aria-label={`More for ${part.name}`} className="grid size-8 place-items-center rounded-md text-text-muted hover:bg-accent-subtle hover:text-text">
+              <Ellipsis size={16} aria-hidden="true" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {isMine && <DropdownMenuItem onSelect={() => setEditing(part)}>Edit</DropdownMenuItem>}
+            <DropdownMenuItem onSelect={() => setEditing(copyOf(part))}>Make a copy</DropdownMenuItem>
+            {isMine && <DropdownMenuItem onSelect={() => setDeleting(part)}>Delete</DropdownMenuItem>}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </span>
+    </li>
+  )
 
   return (
-    <ToolFrame
-      name="Schematic editor"
-      canvas
-      workingOn={workingOn}
-      onOpenWorkingOn={onOpenWorkingOn}
-      actions={stage === 'passed' && sentTo == null ? <Button variant="ghost" size="sm" onClick={onUndo}>Undo</Button> : undefined}
-      history={[
-        ...(stage === 'passed' ? [{ at: '10:47', text: 'Wiring check passed' }, { at: '10:46', text: 'Placed C2, 10 µF' }] : []),
-        { at: '10:45', text: 'Opened Greenhouse node, sheet 1' }
-      ]}
-      result={result}
-      sideLabel="Parts library"
-      side={
-        <div>
-          <div className="p-3">
-            <Input type="search" aria-label="Search parts" placeholder="Search parts" value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch('')} />
+    <>
+      <ToolFrame
+        name="Schematic editor"
+        canvas
+        workingOn={workingOn}
+        onOpenWorkingOn={onOpenWorkingOn}
+        actions={stage === 'passed' && sentTo == null ? <Button variant="ghost" size="sm" onClick={onUndo}>Undo capacitor</Button> : undefined}
+        history={[
+          ...(stage === 'passed' ? [{ at: '10:47', text: 'Wiring check passed' }, { at: '10:46', text: 'Placed C2, 10 µF' }] : []),
+          { at: '10:45', text: 'Opened Greenhouse node, sheet 1' }
+        ]}
+        result={result()}
+        sideLabel="Parts library"
+        side={
+          <div>
+            <div className="flex flex-col gap-2 p-3">
+              <Button variant="secondary" size="sm" leftIcon={<Plus size={14} />} onClick={() => setEditing(blankPart())}>New part</Button>
+              <Input type="search" aria-label="Search parts" placeholder="Search parts" value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch('')} />
+            </div>
+            {mine.length > 0 && (
+              <>
+                <h2 className="px-4 pb-1.5 text-xs text-text-muted">Your parts</h2>
+                <ul className="mb-4">{mine.map((p) => row(p, true))}</ul>
+              </>
+            )}
+            {(showCapacitor || builtIn.length > 0) && (
+              <>
+                <h2 className="px-4 pb-1.5 text-xs text-text-muted">Built in</h2>
+                <ul>
+                  {showCapacitor && (
+                    <li className="flex items-center justify-between gap-2 border-y border-border px-4 py-2 text-sm">
+                      <span>
+                        Capacitor 10 µF
+                        {stage === 'missing-part' && <span className="block text-xs text-warning">Fixes the supply</span>}
+                      </span>
+                      {stage === 'missing-part' && <Button size="sm" aria-label="Place Capacitor 10 µF" onClick={onPlace}>Place</Button>}
+                    </li>
+                  )}
+                  {builtIn.map((p) => row(p, false))}
+                </ul>
+              </>
+            )}
+            {mine.length === 0 && builtIn.length === 0 && !showCapacitor && <p className="px-4 py-3 text-sm text-text-muted">No parts match “{search}”. You can make it with New part.</p>}
           </div>
-          <ul>
-            {parts.map((p) => {
-              const suggested = p.fits && stage === 'missing-part'
-              return (
-                <li key={p.id} className="flex items-center justify-between gap-2 border-b border-border px-4 py-2 first:border-t">
-                  <span className="text-sm">
-                    {p.name}
-                    {suggested && <span className="block text-xs text-warning">Fixes the supply</span>}
-                  </span>
-                  {suggested && <Button size="sm" onClick={onPlace}>Place</Button>}
-                </li>
-              )
-            })}
-          </ul>
-          {parts.length === 0 && <p className="px-4 py-3 text-sm text-text-muted">No parts match “{search}”.</p>}
-        </div>
-      }
-      detailsLabel="Selected part"
-      details={
-        <div className="p-4">
-          <h2 className="text-lg font-semibold">{selected.name}</h2>
-          <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-            <dt className="text-text-muted">Label</dt><dd>{selected.id}</dd>
-            <dt className="text-text-muted">Value</dt><dd>{selected.value}</dd>
-          </dl>
-          <p className="mt-3 text-sm">{selected.note}</p>
-        </div>
-      }
-    >
-      <Drawing stage={stage} selected={selected.id} onSelect={setSelectedId} />
-    </ToolFrame>
+        }
+        detailsLabel="Selected part"
+        details={
+          selectedPlaced != null ? (
+            <PlacedDetails placed={selectedPlaced} parts={parts} onRemoved={() => setSelectedId('U2')} onSend={onSend} />
+          ) : (
+            <div className="p-4">
+              <h2 className="text-lg font-semibold">{selected.name}</h2>
+              <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+                <dt className="text-text-muted">Label</dt><dd>{selected.id}</dd>
+                <dt className="text-text-muted">Value</dt><dd>{selected.value}</dd>
+              </dl>
+              <p className="mt-3 text-sm">{selected.note}</p>
+            </div>
+          )
+        }
+      >
+        <Drawing stage={stage} placed={parts.placed} selected={selectedPlaced?.id ?? selected.id} onSelect={setSelectedId} />
+      </ToolFrame>
+      <Dialog open={deleting != null} onOpenChange={(next) => !next && setDeleting(null)}>
+        <DialogContent
+          size="sm"
+          title={`Delete ${deleting?.name ?? 'part'}?`}
+          footer={
+            <>
+              <Button variant="ghost" size="sm" onClick={() => setDeleting(null)}>Keep it</Button>
+              <Button size="sm" onClick={() => { if (deleting != null) parts.remove(deleting.id); setDeleting(null) }}>Delete part</Button>
+            </>
+          }
+        >
+          <p className="text-sm">{usedAs.length > 0 ? `It is used in this drawing as ${usedAs.join(', ')}. The drawing keeps its own copy.` : 'No drawing uses it.'}</p>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }

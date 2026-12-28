@@ -4,7 +4,7 @@ import type { Edge, GraphNode, Port as PortSpec, PerItemStep } from '@shared/pip
 import { arePortTypesCompatible } from '@shared/pipeline-graph'
 import { IPC_CHANNELS } from '@shared/ipc-types'
 import { T, STATE_COLOR, type GraphRunState, alpha } from './tokens'
-import { nodeShapeKind, SHAPE_STYLE, nodeSize } from './shapes'
+import { nodeShapeKind, SHAPE_STYLE, nodeSize, portOffset } from './shapes'
 import { layoutGraph } from './layout'
 import { GraphPort } from './Port'
 import { RuleBadge } from './RuleBadge'
@@ -41,8 +41,13 @@ export interface GraphCanvasProps {
 
 const REFUSAL_AUTO_DISMISS_MS = 7000
 
-function edgeAnchor(pos: { x: number; y: number }, size: number, side: 'in' | 'out'): { x: number; y: number } {
-  return { x: side === 'in' ? pos.x : pos.x + size, y: pos.y + size / 2 }
+/** Where an edge meets a node: the middle of the port it uses. */
+function edgeAnchor(pos: { x: number; y: number }, node: GraphNode, side: 'in' | 'out', portId: string): { x: number; y: number } {
+  const size = nodeSize(node)
+  const ports = side === 'in' ? node.inputPorts : node.outputPorts
+  const index = ports.findIndex((p) => p.id === portId)
+  const y = index === -1 ? size / 2 : portOffset(size, index, ports.length)
+  return { x: side === 'in' ? pos.x : pos.x + size, y: pos.y + y }
 }
 
 export function GraphCanvas({
@@ -245,8 +250,8 @@ export function GraphCanvas({
                   const sourcePos = positions.get(e.sourceNodeId)
                   const targetPos = positions.get(e.targetNodeId)
                   if (sourceNode == null || targetNode == null || sourcePos == null || targetPos == null) return null
-                  const from = edgeAnchor(sourcePos, nodeSize(sourceNode), 'out')
-                  const to = edgeAnchor(targetPos, nodeSize(targetNode), 'in')
+                  const from = edgeAnchor(sourcePos, sourceNode, 'out', e.sourcePortId)
+                  const to = edgeAnchor(targetPos, targetNode, 'in', e.targetPortId)
                   const mx = (from.x + to.x) / 2
                   const d = `M${from.x} ${from.y} C${mx} ${from.y} ${mx} ${to.y} ${to.x} ${to.y}`
                   return (

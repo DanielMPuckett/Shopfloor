@@ -26,6 +26,7 @@ Steps are joined through typed ports. Shopfloor refuses to join two ports whose 
 | `design`        | Screens, components and prototypes             | New          |
 | `video`         | Recordings and animations                      | New          |
 | `circuit`       | A schematic with its parts and connections     | New          |
+| `part`          | A reusable part: symbol, footprint and model   | New          |
 | `board`         | A circuit board layout                         | New          |
 | `logic-design`  | Gates or hardware code                         | New          |
 | `firmware`      | A built file for a chip or device              | New          |
@@ -47,6 +48,54 @@ Steps are joined through typed ports. Shopfloor refuses to join two ports whose 
 | `binary`        | A compiled program or unknown file             | New          |
 | `infra-plan`    | Planned infrastructure changes                 | New          |
 | `secret-ref`    | The name of a secret, never its value          | New          |
+
+## Every tool can work with every other tool
+
+The lists above join tools that share a type, such as the Schematic editor and the Circuit simulator. Two tools that share no type still work together, because of one rule:
+
+**Every tool receives a `task` and returns the same `task`, with its results attached.** This is on top of the types each file lists, so the files do not repeat it.
+
+- A task carries the items attached to it, where each came from, and what must be true for it to be done.
+- A tool opens the attached items it can receive. It shows the rest by name and leaves them unchanged.
+- Sending an item to the [Work board](project-and-product-planning/work-board-and-backlog.md) attaches it to a task, or makes a new task for it.
+- Sending a task never skips a rule. Approvals, authorized targets and secrets work the same way as when the tool is opened directly.
+
+## Adding a tool to a pipeline
+
+Every tool can be a pipeline step. A person picks it from the list of tools, chooses one of its actions, and joins it to the steps before and after it.
+
+- The step has one input port for each type the tool receives, one output port for each type it produces, and the `task` port on both sides.
+- When a new step is added, Shopfloor joins it with a type made for it if there is one, and with the task otherwise. A person can change this.
+- No input is required on its own. A step that needs something it did not get fails and says what is missing.
+- The user's own scripts can be steps too, with ports they name themselves.
+
+**Needed first:** the pipeline engine counts the items that arrive at a step, but does not hand the items over yet. Passing the real items between steps must be built before the first tool can work in a pipeline.
+
+## Parts and other things users make
+
+A tool that comes with a library lets users add to it. This works the same way in every tool:
+
+- Start from nothing, from a copy of a built-in entry, or from an imported file. An agent can draft one, and a person reviews it before it is used.
+- Built-in entries cannot be changed, only copied.
+- Each entry is a readable text file. It is saved in the project, or in the user's own library for all projects.
+- A design keeps the version it was made with. When an entry changes, the user chooses whether to update the designs that use it.
+- Deleting an entry that is in use lists where it is used, and asks first.
+- Entries can be exported and shared as files.
+
+An electronic part is one `part` item with a symbol, a footprint and a simulation model. The user can fill these in at different times. Each tool says what is missing when it needs it, so a new part can be drawn into a schematic before it has a footprint.
+
+| Tool | What users can make |
+| --- | --- |
+| [Schematic editor](circuit-lab/schematic-editor.md) | Symbols and pins of a `part` |
+| [Board layout editor](circuit-board-designer/board-layout-editor.md) | Footprint of a `part` |
+| [Circuit simulator](circuit-lab/circuit-simulator.md) | Simulation model of a `part` |
+| [Virtual circuit board](device-simulator/virtual-circuit-board.md) | How a `part` behaves when firmware runs |
+| [Logic designer](digital-logic-lab/logic-designer.md) | Blocks |
+| [Design system manager](design-studio/design-system-manager.md) | Components, colors and type styles |
+| [Diagram editor](diagrams-and-wireframes/diagram-editor.md) | Shapes |
+| [Wireframe builder](diagrams-and-wireframes/wireframe-builder.md) | Screen parts |
+| [Script library](terminal-and-remote-access/script-library.md) | Scripts |
+| [Detection rule editor](detection-and-log-analysis/detection-rule-editor.md) | Rules |
 
 ## How a step passes or fails
 

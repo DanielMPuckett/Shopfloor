@@ -4,7 +4,11 @@ import { Handoff } from './prototypes/Handoff'
 import { PacketAnalyzer } from './prototypes/PacketAnalyzer'
 import { SchematicEditor } from './prototypes/SchematicEditor'
 import { OTHER_TASKS, WorkBoard } from './prototypes/WorkBoard'
-import { CIRCUIT, EVIDENCE, TASK } from './prototypes/data'
+import { OtherTool } from './prototypes/OtherTool'
+import { PartEditor } from './prototypes/PartEditor'
+import { blankPart, BUILT_IN, useParts } from './prototypes/parts'
+import { START_PIPELINE, ToolPipeline } from './prototypes/ToolPipeline'
+import { CIRCUIT, EVIDENCE, TASK, TOOLS } from './prototypes/data'
 
 /**
  * Prototypes, not app code: three planned tools built only from Shopfloor's
@@ -38,6 +42,33 @@ export const SchematicChecking: Story = {
 export const SchematicPassed: Story = {
   name: 'Schematic editor, passed',
   render: () => <SchematicEditor workingOn={TASK} stage="passed" onPlace={nothing} onUndo={nothing} onSend={nothing} />
+}
+
+const SOIL = { ...BUILT_IN[BUILT_IN.length - 1], id: 'soil', name: 'Soil sensor', value: 'Capacitive' }
+
+function WithOwnPart(): React.JSX.Element {
+  const parts = useParts(undefined, { mine: [SOIL], placed: [{ id: 'U4', part: SOIL, nets: { a: '3.3 V', b: 'Ground' } }] })
+  return <SchematicEditor workingOn={TASK} stage="passed" onPlace={nothing} onUndo={nothing} onSend={nothing} parts={parts} />
+}
+export const SchematicOwnPart: Story = { name: 'Schematic editor, own part placed', render: () => <WithOwnPart /> }
+export const NewPart: Story = {
+  name: 'Schematic editor, new part',
+  render: () => <PartEditor start={blankPart()} others={BUILT_IN} onSave={nothing} onCancel={nothing} />
+}
+
+function PipelineDemo({ empty = false }: { empty?: boolean }): React.JSX.Element {
+  const [value, setValue] = React.useState(empty ? { nodes: [], edges: [] } : START_PIPELINE)
+  return <ToolPipeline value={value} onChange={setValue} />
+}
+export const PipelineOfTools: Story = { name: 'Pipeline made of tools', render: () => <PipelineDemo /> }
+export const PipelineEmpty: Story = { name: 'Pipeline, empty', render: () => <PipelineDemo empty /> }
+
+export const AnyTool: Story = {
+  name: 'Any other tool, sent a task',
+  render: () => {
+    const tool = TOOLS.find((t) => t.id === 'circuit-simulator') ?? TOOLS[0]
+    return <OtherTool tool={tool} received={TASK} attached={[EVIDENCE, CIRCUIT]} onSend={nothing} onBack={nothing} />
+  }
 }
 
 export const BoardInReview: Story = {

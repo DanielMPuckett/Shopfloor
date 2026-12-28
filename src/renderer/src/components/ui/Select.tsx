@@ -25,6 +25,8 @@ export interface SelectProps {
   label?: string
   error?: string
   hint?: string
+  /** Names the control when there is no visible label. */
+  ariaLabel?: string
   className?: string
 }
 
@@ -39,6 +41,7 @@ function Select({
   label,
   error,
   hint,
+  ariaLabel,
   className
 }: SelectProps): React.JSX.Element {
   const id = label?.toLowerCase().replace(/\s+/g, '-')
@@ -57,6 +60,7 @@ function Select({
       <RadixSelect.Root value={value} onValueChange={onValueChange} disabled={disabled ?? loading}>
         <RadixSelect.Trigger
           id={id}
+          aria-label={ariaLabel}
           className={cn(
             'flex h-9 w-full items-center justify-between rounded-md border px-3 py-2 text-sm',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-running focus-visible:ring-offset-1',

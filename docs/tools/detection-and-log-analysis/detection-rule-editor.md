@@ -10,6 +10,7 @@ Writes detection rules and tests them against recorded attacks.
 ## What it must do
 
 - Write rules in the open Sigma and YARA formats.
+- Start a rule from nothing or from a copy of a built-in one. See [parts and other things users make](../how-tools-work.md#parts-and-other-things-users-make).
 - Explain a rule in plain words.
 - Test it against stored attack and normal samples.
 - Convert it for other systems.
