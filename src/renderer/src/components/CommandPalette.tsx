@@ -89,7 +89,7 @@ export function CommandPalette({
       <Dialog.Portal>
         <Dialog.Overlay
           className="fixed inset-0 z-40"
-          style={{ backgroundColor: 'rgba(0,0,0,0.4)', backdropFilter: 'blur(2px)' }}
+          style={{ backgroundColor: 'var(--color-scrim)', backdropFilter: 'blur(2px)' }}
         />
         <Dialog.Content
           data-testid="command-palette"

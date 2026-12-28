@@ -41,7 +41,7 @@ function EntryPointRow({
 
   return (
     <div style={{ borderBottom: `1px solid ${T.line}`, padding: '10px 0' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontFamily: T.font, color: T.ink, fontSize: 13 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontFamily: T.font, color: T.ink, fontSize: 'var(--text-sm)' }}>
         <meta.Icon size={14} />
         <span style={{ width: 120 }}>{meta.label}</span>
         <span style={{ color: T.muted }}>→</span>
@@ -52,7 +52,7 @@ function EntryPointRow({
           {(entry.defaultInputItems ?? []).map((item, i) => (
             <span
               key={i}
-              style={{ fontSize: 11, color: T.muted, border: `1px solid ${T.line}`, borderRadius: 3, padding: '1px 6px' }}
+              style={{ fontSize: 'var(--text-2xs)', color: T.muted, border: `1px solid ${T.line}`, borderRadius: 'var(--radius-md)', padding: '1px 6px' }}
             >
               {String(item.value)}
             </span>
@@ -61,7 +61,7 @@ function EntryPointRow({
         <button
           type="button"
           onClick={() => setEditing((v) => !v)}
-          style={{ background: 'transparent', border: 'none', color: T.muted, cursor: 'pointer', fontSize: 12 }}
+          style={{ background: 'transparent', border: 'none', color: T.muted, cursor: 'pointer', fontSize: 'var(--text-xs)' }}
         >
           Edit
         </button>
@@ -75,7 +75,7 @@ function EntryPointRow({
         </button>
       </div>
       {editing && (
-        <div style={{ display: 'flex', gap: 10, marginTop: 8, paddingLeft: 24, fontFamily: T.font, fontSize: 12 }}>
+        <div style={{ display: 'flex', gap: 10, marginTop: 8, paddingLeft: 24, fontFamily: T.font, fontSize: 'var(--text-xs)' }}>
           <select
             value={entry.kind}
             onChange={(e) => onChange({ ...entry, kind: e.target.value as EntryPointKind })}
@@ -144,11 +144,11 @@ export function EntryPointPanel({
 
   return (
     <div style={{ width: 420, fontFamily: T.font, padding: 16, overflowY: 'auto' }}>
-      <div style={{ fontSize: 12, fontWeight: 700, color: T.muted, letterSpacing: '0.06em', marginBottom: 10 }}>
+      <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: T.muted, marginBottom: 10 }}>
         ENTRY POINTS
       </div>
       {entryPoints.length === 0 && (
-        <div style={{ color: T.muted, fontSize: 13, padding: '10px 0' }}>No entry points yet.</div>
+        <div style={{ color: T.muted, fontSize: 'var(--text-sm)', padding: '10px 0' }}>No entry points yet.</div>
       )}
       {entryPoints.map((e) => (
         <EntryPointRow
@@ -175,7 +175,7 @@ export function EntryPointPanel({
           cursor: nodes.length === 0 ? 'not-allowed' : 'pointer',
           opacity: nodes.length === 0 ? 0.5 : 1,
           fontFamily: T.font,
-          fontSize: 12
+          fontSize: 'var(--text-xs)'
         }}
       >
         <Plus size={12} /> Add entry point

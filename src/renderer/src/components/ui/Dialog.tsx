@@ -61,7 +61,7 @@ function DialogContent({
     <RadixDialog.Portal>
       <RadixDialog.Overlay
         className="fixed inset-0 z-50 flex items-center justify-center p-4"
-        style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}
+        style={{ backgroundColor: 'var(--color-scrim)' }}
       >
         <RadixDialog.Content
           className={cn(

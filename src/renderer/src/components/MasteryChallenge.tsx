@@ -10,9 +10,9 @@ import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 type ChallengeTypeKey = 'implement' | 'refactor' | 'extend'
 
 const TYPE_COLORS: Record<ChallengeTypeKey, string> = {
-  implement: 'var(--color-accent)',
-  refactor: 'var(--color-warning, #d97706)',
-  extend: 'var(--color-success, #16a34a)',
+  implement: 'var(--color-running)',
+  refactor: 'var(--color-warning)',
+  extend: 'var(--color-success)',
 }
 
 function TypeBadge({ type }: { type: ChallengeTypeKey }): React.JSX.Element {
@@ -20,9 +20,8 @@ function TypeBadge({ type }: { type: ChallengeTypeKey }): React.JSX.Element {
   return (
     <span
       style={{
-        fontSize: 10,
+        fontSize: 'var(--text-2xs)',
         fontWeight: 700,
-        letterSpacing: '0.08em',
         padding: '2px 8px',
         borderRadius: 999,
         background: color + '20',
@@ -38,12 +37,12 @@ function XPBadge({ xp }: { xp: number }): React.JSX.Element {
   return (
     <span
       style={{
-        fontSize: 11,
+        fontSize: 'var(--text-2xs)',
         fontWeight: 700,
         padding: '3px 10px',
         borderRadius: 999,
-        background: 'rgba(99,102,241,0.15)',
-        color: 'var(--color-accent)',
+        background: 'color-mix(in srgb, var(--color-running) 15%, transparent)',
+        color: 'var(--color-running)',
       }}
     >
       +{xp} XP
@@ -66,14 +65,14 @@ function XPGainAnimation(): React.JSX.Element {
       <style>{`@keyframes xp-float { 0%{opacity:1;transform:translateY(0) translateX(-50%)} 100%{opacity:0;transform:translateY(-60px) translateX(-50%)} }`}</style>
       <div
         style={{
-          fontSize: 24,
+          fontSize: 'var(--text-xl)',
           fontWeight: 800,
-          color: 'var(--color-accent)',
+          color: 'var(--color-running)',
           animation: 'xp-float 1.5s ease-out forwards',
           whiteSpace: 'nowrap',
         }}
       >
-        +{100} XP ⚡
+        +{100} XP
       </div>
     </div>
   )
@@ -222,7 +221,7 @@ export function MasteryChallenge({
             onClick={handleDismiss}
             className="text-xs text-text-faint hover:text-text transition-colors"
           >
-            ✕ Dismiss
+            Dismiss
           </button>
         </div>
       </div>
@@ -238,7 +237,7 @@ export function MasteryChallenge({
           }}
         >
           <div
-            className="text-[11px] font-bold tracking-widest"
+            className="text-2xs font-bold"
             style={{ color: 'var(--color-text-faint)' }}
           >
             CONTEXT
@@ -246,9 +245,9 @@ export function MasteryChallenge({
           <pre
             className="flex-1 rounded-lg p-3 text-xs leading-relaxed overflow-auto"
             style={{
-              background: '#0d1117',
-              color: '#c9d1d9',
-              fontFamily: 'var(--font-mono, monospace)',
+              background: 'var(--color-floor)',
+              color: 'var(--color-text)',
+              fontFamily: 'var(--font-mono)',
               border: '1px solid var(--color-border)',
             }}
           >
@@ -259,7 +258,7 @@ export function MasteryChallenge({
         {/* Right: editor + results */}
         <div className="flex flex-col gap-2 p-5 overflow-y-auto" style={{ flex: 1 }}>
           <div
-            className="text-[11px] font-bold tracking-widest"
+            className="text-2xs font-bold"
             style={{ color: 'var(--color-text-faint)' }}
           >
             YOUR IMPLEMENTATION
@@ -271,11 +270,11 @@ export function MasteryChallenge({
               if (testState !== 'idle') setTestState('idle')
             }}
             spellCheck={false}
-            className="flex-1 rounded-lg p-3 text-xs leading-relaxed resize-none focus:outline-none focus:ring-1 focus:ring-accent"
+            className="flex-1 rounded-lg p-3 text-xs leading-relaxed resize-none focus:outline-none focus:ring-1 focus:ring-running"
             style={{
-              background: 'rgba(99,102,241,0.06)',
-              color: '#c9d1d9',
-              fontFamily: 'var(--font-mono, monospace)',
+              background: 'color-mix(in srgb, var(--color-running) 6%, transparent)',
+              color: 'var(--color-text)',
+              fontFamily: 'var(--font-mono)',
               border: '1px solid var(--color-border)',
               minHeight: '180px',
             }}
@@ -310,14 +309,14 @@ export function MasteryChallenge({
             <div
               className="rounded-lg p-3"
               style={{
-                background: 'rgba(22,163,74,0.1)',
-                border: '1px solid rgba(22,163,74,0.3)',
+                background: 'color-mix(in srgb, var(--color-success) 10%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--color-success) 30%, transparent)',
               }}
             >
-              <div className="text-xs font-bold" style={{ color: 'var(--color-success, #16a34a)', marginBottom: 2 }}>
-                ✓ All tests passed
+              <div className="text-xs font-bold" style={{ color: 'var(--color-success)', marginBottom: 2 }}>
+                All tests passed
               </div>
-              <div className="text-[11px]" style={{ color: 'var(--color-text-muted)' }}>
+              <div className="text-2xs" style={{ color: 'var(--color-text-muted)' }}>
                 {testFeedback || 'Implementation looks correct.'}
               </div>
             </div>
@@ -326,16 +325,16 @@ export function MasteryChallenge({
             <div
               className="rounded-lg p-3"
               style={{
-                background: 'rgba(220,38,38,0.08)',
-                border: '1px solid rgba(220,38,38,0.2)',
+                background: 'color-mix(in srgb, var(--color-error) 8%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--color-error) 20%, transparent)',
               }}
             >
-              <div className="text-xs font-bold" style={{ color: 'var(--color-error, #dc2626)', marginBottom: 6 }}>
-                ✗ Tests failed
+              <div className="text-xs font-bold" style={{ color: 'var(--color-error)', marginBottom: 6 }}>
+                Tests failed
               </div>
               <pre
-                className="text-[11px] whitespace-pre-wrap"
-                style={{ color: 'var(--color-text-muted)', fontFamily: 'var(--font-mono, monospace)' }}
+                className="text-2xs whitespace-pre-wrap"
+                style={{ color: 'var(--color-text-muted)', fontFamily: 'var(--font-mono)' }}
               >
                 {testFeedback}
               </pre>
@@ -377,7 +376,7 @@ export function MasteryChallenge({
             className="text-xs font-bold px-4 py-2 rounded-md transition-all disabled:cursor-not-allowed"
             style={{
               background: canComplete ? 'var(--color-accent)' : 'var(--color-bg-raised)',
-              color: canComplete ? '#fff' : 'var(--color-text-faint)',
+              color: canComplete ? 'var(--color-on-accent)' : 'var(--color-text-faint)',
               border: 'none',
             }}
           >

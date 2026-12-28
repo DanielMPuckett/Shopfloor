@@ -3,7 +3,7 @@ import { X, Check } from 'lucide-react'
 import type { Edge, GraphNode, Port as PortSpec, PerItemStep } from '@shared/pipeline-types'
 import { arePortTypesCompatible } from '@shared/pipeline-graph'
 import { IPC_CHANNELS } from '@shared/ipc-types'
-import { T, STATE_COLOR, type GraphRunState } from './tokens'
+import { T, STATE_COLOR, type GraphRunState, alpha } from './tokens'
 import { nodeShapeKind, SHAPE_STYLE, nodeSize } from './shapes'
 import { layoutGraph } from './layout'
 import { GraphPort } from './Port'
@@ -216,7 +216,7 @@ export function GraphCanvas({
             position: 'relative',
             width,
             height,
-            background: `${T.floor} radial-gradient(${T.line} 1px, transparent 1px)`,
+            background: `${T.floor} radial-gradient(${alpha(T.ink, 8)} 1.3px, transparent 1.6px)`,
             backgroundSize: '22px 22px'
           }}
         >
@@ -233,8 +233,8 @@ export function GraphCanvas({
                 fontFamily: T.font
               }}
             >
-              <div style={{ fontSize: 15 }}>No nodes yet.</div>
-              <div style={{ fontSize: 12, marginTop: 4 }}>Add a step, or add an entry point to start from.</div>
+              <div style={{ fontSize: 'var(--text-sm)' }}>No nodes yet.</div>
+              <div style={{ fontSize: 'var(--text-xs)', marginTop: 4 }}>Add a step, or add an entry point to start from.</div>
             </div>
           ) : (
             <>
@@ -273,10 +273,10 @@ export function GraphCanvas({
                         position: 'relative',
                         width: size,
                         height: size,
-                        background: T.ground,
+                        background: T.node,
                         border: `2px solid ${selectedNodeId === node.id ? T.ink : T.line}`,
                         boxShadow:
-                          selectedNodeId === node.id ? `0 0 0 3px ${T.running}33` : `0 3px 0 0 ${T.side}`,
+                          selectedNodeId === node.id ? `0 0 0 3px ${alpha(T.running, 20)}` : `0 3px 0 0 ${T.side}`,
                         cursor: 'pointer',
                         ...SHAPE_STYLE[kind]
                       }}
@@ -324,16 +324,16 @@ export function GraphCanvas({
                         />
                       ))}
                     </div>
-                    <div style={{ textAlign: 'center', marginTop: 8, fontFamily: T.font, color: T.ink, fontSize: 13 }}>
+                    <div style={{ textAlign: 'center', marginTop: 8, fontFamily: T.font, color: T.ink, fontSize: 'var(--text-sm)' }}>
                       {node.name}
                     </div>
                     {kind === 'join' && (
-                      <div style={{ textAlign: 'center', fontFamily: T.font, color: T.muted, fontSize: 11 }}>
+                      <div style={{ textAlign: 'center', fontFamily: T.font, color: T.muted, fontSize: 'var(--text-2xs)' }}>
                         waits for both branches
                       </div>
                     )}
                     {kind === 'per-item' && (
-                      <div style={{ textAlign: 'center', fontFamily: T.font, color: T.muted, fontSize: 11 }}>
+                      <div style={{ textAlign: 'center', fontFamily: T.font, color: T.muted, fontSize: 'var(--text-2xs)' }}>
                         {(node.step as PerItemStep).waitForAll
                           ? 'runs per item · waits for all'
                           : 'runs per item · fires immediately'}
@@ -401,9 +401,9 @@ export function GraphCanvas({
             padding: '8px 12px',
             border: `1px solid ${T.failed}`,
             color: T.ink,
-            background: `${T.failed}22`,
+            background: alpha(T.failed, 13),
             fontFamily: T.font,
-            fontSize: 13
+            fontSize: 'var(--text-sm)'
           }}
         >
           <X size={14} color={T.failed} />
@@ -419,7 +419,7 @@ export function GraphCanvas({
         </div>
       )}
       {justConnected && refusal == null && (
-        <div style={{ margin: 12, color: T.done, fontFamily: T.font, fontSize: 13 }}>
+        <div style={{ margin: 12, color: T.done, fontFamily: T.font, fontSize: 'var(--text-sm)' }}>
           <Check size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
           Connected.
         </div>

@@ -1,26 +1,13 @@
 import * as React from 'react'
 import * as RadixDropdown from '@radix-ui/react-dropdown-menu'
 import { useLocation, useNavigate } from 'react-router-dom'
-import {
-  FolderOpen,
-  ChevronDown,
-  KanbanSquare,
-  GitBranch,
-  ClipboardCheck,
-  Code2,
-  Check,
-  BarChart3,
-  FlaskConical
-} from 'lucide-react'
-import { Badge } from '@components/ui/Badge'
+import { FolderOpen, ChevronDown, Check } from 'lucide-react'
+import { cn } from '@renderer/lib/utils'
 import { useAppStore } from '@stores/appStore'
 import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 
 // ---------------------------------------------------------------------------
-// ProjectBar — per-project, horizontal, labelled tab strip. Replaces the old
-// Sidebar.tsx's always-visible project list with a per-project nav that only
-// renders once a project is open (see AppShell.tsx). Structure copied from
-// the approved design: src/stories/NavRestructure.stories.tsx.
+// ProjectBar: the open project's switcher and tabs, shown inside TopBar.
 //
 // Tab set is Board / Pipelines / Review / Code per the M3-06 design — the
 // existing Tasks page (project landing / Mission HUD) isn't one of these
@@ -37,10 +24,9 @@ function ProjectSwitcher({ projectId, projectName }: { projectId: string; projec
     <RadixDropdown.Root>
       <RadixDropdown.Trigger asChild>
         <button
-          className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-semibold transition-colors hover:bg-bg-raised focus-visible:outline-none focus-visible:ring-2"
+          className="flex shrink-0 items-center gap-1.5 self-center rounded-md px-2 py-1.5 text-sm font-bold transition-colors hover:bg-accent-subtle"
           style={{ color: 'var(--color-text)' }}
         >
-          <FolderOpen size={15} style={{ color: 'var(--color-accent)' }} />
           {projectName}
           <ChevronDown size={14} style={{ color: 'var(--color-text-muted)' }} />
         </button>
@@ -72,38 +58,24 @@ function ProjectSwitcher({ projectId, projectName }: { projectId: string; projec
 }
 
 function ProjectTab({
-  icon,
   label,
   active,
-  soon,
   onClick
 }: {
-  icon: React.ReactNode
   label: string
   active?: boolean
-  soon?: boolean
   onClick: () => void
 }): React.JSX.Element {
   return (
     <button
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
-      className="relative flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2"
-      style={{ color: active ? 'var(--color-text)' : 'var(--color-text-muted)' }}
+      className={cn(
+        'flex h-full shrink-0 items-center border-b-[3px] border-transparent px-2.5 pt-[3px] text-sm font-semibold text-text-muted transition-colors hover:text-text',
+        active && 'border-text text-text'
+      )}
     >
-      {icon}
       {label}
-      {soon && (
-        <Badge variant="outline" size="sm" className="ml-0.5">
-          Soon
-        </Badge>
-      )}
-      {active && (
-        <span
-          className="absolute left-2 right-2 -bottom-[1px] h-[2px] rounded-full"
-          style={{ background: 'var(--color-accent)' }}
-        />
-      )}
     </button>
   )
 }
@@ -136,47 +108,36 @@ export function ProjectBar({ projectId }: ProjectBarProps): React.JSX.Element | 
     <nav
       data-testid="project-bar"
       aria-label={`${project.name} navigation`}
-      className="flex items-center gap-1 px-2"
-      style={{
-        height: 48,
-        borderBottom: '1px solid var(--color-border)',
-        backgroundColor: 'var(--color-bg)'
-      }}
+      className="flex min-w-0 items-stretch overflow-x-auto"
     >
+      <span aria-hidden="true" className="self-center px-1 text-xl text-waiting">/</span>
       <ProjectSwitcher projectId={project.id} projectName={project.name} />
-      <div className="mx-1 h-5 w-px" style={{ background: 'var(--color-border)' }} />
       <ProjectTab
-        icon={<KanbanSquare size={15} />}
         label="Board"
         active={isBoard}
         onClick={() => go(`/projects/${project.id}/quests`)}
       />
       <ProjectTab
-        icon={<GitBranch size={15} />}
         label="Pipelines"
         active={isPipelines}
         onClick={() => go(`/projects/${project.id}/pipeline`)}
       />
       <ProjectTab
-        icon={<ClipboardCheck size={15} />}
         label="Review"
         active={isReview}
         onClick={() => go(`/projects/${project.id}/review`)}
       />
       <ProjectTab
-        icon={<Code2 size={15} />}
         label="Code"
         active={isCode}
         onClick={() => go(`/projects/${project.id}/code`)}
       />
       <ProjectTab
-        icon={<BarChart3 size={15} />}
         label="Metrics"
         active={isMetrics}
         onClick={() => go(`/projects/${project.id}/metrics`)}
       />
       <ProjectTab
-        icon={<FlaskConical size={15} />}
         label="Evaluate"
         active={isEvaluation}
         onClick={() => go(`/projects/${project.id}/evaluation`)}

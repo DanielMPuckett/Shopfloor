@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import React from 'react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { useAppStore } from '@stores/appStore'

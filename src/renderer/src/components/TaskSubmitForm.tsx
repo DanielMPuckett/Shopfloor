@@ -192,7 +192,7 @@ export function TaskSubmitForm({
         backgroundColor: isDragOver
           ? 'color-mix(in srgb, var(--color-accent) 6%, var(--color-bg))'
           : 'var(--color-bg)',
-        outline: isDragOver ? '2px dashed var(--color-accent)' : 'none',
+        outline: isDragOver ? '2px dashed var(--color-running)' : 'none',
         outlineOffset: '-2px',
         transition: 'background-color 0.15s ease'
       }}
@@ -215,10 +215,8 @@ export function TaskSubmitForm({
 
       <h3
         style={{
-          fontSize: '0.75rem',
+          fontSize: 'var(--text-xs)',
           fontWeight: 600,
-          letterSpacing: '0.05em',
-          textTransform: 'uppercase',
           color: 'var(--color-text-muted)'
         }}
       >
@@ -232,11 +230,11 @@ export function TaskSubmitForm({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            fontSize: '0.75rem',
+            fontSize: 'var(--text-xs)',
             color: 'var(--color-text-muted)',
             backgroundColor: 'var(--color-bg-subtle)',
             border: '1px solid var(--color-border)',
-            borderRadius: '0.375rem',
+            borderRadius: 'var(--radius-md)',
             padding: '0.375rem 0.625rem'
           }}
         >
@@ -249,7 +247,7 @@ export function TaskSubmitForm({
               border: 'none',
               color: 'var(--color-text-muted)',
               cursor: 'pointer',
-              fontSize: '0.75rem',
+              fontSize: 'var(--text-xs)',
               padding: 0
             }}
           >
@@ -261,7 +259,7 @@ export function TaskSubmitForm({
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
         <label
           htmlFor="task-title"
-          style={{ fontSize: '0.75rem', fontWeight: 500, color: 'var(--color-text-muted)' }}
+          style={{ fontSize: 'var(--text-xs)', fontWeight: 500, color: 'var(--color-text-muted)' }}
         >
           Title
         </label>
@@ -276,16 +274,16 @@ export function TaskSubmitForm({
           required
           style={{
             padding: '0.5rem 0.75rem',
-            fontSize: '0.875rem',
+            fontSize: 'var(--text-sm)',
             border: '1px solid var(--color-border)',
-            borderRadius: '0.375rem',
+            borderRadius: 'var(--radius-md)',
             backgroundColor: 'var(--color-bg-subtle)',
             color: 'var(--color-text)',
             outline: 'none',
             width: '100%'
           }}
           onFocus={(e): void => {
-            e.currentTarget.style.borderColor = 'var(--color-accent)'
+            e.currentTarget.style.borderColor = 'var(--color-running)'
           }}
           onBlur={(e): void => {
             e.currentTarget.style.borderColor = 'var(--color-border)'
@@ -296,7 +294,7 @@ export function TaskSubmitForm({
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
         <label
           htmlFor="task-description"
-          style={{ fontSize: '0.75rem', fontWeight: 500, color: 'var(--color-text-muted)' }}
+          style={{ fontSize: 'var(--text-xs)', fontWeight: 500, color: 'var(--color-text-muted)' }}
         >
           Description
         </label>
@@ -317,9 +315,9 @@ export function TaskSubmitForm({
           rows={3}
           style={{
             padding: '0.5rem 0.75rem',
-            fontSize: '0.875rem',
+            fontSize: 'var(--text-sm)',
             border: '1px solid var(--color-border)',
-            borderRadius: '0.375rem',
+            borderRadius: 'var(--radius-md)',
             backgroundColor: 'var(--color-bg-subtle)',
             color: 'var(--color-text)',
             outline: 'none',
@@ -329,7 +327,7 @@ export function TaskSubmitForm({
             minHeight: '4.5rem'
           }}
           onFocus={(e): void => {
-            e.currentTarget.style.borderColor = 'var(--color-accent)'
+            e.currentTarget.style.borderColor = 'var(--color-running)'
           }}
           onBlur={(e): void => {
             e.currentTarget.style.borderColor = 'var(--color-border)'
@@ -342,7 +340,7 @@ export function TaskSubmitForm({
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
           <label
             htmlFor="task-quest-link"
-            style={{ fontSize: '0.75rem', fontWeight: 500, color: 'var(--color-text-muted)' }}
+            style={{ fontSize: 'var(--text-xs)', fontWeight: 500, color: 'var(--color-text-muted)' }}
           >
             Link to Quest (optional)
           </label>
@@ -353,9 +351,9 @@ export function TaskSubmitForm({
             disabled={loading}
             style={{
               padding: '0.5rem 0.75rem',
-              fontSize: '0.875rem',
+              fontSize: 'var(--text-sm)',
               border: '1px solid var(--color-border)',
-              borderRadius: '0.375rem',
+              borderRadius: 'var(--radius-md)',
               backgroundColor: 'var(--color-bg-subtle)',
               color: 'var(--color-text)',
               outline: 'none',
@@ -392,7 +390,7 @@ export function TaskSubmitForm({
                   width: '3.5rem',
                   height: '3.5rem',
                   objectFit: 'cover',
-                  borderRadius: '0.25rem',
+                  borderRadius: 'var(--radius-md)',
                   border: '1px solid var(--color-border)',
                   display: 'block'
                 }}
@@ -410,7 +408,7 @@ export function TaskSubmitForm({
                   borderRadius: '50%',
                   border: 'none',
                   backgroundColor: 'var(--color-error)',
-                  color: '#ffffff',
+                  color: 'var(--color-on-accent)',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
@@ -431,11 +429,11 @@ export function TaskSubmitForm({
         <p
           role="alert"
           style={{
-            fontSize: '0.75rem',
+            fontSize: 'var(--text-xs)',
             color: 'var(--color-warning)',
             backgroundColor: 'color-mix(in srgb, var(--color-warning) 10%, transparent)',
             padding: '0.375rem 0.625rem',
-            borderRadius: '0.375rem',
+            borderRadius: 'var(--radius-md)',
             border: '1px solid color-mix(in srgb, var(--color-warning) 25%, transparent)'
           }}
         >
@@ -448,11 +446,11 @@ export function TaskSubmitForm({
         <p
           role="alert"
           style={{
-            fontSize: '0.75rem',
+            fontSize: 'var(--text-xs)',
             color: 'var(--color-error)',
             backgroundColor: 'color-mix(in srgb, var(--color-error) 10%, transparent)',
             padding: '0.5rem 0.75rem',
-            borderRadius: '0.375rem',
+            borderRadius: 'var(--radius-md)',
             border: '1px solid color-mix(in srgb, var(--color-error) 25%, transparent)'
           }}
         >
@@ -480,10 +478,10 @@ export function TaskSubmitForm({
           <Paperclip size={16} />
         </Button>
 
-        <span style={{ fontSize: '0.6875rem', color: 'var(--color-text-muted)', flex: 1 }}>
+        <span style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-muted)', flex: 1 }}>
           {images.length > 0
             ? `${images.length}/${MAX_IMAGES} image${images.length === 1 ? '' : 's'}`
-            : 'Drag images or click 📎'}
+            : 'Drag images or click the paperclip'}
         </span>
 
         {/* Submit button */}
@@ -492,13 +490,13 @@ export function TaskSubmitForm({
           disabled={loading || !isValid}
           style={{
             padding: '0.5rem 1rem',
-            fontSize: '0.875rem',
+            fontSize: 'var(--text-sm)',
             fontWeight: 500,
-            borderRadius: '0.375rem',
+            borderRadius: 'var(--radius-md)',
             border: 'none',
             cursor: loading || !isValid ? 'not-allowed' : 'pointer',
             backgroundColor: loading || !isValid ? 'var(--color-bg-subtle)' : 'var(--color-accent)',
-            color: loading || !isValid ? 'var(--color-text-muted)' : '#ffffff',
+            color: loading || !isValid ? 'var(--color-text-muted)' : 'var(--color-on-accent)',
             transition: 'background-color 0.15s ease',
             flexShrink: 0
           }}

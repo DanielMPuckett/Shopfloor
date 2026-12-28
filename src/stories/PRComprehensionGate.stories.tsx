@@ -68,7 +68,7 @@
  *   be wanted at all; worth a quick check with the developer.
  */
 
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import * as React from 'react'
 
 // ---------------------------------------------------------------------------
@@ -380,6 +380,8 @@ function PRApprovalPanel({ initialStage, plain }: { initialStage: GateStage; pla
 
 const meta: Meta<typeof PRApprovalPanel> = {
   title: 'Designs/M3-09 PR Comprehension Gate',
+  // An early exploration with its own colours. Hidden from the component list Claude reads.
+  tags: ['!manifest'],
   component: PRApprovalPanel
 }
 export default meta

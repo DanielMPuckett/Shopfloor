@@ -260,7 +260,7 @@ export function ProjectSetupWizard({
                 onChange={(e) => setName(e.target.value)}
                 className={cn(
                   'w-full rounded-md px-3 py-2 text-sm',
-                  'border focus:outline-none focus:ring-2 focus:ring-accent'
+                  'border focus:outline-none focus:ring-2 focus:ring-running'
                 )}
                 style={{
                   backgroundColor: 'var(--color-bg-subtle)',
@@ -290,7 +290,7 @@ export function ProjectSetupWizard({
                 onChange={(e) => setMaxWorktrees(Math.max(1, parseInt(e.target.value, 10) || 1))}
                 className={cn(
                   'w-full rounded-md px-3 py-2 text-sm',
-                  'border focus:outline-none focus:ring-2 focus:ring-accent'
+                  'border focus:outline-none focus:ring-2 focus:ring-running'
                 )}
                 style={{
                   backgroundColor: 'var(--color-bg-subtle)',

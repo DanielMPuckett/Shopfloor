@@ -51,8 +51,8 @@ function App(): React.JSX.Element {
           <Route path="empty" element={<EmptyState />} />
           <Route path="hub" element={<Hub />} />
           {/* App-wide cross-project view (M3-08) — entry point is a new
-              AppRail icon, separate from Hub (M3-07's cross-project "needs
-              you" aggregation); see AppRail.tsx for why they're distinct. */}
+              TopBar link, separate from Hub (M3-07's cross-project "needs
+              you" aggregation); see TopBar.tsx. */}
           <Route path="board" element={<CrossProjectBoard />} />
           <Route path="learn" element={<Learn />} />
           <Route path="projects/:id/tasks" element={<ProjectTasks />} />

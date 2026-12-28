@@ -4,7 +4,7 @@
  */
 
 import React from 'react'
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { GradeHistory } from '@pages/GradeHistory'
 import { useAppStore } from '@stores/appStore'
@@ -52,10 +52,13 @@ interface StoryProps {
 function GradeHistoryStory({ history, notifications }: StoryProps): React.JSX.Element {
   const setProjects = useAppStore((s) => s.setProjects)
 
+  // The page subscribes in its own effect, which runs before this one, so the
+  // mocks have to be in place before the first render.
+  React.useState(() => setupMocks(history, notifications))
+
   React.useEffect(() => {
-    setupMocks(history, notifications)
     setProjects([sampleProject])
-  }, [history, notifications, setProjects])
+  }, [setProjects])
 
   return (
     <MemoryRouter initialEntries={[`/projects/${sampleProject.id}/improvement`]}>

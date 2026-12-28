@@ -10,7 +10,7 @@ import type { Project } from '@shared/ipc-types'
 // ---------------------------------------------------------------------------
 // Project picker — M3-06 nav restructure. The old Sidebar.tsx used to list
 // all registered projects in an always-visible column so one could be opened
-// at any time. The new AppRail is icon-only and has no room for that list,
+// at any time. TopBar has no room for that list,
 // and ProjectBar only renders once a project is already open — so this page
 // (the "/" → "/empty" landing, unaffected by this ticket's routing) is now
 // also where you pick a project to open when none is active yet. Keeps the
@@ -26,7 +26,7 @@ function ProjectPicker({ projects }: { projects: Project[] }): React.JSX.Element
   return (
     <div className="flex w-full max-w-sm flex-col gap-2">
       <div
-        className="text-xs font-semibold uppercase tracking-wider text-center"
+        className="text-xs font-semibold text-center"
         style={{ color: 'var(--color-text-muted)' }}
       >
         Open a project

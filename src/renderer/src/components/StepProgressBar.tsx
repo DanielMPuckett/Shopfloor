@@ -29,7 +29,7 @@ function StepIcon({ status }: { status: StepStatus }): React.JSX.Element {
         <Loader2
           size={12}
           className="animate-spin"
-          style={{ color: 'var(--color-accent)', flexShrink: 0 }}
+          style={{ color: 'var(--color-running)', flexShrink: 0 }}
         />
       )
     case 'done':
@@ -46,7 +46,7 @@ function statusColor(status: StepStatus): string {
     case 'pending':
       return 'var(--color-text-muted)'
     case 'running':
-      return 'var(--color-accent)'
+      return 'var(--color-running)'
     case 'done':
       return 'var(--color-success)'
     case 'failed':
@@ -61,7 +61,7 @@ function statusBg(status: StepStatus): string {
     case 'pending':
       return 'color-mix(in srgb, var(--color-text-muted) 10%, transparent)'
     case 'running':
-      return 'color-mix(in srgb, var(--color-accent) 12%, transparent)'
+      return 'color-mix(in srgb, var(--color-running) 12%, transparent)'
     case 'done':
       return 'color-mix(in srgb, var(--color-success) 12%, transparent)'
     case 'failed':
@@ -104,7 +104,7 @@ export function StepProgressBar({ steps }: StepProgressBarProps): React.JSX.Elem
             gap: '0.3rem',
             padding: '0.1875rem 0.5rem',
             borderRadius: '999px',
-            fontSize: '0.6875rem',
+            fontSize: 'var(--text-2xs)',
             fontWeight: 500,
             backgroundColor: statusBg(step.status),
             color: statusColor(step.status),

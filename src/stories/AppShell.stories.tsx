@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import React from 'react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { AppShell } from '@components/AppShell'
@@ -134,20 +134,30 @@ export const DarkTheme: Story = {
 // ── Compact vs expanded at 1280px ─────────────────────────────────
 
 export const CompactAt1280: Story = {
-  name: 'Compact Sidebar at 1280px',
-  parameters: { viewport: { defaultViewport: 'compact' } },
+  name: 'Compact (1280px)',
   args: {
     projects: sampleProjects,
     initialPath: '/projects/proj-1/tasks'
+  },
+  globals: {
+    viewport: {
+      value: 'compact',
+      isRotated: false
+    }
   }
 }
 
 export const ExpandedAt1440: Story = {
-  name: 'Expanded Sidebar at 1440px',
-  parameters: { viewport: { defaultViewport: 'standard' } },
+  name: 'Standard (1440px)',
   args: {
     projects: sampleProjects,
     initialPath: '/projects/proj-1/tasks'
+  },
+  globals: {
+    viewport: {
+      value: 'standard',
+      isRotated: false
+    }
   }
 }
 
@@ -155,27 +165,42 @@ export const ExpandedAt1440: Story = {
 
 export const Mobile375: Story = {
   name: 'Mobile (375px)',
-  parameters: { viewport: { defaultViewport: 'mobile' } },
   args: {
     projects: sampleProjects,
     initialPath: '/'
+  },
+  globals: {
+    viewport: {
+      value: 'mobile',
+      isRotated: false
+    }
   }
 }
 
 export const Tablet768: Story = {
   name: 'Tablet (768px)',
-  parameters: { viewport: { defaultViewport: 'tablet' } },
   args: {
     projects: sampleProjects,
     initialPath: '/'
+  },
+  globals: {
+    viewport: {
+      value: 'tablet',
+      isRotated: false
+    }
   }
 }
 
 export const Wide1920: Story = {
   name: 'Wide (1920px)',
-  parameters: { viewport: { defaultViewport: 'wide' } },
   args: {
     projects: sampleProjects,
     initialPath: '/'
+  },
+  globals: {
+    viewport: {
+      value: 'wide',
+      isRotated: false
+    }
   }
 }

@@ -1,5 +1,5 @@
 import React from 'react'
-import type { Preview, Decorator } from '@storybook/react'
+import type { Preview, Decorator } from '@storybook/react-vite'
 import { withThemeByDataAttribute } from '@storybook/addon-themes'
 import { useAppStore } from '../src/renderer/src/stores/appStore'
 import { mockShopfloorIpc } from './mocks/shopfloor-ipc'
@@ -16,13 +16,17 @@ const withIpcMock: Decorator = (Story) => {
     // @ts-expect-error mock — preload not present in Storybook
     window.shopfloor = mockShopfloorIpc
   }
+  if (typeof window !== 'undefined' && window.electron == null) {
+    // @ts-expect-error mock: components only subscribe to events through this
+    window.electron = { ipcRenderer: { on: () => () => {}, send: () => {}, invoke: async () => undefined } }
+  }
   return <Story />
 }
 
 // ── Fix 4: Reset Zustand store between stories ─────────────────────
 const withStoreReset: Decorator = (Story) => {
   useAppStore.setState({
-    theme: 'light',
+    theme: 'dark',
     projects: [],
     activeProjectId: null,
     commandPaletteOpen: false
@@ -39,7 +43,7 @@ const preview: Preview = {
       }
     },
     viewport: {
-      viewports: {
+      options: {
         mobile: {
           name: 'Mobile (375px)',
           styles: { width: '375px', height: '812px' }
@@ -64,13 +68,11 @@ const preview: Preview = {
     }
   },
   decorators: [
-    // Theme toggle using data-theme attribute (matches [data-theme='dark'] in CSS)
+    // Dark first, like the app (see AVAILABLE_THEMES in stores/appStore.ts).
+    // Add `light: 'light'` here when index.css has a light theme.
     withThemeByDataAttribute({
-      themes: {
-        light: '',
-        dark: 'dark'
-      },
-      defaultTheme: 'light',
+      themes: { dark: 'dark' },
+      defaultTheme: 'dark',
       attributeName: 'data-theme'
     }),
     withIpcMock,

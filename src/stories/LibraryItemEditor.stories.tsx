@@ -99,7 +99,7 @@
  * so two project copies of one item can silently race today.
  */
 import React, { useState } from 'react'
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import { Globe, Copy, UploadCloud, Sparkles, Loader2, Check, X } from 'lucide-react'
 
 // ---------------------------------------------------------------------------
@@ -544,6 +544,8 @@ function LibraryItemEditor({
 
 const meta: Meta = {
   title: 'Library/Item editor (M2-10 exploration)',
+  // An early exploration with its own colours. Hidden from the component list Claude reads.
+  tags: ['!manifest'],
   parameters: { layout: 'fullscreen' }
 }
 export default meta

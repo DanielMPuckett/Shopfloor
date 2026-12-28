@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import { PipelineCanvas } from '../renderer/src/components/pipeline/PipelineCanvas'
 import { PipelineTabs } from '../renderer/src/components/pipeline/PipelineTabs'
 import { StepTypePicker } from '../renderer/src/components/pipeline/StepTypePicker'

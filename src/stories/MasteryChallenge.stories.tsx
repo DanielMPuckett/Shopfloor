@@ -7,7 +7,7 @@
  */
 
 import React, { useState, useCallback } from 'react'
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 
 // ---------------------------------------------------------------------------
 // Types + mock data
@@ -322,6 +322,8 @@ function MasteryChallengePrototype({ scenarioKey }: { scenarioKey: ChallengeScen
 // ---------------------------------------------------------------------------
 
 const meta: Meta = {
+  // Drawn by hand before the component existed, so Claude must not copy it
+  tags: ['!manifest'],
   title: 'Factory Game/Mastery Challenge',
   parameters: { layout: 'fullscreen', themes: { themeOverride: 'dark' } },
 }

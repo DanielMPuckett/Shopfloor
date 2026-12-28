@@ -111,7 +111,7 @@ export function CrossProjectBoard(): React.JSX.Element {
   }
 
   async function handleDelete(questId: string): Promise<void> {
-    if (!window.confirm('Delete this quest? This cannot be undone.')) return
+    if (!window.confirm('Delete this item? This cannot be undone.')) return
     const projectPath = projectPathByQuestId.get(questId)
     if (!projectPath) return
     await window.shopfloor.quests.delete(projectPath, questId)
@@ -128,13 +128,14 @@ export function CrossProjectBoard(): React.JSX.Element {
         style={{ borderColor: 'var(--color-border)' }}
       >
         <div>
-          <h1 className="text-[15px] font-bold text-text">Cross-Project Board</h1>
+          <h1 className="text-lg font-bold text-text">Board</h1>
           <p className="text-xs text-text-muted mt-0.5">
-            {projects.length} project{projects.length !== 1 ? 's' : ''} · {totalCount} quest
+            {projects.length} project{projects.length !== 1 ? 's' : ''} · {totalCount} item
             {totalCount !== 1 ? 's' : ''}
           </p>
         </div>
         <select
+          aria-label="Show one project"
           value={projectFilter}
           onChange={(e) => setProjectFilter(e.target.value)}
           className="text-xs rounded-md px-2.5 py-1.5 outline-none"
@@ -155,8 +156,8 @@ export function CrossProjectBoard(): React.JSX.Element {
 
       {/* Partial-failure warning */}
       {failedProjects.length > 0 && (
-        <div className="px-5 py-2 text-xs" style={{ color: 'var(--color-warning, #d97706)' }}>
-          Couldn't load quests for: {failedProjects.map((p) => p.name).join(', ')}
+        <div className="px-5 py-2 text-xs" style={{ color: 'var(--color-warning)' }}>
+          Couldn't load items for: {failedProjects.map((p) => p.name).join(', ')}
         </div>
       )}
 
@@ -165,7 +166,7 @@ export function CrossProjectBoard(): React.JSX.Element {
           No projects registered yet.
         </div>
       ) : (
-        <div className="flex-1 flex gap-3 p-4 overflow-hidden">
+        <div className="flex-1 flex overflow-hidden">
           {STATUSES.map((status) => (
             <SwimlaneColumn
               key={status}

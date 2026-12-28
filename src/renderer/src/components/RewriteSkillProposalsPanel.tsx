@@ -23,11 +23,9 @@ function ContentColumn({ label, content }: { label: string; content: string | nu
     <div style={{ flex: 1, minWidth: 0 }}>
       <div
         style={{
-          fontSize: 10,
+          fontSize: 'var(--text-2xs)',
           fontWeight: 700,
-          letterSpacing: '0.06em',
-          textTransform: 'uppercase',
-          color: 'var(--color-text-faint, #9eabaf)',
+          color: 'var(--color-text-faint)',
           marginBottom: 4
         }}
       >
@@ -35,12 +33,12 @@ function ContentColumn({ label, content }: { label: string; content: string | nu
       </div>
       <pre
         style={{
-          fontSize: 11.5,
-          fontFamily: 'var(--font-mono, monospace)',
+          fontSize: 'var(--text-2xs)',
+          fontFamily: 'var(--font-mono)',
           whiteSpace: 'pre-wrap',
           wordBreak: 'break-word',
-          background: 'var(--color-bg, #10171a)',
-          border: '1px solid var(--color-border, #414b4f)',
+          background: 'var(--color-bg)',
+          border: '1px solid var(--color-border)',
           borderRadius: 'var(--radius-md, 4px)',
           padding: 8,
           margin: 0,
@@ -112,11 +110,11 @@ export function RewriteSkillProposalsPanel({
   return (
     <div data-testid="rewrite-skill-proposals-panel">
       {error != null && (
-        <p role="alert" style={{ fontSize: 12.5, color: 'var(--color-error, #e4572e)', marginBottom: 10 }}>
+        <p role="alert" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-error)', marginBottom: 10 }}>
           {error}
         </p>
       )}
-      <h2 className="text-xs font-bold tracking-widest text-text-faint mb-2">
+      <h2 className="text-xs font-bold text-text-faint mb-2">
         PENDING SKILL REWRITE PROPOSALS
       </h2>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -125,23 +123,23 @@ export function RewriteSkillProposalsPanel({
             key={proposal.id}
             data-testid={`rewrite-proposal-${proposal.id}`}
             style={{
-              border: '1px solid var(--color-border, #414b4f)',
+              border: '1px solid var(--color-border)',
               borderRadius: 'var(--radius-md, 4px)',
               padding: 12
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
               <div>
-                <div style={{ fontSize: 12.5, fontWeight: 600 }}>{proposal.dimension}</div>
-                <div style={{ fontSize: 11, color: 'var(--color-text-faint, #9eabaf)', marginTop: 2 }}>
+                <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600 }}>{proposal.dimension}</div>
+                <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)', marginTop: 2 }}>
                   {proposal.rationale}
                 </div>
                 <div
                   style={{
-                    fontSize: 10.5,
-                    color: 'var(--color-text-faint, #9eabaf)',
+                    fontSize: 'var(--text-2xs)',
+                    color: 'var(--color-text-faint)',
                     marginTop: 4,
-                    fontFamily: 'var(--font-mono, monospace)'
+                    fontFamily: 'var(--font-mono)'
                   }}
                 >
                   {proposal.targetPath}
@@ -157,12 +155,12 @@ export function RewriteSkillProposalsPanel({
                   }}
                   style={{
                     padding: '5px 12px',
-                    fontSize: 12,
+                    fontSize: 'var(--text-xs)',
                     fontWeight: 600,
                     borderRadius: 'var(--radius-md, 4px)',
                     border: 'none',
-                    background: 'var(--color-success, #4fb3a9)',
-                    color: '#17211f',
+                    background: 'var(--color-success)',
+                    color: 'var(--color-on-accent)',
                     cursor: busyId === proposal.id ? 'not-allowed' : 'pointer'
                   }}
                 >
@@ -177,12 +175,12 @@ export function RewriteSkillProposalsPanel({
                   }}
                   style={{
                     padding: '5px 12px',
-                    fontSize: 12,
+                    fontSize: 'var(--text-xs)',
                     fontWeight: 600,
                     borderRadius: 'var(--radius-md, 4px)',
-                    border: '1px solid var(--color-border, #414b4f)',
+                    border: '1px solid var(--color-border)',
                     background: 'transparent',
-                    color: 'var(--color-text-muted, #9eabaf)',
+                    color: 'var(--color-text-muted)',
                     cursor: busyId === proposal.id ? 'not-allowed' : 'pointer'
                   }}
                 >

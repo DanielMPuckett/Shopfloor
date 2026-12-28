@@ -1,134 +1,145 @@
 @import 'tailwindcss';
-@import '@fontsource/inter/400.css';
-@import '@fontsource/inter/500.css';
-@import '@fontsource/inter/600.css';
-@import '@fontsource/inter/700.css';
+@import '@fontsource/barlow-semi-condensed/400.css';
+@import '@fontsource/barlow-semi-condensed/500.css';
+@import '@fontsource/barlow-semi-condensed/600.css';
+@import '@fontsource/barlow-semi-condensed/700.css';
+@import '@fontsource/big-shoulders-stencil-display/800.css';
 @import '@fontsource/geist-mono/400.css';
 @import '@fontsource/geist-mono/500.css';
 
-@theme {
-  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+/*
+ * Shopfloor design tokens. docs/DESIGN.md is the source of truth for the values.
+ *
+ * The app is dark first. To add a light theme later, override the --color-*
+ * values under [data-theme='light'] and add 'light' to AVAILABLE_THEMES in
+ * stores/appStore.ts. Nothing else should need to change, as long as components
+ * use these tokens instead of literal colours.
+ *
+ * `static` keeps every token in the output, because many are only read from
+ * inline styles that Tailwind does not scan.
+ */
+@theme static {
+  --font-sans: 'Barlow Semi Condensed', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, monospace;
+  --font-brand: 'Big Shoulders Stencil Display', 'Barlow Semi Condensed', sans-serif;
 
-  /* Color tokens — static light-mode values; overridden per-theme via CSS custom properties */
-  --color-bg: #ffffff;
-  --color-bg-subtle: #f9fafb;
-  --color-bg-raised: #f4f4f5;
-  --color-border: #e4e4e7;
-  --color-text: #09090b;
-  --color-text-muted: #71717a;
-  --color-text-faint: #a1a1aa;
-  --color-accent: #6366f1;
-  --color-accent-hover: #4f52d9;
-  --color-accent-subtle: #eef2ff;
-  --color-success: #16a34a;
-  --color-warning: #d97706;
-  --color-error: #dc2626;
-  --color-info: #2563eb;
+  /* Surfaces: ground is the page, side is bars and side panels, floor is canvases and code */
+  --color-bg: #2b3235;
+  --color-bg-subtle: #252b2e;
+  --color-bg-raised: #333b3f;
+  --color-floor: #1e2427;
+  --color-node: #3d474c;
+  --color-border: #414b4f;
+  --color-scrim: rgb(13 17 19 / 0.65);
 
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
+  /* Text */
+  --color-text: #e9ece7;
+  --color-text-muted: #9eabaf;
+  --color-text-faint: #9aa7ab;
 
-  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
-  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  /* Actions are ink, not a brand colour: colour is reserved for state */
+  --color-accent: #e9ece7;
+  --color-accent-hover: #ffffff;
+  --color-accent-subtle: #ffffff0d;
+  --color-on-accent: #1e2427;
+
+  /* State. Lamps and shapes use these; small text uses the readable versions below */
+  --color-waiting: #6f7c81;
+  --color-running: #5aa9e6;
+  --color-done: #4fb3a9;
+  --color-needs-you: #f2b705;
+  --color-failed: #e4572e;
+
+  /* State as text: at least 4.5:1 on every surface except node, and on a 12% tint of itself */
+  --color-info: #7bbbee;
+  --color-success: #6cc4bb;
+  --color-warning: #f2b705;
+  --color-error: #f79a83;
+
+  /* Barlow Semi Condensed is narrow, so sizes run larger than Tailwind's defaults */
+  --text-2xs: 13px;
+  --text-2xs--line-height: 1.4;
+  --text-xs: 14px;
+  --text-xs--line-height: 1.4;
+  --text-sm: 16px;
+  --text-sm--line-height: 1.4;
+  --text-base: 17px;
+  --text-base--line-height: 1.4;
+  --text-lg: 19px;
+  --text-lg--line-height: 1.3;
+  --text-xl: 22px;
+  --text-xl--line-height: 1.25;
+  --text-2xl: 28px;
+  --text-2xl--line-height: 1.15;
+  --text-3xl: 34px;
+  --text-3xl--line-height: 1.1;
+
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 3px;
+  --radius-xl: 4px;
+
+  /* Lines divide regions. Only things that float above the page cast a shadow. */
+  --shadow-sm: none;
+  --shadow-md: 0 6px 16px rgb(0 0 0 / 0.35);
+  --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.45);
 }
 
-:root {
-  /* Fonts */
-  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'Geist Mono', ui-monospace, monospace;
+@layer base {
+  html {
+    color-scheme: dark;
+  }
 
-  /* Neutrals — zinc-based */
-  --color-bg: #ffffff;
-  --color-bg-subtle: #f9fafb;
-  --color-bg-raised: #f4f4f5;
-  --color-border: #e4e4e7;
-  --color-text: #09090b;
-  --color-text-muted: #71717a;
-  --color-text-faint: #a1a1aa;
+  html,
+  body {
+    height: 100%;
+    font-family: var(--font-sans);
+    font-size: 16px;
+    background-color: var(--color-bg);
+    color: var(--color-text);
+  }
 
-  /* Brand — indigo */
-  --color-accent: #6366f1;
-  --color-accent-hover: #4f52d9;
-  --color-accent-subtle: #eef2ff;
+  #root {
+    height: 100%;
+  }
 
-  /* Status */
-  --color-success: #16a34a;
-  --color-warning: #d97706;
-  --color-error: #dc2626;
-  --color-info: #2563eb;
+  button:not(:disabled),
+  select:not(:disabled) {
+    cursor: pointer;
+  }
 
-  /* Radius */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
+  :focus-visible {
+    outline: 2px solid var(--color-running);
+    outline-offset: 2px;
+  }
 
-  /* Shadows */
-  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
-  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
-
-  /* Spacing scale (px values for reference; use Tailwind classes in practice) */
-  --spacing-1: 4px;
-  --spacing-2: 8px;
-  --spacing-3: 12px;
-  --spacing-4: 16px;
-  --spacing-6: 24px;
-  --spacing-8: 32px;
-  --spacing-12: 48px;
-  --spacing-16: 64px;
-
-  /* Transitions */
-  --transition-fast: 100ms ease;
-  --transition-base: 200ms ease;
-  --transition-slow: 300ms ease;
+  ::selection {
+    background: color-mix(in srgb, var(--color-running) 40%, transparent);
+  }
 }
 
-[data-theme='dark'] {
-  /* Neutrals — true near-black zinc */
-  --color-bg: #0c0c0e;
-  --color-bg-subtle: #111113;
-  --color-bg-raised: #1c1c21;
-  --color-border: #27272a;
-  --color-text: #f4f4f5;
-  --color-text-muted: #a1a1aa;
-  --color-text-faint: #52525b;
-
-  /* Brand — indigo (same hue, works on dark) */
-  --color-accent: #6366f1;
-  --color-accent-hover: #818cf8;
-  --color-accent-subtle: #1e1b4b;
-
-  /* Status — slightly lighter for dark backgrounds */
-  --color-success: #22c55e;
-  --color-warning: #f59e0b;
-  --color-error: #ef4444;
-  --color-info: #60a5fa;
-
-  /* Shadows — heavier in dark mode */
-  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.4);
-  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.5), 0 2px 4px -2px rgb(0 0 0 / 0.5);
-  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.6), 0 4px 6px -4px rgb(0 0 0 / 0.5);
+/* The dot grid behind every canvas */
+@utility floor-grid {
+  background: var(--color-floor) radial-gradient(#ffffff14 1.3px, transparent 1.6px) 0 0 / 26px 26px;
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
+/* A lamp that is lit because something is running right now */
+@utility animate-lamp {
+  animation: lamp 1.4s ease-in-out infinite;
 }
 
-html,
-body {
-  height: 100%;
-  font-family: var(--font-sans);
-  background-color: var(--color-bg);
-  color: var(--color-text);
+@keyframes lamp {
+  50% {
+    opacity: 0.45;
+  }
 }
 
-#root {
-  height: 100%;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

@@ -44,14 +44,14 @@ function AddQuestForm({ onAdd }: AddQuestFormProps): React.JSX.Element {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex gap-1.5 mb-1">
+    <form onSubmit={handleSubmit} className="flex gap-1.5 px-3 pb-3">
       <input
         type="text"
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        placeholder="New production order…"
+        placeholder="Add an item"
         disabled={loading}
-        className="flex-1 text-xs rounded-md px-2.5 py-1.5 outline-none focus:ring-1 focus:ring-accent disabled:opacity-50"
+        className="flex-1 text-xs rounded-md px-2.5 py-1.5 outline-none focus:ring-1 focus:ring-running disabled:opacity-50"
         style={{
           background: 'var(--color-bg-raised)',
           border: '1px solid var(--color-border)',
@@ -64,7 +64,7 @@ function AddQuestForm({ onAdd }: AddQuestFormProps): React.JSX.Element {
         className="text-xs font-semibold px-2.5 py-1.5 rounded-md transition-colors disabled:opacity-40"
         style={{
           background: 'var(--color-accent)',
-          color: '#fff',
+          color: 'var(--color-on-accent)',
           border: 'none',
         }}
       >
@@ -116,7 +116,7 @@ export function QuestBoard(): React.JSX.Element {
       const loaded = await window.shopfloor.quests.list(projectPath, projectId)
       setQuests(loaded)
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Failed to load quests')
+      setLoadError(err instanceof Error ? err.message : 'Failed to load the board')
     }
   }
 
@@ -146,7 +146,7 @@ export function QuestBoard(): React.JSX.Element {
   }
 
   async function handleDelete(questId: string): Promise<void> {
-    if (!window.confirm('Delete this quest? This cannot be undone.')) return
+    if (!window.confirm('Delete this item? This cannot be undone.')) return
     if (!projectPath) return
     await window.shopfloor.quests.delete(projectPath, questId)
     await refresh()
@@ -221,9 +221,9 @@ export function QuestBoard(): React.JSX.Element {
         style={{ borderColor: 'var(--color-border)' }}
       >
         <div>
-          <h1 className="text-[15px] font-bold text-text">Production Orders</h1>
+          <h1 className="text-lg font-bold text-text">Board</h1>
           <p className="text-xs text-text-muted mt-0.5">
-            {project.name} · {quests.length} quest{quests.length !== 1 ? 's' : ''}
+            {project.name} · {quests.length} item{quests.length !== 1 ? 's' : ''}
           </p>
         </div>
         <button
@@ -248,7 +248,7 @@ export function QuestBoard(): React.JSX.Element {
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
       >
-        <div className="flex-1 flex gap-3 p-4 overflow-hidden">
+        <div className="flex-1 flex overflow-hidden">
           <SwimlaneColumn
             status="backlog"
             quests={backlog}

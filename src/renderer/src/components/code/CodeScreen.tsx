@@ -80,8 +80,6 @@ function TerminalTabStrip({
         <div
           key={tab.id}
           data-testid={`terminal-tab-${tab.id}`}
-          role="tab"
-          aria-selected={tab.id === activeId}
           onClick={() => onSelect(tab.id)}
           className="flex items-center gap-1 px-2 text-xs"
           style={{
@@ -92,7 +90,9 @@ function TerminalTabStrip({
             color: tab.id === activeId ? 'var(--color-text)' : 'var(--color-text-muted)'
           }}
         >
-          <span>Terminal {idx + 1}</span>
+          <button type="button" aria-pressed={tab.id === activeId}>
+            Terminal {idx + 1}
+          </button>
           <button
             type="button"
             aria-label="Close terminal"

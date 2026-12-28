@@ -2,7 +2,7 @@ import * as React from 'react'
 import { GraduationCap } from 'lucide-react'
 import { ComingSoonPanel } from '@components/ComingSoonPanel'
 
-// App-wide "coming soon" destination for the AppRail's Learn item.
+// App-wide "coming soon" destination for the TopBar's Learn item.
 export function Learn(): React.JSX.Element {
   return (
     <ComingSoonPanel

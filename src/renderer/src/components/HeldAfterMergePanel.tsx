@@ -83,9 +83,9 @@ export function HeldAfterMergePanel({ projectPath }: HeldAfterMergePanelProps): 
   }
 
   return (
-    <div style={{ padding: 16, color: 'var(--color-text, #e9ece7)' }}>
+    <div style={{ padding: 16, color: 'var(--color-text)' }}>
       {error != null && (
-        <p role="alert" style={{ fontSize: 12.5, color: 'var(--color-error, #e4572e)', marginBottom: 10 }}>
+        <p role="alert" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-error)', marginBottom: 10 }}>
           {error}
         </p>
       )}
@@ -94,11 +94,9 @@ export function HeldAfterMergePanel({ projectPath }: HeldAfterMergePanelProps): 
         <div style={{ marginBottom: 20 }}>
           <h2
             style={{
-              fontSize: 10.5,
+              fontSize: 'var(--text-2xs)',
               fontWeight: 700,
-              letterSpacing: '0.08em',
-              textTransform: 'uppercase',
-              color: 'var(--color-text-faint, #9eabaf)',
+              color: 'var(--color-text-faint)',
               marginBottom: 8
             }}
           >
@@ -114,13 +112,13 @@ export function HeldAfterMergePanel({ projectPath }: HeldAfterMergePanelProps): 
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   padding: '8px 12px',
-                  border: '1px solid var(--color-border, #414b4f)',
+                  border: '1px solid var(--color-border)',
                   borderRadius: 'var(--radius-md, 4px)'
                 }}
               >
                 <div>
-                  <div style={{ fontSize: 12.5, fontWeight: 600 }}>{s.taskTitle}</div>
-                  <div style={{ fontSize: 11, color: 'var(--color-text-faint, #9eabaf)', marginTop: 2 }}>
+                  <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600 }}>{s.taskTitle}</div>
+                  <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)', marginTop: 2 }}>
                     {s.rationale}
                   </div>
                 </div>
@@ -134,12 +132,12 @@ export function HeldAfterMergePanel({ projectPath }: HeldAfterMergePanelProps): 
                     }}
                     style={{
                       padding: '5px 12px',
-                      fontSize: 12,
+                      fontSize: 'var(--text-xs)',
                       fontWeight: 600,
                       borderRadius: 'var(--radius-md, 4px)',
                       border: 'none',
-                      background: 'var(--color-success, #4fb3a9)',
-                      color: '#17211f',
+                      background: 'var(--color-success)',
+                      color: 'var(--color-on-accent)',
                       cursor: busyId === s.id ? 'not-allowed' : 'pointer'
                     }}
                   >
@@ -154,12 +152,12 @@ export function HeldAfterMergePanel({ projectPath }: HeldAfterMergePanelProps): 
                     }}
                     style={{
                       padding: '5px 12px',
-                      fontSize: 12,
+                      fontSize: 'var(--text-xs)',
                       fontWeight: 600,
                       borderRadius: 'var(--radius-md, 4px)',
-                      border: '1px solid var(--color-border, #414b4f)',
+                      border: '1px solid var(--color-border)',
                       background: 'transparent',
-                      color: 'var(--color-text-muted, #9eabaf)',
+                      color: 'var(--color-text-muted)',
                       cursor: busyId === s.id ? 'not-allowed' : 'pointer'
                     }}
                   >
@@ -174,19 +172,17 @@ export function HeldAfterMergePanel({ projectPath }: HeldAfterMergePanelProps): 
 
       <h2
         style={{
-          fontSize: 10.5,
+          fontSize: 'var(--text-2xs)',
           fontWeight: 700,
-          letterSpacing: '0.08em',
-          textTransform: 'uppercase',
-          color: 'var(--color-text-faint, #9eabaf)',
+          color: 'var(--color-text-faint)',
           marginBottom: 8
         }}
       >
         Merged runs
       </h2>
-      {loading && <p style={{ fontSize: 12.5, color: 'var(--color-text-faint, #9eabaf)' }}>Loading…</p>}
+      {loading && <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-faint)' }}>Loading…</p>}
       {!loading && mergedRuns.length === 0 && (
-        <p style={{ fontSize: 12.5, color: 'var(--color-text-faint, #9eabaf)' }}>No merged runs yet.</p>
+        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-faint)' }}>No merged runs yet.</p>
       )}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {mergedRuns.map((run) => {
@@ -200,18 +196,18 @@ export function HeldAfterMergePanel({ projectPath }: HeldAfterMergePanelProps): 
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 padding: '8px 12px',
-                border: '1px solid var(--color-border, #414b4f)',
+                border: '1px solid var(--color-border)',
                 borderRadius: 'var(--radius-md, 4px)'
               }}
             >
               <div>
-                <div style={{ fontSize: 12.5, fontWeight: 600 }}>{run.taskTitle}</div>
+                <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600 }}>{run.taskTitle}</div>
                 <div
                   style={{
-                    fontSize: 11,
-                    color: 'var(--color-text-faint, #9eabaf)',
+                    fontSize: 'var(--text-2xs)',
+                    color: 'var(--color-text-faint)',
                     marginTop: 2,
-                    fontFamily: 'var(--font-mono, monospace)'
+                    fontFamily: 'var(--font-mono)'
                   }}
                 >
                   {run.mergeCommitSha.slice(0, 8)}
@@ -227,12 +223,12 @@ export function HeldAfterMergePanel({ projectPath }: HeldAfterMergePanelProps): 
                 }}
                 style={{
                   padding: '5px 12px',
-                  fontSize: 12,
+                  fontSize: 'var(--text-xs)',
                   fontWeight: 600,
                   borderRadius: 'var(--radius-md, 4px)',
-                  border: '1px solid var(--color-border, #414b4f)',
+                  border: '1px solid var(--color-border)',
                   background: 'transparent',
-                  color: manuallyFlagged ? 'var(--color-text-faint, #9eabaf)' : 'var(--color-text-muted, #9eabaf)',
+                  color: manuallyFlagged ? 'var(--color-text-faint)' : 'var(--color-text-muted)',
                   cursor: manuallyFlagged || busyId === run.runId ? 'not-allowed' : 'pointer',
                   opacity: manuallyFlagged ? 0.6 : 1
                 }}

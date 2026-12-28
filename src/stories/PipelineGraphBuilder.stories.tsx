@@ -8,7 +8,7 @@
  * the same way MissionHUD.stories.tsx mocks window.shopfloor/window.electron).
  */
 import React, { useState } from 'react'
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import { GraphCanvas } from '../renderer/src/components/pipeline/graph/GraphCanvas'
 import { EntryPointPanel } from '../renderer/src/components/pipeline/graph/EntryPointPanel'
 import { IPC_CHANNELS } from '@shared/ipc-types'

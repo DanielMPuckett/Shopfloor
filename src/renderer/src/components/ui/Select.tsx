@@ -59,7 +59,7 @@ function Select({
           id={id}
           className={cn(
             'flex h-9 w-full items-center justify-between rounded-md border px-3 py-2 text-sm',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-running focus-visible:ring-offset-1',
             'disabled:cursor-not-allowed disabled:opacity-50',
             error
               ? 'border-error'
@@ -150,7 +150,7 @@ function SelectItem({
       disabled={disabled}
       className={cn(
         'relative flex cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-2 text-sm outline-none',
-        'focus:bg-accent-subtle focus:text-accent',
+        'focus:bg-accent-subtle',
         'data-[disabled]:pointer-events-none data-[disabled]:opacity-50'
       )}
       style={{ color: 'var(--color-text)' }}

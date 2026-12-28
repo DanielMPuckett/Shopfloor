@@ -28,7 +28,7 @@
  *   - Favourite/recently used section at the top
  */
 
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import React from 'react'
 import { ChevronDown, AlertTriangle, Settings } from 'lucide-react'
 import { Button } from '@components/ui/Button'

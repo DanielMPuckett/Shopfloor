@@ -148,7 +148,7 @@ export function Library(): React.JSX.Element {
       {/* M2-10: skills/prompts/personas — global items, create + view/edit entry point. */}
       <div className="border-b shrink-0" style={{ borderColor: 'var(--color-border)', maxHeight: 220, overflow: 'auto' }}>
         <div className="flex items-center justify-between px-5 pt-4 pb-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--color-text-muted)' }}>
+          <h2 className="text-xs font-semibold" style={{ color: 'var(--color-text-muted)' }}>
             Skills, prompts &amp; personas
           </h2>
           <div className="flex items-center gap-2">
@@ -179,7 +179,7 @@ export function Library(): React.JSX.Element {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-medium text-text">{item.name}</span>
-                    <span className="text-xs uppercase tracking-wide" style={{ color: 'var(--color-text-faint)' }}>
+                    <span className="text-xs" style={{ color: 'var(--color-text-faint)' }}>
                       {item.kind} · v{item.version}
                     </span>
                   </div>
@@ -257,7 +257,7 @@ export function Library(): React.JSX.Element {
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-medium text-text">{row.name}</span>
                     <span
-                      className="text-xs uppercase tracking-wide"
+                      className="text-xs"
                       style={{ color: 'var(--color-text-faint)' }}
                     >
                       {row.kind}
@@ -304,7 +304,7 @@ export function Library(): React.JSX.Element {
       {editorTarget && (
         <div
           className="fixed inset-0 flex items-start justify-center overflow-auto"
-          style={{ background: 'rgba(0,0,0,0.5)', zIndex: 50, paddingTop: 48 }}
+          style={{ background: 'var(--color-scrim)', zIndex: 50, paddingTop: 48 }}
         >
           <div className="rounded-md p-5" style={{ background: 'var(--color-bg)' }}>
             <LibraryItemEditor

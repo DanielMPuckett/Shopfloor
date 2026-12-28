@@ -5,9 +5,9 @@ import type { MasteryChallenge } from '@shared/ipc-types'
 type ChallengeTypeKey = 'implement' | 'refactor' | 'extend'
 
 const TYPE_COLORS: Record<ChallengeTypeKey, string> = {
-  implement: 'var(--color-accent)',
-  refactor: 'var(--color-warning, #d97706)',
-  extend: 'var(--color-success, #16a34a)',
+  implement: 'var(--color-running)',
+  refactor: 'var(--color-warning)',
+  extend: 'var(--color-success)',
 }
 
 function TypeBadge({ type }: { type: string }): React.JSX.Element {
@@ -15,9 +15,8 @@ function TypeBadge({ type }: { type: string }): React.JSX.Element {
   return (
     <span
       style={{
-        fontSize: 10,
+        fontSize: 'var(--text-2xs)',
         fontWeight: 700,
-        letterSpacing: '0.08em',
         padding: '2px 7px',
         borderRadius: 999,
         background: color + '20',
@@ -79,7 +78,7 @@ export function Mastery(): React.JSX.Element {
           className="text-sm font-bold"
           style={{ color: 'var(--color-accent)' }}
         >
-          ⚡ {xp.toLocaleString()} XP total
+          {xp.toLocaleString()} XP total
         </div>
       </div>
 
@@ -117,7 +116,7 @@ export function Mastery(): React.JSX.Element {
                   {c.dismissedAt != null && !c.completed ? (
                     <>
                       <span
-                        className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                        className="text-2xs font-semibold px-2 py-0.5 rounded-full"
                         style={{
                           background: 'var(--color-bg)',
                           color: 'var(--color-text-faint)',
@@ -131,7 +130,7 @@ export function Mastery(): React.JSX.Element {
                         className="text-xs font-semibold px-3 py-1 rounded-md transition-colors"
                         style={{
                           background: 'var(--color-accent)',
-                          color: '#fff',
+                          color: 'var(--color-on-accent)',
                           border: 'none',
                         }}
                       >
@@ -140,14 +139,14 @@ export function Mastery(): React.JSX.Element {
                     </>
                   ) : c.completed ? (
                     <span
-                      className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                      className="text-2xs font-semibold px-2 py-0.5 rounded-full"
                       style={{
-                        background: 'rgba(22,163,74,0.12)',
-                        color: 'var(--color-success, #16a34a)',
-                        border: '1px solid rgba(22,163,74,0.3)',
+                        background: 'color-mix(in srgb, var(--color-success) 12%, transparent)',
+                        color: 'var(--color-success)',
+                        border: '1px solid color-mix(in srgb, var(--color-success) 30%, transparent)',
                       }}
                     >
-                      ⚡ +{c.xpReward} XP
+                      +{c.xpReward} XP
                     </span>
                   ) : (
                     <button
@@ -155,7 +154,7 @@ export function Mastery(): React.JSX.Element {
                       className="text-xs font-semibold px-3 py-1 rounded-md transition-colors"
                       style={{
                         background: 'var(--color-accent)',
-                        color: '#fff',
+                        color: 'var(--color-on-accent)',
                         border: 'none',
                       }}
                     >
