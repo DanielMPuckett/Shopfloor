@@ -76,7 +76,7 @@ const activeRun: Run = {
   branchUrl: null,
   startedAt: now - 10000,
   completedAt: null,
-  noChanges: false,
+  noChanges: false, pipelineName: 'default',
   stopped: false,
   error: null
 }
@@ -89,7 +89,7 @@ const successRun: Run = {
   branchUrl: 'https://github.com/example/repo/pull/42',
   startedAt: now - 90000,
   completedAt: now - 80000,
-  noChanges: false,
+  noChanges: false, pipelineName: 'default',
   stopped: false,
   error: null
 }
@@ -102,7 +102,7 @@ const failedRun: Run = {
   branchUrl: null,
   startedAt: now - 170000,
   completedAt: now - 160000,
-  noChanges: false,
+  noChanges: false, pipelineName: 'default',
   stopped: false,
   error: 'Migration failed: relation "user_preferences" already exists'
 }

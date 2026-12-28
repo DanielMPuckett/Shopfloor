@@ -153,7 +153,25 @@ function parsePipeline(raw: unknown): Pipeline {
 // Main parser
 // ---------------------------------------------------------------------------
 
-export function parseShopfloorYaml(content: string): ParseResult {
+/** A pipeline and every pipeline its steps can start. */
+function pipelinesUsedBy(name: string, pipelines: Record<string, unknown>): Set<string> {
+  const used = new Set([name])
+  for (const current of used) {
+    for (const step of parsePipeline(pipelines[current]).steps as Array<Record<string, unknown>>) {
+      for (const key of ['subPipelineName', 'targetPipelineName', 'then_pipeline', 'else_pipeline']) {
+        const next = step[key]
+        if (typeof next === 'string' && next in pipelines) used.add(next)
+      }
+    }
+  }
+  return used
+}
+
+/**
+ * With `forPipeline`, unfinished steps are reported only where that pipeline
+ * would reach them, so that half-built pipelines don't stop the others.
+ */
+export function parseShopfloorYaml(content: string, forPipeline?: string): ParseResult {
   const errors: ParseError[] = []
 
   let doc
@@ -276,7 +294,9 @@ export function parseShopfloorYaml(content: string): ParseResult {
 
   const stepValidationErrors: ParseError[] = []
   const pipelinesForValidation = raw['pipelines'] as Record<string, unknown>
+  const checked = forPipeline != null ? pipelinesUsedBy(forPipeline, pipelinesForValidation) : null
   for (const [pipelineKey, pipelineVal] of Object.entries(pipelinesForValidation)) {
+    if (checked?.has(pipelineKey) === false) continue
     const pipeline = parsePipeline(pipelineVal)
     for (const step of pipeline.steps) {
       const label = step.name || '(unnamed step)'

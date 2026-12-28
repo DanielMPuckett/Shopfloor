@@ -455,3 +455,30 @@ improvement_loop:
     })
   })
 })
+
+describe('parseShopfloorYaml for one pipeline', () => {
+  const yaml = (extra: string): string => `version: 1
+project:
+  name: Test
+pipelines:
+  ready:
+    steps:
+      - { type: run-shell, name: a, command: 'true' }
+${extra}  unfinished:
+    steps:
+      - { type: invoke-model, name: b, model: '' }
+`
+
+  it('ignores unfinished steps in pipelines it never starts', () => {
+    expect(parseShopfloorYaml(yaml('')).errors).toHaveLength(1)
+    const { config, errors } = parseShopfloorYaml(yaml(''), 'ready')
+    expect(errors).toEqual([])
+    expect(config?.pipelines).toHaveProperty('unfinished')
+    expect(parseShopfloorYaml(yaml(''), 'unfinished').errors[0].message).toContain('model is required')
+  })
+
+  it('still reports them in a pipeline that one of its steps starts', () => {
+    const each = '      - { type: per-item, name: each, subPipelineName: unfinished, waitForAll: true }\n'
+    expect(parseShopfloorYaml(yaml(each), 'ready').errors[0].message).toContain('pipelines.unfinished.b')
+  })
+})

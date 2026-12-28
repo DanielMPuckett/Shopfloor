@@ -54,7 +54,7 @@ function makeRun(id: string, taskId: string, status: Run['status']): Run {
     branchUrl: null,
     startedAt: Date.now(),
     completedAt: null,
-    error: null, noChanges: false,
+    error: null, noChanges: false, pipelineName: 'default',
     stopped: false
   }
 }

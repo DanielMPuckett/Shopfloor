@@ -581,9 +581,10 @@ function MissionCard({
 // ---------------------------------------------------------------------------
 
 function HUDHeader({
-  taskTitle, totalIn, totalOut, stepsComplete, stepsTotal, waveStatus, projectId, runId,
+  taskTitle, pipelineName, totalIn, totalOut, stepsComplete, stepsTotal, waveStatus, projectId, runId,
 }: {
   taskTitle: string
+  pipelineName: string
   totalIn: number
   totalOut: number
   stepsComplete: number
@@ -611,6 +612,11 @@ function HUDHeader({
           <div style={{ fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--color-text)', lineHeight: 1.3 }}>
             {taskTitle}
           </div>
+          {pipelineName !== '' && (
+            <div data-testid="run-pipeline" className="mt-0.5 text-2xs text-text-muted">
+              {pipelineName} pipeline
+            </div>
+          )}
           {isActive && (
             <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-muted)', marginTop: 2 }}>
               Running
@@ -944,6 +950,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
       )}
       <HUDHeader
         taskTitle={taskTitle}
+        pipelineName={pipelineName}
         totalIn={totalIn}
         totalOut={totalOut}
         stepsComplete={stepsComplete}

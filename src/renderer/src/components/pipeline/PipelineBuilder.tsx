@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Plus } from 'lucide-react'
+import { AlertTriangle, Play, Plus } from 'lucide-react'
 import { PipelineTabs } from './PipelineTabs'
+import { RunPipelineDialog } from './RunPipelineDialog'
 import { SourceView } from './SourceView'
 import { StepPanel } from './StepPanel'
 import { StepTypePicker } from './StepTypePicker'
@@ -16,14 +17,16 @@ import { pipelineProblems, withGraph } from '@shared/pipeline-graph'
 type ViewMode = 'flow' | 'code'
 
 interface PipelineBuilderProps {
+  projectId: string
   projectPath: string
   focusStep?: string
 }
 
-export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps): React.JSX.Element {
+export function PipelineBuilder({ projectId, projectPath, focusStep }: PipelineBuilderProps): React.JSX.Element {
   const [viewMode, setViewMode] = useState<ViewMode>('flow')
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const [starting, setStarting] = useState(false)
   const [removingNodeId, setRemovingNodeId] = useState<string | null>(null)
   const [showGenerate, setShowGenerate] = useState(false)
   const [description, setDescription] = useState('')
@@ -91,6 +94,17 @@ export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps
   const pipelineNames = useMemo(() => Object.keys(ast?.pipelines ?? {}), [ast])
   const problems = useMemo(() => pipelineProblems(pipeline, pipelineNames), [pipeline, pipelineNames])
   const selected = nodes.find((n) => n.id === selectedNodeId)
+  const firstProblem = nodes.find((n) => problems.has(n.id))
+  const cannotRun =
+    nodes.length === 0
+      ? 'Add a step first'
+      : draft === activePipeline
+        ? 'Keep the draft first'
+        : conflict != null
+          ? 'Choose which version of the file to keep first'
+          : firstProblem != null
+            ? `${firstProblem.name || 'Unnamed step'}: ${problems.get(firstProblem.id)?.[0]}`
+            : null
   const removing = nodes.find((n) => n.id === removingNodeId)
 
   // Node ids repeat between pipelines, so a selection must not carry over.
@@ -186,6 +200,20 @@ export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps
               Add step
             </Button>
           )}
+          <Button
+            size="sm"
+            leftIcon={<Play size={14} />}
+            title={cannotRun ?? undefined}
+            onClick={() => {
+              if (cannotRun == null) setStarting(true)
+              else {
+                toast.error(cannotRun)
+                if (firstProblem != null) setSelectedNodeId(firstProblem.id)
+              }
+            }}
+          >
+            Run
+          </Button>
         </div>
       </div>
 
@@ -251,6 +279,14 @@ export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps
       )}
       {viewMode === 'code' && (
         <SourceView projectPath={projectPath} theme={theme} revision={ast} locked={conflict != null} />
+      )}
+
+      {starting && (
+        <RunPipelineDialog
+          projectId={projectId}
+          pipelineName={activePipeline}
+          onClose={() => setStarting(false)}
+        />
       )}
 
       <StepTypePicker

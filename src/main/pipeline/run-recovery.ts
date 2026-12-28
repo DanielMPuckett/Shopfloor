@@ -74,9 +74,8 @@ function recoverProject(project: RegisteredProject, { globalDb, getProjectDb, wi
   const queued = getQueuedRunsForProject(db, project.id)
   if (queued.length === 0) return
 
-  const config = loadConfig(project.path)
   for (const run of queued) {
-    const launch = resolveLaunch(run, config)
+    const launch = resolveLaunch(run, loadConfig(project.path, run.pipelineName ?? undefined))
     if ('error' in launch) {
       failQueuedRun(db, run.runId, launch.error)
       continue
@@ -142,14 +141,14 @@ function parseLaunchParams(json: string | null): StoredLaunchParams | null {
   }
 }
 
-function loadConfig(projectPath: string): ShopfloorConfig | { error: string } {
+function loadConfig(projectPath: string, pipelineName?: string): ShopfloorConfig | { error: string } {
   let yaml: string
   try {
     yaml = readFileSync(join(projectPath, 'shopfloor.yaml'), 'utf8')
   } catch (err) {
     return { error: `shopfloor.yaml could not be read (${err instanceof Error ? err.message : String(err)}).` }
   }
-  const { config, errors } = parseShopfloorYaml(yaml)
+  const { config, errors } = parseShopfloorYaml(yaml, pipelineName)
   if (config == null || errors.length > 0) {
     return { error: `shopfloor.yaml is invalid (${errors[0]?.message ?? 'parse failed'}).` }
   }
