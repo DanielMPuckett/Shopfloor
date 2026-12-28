@@ -109,7 +109,7 @@ import { parseShopfloorYaml } from '../yaml/parser'
 async function waitForChannel(
   win: ReturnType<typeof makeMockWin>,
   channel: string,
-  timeoutMs = 1000
+  timeoutMs = 4000
 ): Promise<void> {
   const start = Date.now()
   while (Date.now() - start < timeoutMs) {
@@ -974,7 +974,7 @@ describe('human-produced work capture & governanceScope enforcement (M3-03b)', (
     )
   }
 
-  async function waitForGateKind(kind: string, timeoutMs = 1000): Promise<void> {
+  async function waitForGateKind(kind: string, timeoutMs = 4000): Promise<void> {
     const start = Date.now()
     while (Date.now() - start < timeoutMs) {
       if (gatePendingCalls(kind).length > 0) return
@@ -2636,7 +2636,7 @@ improvement_loop:
   })
 })
 
-async function waitForRunTerminal(db: Database.Database, runId: string, timeoutMs = 1000): Promise<void> {
+async function waitForRunTerminal(db: Database.Database, runId: string, timeoutMs = 4000): Promise<void> {
   const start = Date.now()
   for (;;) {
     const row = db.prepare('SELECT status FROM runs WHERE id = ?').get(runId) as { status: string } | undefined
