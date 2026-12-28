@@ -46,7 +46,7 @@ function statusColor(status: StepStatus): string {
     case 'pending':
       return 'var(--color-text-muted)'
     case 'running':
-      return 'var(--color-running)'
+      return 'var(--color-info)'
     case 'done':
       return 'var(--color-success)'
     case 'failed':

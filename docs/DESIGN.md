@@ -88,7 +88,7 @@ Every tool uses the same parts, so that a user who knows one tool can find their
 |---|---|
 | `tools/ToolFrame` | Header, result, left list, main area, right details |
 | `tools/ResultBar` | What the last check found and the measured reason, directly under the header |
-| `tools/SendToMenu` | The one way to pass an item on. Lists only tools that accept the item's type, likely ones first. A task can go to every tool |
+| `tools/SendToMenu` | The one way to pass an item on. The tools that open the item come first; every other tool gets a task with the item attached |
 | `tools/ToolPicker` | Search over every tool, for Send to and for adding a step to a pipeline |
 | `tools/toolInfo` | What a tool accepts and makes, its pipeline step, and which ports join when two tools are connected |
 | `items/ItemChip` | One item, the same in every tool: icon, name, state lamp |

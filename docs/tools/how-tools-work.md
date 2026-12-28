@@ -57,6 +57,7 @@ The lists above join tools that share a type, such as the Schematic editor and t
 
 - A task carries the items attached to it, where each came from, and what must be true for it to be done.
 - A tool opens the attached items it can receive. It shows the rest by name and leaves them unchanged.
+- Send to reaches every tool. The tools that open the item come first. Any other tool gets a task with the item attached.
 - Sending an item to the [Work board](project-and-product-planning/work-board-and-backlog.md) attaches it to a task, or makes a new task for it.
 - Sending a task never skips a rule. Approvals, authorized targets and secrets work the same way as when the tool is opened directly.
 

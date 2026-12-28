@@ -21,9 +21,13 @@ export interface ToolInfo {
  */
 export const SHARED_TYPE = 'task'
 
+/** Whether a tool can open this item itself. When it can't, the item goes there attached to a task. */
+export function opensItem(type: string, tool: ToolInfo): boolean {
+  return type === SHARED_TYPE || tool.accepts.includes(type) || tool.accepts.includes('any')
+}
+
 export function toolsAccepting(type: string, tools: readonly ToolInfo[]): ToolInfo[] {
-  if (type === SHARED_TYPE) return [...tools]
-  return tools.filter((tool) => tool.accepts.includes(type) || tool.accepts.includes('any'))
+  return tools.filter((tool) => opensItem(type, tool))
 }
 
 function port(id: string, type: string): Port {

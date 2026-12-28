@@ -42,7 +42,7 @@ export function PartEditor({ start, others, onSave, onCancel }: PartEditorProps)
           <Button size="sm" disabled={problem != null} onClick={() => onSave(part)}>Save part</Button>
         </>
       }
-      result={problem != null ? <ResultBar state="needs-you" reason={problem} /> : <ResultBar state="done" reason={`Ready to save, with ${part.pins.length} ${part.pins.length === 1 ? 'pin' : 'pins'}.`} />}
+      result={problem != null ? <ResultBar state="needs-you" reason={problem} /> : <ResultBar state="waiting" reason={`Not saved yet. ${part.pins.length} ${part.pins.length === 1 ? 'pin' : 'pins'}, nothing missing.`} />}
       detailsLabel="Part details"
       details={
         <form className="flex flex-col gap-4 p-4" onSubmit={(e) => e.preventDefault()}>

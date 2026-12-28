@@ -10,6 +10,9 @@ import type { ToolInfo } from '@components/tools/toolInfo'
 import { CAPTURE_SECONDS, CONVERSATIONS, EVIDENCE, START_UPS, TOOLS, type Packet } from './data'
 
 export interface PacketAnalyzerProps {
+  /** The task this tool was sent, if any. */
+  workingOn?: WorkItem
+  onOpenWorkingOn?: () => void
   /** Set once the finding has been handed to another tool. */
   sentTo?: string
   onSend: (item: WorkItem, tool: ToolInfo) => void
@@ -61,7 +64,7 @@ function Timeline({ packets, selected, onSelect }: { packets: Packet[]; selected
   )
 }
 
-export function PacketAnalyzer({ sentTo, onSend, onOpenSentTo, empty = false }: PacketAnalyzerProps): React.JSX.Element {
+export function PacketAnalyzer({ workingOn, onOpenWorkingOn, sentTo, onSend, onOpenSentTo, empty = false }: PacketAnalyzerProps): React.JSX.Element {
   const [conversationId, setConversationId] = React.useState('node')
   const [filter, setFilter] = React.useState('')
   const [selectedNo, setSelectedNo] = React.useState(6)
@@ -91,6 +94,8 @@ export function PacketAnalyzer({ sentTo, onSend, onOpenSentTo, empty = false }: 
   return (
     <ToolFrame
       name="Packet analyzer"
+      workingOn={workingOn}
+      onOpenWorkingOn={onOpenWorkingOn}
       history={[
         { at: '10:42', text: 'Found 1 conversation with a problem' },
         { at: '10:41', text: 'Opened greenhouse.pcapng, 26 packets' }
@@ -100,11 +105,8 @@ export function PacketAnalyzer({ sentTo, onSend, onOpenSentTo, empty = false }: 
           state="failed"
           reason="greenhouse-node started over 3 times in 12 seconds, each time after signing in."
         >
-          {sentTo == null ? (
-            <SendToMenu item={EVIDENCE} tools={TOOLS} currentToolId="packets" onSend={onSend} variant="primary" />
-          ) : (
-            <Button variant="link" size="sm" onClick={onOpenSentTo}>Sent to {sentTo}</Button>
-          )}
+          {sentTo != null && <Button variant="link" size="sm" onClick={onOpenSentTo}>Sent to {sentTo}</Button>}
+          <SendToMenu item={EVIDENCE} tools={TOOLS} currentToolId="packets" onSend={onSend} variant={sentTo == null ? 'primary' : 'secondary'} />
         </ResultBar>
       }
       sideLabel="Conversations"

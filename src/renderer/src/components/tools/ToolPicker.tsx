@@ -11,11 +11,13 @@ export interface ToolPickerProps {
   tools: readonly ToolInfo[]
   /** Shown first, under their own heading. */
   suggestedIds?: readonly string[]
+  suggestedHeading?: string
+  restHeading?: string
   onPick: (tool: ToolInfo) => void
 }
 
 /** Finds one tool among all of them, by its name, group or what it does. */
-export function ToolPicker({ open, onOpenChange, title, tools, suggestedIds = [], onPick }: ToolPickerProps): React.JSX.Element {
+export function ToolPicker({ open, onOpenChange, title, tools, suggestedIds = [], suggestedHeading = 'Works well with this', restHeading, onPick }: ToolPickerProps): React.JSX.Element {
   const [query, setQuery] = React.useState('')
   const listRef = React.useRef<HTMLDivElement>(null)
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
@@ -23,11 +25,18 @@ export function ToolPicker({ open, onOpenChange, title, tools, suggestedIds = []
     const text = `${t.name} ${t.group ?? ''} ${t.summary ?? ''}`.toLowerCase()
     return words.every((w) => text.includes(w))
   })
-  // A tool whose name matches comes before one that only mentions the words
-  const named = (t: ToolInfo): boolean => words.every((w) => t.name.toLowerCase().includes(w))
-  const sorted = words.length > 0 ? [...found.filter(named), ...found.filter((t) => !named(t))] : found
+  // Best match first: the name starts with it, the name has it, only the description has it
+  const typed = query.trim().toLowerCase()
+  const rank = (t: ToolInfo): number => {
+    const name = t.name.toLowerCase()
+    return name.startsWith(typed) ? 0 : words.every((w) => name.includes(w)) ? 1 : 2
+  }
+  const sorted = [...found].sort((a, b) => rank(a) - rank(b))
   const suggested = sorted.filter((t) => suggestedIds.includes(t.id))
   const rest = sorted.filter((t) => !suggestedIds.includes(t.id))
+
+  // Enter picks the best match, and the top row when nothing is typed
+  const shownFirst = words.length > 0 ? sorted[0] : (suggested[0] ?? rest[0])
 
   function close(next: boolean): void {
     if (!next) setQuery('')
@@ -81,16 +90,15 @@ export function ToolPicker({ open, onOpenChange, title, tools, suggestedIds = []
             onChange={(e) => setQuery(e.target.value)}
             onClear={() => setQuery('')}
             onKeyDown={(e) => {
-              const first = suggested[0] ?? rest[0]
-              if (e.key === 'Enter' && first != null) {
+              if (e.key === 'Enter' && shownFirst != null) {
                 e.preventDefault()
-                pick(first)
+                pick(shownFirst)
               }
             }}
           />
           <div ref={listRef} className="mt-1 h-80 overflow-auto">
-            {section('Works well with this', suggested)}
-            {section(suggested.length > 0 ? 'Every other tool' : 'Every tool', rest)}
+            {section(suggestedHeading, suggested)}
+            {section(restHeading ?? (suggested.length > 0 ? 'Every other tool' : 'Every tool'), rest)}
             {sorted.length === 0 && <p className="px-2 py-4 text-sm text-text-muted">No tool matches “{query}”.</p>}
           </div>
         </div>

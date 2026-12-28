@@ -80,7 +80,7 @@ export function ToolFrame({
       {result}
       <div className="flex min-h-0 flex-1 max-lg:flex-col max-lg:overflow-auto">
         {side != null && (
-          <aside aria-label={sideLabel} className="w-60 shrink-0 overflow-auto border-r border-border bg-bg-subtle max-lg:w-full max-lg:border-b max-lg:border-r-0">
+          <aside aria-label={sideLabel} className="w-60 shrink-0 overflow-auto border-r border-border bg-bg-subtle max-lg:max-h-64 max-lg:w-full max-lg:border-b max-lg:border-r-0">
             {side}
           </aside>
         )}

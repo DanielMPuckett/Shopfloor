@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { TopBar } from '@components/TopBar'
 import { cn } from '@renderer/lib/utils'
 import type { WorkItem } from '@components/items/ItemChip'
-import type { ToolInfo } from '@components/tools/toolInfo'
+import { opensItem, type ToolInfo } from '@components/tools/toolInfo'
 import { CIRCUIT, DRAWN_TOOLS, TASK } from './data'
 import { OtherTool } from './OtherTool'
 import { PacketAnalyzer } from './PacketAnalyzer'
@@ -28,6 +28,7 @@ export function Handoff({ startAt = 'packets' }: { startAt?: ToolId }): React.JS
   const [task, setTask] = React.useState<BoardTask | null>(null)
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
   const [stage, setStage] = React.useState<SchematicStage>('missing-part')
+  const [checkingPackets, setCheckingPackets] = React.useState(false)
   const [fixing, setFixing] = React.useState(false)
   const [circuitSent, setCircuitSent] = React.useState(false)
   // A changed drawing has to be sent again
@@ -53,24 +54,30 @@ export function Handoff({ startAt = 'packets' }: { startAt?: ToolId }): React.JS
     if (found != null) setTool(found.id)
   }
 
-  function send(item: WorkItem, target: ToolInfo): void {
-    if (target.id === 'board') {
-      const isFix = item.type === CIRCUIT.type
-      setTask((current) => {
-        const base: BoardTask = current ?? {
-          id: TASK_ID, name: TASK.name, column: 'Needs you', attached: [], doneWhen: 'The node stays connected and the wiring check passes.'
-        }
-        return { ...base, column: isFix ? 'In review' : base.column, attached: [...base.attached.filter((a) => a.id !== item.id), item] }
-      })
-      if (isFix) setCircuitSent(true)
-      setSelectedId(TASK_ID)
-    }
+  function attach(item: WorkItem): void {
+    const isFix = item.type === CIRCUIT.type
+    setTask((current) => {
+      const base: BoardTask = current ?? {
+        id: TASK_ID, name: TASK.name, column: 'Needs you', attached: [], doneWhen: 'The node stays connected and the wiring check passes.'
+      }
+      return { ...base, column: isFix ? 'In review' : base.column, attached: [...base.attached.filter((a) => a.id !== item.id), item] }
+    })
+    if (isFix) setCircuitSent(true)
+    setSelectedId(TASK_ID)
+  }
+
+  function send(sent: WorkItem, target: ToolInfo): void {
+    // A tool that can't open the item gets the task with the item attached
+    const asTask = !opensItem(sent.type, target)
+    const item = asTask ? TASK : sent
+    if (target.id === 'board' || asTask) attach(sent)
     if (target.id === 'schematic' && item.id === TASK.id) {
       // Sending the task back means the circuit needs another look, so it can be changed and sent again
       setFixing(true)
       setCircuitSent(false)
       setTask((current) => (current != null ? { ...current, column: 'Running' } : current))
     }
+    if (target.id === 'packets') setCheckingPackets(true)
     const drawn = TABS.find((t) => t.id === target.id)
     if (drawn == null) setOther({ tool: target, item, from: tool === 'other' ? (other?.from ?? 'packets') : tool })
     setTool(drawn?.id ?? 'other')
@@ -109,7 +116,13 @@ export function Handoff({ startAt = 'packets' }: { startAt?: ToolId }): React.JS
         </TopBar>
         <main ref={mainRef} tabIndex={-1} className="min-h-0 flex-1 outline-none">
           {tool === 'packets' && (
-            <PacketAnalyzer sentTo={evidenceSent ? 'Work board' : undefined} onSend={send} onOpenSentTo={openTask} />
+            <PacketAnalyzer
+              workingOn={checkingPackets ? TASK : undefined}
+              onOpenWorkingOn={openTask}
+              sentTo={evidenceSent ? 'Work board' : undefined}
+              onSend={send}
+              onOpenSentTo={openTask}
+            />
           )}
           {tool === 'board' && (
             <WorkBoard

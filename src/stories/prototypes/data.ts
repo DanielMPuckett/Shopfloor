@@ -19,8 +19,8 @@ export const TOOLS: readonly ToolInfo[] = ALL_TOOLS.map((t) => ({
   ...t,
   id: shortId(t.id),
   name: DRAWN[t.id]?.name ?? t.name,
-  // The Work board can take anything, so it is always a likely next step
-  worksWith: ['board', ...(t.worksWith ?? []).map(shortId)]
+  // The Work board can take anything, so it is always a likely next step. From there, the tools already in use come first
+  worksWith: [...new Set([...(t.id === 'work-board-and-backlog' ? ['schematic', 'packets'] : ['board']), ...(t.worksWith ?? []).map(shortId)])]
 }))
 
 /** The tools with their own tab. */

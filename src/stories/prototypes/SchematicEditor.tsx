@@ -233,11 +233,8 @@ export function SchematicEditor({ workingOn, onOpenWorkingOn, stage, onPlace, on
     }
     return (
       <ResultBar state="done" reason={`${connections} connections checked, no wiring errors. The 3.3 V supply now has 11 µF.`}>
-        {sentTo == null ? (
-          <SendToMenu item={CIRCUIT} tools={TOOLS} currentToolId="schematic" onSend={onSend} variant="primary" />
-        ) : (
-          <Button variant="link" size="sm" onClick={onOpenSentTo}>Sent to {sentTo}</Button>
-        )}
+        {sentTo != null && <Button variant="link" size="sm" onClick={onOpenSentTo}>Sent to {sentTo}</Button>}
+        <SendToMenu item={CIRCUIT} tools={TOOLS} currentToolId="schematic" onSend={onSend} variant={sentTo == null ? 'primary' : 'secondary'} />
       </ResultBar>
     )
   }

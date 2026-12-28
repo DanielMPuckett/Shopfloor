@@ -142,3 +142,8 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Input has its own clear button. */
+input[type="search"]::-webkit-search-cancel-button {
+  display: none;
+}
