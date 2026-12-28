@@ -1,8 +1,8 @@
 name: Real agents
 
-# Checks that each AI tool really changes a file, with the real tool and a real
-# model. Every release waits for it (release.yml). Pull requests that touch the
-# agent code run the parts that need no account.
+# Checks that each AI tool really changes a file, with the real tool. Every release
+# waits for it (release.yml). No test may use an account or a key: the models are
+# stand-ins, except Ollama's, which runs on the test machine itself.
 on:
   workflow_call:
   workflow_dispatch:
@@ -12,6 +12,7 @@ on:
       - 'src/main/mcp/**'
       - 'src/main/pipeline/runner.ts'
       - 'src/main/real-tests/**'
+      - 'src/shared/testing/**'
       - 'e2e/packaged-smoke.spec.ts'
       - 'package.json'
       - '.github/workflows/real-agents.yml'
@@ -40,13 +41,12 @@ jobs:
           ollama list || nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
           timeout 60 sh -c 'until ollama list; do sleep 1; done'
           ollama pull qwen3:4b
-      - run: pnpm test:real
+      - run: pnpm test:real providers
         env:
           REAL_TOOLS: ollama
 
-  accounts:
+  stand-in-models:
     name: Claude, Codex and Grok Build
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -65,13 +65,9 @@ jobs:
           sudo apt-get install -y bubblewrap socat
           # Ubuntu doesn't let programs make their own sandbox by default.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: pnpm test:real
+      - run: pnpm test:real providers
         env:
-          # Grok Build is only tested once its key is there.
-          REAL_TOOLS: claude,codex${{ secrets.XAI_API_KEY != '' && ',grok' || '' }}
-          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          CODEX_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          REAL_TOOLS: claude,codex,grok
 
   grok-limits:
     name: Grok Build stays in the copy (${{ matrix.os }})

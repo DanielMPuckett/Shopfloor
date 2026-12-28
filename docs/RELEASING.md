@@ -18,11 +18,13 @@ Windows, macOS, and Linux, per the policy in [MAINTENANCE.md](./MAINTENANCE.md#4
 
 Pushing a `v*` tag triggers [`.github/workflows/release.yml`](../.github/workflows/release.yml).
 It first gives each AI tool one real task ([`real-agents.yml`](../.github/workflows/real-agents.yml)):
-Claude, Codex and Ollama must each change a file with a real model, and Claude must start in the
-installed app. Nothing is built until all of them pass. This needs two repository secrets,
-`ANTHROPIC_API_KEY` and `OPENAI_API_KEY`, and each run uses a small amount of both accounts. With a
-third one, `XAI_API_KEY`, Grok Build gets the same task. Without it, only Grok Build's limits are
-tested, with a stand-in for the model.
+Claude, Codex, Grok Build and Ollama must each change a file, and Claude must start in the installed
+app. Nothing is built until all of them pass.
+
+**No test uses an account or a key**, so a release needs none. The programs are the real ones, but the
+models of Claude, Codex and Grok Build are stand-ins. Ollama's model is real, because it runs on the
+test machine itself. So these tests notice when a new version of a program stops working with
+Shopfloor. They can't notice a change on a provider's side, such as a model that is no longer offered.
 
 To run the same tests on your own computer:
 
@@ -31,11 +33,9 @@ pnpm test:real                          # every tool that is set up; the others 
 REAL_TOOLS=ollama,codex pnpm test:real  # only these, and they must be set up
 ```
 
-Codex and Grok Build need to be installed and signed in. Ollama needs to run, with the model `qwen3:4b`. Claude
-needs `ANTHROPIC_API_KEY`, or your `claude` sign-in if you name it in `REAL_TOOLS`.
-
-`REAL_CLAUDE_MODEL`, `REAL_CODEX_MODEL`, `REAL_GROK_MODEL` and `REAL_OLLAMA_MODEL` choose another model, for example
-`ollama/llama3.1:8b`.
+Codex and Grok Build need to be installed, but not signed in: your own settings and sign-ins are not
+used. Ollama needs to run, with the model `qwen3:4b`. `REAL_OLLAMA_MODEL` chooses another one, for
+example `ollama/llama3.1:8b`.
 
 Then it runs on Windows, macOS, and Linux runners in parallel. Each runner:
 

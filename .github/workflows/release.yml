@@ -12,7 +12,6 @@ on:
 jobs:
   real-agents:
     uses: ./.github/workflows/real-agents.yml
-    secrets: inherit
 
   release:
     needs: real-agents

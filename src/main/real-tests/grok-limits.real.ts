@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { execFileSync, execSync } from 'child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
-import { createServer, type Server } from 'http'
-import type { AddressInfo } from 'net'
 import { homedir, tmpdir } from 'os'
 import { join } from 'path'
 import { GrokProvider } from '../providers/grok-provider'
 import type { AgentMessage, RunContext } from '../../shared/provider-types'
+import { grokConfig, startFakeOpenAiModel, type FakeOpenAiModel, type ToolCall } from '../../shared/testing/fake-openai-model'
 
 // The real Grok Build with a stand-in for its model, which asks for exactly the
 // tool calls below. Needs no account. Checks that Grok Build enforces the limits
@@ -21,9 +20,7 @@ const isInstalled = (() => {
   }
 })()
 
-type Call = { name: string; args: Record<string, unknown> }
-let calls: Call[] = []
-let server: Server
+let model: FakeOpenAiModel
 let root: string
 let copy: string
 // The sandbox lets agents write in temporary folders, so "outside" can't be in one.
@@ -41,58 +38,22 @@ beforeAll(async () => {
   copy = join(root, 'copy')
   mkdirSync(copy)
   mkdirSync(join(root, 'home'))
-  server = createServer((request, response) => {
-    let body = ''
-    request.on('data', (chunk) => (body += chunk))
-    request.on('end', () => {
-      if (request.method === 'GET') {
-        response.end(JSON.stringify({ object: 'list', data: [{ id: 'fake', object: 'model' }] }))
-        return
-      }
-      const { messages, tools = [] } = JSON.parse(body) as {
-        messages: Array<{ role: string }>
-        tools?: Array<{ function: { name: string } }>
-      }
-      // Grok Build also asks the model for a title and a summary.
-      const isAgent = tools.some((tool) => tool.function.name === 'read_file')
-      const next = isAgent ? calls[messages.filter((m) => m.role === 'tool').length] : undefined
-      const send = (delta: object, finish: string | null): void => {
-        const choices = [{ index: 0, delta, finish_reason: finish }]
-        const usage = finish != null ? { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } : undefined
-        response.write(`data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 1, model: 'fake', choices, usage })}\n\n`)
-      }
-      response.writeHead(200, { 'content-type': 'text/event-stream' })
-      if (next != null) {
-        const call = { name: next.name, arguments: JSON.stringify(next.args) }
-        send({ role: 'assistant', tool_calls: [{ index: 0, id: `call_${Date.now()}`, type: 'function', function: call }] }, null)
-        send({}, 'tool_calls')
-      } else {
-        send({ role: 'assistant', content: 'Finished.' }, null)
-        send({}, 'stop')
-      }
-      response.end('data: [DONE]\n\n')
-    })
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const { port } = server.address() as AddressInfo
-  writeFileSync(
-    join(root, 'home', 'config.toml'),
-    `[models]\ndefault = "fake"\n[model.fake]\nmodel = "fake"\nbase_url = "http://127.0.0.1:${port}/v1"\napi_key = "none"\napi_backend = "chat_completions"\ncontext_window = 100000\n`
-  )
+  model = await startFakeOpenAiModel()
+  writeFileSync(join(root, 'home', 'config.toml'), grokConfig(model.url))
   process.env['GROK_HOME'] = join(root, 'home')
   process.env['NO_PROXY'] = '127.0.0.1'
 })
 
-afterAll(() => {
+afterAll(async () => {
   for (const pipe of pipes) rmSync(pipe, { force: true })
-  server.close()
+  await model.stop()
   // On Windows, Grok Build can still be busy in its own folder just after it ends.
   rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
   rmSync(outside, { recursive: true, force: true })
 }, 30_000)
 
-async function run(canEdit: boolean, wanted: Call[]): Promise<{ transcript: string; error?: string }> {
-  calls = wanted
+async function run(canEdit: boolean, wanted: ToolCall[]): Promise<{ transcript: string; error?: string }> {
+  model.answers.splice(0, Infinity, ...wanted)
   const context: RunContext = {
     taskTitle: 'T',
     taskDescription: 'D',
@@ -113,8 +74,8 @@ async function run(canEdit: boolean, wanted: Call[]): Promise<{ transcript: stri
   return { transcript: out.map((m) => `${m.type}: ${m.content}`).join('\n'), error }
 }
 
-const write = (path: string): Call => ({ name: 'write', args: { file_path: path, content: 'x' } })
-const command = (text: string): Call => ({ name: 'run_terminal_command', args: { command: text, description: 'd' } })
+const write = (path: string): ToolCall => ({ name: 'write', args: { file_path: path, content: 'x' } })
+const command = (text: string): ToolCall => ({ name: 'run_terminal_command', args: { command: text, description: 'd' } })
 
 describe.runIf(isInstalled || process.env['REAL_TOOLS']?.split(',').includes('grok'))('the real Grok Build', () => {
   it("changes files in the run's copy, by either kind of path", async () => {

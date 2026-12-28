@@ -13,11 +13,14 @@ export interface FakeClaudeModel {
   /** For the program's `ANTHROPIC_BASE_URL`. */
   url: string
   answers: ClaudeAnswer[]
+  /** What the program sent, as JSON. */
+  requests: string[]
   stop: () => Promise<void>
 }
 
 export async function startFakeClaudeModel(): Promise<FakeClaudeModel> {
   const answers: ClaudeAnswer[] = []
+  const requests: string[] = []
   let count = 0
 
   const server = createServer((request, response) => {
@@ -28,6 +31,7 @@ export async function startFakeClaudeModel(): Promise<FakeClaudeModel> {
         response.writeHead(404).end('{}')
         return
       }
+      requests.push(body)
       const { stream, tools, model } = JSON.parse(body) as { stream?: boolean; tools?: object[]; model: string }
       // Side requests, such as one for a title, have no tools.
       const next = (tools?.length ?? 0) > 0 ? answers.shift() : undefined
@@ -59,6 +63,7 @@ export async function startFakeClaudeModel(): Promise<FakeClaudeModel> {
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     answers,
+    requests,
     stop: () => {
       server.closeAllConnections()
       return new Promise((resolve) => server.close(() => resolve()))
