@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { execFileSync } from 'child_process'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { delimiter, join } from 'path'
 import type { InvokeModelStep } from '@shared/pipeline-types'
 import type { AgentMessage, RunContext } from '@shared/provider-types'
-import { GrokProvider, agentFile, grokArgs, hidingPipes } from '../providers/grok-provider'
+import { GrokProvider, agentFile, grokArgs, hidePipes } from '../providers/grok-provider'
 import { missingProviderMessage } from '../providers/missing-provider'
 
 // A small program named `grok` stands in for the real one: it notes how it was
@@ -170,11 +171,24 @@ describe('what Grok Build may do', () => {
     expect(args(true, 'win32', { github: { command: 'x' } })).toContain('--allow MCPTool(github__*)')
   })
 
-  it('hides named pipes, which it would wait on forever', () => {
-    expect(hidingPipes(['grok', '-x'], [], '/e')).toEqual(['grok', '-x'])
-    expect(hidingPipes(['grok', '-x'], ['/tmp/a', '/tmp/b'], '/e').join(' ')).toBe(
-      'bwrap --dev-bind / / --ro-bind /e /tmp/a --ro-bind /e /tmp/b -- grok -x'
-    )
+  it.skipIf(process.platform === 'win32')('hides named pipes, which it would wait on forever', () => {
+    const folder = mkdtempSync(join(tmpdir(), "grok's pipes "))
+    try {
+      // Stands in for the real bwrap and prints what it is given.
+      writeFileSync(join(folder, 'bwrap'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o700 })
+      const env = { PATH: `${folder}:${process.env['PATH']}` }
+      expect(hidePipes([], folder, env)).toBe(env)
+
+      const given = ['--bind', '/', '/', '--', 'grok', '--', 'a b']
+      const output = execFileSync('bwrap', given, { env: hidePipes(['/tmp/a', "/tmp/b 'c'"], folder, env) })
+      const empty = join(folder, 'empty')
+      expect(output.toString().trim().split('\n')).toEqual([
+        ...['--bind', '/', '/', '--ro-bind', empty, '/tmp/a', '--ro-bind', empty, "/tmp/b 'c'"],
+        ...['--', 'grok', '--', 'a b']
+      ])
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
   })
 
   it('describes the servers in a header that Grok Build can read', () => {

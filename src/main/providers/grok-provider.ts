@@ -1,7 +1,7 @@
 import { exec } from 'child_process'
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
-import { join } from 'path'
+import { delimiter, isAbsolute, join } from 'path'
 import { createInterface } from 'readline'
 import type { Provider, RunContext, AgentMessage, McpServerDefinition } from '../../shared/provider-types'
 import { ProviderError } from '../../shared/provider-types'
@@ -35,8 +35,7 @@ interface GrokEvent {
   content?: Array<{ type?: string; path?: string; content?: { text?: string } }>
 }
 
-const INSTALL_HINT =
-  'Is Grok Build installed? Run: npm install -g @xai-official/grok. On Linux it also needs bubblewrap'
+const INSTALL_HINT = 'Is Grok Build installed? Run: npm install -g @xai-official/grok'
 
 export class GrokProvider implements Provider {
   readonly name = 'grok'
@@ -51,19 +50,19 @@ export class GrokProvider implements Provider {
       const servers = resolveAttachedMcpServers(step.mcp_servers, context.mcpServerDefinitions)
       const agentPath = join(files, 'agent.md')
       if (Object.keys(servers).length > 0) writeFileSync(agentPath, agentFile(servers), { mode: 0o600 })
-      const args = grokArgs(step, context, { promptPath, agentPath, servers })
-      const pipes = args.includes('--sandbox') && process.platform === 'linux' ? namedPipes('/tmp') : []
-      const emptyPath = join(files, 'empty')
-      if (pipes.length > 0) writeFileSync(emptyPath, '')
-      const [command, ...rest] = hidingPipes(['grok', ...args], pipes, emptyPath)
-      yield* this.run(command, rest, context)
+      const env = process.platform === 'linux' ? hidePipes(namedPipes('/tmp'), files) : process.env
+      yield* this.run(grokArgs(step, context, { promptPath, agentPath, servers }), context, env)
     } finally {
       rmSync(files, { recursive: true, force: true, maxRetries: 5 })
     }
   }
 
-  private async *run(command: string, args: string[], context: RunContext): AsyncIterable<AgentMessage> {
-    const child = spawnTree(command, args, { cwd: context.worktreePath, stdio: ['ignore', 'pipe', 'pipe'] })
+  private async *run(
+    args: string[],
+    context: RunContext,
+    env: NodeJS.ProcessEnv
+  ): AsyncIterable<AgentMessage> {
+    const child = spawnTree('grok', args, { cwd: context.worktreePath, env, stdio: ['ignore', 'pipe', 'pipe'] })
     killTreeOnAbort(child, context.signal)
 
     let stderr = ''
@@ -135,12 +134,45 @@ function namedPipes(folder: string): string[] {
 /**
  * Grok Build 1.0.116 opens everything in /tmp when its Linux sandbox starts, and
  * waits forever on a named pipe. Every running .NET program leaves some there.
- * So Grok Build, and only Grok Build, sees an empty file in place of each one.
+ * Grok Build makes its sandbox with the `bwrap` it finds on the PATH, so this
+ * puts one in front that also covers each pipe with an empty file and changes
+ * nothing else. A second `bwrap` around it all is refused by newer Ubuntus.
  */
-export function hidingPipes(command: string[], pipes: string[], emptyPath: string): string[] {
-  if (pipes.length === 0) return command
-  const hidden = pipes.flatMap((pipe) => ['--ro-bind', emptyPath, pipe])
-  return ['bwrap', '--dev-bind', '/', '/', ...hidden, '--', ...command]
+export function hidePipes(pipes: string[], folder: string, env = process.env): NodeJS.ProcessEnv {
+  const bwrap = (env['PATH'] ?? '')
+    .split(delimiter)
+    .map((entry) => join(entry, 'bwrap'))
+    .find((path) => isAbsolute(path) && existsSync(path))
+  // Without bwrap, Grok Build refuses to start and says so.
+  if (pipes.length === 0 || bwrap == null) return env
+  const empty = join(folder, 'empty')
+  writeFileSync(empty, '')
+  const bin = join(folder, 'bin')
+  mkdirSync(bin)
+  const covers = pipes.map((pipe) => `--ro-bind ${quote(empty)} ${quote(pipe)}`).join(' ')
+  writeFileSync(
+    join(bin, 'bwrap'),
+    `#!/bin/sh
+# Adds the covers at the end of bwrap's own options, which "--" closes.
+count=$#
+added=
+for arg do
+  if [ -z "$added" ] && [ "$arg" = -- ]; then
+    set -- "$@" ${covers}
+    added=1
+  fi
+  set -- "$@" "$arg"
+done
+shift "$count"
+exec ${quote(bwrap)} "$@"
+`,
+    { mode: 0o700 }
+  )
+  return { ...env, PATH: `${bin}${delimiter}${env['PATH'] ?? ''}` }
+}
+
+function quote(text: string): string {
+  return `'${text.replaceAll("'", "'\\''")}'`
 }
 
 interface GrokFiles {
