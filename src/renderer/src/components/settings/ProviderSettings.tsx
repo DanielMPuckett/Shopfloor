@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@components/ui/Button'
 import { Input } from '@components/ui/Input'
-import type { ProviderStatus, ProviderConfig } from '@shared/ipc-types'
+import type { ClaudeSignIn, ProviderStatus, ProviderConfig } from '@shared/ipc-types'
 
 // ---------------------------------------------------------------------------
 // Provider catalog — static display metadata
@@ -38,8 +38,8 @@ const PROVIDERS: ProviderMeta[] = [
   },
   {
     id: 'anthropic',
-    label: 'Anthropic API',
-    description: 'Access Claude models via API key from Anthropic Console.',
+    label: 'Claude',
+    description: 'Anthropic\'s models, with your Claude subscription or an API key.',
     category: 'api',
     authType: 'apikey',
     icon: <Bot size={18} />,
@@ -80,12 +80,13 @@ const PROVIDERS: ProviderMeta[] = [
 type LiveStatus = 'connected' | 'unconfigured' | 'offline' | 'unknown'
 
 function deriveStatus(meta: ProviderMeta, pingStatus: ProviderStatus | undefined, hasKey: boolean): LiveStatus {
-  if (meta.authType === 'apikey' && !hasKey) return 'unconfigured'
   // device-flow providers (e.g. GitHub) have no ping concept — "connected" is
   // purely whether a token is stored, same boolean slot apikey providers use.
   if (meta.authType === 'device-flow') return hasKey ? 'connected' : 'unconfigured'
   if (pingStatus == null) return 'unknown'
-  return pingStatus.online ? 'connected' : 'offline'
+  if (pingStatus.online) return 'connected'
+  // Claude's check looks for a key or a sign-in, and doesn't go online.
+  return meta.authType === 'apikey' ? 'unconfigured' : 'offline'
 }
 
 function statusLabel(status: LiveStatus): string {
@@ -132,7 +133,7 @@ function StatusBadge({ status }: { status: LiveStatus }): React.JSX.Element {
 function CategoryBadge({ category }: { category: ProviderCategory }): React.JSX.Element {
   const cfg = {
     local:       { label: 'Local',       bg: 'color-mix(in srgb, var(--color-accent) 10%, transparent)', color: 'var(--color-accent)' },
-    api:         { label: 'API Key',     bg: 'var(--color-bg-raised)',                                     color: 'var(--color-text-muted)' },
+    api:         { label: 'Cloud',     bg: 'var(--color-bg-raised)',                                     color: 'var(--color-text-muted)' },
     cli:         { label: 'CLI',         bg: 'var(--color-bg-raised)',                                     color: 'var(--color-text-muted)' },
     integration: { label: 'Integration', bg: 'var(--color-bg-raised)',                                     color: 'var(--color-text-muted)' }
   }[category]
@@ -318,6 +319,7 @@ function ApiKeyForm({
       await window.shopfloor.providers.clearKey(credentialKey)
       setHasKey(false)
       setTestState('idle')
+      onSaved()
     } finally {
       setClearing(false)
     }
@@ -478,12 +480,11 @@ function CliBinaryForm({
 }
 
 // ---------------------------------------------------------------------------
-// Anthropic auth form — lets the developer choose between a Claude
-// subscription (ambient CLI/SDK session, "Sign in with Claude") and an
-// explicit API key, since the Anthropic provider supports both.
+// Claude: with the sign-in of Claude Code on this computer, or an API key.
+// Anthropic doesn't let other apps offer the sign-in, so this only explains it.
 // ---------------------------------------------------------------------------
 
-function ClaudeSubscriptionForm(): React.JSX.Element {
+function ClaudeSubscriptionForm({ onTested }: { onTested: () => void }): React.JSX.Element {
   const [testing, setTesting] = React.useState(false)
   const [result, setResult] = React.useState<'success' | 'error' | null>(null)
 
@@ -493,6 +494,7 @@ function ClaudeSubscriptionForm(): React.JSX.Element {
     try {
       const ok = await window.shopfloor.providers.testConnection('anthropic')
       setResult(ok ? 'success' : 'error')
+      onTested()
     } finally {
       setTesting(false)
     }
@@ -511,9 +513,9 @@ function ClaudeSubscriptionForm(): React.JSX.Element {
       >
         <Terminal size={12} className="shrink-0 mt-0.5" />
         <div>
-          <p>Shopfloor uses your existing Claude subscription (Pro, Max, Team, or Enterprise) via the Claude Agent SDK.</p>
+          <p>Shopfloor runs Claude Code, which uses the Claude account you are signed in to on this computer.</p>
           <p className="mt-1">
-            Sign in once from a terminal with <code className="font-mono rounded px-1" style={{ backgroundColor: 'var(--color-bg)', color: 'var(--color-text)' }}>claude /login</code>, then test the connection below.
+            To sign in, run <code className="font-mono rounded px-1" style={{ backgroundColor: 'var(--color-bg)', color: 'var(--color-text)' }}>claude auth login</code> in a terminal, then test the connection below.
           </p>
         </div>
       </div>
@@ -527,7 +529,7 @@ function ClaudeSubscriptionForm(): React.JSX.Element {
           )}
           {result === 'error' && (
             <span className="flex items-center gap-1.5 text-xs font-medium" style={{ color: 'var(--color-error)' }}>
-              <XCircle size={13} /> No active Claude session found
+              <XCircle size={13} /> Claude did not answer. Check your sign-in and plan limits.
             </span>
           )}
         </div>
@@ -542,22 +544,39 @@ function ClaudeSubscriptionForm(): React.JSX.Element {
 function AnthropicAuthForm({
   credentialKey,
   initialHasKey,
-  onSaved
+  signIn,
+  onChanged
 }: {
   credentialKey: string
   initialHasKey: boolean
-  onSaved: () => void
+  signIn: ClaudeSignIn
+  onChanged: () => void
 }): React.JSX.Element {
-  const [mode, setMode] = React.useState<'subscription' | 'apikey'>(initialHasKey ? 'apikey' : 'subscription')
+  const [mode, setMode] = React.useState(signIn)
+
+  async function choose(chosen: ClaudeSignIn): Promise<void> {
+    setMode(chosen)
+    // Looking at the empty key form doesn't switch Claude over. Saving a key does.
+    if (chosen === 'api_key' && !initialHasKey) return
+    await window.shopfloor.providers.saveConfig('anthropic', { signIn: chosen })
+    onChanged()
+  }
+
+  async function handleKeyChange(): Promise<void> {
+    const hasKey = await window.shopfloor.providers.hasKey(credentialKey)
+    await window.shopfloor.providers.saveConfig('anthropic', { signIn: hasKey ? 'api_key' : 'subscription' })
+    onChanged()
+  }
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex gap-1.5 rounded-lg p-1" style={{ backgroundColor: 'var(--color-bg-raised)', border: '1px solid var(--color-border)' }}>
-        {(['subscription', 'apikey'] as const).map((m) => (
+        {(['subscription', 'api_key'] as const).map((m) => (
           <button
             key={m}
             type="button"
-            onClick={() => setMode(m)}
+            aria-pressed={mode === m}
+            onClick={() => { void choose(m) }}
             className="flex-1 rounded-md text-xs font-medium transition-colors"
             style={{
               padding: '6px 10px',
@@ -572,13 +591,13 @@ function AnthropicAuthForm({
       </div>
 
       {mode === 'subscription' ? (
-        <ClaudeSubscriptionForm />
+        <ClaudeSubscriptionForm onTested={onChanged} />
       ) : (
         <ApiKeyForm
           credentialKey={credentialKey}
           keyPlaceholder="sk-ant-…"
           initialHasKey={initialHasKey}
-          onSaved={onSaved}
+          onSaved={() => { void handleKeyChange() }}
         />
       )}
     </div>
@@ -823,7 +842,8 @@ function DetailPanel({
           <AnthropicAuthForm
             credentialKey={meta.credentialKey}
             initialHasKey={hasKey}
-            onSaved={onRefreshStatus}
+            signIn={config.signIn ?? 'subscription'}
+            onChanged={onRefreshStatus}
           />
         )}
 
@@ -922,7 +942,6 @@ export function ProviderSettings(): React.JSX.Element {
   }, [])
 
   async function loadAll(): Promise<void> {
-    setLoading(true)
     try {
       const [pingResults, ...configResults] = await Promise.all([
         window.shopfloor.providers.pingAll(),

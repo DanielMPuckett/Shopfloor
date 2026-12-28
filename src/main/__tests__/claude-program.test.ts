@@ -10,11 +10,14 @@ import { startFakeClaudeModel, type ClaudeAnswer, type FakeClaudeModel } from '.
 // Tests with a stand-in for the whole SDK can't notice that the program refuses
 // to edit files, which is how agents once did nothing and still "succeeded".
 
+let savedKey: string | null = 'sk-test'
 vi.mock('../providers/keychain', () => ({
   saveCredential: vi.fn(),
-  loadCredential: () => 'sk-test',
+  loadCredential: () => savedKey,
   clearCredential: vi.fn()
 }))
+
+vi.mock('../providers/global-config', () => ({ readProvidersConfig: () => ({}) }))
 
 import { createTerminalExecTool } from '../mcp/terminal-tool'
 import { AnthropicProvider } from '../providers/anthropic'
@@ -41,6 +44,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  savedKey = 'sk-test'
   vi.unstubAllEnvs()
   await model.stop()
   rmSync(base, { recursive: true, force: true, maxRetries: 5 })
@@ -94,6 +98,17 @@ describe('the real Claude program', () => {
     expect(messages.map((m) => m.type)).toEqual(expect.arrayContaining(['tool-call', 'tool-result']))
     expect(JSON.parse(messages.find((m) => m.type === 'tool-call')?.content ?? '')).toMatchObject({ args: { command: 'npm test' } })
     expect(results(messages)).toEqual(['ran it'])
+  }, 60_000)
+
+  it('uses the sign-in on this computer when there is no key, and finds out for free whether there is one', async () => {
+    savedKey = null
+    expect(await new AnthropicProvider().ping()).toBe(false)
+    vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', 'signed-in')
+    expect(await new AnthropicProvider().ping()).toBe(true)
+    expect(model.requests).toEqual([])
+
+    await run(false, [])
+    expect(new Set(model.credentials)).toEqual(new Set(['Bearer signed-in']))
   }, 60_000)
 
   it('can change nothing for a caller that only wants an answer', async () => {

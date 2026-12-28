@@ -602,7 +602,12 @@ export interface ProviderStatus {
   checkedAt: number
 }
 
+/** What Claude is used with: the sign-in of Claude Code on this computer, or an API key. */
+export type ClaudeSignIn = 'subscription' | 'api_key'
+
 export interface ProviderConfig {
+  /** Claude only */
+  signIn?: ClaudeSignIn
   /** e.g. 'http://localhost:11434' for Ollama; undefined for key-based providers */
   baseUrl?: string
 }

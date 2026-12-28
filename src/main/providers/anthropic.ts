@@ -1,4 +1,5 @@
 import { spawn } from 'child_process'
+import { homedir } from 'os'
 import { z } from 'zod'
 import type { Options, SDKUserMessage, McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
 import type {
@@ -10,7 +11,9 @@ import type {
   McpToolInputSchema
 } from '../../shared/provider-types'
 import { ProviderError } from '../../shared/provider-types'
+import type { ClaudeSignIn } from '../../shared/ipc-types'
 import type { InvokeModelStep } from '../../shared/pipeline-types'
+import { readProvidersConfig } from './global-config'
 import { saveCredential, loadCredential, clearCredential } from './keychain'
 import { supportsVision } from './vision'
 import { buildOcrFallbackText } from '../ocr/extract-text'
@@ -142,11 +145,67 @@ const PROCESS_OPTIONS: Options = {
     spawn(unpackedPath(command), args, { cwd, env, signal, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
 }
 
+/** What the person chose in Settings, or else what is there. */
+export function claudeSignIn(): ClaudeSignIn {
+  return readProvidersConfig().anthropic?.sign_in ?? (resolveApiKey() != null ? 'api_key' : 'subscription')
+}
+
 /** `env` replaces the whole environment, so the computer's own has to be in it. */
 function credentialOptions(): Options {
-  const apiKey = resolveApiKey()
-  // Without a key, Claude Code uses its own sign-in.
-  return apiKey != null ? { env: { ...process.env, ANTHROPIC_API_KEY: apiKey } } : {}
+  if (claudeSignIn() === 'api_key') {
+    const apiKey = resolveApiKey()
+    if (apiKey == null) {
+      throw new ProviderError(
+        'Claude is set to use an API key, but none is saved',
+        'anthropic',
+        'Add a key in Settings → Providers → Claude, or choose your Claude subscription there'
+      )
+    }
+    return { env: { ...process.env, ANTHROPIC_API_KEY: apiKey } }
+  }
+  // Claude Code uses its own sign-in, but prefers a key when there is one.
+  if (process.env['ANTHROPIC_API_KEY'] == null) return {}
+  const { ANTHROPIC_API_KEY: _unused, ...env } = process.env
+  return { env }
+}
+
+/**
+ * Whether Claude Code has a sign-in on this computer. Starts it without asking
+ * the model anything, so it costs nothing and can't tell whether the sign-in
+ * still works. The person's own hooks and tool servers aren't started.
+ */
+async function isSignedIn(): Promise<boolean> {
+  const { query } = await import('@anthropic-ai/claude-agent-sdk')
+  const abortController = new AbortController()
+  const timeout = setTimeout(() => abortController.abort(), 20_000)
+  let endInput = (): void => undefined
+  const noInput = new Promise<void>((resolve) => (endInput = resolve))
+  const session = query({
+    prompt: (async function* (): AsyncGenerator<SDKUserMessage> {
+      await noInput
+    })(),
+    options: {
+      ...PROCESS_OPTIONS,
+      ...credentialOptions(),
+      ...TEXT_ONLY_OPTIONS,
+      abortController,
+      cwd: homedir(),
+      settingSources: ['user'],
+      settings: { disableAllHooks: true },
+      strictMcpConfig: true,
+      persistSession: false
+    }
+  })
+  try {
+    const { apiProvider, tokenSource, apiKeySource } = await session.accountInfo()
+    // Other services, such as Bedrock, have their own ways to sign in.
+    if (apiProvider != null && apiProvider !== 'firstParty') return true
+    return tokenSource !== 'none' || (apiKeySource != null && apiKeySource !== 'none')
+  } finally {
+    clearTimeout(timeout)
+    endInput()
+    session.close()
+  }
 }
 
 interface ExtractedToolResult {
@@ -216,10 +275,9 @@ export const ANTHROPIC_MODELS: Record<string, string> = {
 // ---------------------------------------------------------------------------
 // Credential helpers (re-exported so IPC handlers can call them)
 //
-// The API key is a fallback auth path only — when none is configured, the
-// Claude Agent SDK's bundled CLI falls back to its own already-authenticated
-// session (a developer subscription login via `claude /login`), per the
-// grill-notes decision to prefer subscription OAuth with API-key fallback.
+// Without an API key, Claude Code uses its own sign-in, such as with a Claude
+// subscription. Anthropic doesn't let other apps offer that sign-in themselves,
+// so the person signs in with `claude auth login`, and Shopfloor never sees it.
 // ---------------------------------------------------------------------------
 
 export const ANTHROPIC_KEY_NAME = 'shopfloor.anthropic.api_key'
@@ -352,7 +410,7 @@ export class AnthropicProvider implements Provider {
             throw new ProviderError(
               `Claude Agent SDK run did not complete successfully: ${reason}`,
               'anthropic',
-              'Check the Claude CLI session (subscription login or ANTHROPIC_API_KEY) and retry'
+              'Check your sign-in in Settings → Providers → Claude, and try again'
             )
           }
           // The final `result` event carries the turn's total usage (main-loop
@@ -381,7 +439,7 @@ export class AnthropicProvider implements Provider {
         isAuthError ? 'Not authenticated with Anthropic' : `Claude Agent SDK error: ${message}`,
         'anthropic',
         isAuthError
-          ? 'Run `claude /login` for subscription access, or add an API key in Settings → Providers → Anthropic'
+          ? 'Run `claude auth login` in a terminal to use your Claude subscription, or add an API key in Settings → Providers → Claude'
           : 'Check your network connection and Anthropic status',
         err
       )
@@ -390,16 +448,21 @@ export class AnthropicProvider implements Provider {
     }
   }
 
-  // Cheap, local, no-network check — this runs on the registry's periodic
-  // background poll (every 30s for the lifetime of the app), so it must never
-  // place a real call against a billed API. It only reports whether a
-  // credential is configured, not whether that credential is actually valid.
+  private signedInUntil = 0
+
+  // Runs every 30s for as long as the app is open, so it must never ask the
+  // model anything. It reports whether there is a key or a sign-in, not whether
+  // Anthropic accepts it. A sign-in that was found is looked up again after a while.
   async ping(): Promise<boolean> {
-    return resolveApiKey() != null
+    if (claudeSignIn() === 'api_key') return resolveApiKey() != null
+    if (Date.now() < this.signedInUntil) return true
+    const signedIn = await isSignedIn()
+    this.signedInUntil = signedIn ? Date.now() + 5 * 60_000 : 0
+    return signedIn
   }
 
   // Real connectivity check — places one minimal, real call against the
-  // Claude Agent SDK (API key or ambient CLI session, whichever resolves) to
+  // Claude Agent SDK, with the key or the sign-in that runs would use, to
   // confirm auth actually works. Only call this from an explicit,
   // user-triggered action (e.g. a "Test connection" button), never from the
   // automatic polling sweep.
