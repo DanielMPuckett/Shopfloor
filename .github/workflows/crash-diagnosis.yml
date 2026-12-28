@@ -1,0 +1,64 @@
+# Temporary: finds the native crash in the unit-test process. Remove before merge.
+name: Crash diagnosis
+on:
+  push:
+    branches: [claude/project-thread-knmmn6]
+permissions:
+  contents: read
+jobs:
+  stress:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+        variant: [threads, pinned, single, forks]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    name: ${{ matrix.variant }} (${{ matrix.os }})
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - run: pnpm install 
+      - run: npm rebuild better-sqlite3
+      - name: Run the suite repeatedly
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          cat > pin.mjs <<'JS'
+          import { createRequire } from 'module'
+          export default () => { const D = createRequire(import.meta.url)('better-sqlite3'); new D(':memory:').close() }
+          JS
+          cat > stress.config.ts <<'JS'
+          import base from './vitest.config'
+          const v = process.env.VARIANT
+          const t = { ...base.test }
+          if (v === 'forks') t.pool = 'forks'
+          if (v === 'single') t.poolOptions = { threads: { singleThread: true } }
+          if (v === 'pinned') t.globalSetup = ['./pin.mjs']
+          export default { ...base, test: t }
+          JS
+          bad=0; n=0; start=$SECONDS
+          while [ $n -lt 30 ] && [ $((SECONDS - start)) -lt 720 ]; do
+            n=$((n+1)); rc=0
+            node node_modules/vitest/vitest.mjs run --config stress.config.ts > run.log 2>&1 || rc=$?
+            if [ $rc -ne 0 ]; then bad=$((bad+1)); echo "run $n exit $rc"; grep -E "FAIL|Error:|Assertion|Tests " run.log | head -8; tail -4 run.log; fi
+          done
+          echo "RESULT $VARIANT: $bad of $n runs failed"
+          sleep 15
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -2); do
+            echo "REPORT $f"
+            node -e '
+              const t=require("fs").readFileSync(process.argv[1],"utf8"); const r=JSON.parse(t.slice(t.indexOf("\n")))
+              console.log(JSON.stringify(r.exception), JSON.stringify(r.termination), r.threads.length)
+              for (const th of r.threads.filter(x=>x.triggered)) for (const f of th.frames.slice(0,40)) console.log("  ", r.usedImages[f.imageIndex]?.name, f.symbol, f.imageOffset)
+              console.log(r.usedImages.map(i=>i.name).join(" "))
+            ' "$f"
+          done
