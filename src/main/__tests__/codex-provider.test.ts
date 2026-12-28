@@ -49,6 +49,16 @@ describe('CodexProvider — usage capture (M5-05)', () => {
     expect(messages[1]).toMatchObject({ type: 'tool-result', inputTokens: 150, outputTokens: 35 })
   })
 
+  it('puts the input from earlier steps in the prompt', async () => {
+    mockSpawnPtyAndStream.mockReturnValue(ptyMessages([]))
+    mockReadLatestCodexUsage.mockReturnValue({})
+    for await (const _ of new CodexProvider().execute(step, { ...baseContext, inputText: 'INPUT' })) {
+      // drain
+    }
+    const { args } = mockSpawnPtyAndStream.mock.calls[0][0] as { args: string[] }
+    expect(args[args.length - 1]).toContain('Description\nINPUT\nExecute step')
+  })
+
   it('yields an explicit "unavailable" tool-result message with no token fields when the session log has no usage', async () => {
     mockSpawnPtyAndStream.mockReturnValue(ptyMessages([{ type: 'token', content: 'hi', timestamp: 1 }]))
     mockReadLatestCodexUsage.mockReturnValue({})

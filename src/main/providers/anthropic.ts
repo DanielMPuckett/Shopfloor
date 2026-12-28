@@ -148,7 +148,8 @@ export class AnthropicProvider implements Provider {
       ? step.model.slice('anthropic/'.length)
       : step.model
 
-    const basePromptText = `Task: ${context.taskTitle}\n${context.taskDescription}\n\nExecute step: ${step.name}`
+    const inputText = context.inputText != null ? `\n\n${context.inputText}` : ''
+    const basePromptText = `Task: ${context.taskTitle}\n${context.taskDescription}${inputText}\n\nExecute step: ${step.name}`
 
     const images = context.images ?? []
     const modelHasVision = supportsVision(step.model)

@@ -127,6 +127,8 @@ export interface Edge {
 
 export type EntryPointKind = 'manual' | 'pipeline' | 'event' | 'schedule'
 
+// One thing passed from step to step. `value` is plain JSON, because commands
+// receive and return items as JSON files and queued runs store them (ADR-015).
 export interface PortItem {
   type: PortType
   value: unknown
@@ -312,6 +314,8 @@ export interface IfGradeBelowStep {
   else_pipeline?: string
 }
 
+// Receives and returns items as JSON files named by SHOPFLOOR_INPUT_ITEMS_PATH
+// and SHOPFLOOR_OUTPUT_ITEMS_PATH; see docs/ARCHITECTURE.md 6.2.
 export interface CustomStep {
   type: 'custom'
   name: string
@@ -351,12 +355,11 @@ export interface HandoffStep {
 // M2-08: runs its attached sub-pipeline (a named pipeline in this same
 // config, same convention as `IfGradeBelowStep.then_pipeline`/`else_pipeline`
 // — not a different-project handoff like `HandoffStep`) once per item
-// delivered to the node's input port(s) — see runner.ts's `runGraph` for how
-// the item count a node received is computed, and its 'per-item' branch of
-// `executeStep` for dispatch.
+// delivered to the node's input port(s), and gives each run its own item — see
+// the 'per-item' branch of runner.ts's `executeStep`. Its output is the results
+// of all runs, in item order; without `waitForAll`, the items it received.
 //
-// `waitForAll: true` builds on the graph executor's own `deliveredEdges`
-// join semantics ("a node with several inbound edges waits for every one of
+// `waitForAll: true` builds on the graph executor's own join semantics ("a node with several inbound edges waits for every one of
 // them") applied across per-item sub-pipeline runs instead of across edges:
 // this node's own output only fires once every dispatched run has completed.
 //

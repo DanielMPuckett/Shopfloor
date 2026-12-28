@@ -27,6 +27,8 @@ export interface McpTool {
 export interface RunContext {
   taskTitle: string
   taskDescription: string
+  /** The items earlier steps passed to this one, ready to put in the prompt. */
+  inputText?: string
   runId: string
   worktreePath: string
   portEnv: Record<string, string>

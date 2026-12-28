@@ -189,6 +189,20 @@ describe('OllamaProvider', () => {
     expect(body.messages[1].images).toEqual(['ZmFrZS1wbmctYnl0ZXM='])
   })
 
+  it('execute() puts the input from earlier steps in the prompt', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      body: makeReadableStream([JSON.stringify({ message: { content: 'ok' }, done: true })])
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const step: InvokeModelStep = { type: 'invoke-model', name: 'agent', model: 'ollama/llama3' }
+    for await (const _ of provider.execute(step, { ...context, inputText: 'INPUT' })) {
+      // drain
+    }
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string) as { messages: Array<{ content: string }> }
+    expect(body.messages[1].content).toContain('Description\n\nINPUT\n\nExecute step')
+  })
+
   it('execute() omits images when the model does not support vision, even with images attached', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,

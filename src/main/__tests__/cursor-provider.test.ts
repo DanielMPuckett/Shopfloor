@@ -86,6 +86,15 @@ describe('CursorProvider — invocation, usage parsing, MCP passthrough', () => 
     expect(messages[0]).toMatchObject({ type: 'token', content: 'done' })
   })
 
+  it('puts the input from earlier steps in the prompt', async () => {
+    mockExecFileOnce({ stdout: JSON.stringify({ type: 'result', is_error: false, result: 'done' }) })
+    for await (const _ of new CursorProvider().execute(step, { ...baseContext, inputText: 'INPUT' })) {
+      // drain
+    }
+    const args = mockExecFile.mock.calls[0][1] as string[]
+    expect(args[args.length - 1]).toContain('Description\nINPUT\nExecute step')
+  })
+
   it('parses camelCase usage.inputTokens/outputTokens onto the yielded message when present', async () => {
     mockExecFileOnce({
       stdout: JSON.stringify({

@@ -347,7 +347,7 @@ describe('executePipeline', () => {
 
   it('runs the boss-fight static-analysis scan exactly once for a normal (non-evaluation) run', async () => {
     saveToolingConfig(db, { tools: [] })
-    mockSpawn.mockReturnValue(makeFakeChild(0))
+    mockSpawn.mockImplementation(() => makeFakeChild(0))
 
     await executePipeline({
       db,
@@ -393,7 +393,7 @@ describe('executePipeline', () => {
         messages: [{ line: 5, severity: 2, ruleId: 'no-unused-vars', message: 'x is unused' }]
       }
     ])
-    mockSpawn.mockReturnValue(makeFakeChild(0, [eslintOutput]))
+    mockSpawn.mockImplementation(() => makeFakeChild(0, [eslintOutput]))
 
     // git blame on that line resolves to the merged run's commit sha.
     setupGitBlameMock(introducingSha)
@@ -449,7 +449,7 @@ describe('executePipeline', () => {
   })
 
   it('keeps a successful run successful when removing its worktree fails', async () => {
-    mockSpawn.mockReturnValue(makeFakeChild(0))
+    mockSpawn.mockImplementation(() => makeFakeChild(0))
     mockCleanup.mockRejectedValue(new Error('worktree is locked'))
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
 
@@ -475,7 +475,7 @@ describe('executePipeline', () => {
 
   it('emits RUN_STEP_STARTED, RUN_STEP_COMPLETED, and RUN_COMPLETED events', async () => {
     // A simple run-shell step
-    mockSpawn.mockReturnValue(makeFakeChild(0))
+    mockSpawn.mockImplementation(() => makeFakeChild(0))
 
     const config = makeConfig([
       { type: 'run-shell', name: 'build', command: 'echo hello' }
@@ -551,7 +551,7 @@ describe('executePipeline', () => {
   })
 
   it('run-shell step executes the command in worktree path', async () => {
-    mockSpawn.mockReturnValue(makeFakeChild(0, ['output line'], []))
+    mockSpawn.mockImplementation(() => makeFakeChild(0, ['output line'], []))
 
     const config = makeConfig([
       { type: 'run-shell', name: 'lint', command: 'pnpm lint' }
@@ -860,7 +860,7 @@ describe('executePipeline', () => {
     }
 
     it('routes to then_pipeline when the graded dimension is below threshold', async () => {
-      mockSpawn.mockReturnValue(makeFakeChild(0, ['fixing']))
+      mockSpawn.mockImplementation(() => makeFakeChild(0, ['fixing']))
       mockExecute.mockImplementation(async function* (step: { name: string }) {
         if (step.name === 'grading') {
           yield {
@@ -885,7 +885,7 @@ describe('executePipeline', () => {
     })
 
     it('routes to else_pipeline when the graded dimension meets threshold', async () => {
-      mockSpawn.mockReturnValue(makeFakeChild(0, ['all good']))
+      mockSpawn.mockImplementation(() => makeFakeChild(0, ['all good']))
       mockExecute.mockImplementation(async function* (step: { name: string }) {
         if (step.name === 'grading') {
           yield {

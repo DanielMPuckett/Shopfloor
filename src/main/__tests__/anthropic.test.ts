@@ -138,6 +138,14 @@ describe('AnthropicProvider', () => {
     }).rejects.toThrow(/did not complete successfully/)
   })
 
+  it('execute() puts the input from earlier steps in the prompt', async () => {
+    mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))
+    for await (const _ of new AnthropicProvider().execute(step, { ...context, inputText: 'INPUT' })) {
+      // drain
+    }
+    expect((mockQuery.mock.calls[0][0] as { prompt: string }).prompt).toContain('Description\n\nINPUT\n\nExecute step')
+  })
+
   it('execute() passes ANTHROPIC_API_KEY through env when a key is configured', async () => {
     saveAnthropicApiKey('sk-test-123')
     mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))

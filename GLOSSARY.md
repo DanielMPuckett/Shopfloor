@@ -6,6 +6,8 @@
 
 **Node**: one machine in a pipeline: agent, command, decision, human or per-item.
 
+**Item**: one thing passed from node to node: a value and its type, such as text, a circuit or a finding.
+
 **Per-item node**: starts one run of a pipeline for each item it receives.
 
 **Run**: one pass of work through a pipeline. A pipeline can have many runs at once; past the project's limit, new runs are queued.

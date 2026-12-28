@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3'
 import type { StopGateKind, RunPause } from '../../shared/ipc-types'
+import type { PortItem } from '../../shared/pipeline-types'
 
 // ---------------------------------------------------------------------------
 // M3-01 — storage only, for Milestone 3's run-concurrency features (per-project
@@ -167,6 +168,8 @@ export function getOldestQueuedRunForProject(
 export interface StoredLaunchParams {
   entryPointId?: string
   modelOverride?: string
+  /** What a handoff passed to this run. */
+  inputItems?: PortItem[]
 }
 
 export interface QueuedRun {

@@ -270,22 +270,56 @@ The agent is then available as a model option in any `invoke-model` step.
 
 ### 6.2 Custom Steps
 
-Declared in `shopfloor.yaml` under a pipeline's `steps:` list. A custom step wraps a shell
-script (or PowerShell script on Windows) with a typed input/output schema.
+Declared in `shopfloor.yaml` as a pipeline step. A custom step runs any command, on any system.
 
 ```yaml
 steps:
   - type: custom
-    name: open-storybook
-    exec: scripts/open-storybook.sh
-    inputs: [component_name]
-    outputs: [screenshot_path]
-    timeout_seconds: 30
+    name: check-wiring
+    exec: node scripts/check-wiring.mjs
+    timeout: 30 # seconds
 ```
 
-Inputs are passed as environment variables; outputs are read from a JSON file written by the
-script to `$SHOPFLOOR_OUTPUT_PATH`. The visual pipeline builder renders custom steps using
-their declared schema.
+**Items.** A step receives items from the steps before it and returns items to the steps after it
+([ADR-015](adr/ADR-015-items-between-steps.md)). Two environment variables name the files:
+
+| Variable | File |
+|---|---|
+| `SHOPFLOOR_INPUT_ITEMS_PATH` | The items received. Always there; `{}` when there are none. |
+| `SHOPFLOOR_OUTPUT_ITEMS_PATH` | Where the command may write the items it returns. |
+
+Both hold a JSON object with a list of items for each port:
+
+```json
+{ "in": [{ "type": "circuit", "value": { "parts": ["R1", "C4"] } }] }
+```
+
+- In a plain list of steps, the ports are called `in` and `out`. In a flowchart they are the ids of
+  the node's own ports.
+- `value` can be any JSON. `type` can be left out of a returned item, which then gets the port's type.
+- A port that is left out returns nothing. An unknown port or a type that doesn't fit fails the step.
+- A command that writes no file returns what it printed, as one text item.
+- A command that fails can still return items. They go to the fallback or loop step, so a check can
+  exit with an error and report what it found.
+- Large files should stay in the project folder, with their path in the item.
+
+`run-shell` and `run-tests` steps get the same two variables.
+
+```js
+import { readFileSync, writeFileSync } from 'node:fs'
+
+const { in: circuits = [] } = JSON.parse(readFileSync(process.env.SHOPFLOOR_INPUT_ITEMS_PATH, 'utf8'))
+const findings = circuits.flatMap((item) => check(item.value))
+writeFileSync(
+  process.env.SHOPFLOOR_OUTPUT_ITEMS_PATH,
+  JSON.stringify({ out: findings.map((value) => ({ type: 'finding', value })) })
+)
+if (findings.length > 0) process.exitCode = 1
+```
+
+**Settings.** `inputs` names environment variables the command uses. `outputs` is the older way to
+record named values: the command writes them as JSON to `$SHOPFLOOR_OUTPUTS_PATH`. They are not
+passed to the next step; use items for that.
 
 ### 6.3 Future Plugin System (v2)
 
