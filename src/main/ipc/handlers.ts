@@ -2,7 +2,8 @@ import { ipcMain, app, dialog, shell, BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync, readFileSync } from 'fs'
 import { join, basename } from 'path'
 import Database from 'better-sqlite3'
-import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskPublishGateResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
+import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile,
+  RunWithTitle, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskPublishGateResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
 import { readStepOutputImageAsDataUrl } from '../game/step-output-images'
 import type { SaveSourceResult, PipelineAST, RuleDraft } from '@shared/pipeline-types'
@@ -520,6 +521,25 @@ export function registerHandlers(
       .get(taskId) as RunRow | undefined
     return row ? rowToRun(row) : null
   })
+
+  // ---- runs:get-latest: a pipeline's latest run, or one of its runs by id ----
+  ipcMain.handle(
+    IPC_CHANNELS.RUNS_GET_LATEST,
+    (
+      _event,
+      { projectId, projectPath, pipelineName, runId }: { projectId: string; projectPath: string; pipelineName: string; runId?: string }
+    ): RunWithTitle | null => {
+      // One that is going comes before one that has ended or waits its turn.
+      const row = getProjectDb(projectPath)
+        .prepare(
+          `SELECT r.*, t.title AS task_title FROM runs r JOIN tasks t ON t.id = r.task_id
+           WHERE t.project_id = ? AND t.is_evaluation = 0 AND r.pipeline_name = ? AND (? IS NULL OR r.id = ?)
+           ORDER BY r.status IN ('running', 'pending') DESC, r.rowid DESC LIMIT 1`
+        )
+        .get(projectId, pipelineName, runId ?? null, runId ?? null) as (RunRow & { task_title: string }) | undefined
+      return row ? { ...rowToRun(row), taskTitle: row.task_title } : null
+    }
+  )
 
   // ---- dialog:open-course-file ----------------------------------------------
   // M6-14: "Import a course file…"'s real file picker — returns the chosen
@@ -1769,31 +1789,13 @@ integrations:
     }
   )
 
-  // ---- rules:override --------------------------------------------------
-  // M1-06: the only path that can bypass an *overridable* rule's recorded
-  // failure. Thin on purpose — `resolveGate` (runner.ts) is the one place
-  // that actually enforces "locked never bypassable, reason mandatory", so
-  // a direct call here can't do anything a direct `run:resolve-gate` call
-  // couldn't also be refused for; this just reads better for the bypass
-  // case specifically and keeps `reason` a named, required field.
-  ipcMain.handle(
-    IPC_CHANNELS.RULES_OVERRIDE,
-    (
-      _event,
-      { runId, stepName, reason }: { runId: string; stepName: string; reason: string }
-    ): boolean => {
-      return resolveGate(runId, stepName, 'approve', { reason })
-    }
-  )
-
   // ---- run:manual-takeover ------------------------------------------------
-  // M1-07: pauses an arbitrary node mid-run the next time it's about to
-  // start — not only nodes a rule marked as a gate. Resolved like any other
-  // stop gate, through `run:resolve-gate`.
+  // M1-07: pauses any step for a person to do, also one that is running.
+  // Resolved like any other stop gate, through `run:resolve-gate`.
   ipcMain.handle(
     IPC_CHANNELS.RUN_MANUAL_TAKEOVER,
-    (_event, { runId, nodeId }: { runId: string; nodeId: string }): void => {
-      requestManualTakeover(runId, nodeId)
+    (_event, { runId, step }: { runId: string; step: string }): void => {
+      requestManualTakeover(runId, step)
     }
   )
 

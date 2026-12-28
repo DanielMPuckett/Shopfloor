@@ -4,6 +4,7 @@ import { IPC_CHANNELS } from '@shared/ipc-types'
 import type { AgentMessage, RunPause, WaveStep, WaveSummary as WaveSummaryData, StoredRecommendation } from '@shared/ipc-types'
 import { Bot, Terminal, FlaskConical, Cpu, Zap, UserCheck } from 'lucide-react'
 import { WaveSummary } from './WaveSummary'
+import { GateControl, pauseToGatePrompt, TakeOverButton, type GatePrompt } from './GateControl'
 import { StateLabel, type WorkState } from './ui/StateLabel'
 import { RuleOverridesPanel } from './RuleOverridesPanel'
 import { toast } from './ui/Toast'
@@ -16,16 +17,6 @@ import { toast } from './ui/Toast'
 type WaveStatus = 'idle' | 'running' | 'complete' | 'unchanged' | 'failed' | 'stopped'
 type StepStatus = 'queued' | 'running' | 'complete' | 'failed' | 'blocked'
 
-interface GatePrompt {
-  prompt?: string
-  approveLabel?: string
-  rejectLabel?: string
-  // M3-03b: which stop-gate kind this is — only 'manual-takeover' renders
-  // the third 'human-resolved' option; every other kind keeps the plain
-  // approve/reject control, unchanged.
-  kind?: string
-}
-
 interface CardState {
   stepName: string
   stepType: string
@@ -35,6 +26,7 @@ interface CardState {
   durationMs: number | null
   log: string[]
   images: Array<{ name: string; filePath: string }>
+  doneBy?: 'person'
   startedAt: number | null
   gatePrompt?: GatePrompt
   /** What `status` was before the gate opened, to go back to once it is answered. */
@@ -115,17 +107,6 @@ function StepOutputImage({ name, filePath }: { name: string; filePath: string })
   return <img src={dataUrl} alt={name} style={{ maxWidth: '100%', height: 'auto', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)' }} />
 }
 
-/** What a pause without its own prompt is asking. */
-const GATE_QUESTION: Record<string, string> = {
-  'manual-takeover': 'This step is waiting for you to take over.',
-  'risky-action': 'This step is marked as risky. Let it run?',
-  'budget-exceeded': 'This run has used its token budget. Continue anyway?',
-  'judgment-call': 'This step needs your judgment. Accept the result?',
-  'stuck-retry': 'This step keeps failing. Continue anyway?',
-  'handoff-stop': 'Start the next pipeline?',
-  'file-overlap': 'Another run has changed a file this step wants to write. Continue?',
-}
-
 /** Marks `stepName` as waiting on the developer, adding its card if a gate opened before the step started. */
 function withPendingGate(cards: Map<string, CardState>, stepName: string, gatePrompt: GatePrompt): Map<string, CardState> {
   const next = new Map(cards)
@@ -146,18 +127,6 @@ function withoutGate(card: CardState): CardState {
   return { ...card, status: card.statusBeforeGate ?? 'running', gatePrompt: undefined, statusBeforeGate: undefined }
 }
 
-function pauseToGatePrompt(pause: RunPause): GatePrompt {
-  let context: Partial<GatePrompt> = {}
-  try {
-    context = JSON.parse(pause.contextJson) as Partial<GatePrompt>
-  } catch {
-    // Unreadable context only loses the custom wording, not the buttons.
-  }
-  return {
-    prompt: context.prompt, approveLabel: context.approveLabel, rejectLabel: context.rejectLabel, kind: pause.gateKind,
-  }
-}
-
 function waveStepToCardState(ws: WaveStep): CardState {
   return {
     stepName: ws.stepName,
@@ -169,6 +138,7 @@ function waveStepToCardState(ws: WaveStep): CardState {
     log: [],
     images: [],
     startedAt: ws.startedAt,
+    doneBy: ws.doneBy,
   }
 }
 
@@ -321,106 +291,23 @@ function OptimizePanel({
 }
 
 // ---------------------------------------------------------------------------
-// GateControl — approve/reject buttons for a pending human-gate step
-// ---------------------------------------------------------------------------
-
-function GateControl({
-  runId, stepName, gatePrompt, onResolved
-}: {
-  runId: string
-  stepName: string
-  gatePrompt: GatePrompt
-  onResolved: () => void
-}): React.JSX.Element {
-  const [resolving, setResolving] = React.useState(false)
-  const isManualTakeover = gatePrompt.kind === 'manual-takeover'
-  const question = gatePrompt.prompt ?? (gatePrompt.kind != null ? GATE_QUESTION[gatePrompt.kind] : undefined)
-
-  async function resolve(decision: 'approve' | 'reject' | 'human-resolved'): Promise<void> {
-    setResolving(true)
-    try {
-      if (await window.shopfloor.runs.resolveGate({ runId, stepName, decision })) onResolved()
-    } finally {
-      setResolving(false)
-    }
-  }
-
-  return (
-    <div
-      style={{ padding: '0 16px 12px', borderTop: '1px solid var(--color-border)', paddingTop: 10 }}
-      onClick={(e) => e.stopPropagation()}
-    >
-      {question != null && (
-        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)', marginBottom: 8 }}>{question}</p>
-      )}
-      <div style={{ display: 'flex', gap: 8 }}>
-        <button
-          data-testid="human-gate-approve"
-          disabled={resolving}
-          onClick={() => { void resolve('approve') }}
-          style={{
-            fontSize: 'var(--text-2xs)', fontWeight: 700, padding: '4px 12px', borderRadius: 'var(--radius-md)',
-            background: 'var(--color-success)', color: 'var(--color-on-accent)', border: 'none',
-            cursor: resolving ? 'wait' : 'pointer', opacity: resolving ? 0.6 : 1,
-          }}
-        >
-          {gatePrompt.approveLabel ?? (isManualTakeover ? 'Let the agent run it' : 'Approve')}
-        </button>
-        {/* M3-03b: manual-takeover's third resolution — "I did this node's
-            work myself" — recorded as human-produced (default: passed) so a
-            governanceScope rule has a real human-produced result to check. */}
-        {isManualTakeover && (
-          <button
-            data-testid="manual-takeover-human-resolved"
-            disabled={resolving}
-            onClick={() => { void resolve('human-resolved') }}
-            style={{
-              fontSize: 'var(--text-2xs)', fontWeight: 700, padding: '4px 12px', borderRadius: 'var(--radius-md)',
-              background: 'var(--color-accent)', color: 'var(--color-on-accent)', border: 'none',
-              cursor: resolving ? 'wait' : 'pointer', opacity: resolving ? 0.6 : 1,
-            }}
-          >
-            I did this myself
-          </button>
-        )}
-        <button
-          data-testid="human-gate-reject"
-          disabled={resolving}
-          onClick={() => { void resolve('reject') }}
-          style={{
-            fontSize: 'var(--text-2xs)', fontWeight: 700, padding: '4px 12px', borderRadius: 'var(--radius-md)',
-            background: 'none', border: '1px solid var(--color-error)', color: 'var(--color-error)',
-            cursor: resolving ? 'wait' : 'pointer', opacity: resolving ? 0.6 : 1,
-          }}
-        >
-          {gatePrompt.rejectLabel ?? 'Reject'}
-        </button>
-      </div>
-    </div>
-  )
-}
-
-// ---------------------------------------------------------------------------
 // MissionCard (Variant C — Mission Dashboard style)
 // ---------------------------------------------------------------------------
 
 function MissionCard({
-  card, isRunning, projectPath, projectId, runId, onGateResolved
+  card, isRunning, projectPath, projectId, pipelineName, runId, onGateResolved
 }: {
   card: CardState
   isRunning: boolean
   onGateResolved: (gate: GatePrompt) => void
   projectPath: string
   projectId: string
+  pipelineName: string
   runId: string
 }): React.JSX.Element {
   // Any step can pause, not only a 'human-gate' one, so this looks at the gate
-  // and not the step type. 'rule-override' is the exception: it needs a written
-  // reason, which the pipeline graph's own dialog collects.
-  const pendingGatePrompt =
-    card.status === 'blocked' && card.gatePrompt?.kind !== 'rule-override'
-      ? card.gatePrompt
-      : undefined
+  // and not the step type.
+  const pendingGatePrompt = card.status === 'blocked' ? card.gatePrompt : undefined
   const awaitingGate = pendingGatePrompt != null
   const [expanded, setExpanded] = React.useState(false)
   const [showOptimize, setShowOptimize] = React.useState(false)
@@ -429,7 +316,7 @@ function MissionCard({
 
   async function handleOpenInPipeline(): Promise<void> {
     await window.shopfloor.pipeline.load(projectPath)
-    navigate(`/projects/${projectId}/pipeline?focusStep=${encodeURIComponent(card.stepName)}`)
+    navigate(`${flowchartOf(projectId, pipelineName, runId)}&focusStep=${encodeURIComponent(card.stepName)}`)
   }
 
   return (
@@ -478,7 +365,7 @@ function MissionCard({
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <StateLabel state={LAMP[card.status]} className="text-2xs">
-              {STATUS_LABEL[card.status]}
+              {card.doneBy === 'person' ? `${STATUS_LABEL[card.status]} by you` : STATUS_LABEL[card.status]}
             </StateLabel>
             {card.inputTokens != null || card.outputTokens != null ? (
               <span
@@ -500,6 +387,7 @@ function MissionCard({
             <span style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)' }}>{formatMs(card.durationMs)}</span>
           )}
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            {liveRunning && <TakeOverButton runId={runId} stepName={card.stepName} />}
             {(card.log.length > 0 || card.images.length > 0) && (
               <span
                 onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v) }}
@@ -563,17 +451,25 @@ function MissionCard({
         />
       )}
 
-      {/* Human-gate approve/reject control */}
+      {/* What the paused step needs from the person */}
       {pendingGatePrompt != null && (
-        <GateControl
-          runId={runId}
-          stepName={card.stepName}
-          gatePrompt={pendingGatePrompt}
-          onResolved={() => onGateResolved(pendingGatePrompt)}
-        />
+        <div className="border-t border-border px-4 pb-3 pt-2.5">
+          <GateControl
+            projectId={projectId}
+            runId={runId}
+            stepName={card.stepName}
+            gatePrompt={pendingGatePrompt}
+            onResolved={() => onGateResolved(pendingGatePrompt)}
+          />
+        </div>
       )}
     </div>
   )
+}
+
+/** Where the run shows on its pipeline's flowchart. */
+function flowchartOf(projectId: string, pipelineName: string, runId: string): string {
+  return `/projects/${projectId}/pipeline?${new URLSearchParams({ pipeline: pipelineName, run: runId })}`
 }
 
 // ---------------------------------------------------------------------------
@@ -657,6 +553,15 @@ function HUDHeader({
               }}
             >
               Open code →
+            </button>
+          )}
+          {runId !== null && pipelineName !== '' && (
+            <button
+              type="button"
+              onClick={() => navigate(flowchartOf(projectId, pipelineName, runId))}
+              className="block py-0.5 text-2xs font-semibold text-accent"
+            >
+              Show on flowchart →
             </button>
           )}
         </div>
@@ -828,7 +733,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
     })
 
     const cleanupCompleted = ipc.on(IPC_CHANNELS.RUN_STEP_COMPLETED, (_e: unknown, payload: unknown) => {
-      const p = payload as { runId?: string; stepName?: string; success?: boolean; inputTokens?: number; outputTokens?: number }
+      const p = payload as { runId?: string; stepName?: string; success?: boolean; inputTokens?: number; outputTokens?: number; doneBy?: 'person' }
       if (p.runId !== runId) return
       const stepName = p.stepName ?? '(unknown)'
       setCards((prev) => {
@@ -839,6 +744,8 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
           next.set(stepName, {
             ...card,
             status: p.success !== false ? 'complete' : 'failed',
+            doneBy: p.doneBy,
+            gatePrompt: undefined,
             durationMs,
             inputTokens: p.inputTokens ?? card.inputTokens,
             outputTokens: p.outputTokens ?? card.outputTokens,
@@ -977,6 +884,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
             isRunning={isLive}
             projectPath={projectPath}
             projectId={projectId}
+            pipelineName={pipelineName}
             runId={runId}
             onGateResolved={(gate) => {
               setCards((prev) => {

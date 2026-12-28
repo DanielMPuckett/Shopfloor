@@ -38,6 +38,7 @@ test('any pipeline can be run, and the run says which', async ({ page, electronA
     await runButton.click()
     await page.getByLabel('What should it do?').fill('Update the docs')
     await page.getByRole('dialog').getByRole('button', { name: 'Run', exact: true }).click()
+    await page.getByRole('region', { name: 'Run' }).getByRole('button', { name: 'Open run' }).click()
     await expect(page.getByTestId('run-pipeline')).toHaveText('docs pipeline')
 
     // The same pipeline is offered again, and another can be picked.

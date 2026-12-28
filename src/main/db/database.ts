@@ -600,6 +600,14 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       // something, but it must not look like finished work either.
       `ALTER TABLE runs ADD COLUMN no_changes INTEGER NOT NULL DEFAULT 0`
     ]
+  },
+  {
+    version: 20,
+    statements: [
+      // wave_steps.done_by: 'person' when a person took the step over and did
+      // it themselves. NULL for every step the run did.
+      `ALTER TABLE wave_steps ADD COLUMN done_by TEXT`
+    ]
   }
 ]
 

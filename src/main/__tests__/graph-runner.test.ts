@@ -581,7 +581,7 @@ describe('rule tier enforcement (M1-06)', () => {
     expect(startedNamesFor(win)).toEqual(['risky', 'recover'])
     expect(getPendingRuleOverride(runId, 'risky')).toBeUndefined()
 
-    // Directly attempt the bypass via the same function the `rules:override`
+    // Directly attempt the bypass via the same function the `run:resolve-gate`
     // / `run:resolve-gate` IPC handlers call — not just a UI affordance.
     const bypassed = resolveGate(runId, 'risky', 'approve', { reason: 'I know what I am doing' })
     expect(bypassed).toBe(false)

@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Play, Plus } from 'lucide-react'
+import { FollowedRunBar } from './FollowedRunBar'
 import { PipelineTabs } from './PipelineTabs'
 import { RunPipelineDialog } from './RunPipelineDialog'
 import { SourceView } from './SourceView'
 import { StepPanel } from './StepPanel'
 import { StepTypePicker } from './StepTypePicker'
-import { GraphCanvas } from './graph/GraphCanvas'
+import { GraphCanvas, type StepRunState } from './graph/GraphCanvas'
 import { EntryPointPanel } from './graph/EntryPointPanel'
+import { useFollowedRun, type FollowedRun } from '../../lib/use-followed-run'
 import { usePipelineStore } from '../../stores/pipelineStore'
 import { useAppStore } from '../../stores/appStore'
 import { Button } from '../ui/Button'
@@ -20,11 +22,26 @@ interface PipelineBuilderProps {
   projectId: string
   projectPath: string
   focusStep?: string
+  /** The pipeline to open, and one of its runs to show. */
+  openPipeline?: string
+  openRun?: string
 }
 
-export function PipelineBuilder({ projectId, projectPath, focusStep }: PipelineBuilderProps): React.JSX.Element {
+/** How far each step is, for the flowchart. */
+function stepStates({ steps, pauses }: FollowedRun): Map<string, StepRunState> {
+  const states = new Map<string, StepRunState>()
+  for (const { stepName, status, doneBy } of steps.values()) {
+    if (status === 'complete') states.set(stepName, { state: 'done', ...(doneBy === 'person' ? { label: 'Done by you' } : {}) })
+    else if (status === 'failed' || status === 'running') states.set(stepName, { state: status })
+    else states.set(stepName, { state: 'waiting' })
+  }
+  for (const { stepName } of pauses) states.set(stepName, { state: 'needs-you' })
+  return states
+}
+
+export function PipelineBuilder({ projectId, projectPath, focusStep, openPipeline, openRun }: PipelineBuilderProps): React.JSX.Element {
   const [viewMode, setViewMode] = useState<ViewMode>('flow')
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [selection, setSelection] = useState<{ pipeline: string; nodeId: string | null } | null>(null)
   const [adding, setAdding] = useState(false)
   const [starting, setStarting] = useState(false)
   const [removingNodeId, setRemovingNodeId] = useState<string | null>(null)
@@ -53,9 +70,22 @@ export function PipelineBuilder({ projectId, projectPath, focusStep }: PipelineB
     convertNodeToPerItem
   } = usePipelineStore()
 
+  // Node ids repeat between pipelines, so a selection belongs to one of them.
+  const pipelineKey = (name: string): string => `${projectPath}\n${name}`
+  const selectedNodeId = selection?.pipeline === pipelineKey(activePipeline) ? selection.nodeId : null
+  const setSelectedNodeId = (nodeId: string | null): void => setSelection({ pipeline: pipelineKey(activePipeline), nodeId })
+
+  const { followed, refresh, close } = useFollowedRun(
+    projectId,
+    projectPath,
+    activePipeline,
+    openPipeline === activePipeline ? openRun : undefined
+  )
+  const runStates = useMemo(() => (followed != null ? stepStates(followed) : undefined), [followed])
+
   useEffect(() => {
-    void load(projectPath)
-  }, [projectPath, load])
+    void load(projectPath, openPipeline)
+  }, [projectPath, openPipeline, load])
 
   // M2-06: describe a pipeline in plain text and get back a real, editable
   // graph pipeline opened in the builder as a draft — not saved until kept, and never a crash or a blocked
@@ -107,17 +137,15 @@ export function PipelineBuilder({ projectId, projectPath, focusStep }: PipelineB
             : null
   const removing = nodes.find((n) => n.id === removingNodeId)
 
-  // Node ids repeat between pipelines, so a selection must not carry over.
-  useEffect(() => setSelectedNodeId(null), [activePipeline, projectPath])
-
   // Opened from a run, to look at one step.
   const loaded = ast != null
   useEffect(() => {
-    if (!loaded || focusStep == null) return
-    const { ast: now, activePipeline: name } = usePipelineStore.getState()
-    const node = now?.pipelines[name]?.nodes?.find((n) => n.step.name === focusStep)
-    if (node != null) setSelectedNodeId(node.id)
-  }, [loaded, focusStep])
+    if (!loaded) return
+    const { ast: now, activePipeline: active } = usePipelineStore.getState()
+    const name = openPipeline ?? active
+    const node = focusStep != null ? now?.pipelines[name]?.nodes?.find((n) => n.step.name === focusStep) : undefined
+    if (node != null) setSelection({ pipeline: `${projectPath}\n${name}`, nodeId: node.id })
+  }, [loaded, focusStep, openPipeline, projectPath])
 
   if (ast == null) {
     return (
@@ -245,6 +273,7 @@ export function PipelineBuilder({ projectId, projectPath, focusStep }: PipelineB
               nodes={nodes}
               edges={edges}
               problems={problems}
+              runStates={runStates}
               selectedNodeId={selectedNodeId}
               onSelectNode={setSelectedNodeId}
               onRemoveNode={setRemovingNodeId}
@@ -252,6 +281,15 @@ export function PipelineBuilder({ projectId, projectPath, focusStep }: PipelineB
               onConvertToPerItem={(nodeId) => convertNodeToPerItem(activePipeline, nodeId)}
             />
           </div>
+          {followed != null && (
+            <FollowedRunBar
+              followed={followed}
+              projectId={projectId}
+              projectPath={projectPath}
+              onAnswered={refresh}
+              onClose={close}
+            />
+          )}
           <div className={`${selected != null ? 'h-[42%]' : 'max-h-[42%]'} shrink-0 overflow-y-auto border-t border-border bg-bg-subtle`}>
             {selected != null ? (
               <StepPanel
@@ -291,6 +329,11 @@ export function PipelineBuilder({ projectId, projectPath, focusStep }: PipelineB
           projectId={projectId}
           pipelineName={activePipeline}
           onClose={() => setStarting(false)}
+          onStarted={() => {
+            setStarting(false)
+            setViewMode('flow')
+            refresh()
+          }}
         />
       )}
 

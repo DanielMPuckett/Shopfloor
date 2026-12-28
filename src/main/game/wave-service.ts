@@ -16,6 +16,7 @@ interface WaveStepRow {
   duration_ms: number | null
   started_at: number | null
   completed_at: number | null
+  done_by: string | null
 }
 
 interface RunTokenRow {
@@ -39,7 +40,8 @@ function rowToWaveStep(row: WaveStepRow): WaveStep {
     outputTokens: row.output_tokens,
     durationMs: row.duration_ms,
     startedAt: row.started_at,
-    completedAt: row.completed_at
+    completedAt: row.completed_at,
+    doneBy: row.done_by === 'person' ? 'person' : undefined
   }
 }
 
@@ -90,6 +92,30 @@ export function completeWaveStep(
  */
 export function blockWaveStep(db: Database.Database, waveStepId: string): void {
   db.prepare(`UPDATE wave_steps SET status = 'blocked' WHERE id = ?`).run(waveStepId)
+}
+
+/** Ends a step that a person took over while it ran. It neither finished nor failed. */
+export function interruptWaveStep(db: Database.Database, waveStepId: string): void {
+  const now = Date.now()
+  db.prepare(
+    `UPDATE wave_steps SET status = 'blocked', completed_at = ?, duration_ms = ? - started_at WHERE id = ?`
+  ).run(now, now, waveStepId)
+}
+
+/** Records a step that a person did themselves, from when they took over. */
+export function recordPersonStep(
+  db: Database.Database,
+  runId: string,
+  stepName: string,
+  stepType: string,
+  passed: boolean,
+  startedAt: number
+): void {
+  const now = Date.now()
+  db.prepare(
+    `INSERT INTO wave_steps (id, run_id, step_name, step_type, status, started_at, completed_at, duration_ms, done_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'person')`
+  ).run(crypto.randomUUID(), runId, stepName, stepType, passed ? 'complete' : 'failed', startedAt, now, now - startedAt)
 }
 
 export function getWaveSteps(db: Database.Database, runId: string): WaveStep[] {

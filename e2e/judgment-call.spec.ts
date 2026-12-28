@@ -6,7 +6,12 @@ import { createTempProject } from './fixtures/temp-project'
 
 // A judgment-call gate opens after its step has finished, so no later event for
 // that step takes the buttons away. Answering the gate has to.
-test('approving a judgment call removes its buttons', async ({ page, electronApp }) => {
+const GATES = [
+  { name: 'approving a judgment call removes its buttons', command: 'echo review', rule: 'kind: judgment-call', reason: null },
+  { name: 'a broken rule passes only with a reason', command: 'exit 1', rule: 'kind: fallback, condition: { source: check }', reason: 'Known issue' }
+]
+
+for (const gate of GATES) test(gate.name, async ({ page, electronApp }) => {
   const { projectDir, cleanup } = await createTempProject()
   await fs.writeFile(
     path.join(projectDir, 'shopfloor.yaml'),
@@ -20,11 +25,11 @@ pipelines:
     nodes:
       - id: review
         name: review
-        step: { type: run-shell, name: review, command: echo review }
+        step: { type: run-shell, name: review, command: ${gate.command} }
         inputPorts: [{ id: in, type: any, minItems: 0 }]
         outputPorts: [{ id: out, type: any }]
         rules:
-          - { id: looks-right, kind: judgment-call, tier: overridable, governanceScope: both }
+          - { id: looks-right, ${gate.rule}, tier: overridable, governanceScope: both }
       - id: after
         name: after
         step: { type: run-shell, name: after, command: echo after }
@@ -57,6 +62,11 @@ pipelines:
     const approve = page.getByTestId('human-gate-approve')
     await expect(approve).toBeVisible()
     await approve.click()
+    if (gate.reason != null) {
+      await expect(page.getByText('Say why first')).toBeVisible()
+      await page.getByLabel('Why it may pass').fill(gate.reason)
+      await approve.click()
+    }
 
     const status = (): Promise<string | undefined> =>
       page.evaluate(
