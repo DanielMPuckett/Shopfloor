@@ -1278,6 +1278,17 @@ describe('cross-pipeline/cross-project handoff (M1-08)', () => {
     db.close()
   })
 
+  /** The sender doesn't wait for the run it starts, but that run must end before `db` is closed. */
+  async function waitForHandedOffRun(): Promise<void> {
+    await vi.waitFor(() => {
+      const ended = (win.webContents.send.mock.calls as [string, { runId?: string }][]).some(
+        ([ch, payload]) =>
+          (ch === IPC_CHANNELS.RUN_COMPLETED || ch === IPC_CHANNELS.RUN_FAILED) && payload.runId !== runId
+      )
+      expect(ended).toBe(true)
+    }, 5000)
+  }
+
   function writeTargetYaml(path: string, stepName: string): void {
     writeFileSync(
       join(path, 'shopfloor.yaml'),
@@ -1331,8 +1342,7 @@ improvement_loop:
     const senderRow = db.prepare('SELECT status FROM runs WHERE id = ?').get(runId) as { status: string }
     expect(senderRow.status).toBe('success')
 
-    // Give the fire-and-forget handed-off run a tick to actually execute.
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await waitForHandedOffRun()
 
     const receivedRun = db
       .prepare(`SELECT id, status FROM runs WHERE id != ? AND status = 'success'`)
@@ -1377,7 +1387,7 @@ improvement_loop:
     resolveGate(runId, 'hand-off', 'approve')
     await pipelinePromise
 
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await waitForHandedOffRun()
     const afterResolve = db.prepare(`SELECT COUNT(*) as c FROM runs WHERE id != ?`).get(runId) as { c: number }
     expect(afterResolve.c).toBe(1)
   })
@@ -1488,7 +1498,7 @@ improvement_loop:
       pipelineName: 'default'
     })
 
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await waitForHandedOffRun()
 
     // The handed-off run completed (via the fallback path), not stuck or failed.
     const receivedRun = db
@@ -1533,7 +1543,7 @@ improvement_loop:
       pipelineName: 'default'
     })
 
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await waitForHandedOffRun()
     const receivedRun = db
       .prepare(`SELECT id, status FROM runs WHERE id != ? AND status = 'success'`)
       .get(runId) as { id: string; status: string } | undefined
