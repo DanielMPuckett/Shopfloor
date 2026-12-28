@@ -93,10 +93,10 @@ import {
   type StoredLaunchParams
 } from './run-concurrency-service'
 
-// Providers whose own CLI/SDK already loops on tool calls internally, so an
+// Providers that loop on tool calls themselves, so an
 // attached step's tools are wired into their native mechanism rather than
 // the generic runToolLoop (see executeStep's invoke-model branch).
-const NATIVE_TOOL_CALLING_PROVIDERS = new Set(['anthropic', 'codex', 'cursor'])
+const NATIVE_TOOL_CALLING_PROVIDERS = new Set(['anthropic', 'codex', 'cursor', 'ollama'])
 
 // ---------------------------------------------------------------------------
 // Stop gates — the one pause/resume primitive every stop point in a run goes

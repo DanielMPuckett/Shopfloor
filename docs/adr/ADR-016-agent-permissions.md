@@ -20,7 +20,7 @@ other use of a model, such as grading, gets text only.
 |---|---|---|
 | Claude | In the copy only | In Claude Code's sandbox: writes in the copy and the temporary folder, no network |
 | Codex | In the copy only | In Codex's sandbox: the same limits |
-| Ollama | No, it only answers in text for now | No |
+| Ollama | In the copy only, with Shopfloor's own file tools | No |
 | Cursor | Not limited or set up by Shopfloor yet | Not limited or set up by Shopfloor yet |
 
 - **Where Claude has no sandbox** (Windows, and Linux without `bubblewrap` and `socat`), it can still

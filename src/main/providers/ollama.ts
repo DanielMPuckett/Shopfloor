@@ -1,10 +1,12 @@
-import type { Provider, RunContext, AgentMessage } from '../../shared/provider-types'
+import type { Provider, RunContext, AgentMessage, McpTool, McpToolInputSchema, McpToolResult } from '../../shared/provider-types'
 import { ProviderError } from '../../shared/provider-types'
 import type { InvokeModelStep } from '../../shared/pipeline-types'
 import type { ModelMessage, OllamaToolCall, StreamChunk } from './types'
 import { supportsVision } from './vision'
 import { supportsToolCalling } from './tool-calling'
 import { buildOcrFallbackText } from '../ocr/extract-text'
+import { createFileTools } from '../mcp/file-tools'
+import { AGENT_RULES } from './prompt'
 
 interface OllamaTagsResponse {
   models: Array<{ name: string }>
@@ -22,18 +24,22 @@ interface OllamaStreamLine {
 
 interface OllamaToolDefinition {
   type: 'function'
-  function: { name: string; description: string; parameters: { type: 'object'; properties: Record<string, never> } }
+  function: { name: string; description: string; parameters: McpToolInputSchema }
 }
 
-// Known limitation, same as the Anthropic native-tool-calling path: the
-// registered McpTool registry carries no argument schema, so each tool is
-// declared to Ollama with an empty parameters object.
-function buildToolDefinitions(toolNames: string[]): OllamaToolDefinition[] {
-  return toolNames.map((name) => ({
+function buildToolDefinitions(tools: Map<string, McpTool>): OllamaToolDefinition[] {
+  return Array.from(tools.values()).map(({ name, description, inputSchema }) => ({
     type: 'function',
-    function: { name, description: `Shopfloor-attached MCP tool: ${name}`, parameters: { type: 'object', properties: {} } }
+    function: {
+      name,
+      description: description ?? `Shopfloor-attached MCP tool: ${name}`,
+      parameters: inputSchema ?? { type: 'object', properties: {} }
+    }
   }))
 }
+
+/** Stops a model that keeps calling tools without ever finishing. */
+const MAX_TURNS = 100
 
 export interface OllamaProviderOptions {
   baseUrl?: string
@@ -53,11 +59,13 @@ export class OllamaProvider implements Provider {
     const modelId = step.model.startsWith('ollama/') ? step.model.slice('ollama/'.length) : step.model
 
     const hasAttachedTools = step.mcp_servers != null && step.mcp_servers.length > 0
-    if (hasAttachedTools && !supportsToolCalling(step.model)) {
+    const wantsTools = hasAttachedTools || context.canEdit === true
+    const canUseTools = wantsTools && (await this.supportsTools(modelId))
+    if (hasAttachedTools && !canUseTools) {
       throw new ProviderError(
         `Model "${step.model}" does not support tool calling, but this step has MCP tools attached`,
         'ollama',
-        'Attach tools only to a tool-calling-capable model (e.g. llama3.1, qwen2.5), or remove mcp_servers from this step'
+        'Attach tools only to a tool-calling-capable model (e.g. qwen3, llama3.1), or remove mcp_servers from this step'
       )
     }
 
@@ -79,8 +87,27 @@ export class OllamaProvider implements Provider {
       }
     }
 
+    const tools = new Map<string, McpTool>()
+    if (canUseTools) {
+      if (context.canEdit === true) {
+        for (const tool of createFileTools(context.worktreePath)) tools.set(tool.name, tool)
+      }
+      if (hasAttachedTools) for (const [name, tool] of context.mcpTools ?? []) tools.set(name, tool)
+    } else if (context.canEdit === true) {
+      yield {
+        type: 'error',
+        content: `The model "${modelId}" can't use tools, so it can only answer in text and can't change files. Choose a model that Ollama lists under "tools", such as qwen3.`,
+        timestamp: Date.now()
+      }
+    }
+
     const messages: ModelMessage[] = [
-      { role: 'system', content: step.system_prompt ?? '' },
+      {
+        role: 'system',
+        content: [step.system_prompt, context.canEdit === true && canUseTools ? AGENT_RULES : undefined]
+          .filter((part) => part != null)
+          .join('\n\n')
+      },
       {
         role: 'user',
         content: userContent,
@@ -88,27 +115,56 @@ export class OllamaProvider implements Provider {
       }
     ]
 
-    const tools =
-      hasAttachedTools && context.mcpTools != null ? buildToolDefinitions(Array.from(context.mcpTools.keys())) : undefined
+    const toolDefinitions = tools.size > 0 ? buildToolDefinitions(tools) : undefined
+    const used = { inputTokens: 0, outputTokens: 0 }
 
     try {
-      for await (const chunk of this.stream(messages, modelId, tools)) {
-        if (chunk.toolCalls != null) {
-          for (const call of chunk.toolCalls) {
-            yield {
-              type: 'tool-call',
-              content: JSON.stringify({ id: crypto.randomUUID(), name: call.name, args: call.arguments }),
-              timestamp: Date.now()
-            }
-          }
-          continue
+      // Each round sends the whole conversation, with the results of the tools
+      // the model called last time, until it answers without calling any.
+      for (let turn = 0; ; turn++) {
+        if (turn === MAX_TURNS) {
+          throw new ProviderError(
+            `The model "${modelId}" was still calling tools after ${MAX_TURNS} rounds, so it was stopped`,
+            'ollama',
+            'Split the task into smaller ones, or use a larger model'
+          )
         }
-        yield {
-          type: 'token',
-          content: chunk.token,
-          timestamp: Date.now(),
-          inputTokens: chunk.inputTokens,
-          outputTokens: chunk.outputTokens
+
+        let answer = ''
+        const calls: OllamaToolCall[] = []
+        for await (const chunk of this.stream(messages, modelId, toolDefinitions, context.signal)) {
+          answer += chunk.token
+          calls.push(...(chunk.toolCalls ?? []))
+          const reportsUsage = chunk.inputTokens != null || chunk.outputTokens != null
+          used.inputTokens += chunk.inputTokens ?? 0
+          used.outputTokens += chunk.outputTokens ?? 0
+          if (chunk.token === '' && !reportsUsage) continue
+          yield {
+            type: 'token',
+            content: chunk.token,
+            timestamp: Date.now(),
+            ...(reportsUsage ? used : {})
+          }
+        }
+        if (calls.length === 0) return
+
+        messages.push({ role: 'assistant', content: answer, tool_calls: calls.map((call) => ({ function: call })) })
+        for (const call of calls) {
+          context.signal?.throwIfAborted()
+          const id = crypto.randomUUID()
+          yield {
+            type: 'tool-call',
+            content: JSON.stringify({ id, name: call.name, args: call.arguments }),
+            timestamp: Date.now()
+          }
+          const result = await callTool(tools, call)
+          yield {
+            type: 'tool-result',
+            content: JSON.stringify({ id, name: call.name, content: result.content }),
+            timestamp: Date.now(),
+            ...(result.images != null ? { images: result.images } : {})
+          }
+          messages.push({ role: 'tool', tool_name: call.name, content: result.content })
         }
       }
     } catch (err) {
@@ -143,13 +199,36 @@ export class OllamaProvider implements Provider {
     return data.models.map((m) => m.name)
   }
 
-  async *stream(messages: ModelMessage[], model: string, tools?: OllamaToolDefinition[]): AsyncGenerator<StreamChunk> {
+  /** Asks Ollama what the model can do. Older versions don't say, so known models are listed too. */
+  private async supportsTools(model: string): Promise<boolean> {
+    let response: Response
+    try {
+      response = await fetch(`${this.baseUrl}/api/show`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model })
+      })
+    } catch {
+      return true // Ollama isn't running: the chat request that follows says so.
+    }
+    if (!response.ok) return true // The same for a model that isn't installed.
+    const { capabilities } = (await response.json()) as { capabilities?: unknown }
+    return Array.isArray(capabilities) ? capabilities.includes('tools') : supportsToolCalling(model)
+  }
+
+  async *stream(
+    messages: ModelMessage[],
+    model: string,
+    tools?: OllamaToolDefinition[],
+    signal?: AbortSignal
+  ): AsyncGenerator<StreamChunk> {
     let response: Response
     try {
       response = await fetch(`${this.baseUrl}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, messages, stream: true, ...(tools != null ? { tools } : {}) })
+        body: JSON.stringify({ model, messages, stream: true, ...(tools != null ? { tools } : {}) }),
+        signal
       })
     } catch (err) {
       throw new Error(
@@ -209,6 +288,18 @@ export class OllamaProvider implements Provider {
     } finally {
       reader.releaseLock()
     }
+  }
+}
+
+async function callTool(tools: Map<string, McpTool>, call: OllamaToolCall): Promise<McpToolResult> {
+  const tool = tools.get(call.name)
+  if (tool == null) {
+    return { content: `Error: there is no tool named "${call.name}". Available: ${[...tools.keys()].join(', ')}.` }
+  }
+  try {
+    return await tool.call(call.arguments ?? {})
+  } catch (err) {
+    return { content: `Error: ${err instanceof Error ? err.message : String(err)}` }
   }
 }
 
