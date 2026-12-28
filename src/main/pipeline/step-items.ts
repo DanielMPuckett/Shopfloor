@@ -18,7 +18,7 @@ export interface StepInputs {
   items: PortItem[]
   /** Items a loop rule sent back, saying what the last try got wrong. */
   feedback: PortItem[]
-  /** False when nothing was ever sent to the step, as opposed to an empty list. */
+  /** False when no items were ever sent to the step, as opposed to an empty list. Feedback doesn't count. */
   received: boolean
 }
 
@@ -27,12 +27,20 @@ export type StepOutput =
   | { kind: 'text'; text: string }
   /** Items the step didn't make itself, such as those a human gate let through. */
   | { kind: 'items'; items: PortItem[] }
-  /** Items a command returned by port. A port it left out gets none. */
-  | { kind: 'ports'; ports: Record<string, PortItem[]> }
+  /**
+   * Items a command returned by port. A port it left out gets none, unless the
+   * command failed: then `failure` says why, so the step handling it isn't left
+   * without anything.
+   */
+  | { kind: 'ports'; ports: Record<string, PortItem[]>; failure?: string }
 
 /** What leaves a step through one of its output ports. */
 export function itemsOnPort(output: StepOutput, portId: string, port: Port | undefined): PortItem[] {
-  if (output.kind === 'ports') return output.ports[portId] ?? []
+  if (output.kind === 'ports') {
+    const items = output.ports[portId] ?? []
+    if (items.length > 0 || output.failure == null) return items
+    return itemsOnPort({ kind: 'text', text: output.failure }, portId, port)
+  }
   if (output.kind === 'text') {
     // The port's declared type is the author saying what the step's text is,
     // for example `pr` for a command that prints a pull request's address.
@@ -90,7 +98,9 @@ export async function createItemFiles(node: GraphNode, inputs: StepInputs): Prom
     async read() {
       let raw: string
       try {
-        raw = await readFile(outputPath, 'utf8')
+        const bytes = await readFile(outputPath)
+        // Windows PowerShell 5 writes UTF-16 unless told otherwise.
+        raw = bytes.toString(bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf16le' : 'utf8')
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined
         throw err
@@ -116,7 +126,7 @@ export function parseReturnedItems(raw: string, node: GraphNode): Record<string,
 
   let parsed: unknown
   try {
-    // PowerShell 5 starts UTF-8 files with a byte order mark.
+    // Windows PowerShell 5 also starts files with a byte order mark.
     parsed = JSON.parse(raw.replace(/^\uFEFF/, ''))
   } catch (err) {
     return fail(`the file is not valid JSON (${err instanceof Error ? err.message : String(err)}).`)
@@ -148,8 +158,13 @@ export function parseReturnedItems(raw: string, node: GraphNode): Record<string,
 // ---------------------------------------------------------------------------
 
 // Codex and Cursor take the prompt as a command-line argument, and Windows
-// limits a whole command line to 32,767 characters.
-const MAX_PROMPT_CHARS = 24_000
+// limits a whole command line to 32,767 characters. This is under half of it,
+// because quotes, which JSON is full of, are escaped to two characters there.
+const MAX_PROMPT_CHARS = 16_000
+// Once there are too many items to show each of them this much, the rest are
+// left out instead of shortening all of them to nothing.
+const MIN_ITEM_CHARS = 200
+const CUT_NOTE_CHARS = 40
 
 function isImage(value: unknown): value is RunContextImage {
   return (
@@ -163,14 +178,17 @@ function isImage(value: unknown): value is RunContextImage {
 /** Cuts the middle, because a log's first and last lines say the most. */
 function shorten(text: string, limit: number): string {
   if (text.length <= limit) return text
-  const half = Math.floor(limit / 2)
-  return `${text.slice(0, half)}\n[${text.length - 2 * half} characters left out]\n${text.slice(-half)}`
+  const half = Math.max(0, Math.floor((limit - CUT_NOTE_CHARS) / 2))
+  // Don't leave half of a character such as an emoji at the cut.
+  const start = text.slice(0, half).replace(/[\uD800-\uDBFF]$/, '')
+  const end = text.slice(text.length - half).replace(/^[\uDC00-\uDFFF]/, '')
+  return `${start}\n[${text.length - start.length - end.length} characters left out]\n${end}`
 }
 
 /** What an agent step is shown of its input. `text` is empty when there is nothing to show. */
 export function describeInputs(inputs: StepInputs): { text: string; images: RunContextImage[] } {
   const images: RunContextImage[] = []
-  const parts: Array<{ port: string; type: string; body: string }> = []
+  const parts: Array<{ open: string; body: string }> = []
 
   for (const [port, items] of Object.entries(inputs.ports)) {
     for (const { type, value } of items) {
@@ -181,23 +199,36 @@ export function describeInputs(inputs: StepInputs): { text: string; images: RunC
       const body = typeof value === 'string' ? value : (JSON.stringify(value, null, 2) ?? '')
       // A NUL can't be passed on a command line.
       const clean = body.replaceAll('\0', '').trim()
-      if (clean !== '') parts.push({ port, type, body: clean })
+      if (clean !== '') parts.push({ open: `<item port="${port}" type="${type}">`, body: clean })
     }
   }
   if (parts.length === 0) return { text: '', images }
 
-  // Short items leave their unused share to the long ones.
+  const heading = 'Input from earlier steps:'
+  const close = '</item>'
+  // Kept free for the heading and the note about items left out.
+  let left = MAX_PROMPT_CHARS - 100
+  const shown: typeof parts = []
+  for (const part of parts) {
+    const wrapper = part.open.length + close.length + 3
+    const least = wrapper + Math.min(part.body.length, MIN_ITEM_CHARS)
+    if (least > left) break
+    left -= least
+    shown.push(part)
+  }
+
+  // Every item shown has its minimum. Share out what is left, shortest first,
+  // so that short items leave the space they don't need to the long ones.
   const limits = new Map<object, number>()
-  let left = MAX_PROMPT_CHARS
-  const shortestFirst = [...parts].sort((a, b) => a.body.length - b.body.length)
+  const shortestFirst = [...shown].sort((a, b) => a.body.length - b.body.length)
   shortestFirst.forEach((part, i) => {
-    const limit = Math.min(part.body.length, Math.floor(left / (shortestFirst.length - i)))
-    limits.set(part, limit)
-    left -= limit
+    const least = Math.min(part.body.length, MIN_ITEM_CHARS)
+    const extra = Math.min(part.body.length - least, Math.floor(left / (shortestFirst.length - i)))
+    limits.set(part, least + extra)
+    left -= extra
   })
 
-  const blocks = parts.map(
-    (part) => `<item port="${part.port}" type="${part.type}">\n${shorten(part.body, limits.get(part) ?? 0)}\n</item>`
-  )
-  return { text: ['Input from earlier steps:', ...blocks].join('\n'), images }
+  const lines = [heading, ...shown.map((p) => `${p.open}\n${shorten(p.body, limits.get(p) ?? 0)}\n${close}`)]
+  if (shown.length < parts.length) lines.push(`[${parts.length - shown.length} more items left out]`)
+  return { text: lines.join('\n'), images }
 }

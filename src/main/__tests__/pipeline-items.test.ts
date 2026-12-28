@@ -174,6 +174,12 @@ describe('items passed along an edge', () => {
     expect(received('check')).toEqual([{ c: [{ type: 'circuit', value: circuit }], n: [text('n1'), text('n2')] }])
   })
 
+  it('can be written as UTF-16, as Windows PowerShell does', async () => {
+    const first = script('first', "fs.writeFileSync(process.env.SHOPFLOOR_OUTPUT_ITEMS_PATH, '\\uFEFF{\"out\":[{\"value\":\"é\"}]}', 'utf16le')")
+    expect(await run(graph([first, script('last', '')], ['first.out>last.in']))).toEqual(ok)
+    expect(received('last')).toEqual([{ in: [{ type: 'any', value: 'é' }] }])
+  })
+
   it('are what a command printed when it returns nothing itself, in a plain list of steps too', async () => {
     const first = script('first', "console.log('hello'); console.log('there')")
     const last = script('last', '')
@@ -244,6 +250,13 @@ describe('items after a failure', () => {
     expect(received('fix')).toEqual([{ in: [{ type: 'finding', value: 'bad wiring' }] }])
   })
 
+  it.each(['out: []', "other: [{ value: 'x' }]"])('are the error when it returned { %s }', async (given) => {
+    const risky = { ...failing(`give({ ${given} }); process.exitCode = 1`), outputPorts: [port('out'), port('other')] }
+    const fix = script('fix', '', { inputPorts: [port('in', 'any', 1)] })
+    expect(await run(graph([risky, fix], ['risky.out>fix.in']))).toEqual(ok)
+    expect(received('fix')[0]['in'][0].value).toMatch(/exited with code 1/)
+  })
+
   it('are the error and everything printed when it returned none', async () => {
     const risky = failing("console.log('2 tests failed'); console.error('stack trace'); process.exitCode = 1")
     expect(await run(graph([risky, script('fix', '')], ['risky.out>fix.in']))).toEqual(ok)
@@ -255,6 +268,37 @@ describe('items after a failure', () => {
 })
 
 describe('items in a loop', () => {
+  it('replace those of a side branch that joins the path again later', async () => {
+    const nodes = [
+      script('make', "give({ out: [{ type: 'text', value: 'draft ' + (input.in ? 2 : 1) }] })"),
+      script('side', 'give({ out: input.in })'),
+      script('away', ''),
+      script('check', "give({ out: input.in }); process.exitCode = input.in[0].value === 'draft 1' ? 1 : 0", {
+        rules: [loopRule('check.out>make.in')]
+      }),
+      script('join', '')
+    ]
+    const edges = ['make.out>side.in', 'make.out>away.in', 'make.out>check.in', 'check.out>make.in', 'side.out>join.in', 'check.out>join.in']
+    expect(await run(graph(nodes, edges))).toEqual(ok)
+    expect(received('join')).toEqual([{ in: [text('draft 2'), text('draft 2')] }])
+    expect(received('away')).toHaveLength(1)
+  })
+
+  it('come from the new plan only when a planner runs again', async () => {
+    agent.mockReturnValueOnce('{"tasks":[{"name":"old","dependsOn":[]}]}').mockReturnValue('no plan')
+    const nodes = [
+      node('plan', { type: 'invoke-model', name: 'plan', model: 'ollama/x', plannerOutput: true }),
+      node('each', { type: 'per-item', name: 'each', subPipelineName: 'sub', waitForAll: true, plannerStepName: 'plan' }),
+      script('check', "process.exitCode = input.in[0].value === 'old' ? 1 : 0", { rules: [loopRule('check.out>plan.in')] })
+    ]
+    const pipelines = {
+      default: graph(nodes, ['plan.out>each.in', 'each.out>check.in', 'check.out>plan.in']),
+      sub: graph([script('work', "give({ out: [{ value: input.in[0].value.name ?? input.in[0].value }] })")])
+    }
+    expect(await run(pipelines)).toEqual(ok)
+    expect(received('work').map((ports) => ports['in'][0].value)).toEqual([{ name: 'old', dependsOn: [] }, 'no plan'])
+  })
+
   it('bring the original input and only the latest feedback, and every step in the loop runs again', async () => {
     const nodes = [
       script('start', "give({ out: [{ type: 'text', value: 'brief' }] })"),
@@ -354,6 +398,45 @@ describe('items at a per-item step', () => {
     }
     expect(await run(pipelines)).toEqual(ok)
     expect(received('work')).toEqual([{ in: [{ type: 'task', value: tasks[1] }] }, { in: [{ type: 'task', value: tasks[0] }] }])
+  })
+
+  it('can be missing: a step that starts the pipeline runs once, and again on a retry', async () => {
+    const first = each({}, { rules: [loopRule('each.out>each.in')] })
+    const work = script('work', 'process.exitCode = input.in ? 0 : 1')
+    const pipelines = {
+      default: graph([first, script('last', '')], ['each.out>each.in', 'each.out>last.in']),
+      sub: graph([work])
+    }
+    expect(await run(pipelines)).toEqual(ok)
+    expect(received('work')).toHaveLength(2)
+    expect(received('work')[1]['in'][0].value).toMatch(/exited with code 1/)
+    expect(received('last')).toHaveLength(1)
+  })
+
+  it('come back from a sub-pipeline that stops at a join', async () => {
+    const branch: Rule = {
+      id: 'b',
+      kind: 'branch',
+      tier: 'overridable',
+      governanceScope: 'both',
+      condition: { source: 'check' },
+      thenEdgeId: 'a.out>x.in',
+      elseEdgeId: 'a.out>y.in'
+    }
+    const pipelines = {
+      default: graph([each(), script('last', '', { inputPorts: [port('in', 'any', 1)] })], ['each.out>last.in']),
+      sub: graph(
+        [
+          script('a', '', { rules: [branch] }),
+          script('x', ''),
+          script('y', "give({ out: [{ value: 'from y' }] })"),
+          script('j', '')
+        ],
+        ['a.out>x.in', 'a.out>y.in', 'x.out>j.in', 'y.out>j.in']
+      )
+    }
+    expect(await run(pipelines)).toEqual(ok)
+    expect(received('last')).toEqual([{ in: [{ type: 'any', value: 'from y' }] }])
   })
 
   it('stay the same on a retry, with the feedback added to each run', async () => {
@@ -462,10 +545,17 @@ describe('describeInputs', () => {
 
   it('shortens long items in the middle and leaves short ones whole', () => {
     const { text: shown } = describeInputs(inputs(text(`START${'x'.repeat(100_000)}END`), text('short one')))
-    expect(shown.length).toBeLessThan(25_000)
+    expect(shown.length).toBeLessThanOrEqual(16_000)
     expect(shown).toContain('STARTx')
     expect(shown).toContain('xEND')
     expect(shown).toMatch(/\[\d+ characters left out\]/)
     expect(shown).toContain('short one')
+  })
+
+  it.each([1, 50, 700, 5000])('stays within the limit with %i items, and says what is left out', (count) => {
+    const { text: shown } = describeInputs(inputs(...Array.from({ length: count }, () => text('😀'.repeat(1000)))))
+    expect(shown.length).toBeLessThanOrEqual(16_000)
+    expect(shown).toMatch(count > 60 ? /\[\d+ more items left out\]$/ : /<\/item>$/)
+    expect(encodeURIComponent(shown)).not.toBe('')
   })
 })

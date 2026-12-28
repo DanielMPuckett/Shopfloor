@@ -454,6 +454,8 @@ export function getPlannerOutput(runId: string, stepName: string): PlannerOutput
  * failure is reported as `false`, never guessed at from the raw text.
  */
 function tryStorePlannerOutput(runId: string, stepName: string, raw: string): boolean {
+  // A loop can run the planner again; its earlier plan must not outlive that.
+  plannerOutputs.delete(`${runId}:${stepName}`)
   try {
     const cleaned = raw.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim()
     const parsed: unknown = JSON.parse(cleaned)
@@ -630,10 +632,8 @@ async function runCommandWithItems(
       const error = err instanceof Error ? err : new Error(String(err))
       // The command's own failure matters more than a file it left half done.
       const ports = await files.read().catch(() => undefined)
-      throw new CommandFailure(
-        error,
-        ports != null ? { kind: 'ports', ports } : { kind: 'text', text: `${error.message}\n${output.log}`.trim() }
-      )
+      const text = `${error.message}\n${output.log}`.trim()
+      throw new CommandFailure(error, ports != null ? { kind: 'ports', ports, failure: text } : { kind: 'text', text })
     }
     const text: StepOutput = { kind: 'text', text: output.stdout.trim() || output.log.trim() }
     try {
@@ -1285,7 +1285,7 @@ async function runGraph(
   function inputsOf(nodeId: string): StepInputs {
     const inputs: StepInputs = { ports: {}, items: [], feedback: [], received: false }
     const add = (portId: string, items: PortItem[], isFeedback: boolean): void => {
-      inputs.received = true
+      if (!isFeedback) inputs.received = true
       inputs.ports[portId] = [...(inputs.ports[portId] ?? []), ...items]
       ;(isFeedback ? inputs.feedback : inputs.items).push(...items)
     }
@@ -1303,20 +1303,24 @@ async function runGraph(
     enqueueIfReady(edge.targetNodeId)
   }
 
-  function reachableFrom(nodeId: string, next: (id: string) => string[]): Set<string> {
-    const seen = new Set([nodeId])
+  function reachableFrom(nodeIds: Iterable<string>, next: (id: string) => string[]): Set<string> {
+    const seen = new Set(nodeIds)
     for (const id of seen) for (const other of next(id)) seen.add(other)
     return seen
   }
 
   /**
    * Makes the nodes between a loop's target and the node that loops ready to
-   * run again, forgetting what they passed each other last time. Nodes that
-   * branch off along the way are left alone.
+   * run again, forgetting what they passed each other last time. So are side
+   * branches that meet the looping node's path again further on, or the join
+   * there would mix old and new items. A side branch that never comes back is
+   * left alone, so a handoff on it isn't started twice.
    */
   function resetLoop(targetId: string, loopingId: string): void {
-    const after = reachableFrom(targetId, (id) => (outboundOf.get(id) ?? []).map((e) => e.targetNodeId))
-    const before = reachableFrom(loopingId, (id) => (inboundOf.get(id) ?? []).map((e) => e.sourceNodeId))
+    const targetsOf = (id: string): string[] => (outboundOf.get(id) ?? []).map((e) => e.targetNodeId)
+    const sourcesOf = (id: string): string[] => (inboundOf.get(id) ?? []).map((e) => e.sourceNodeId)
+    const after = reachableFrom([targetId], targetsOf)
+    const before = reachableFrom(reachableFrom([loopingId], targetsOf), sourcesOf)
     const body = new Set([targetId, ...[...after].filter((id) => before.has(id))])
     for (const id of body) executed.delete(id)
     for (const edge of edges) {
@@ -1596,7 +1600,10 @@ async function runGraph(
     for (const edge of forwardEdges) deliver(edge, output)
   }
 
-  return nodes.flatMap((n) => results.get(n.id) ?? [])
+  if (results.size > 0) return nodes.flatMap((n) => results.get(n.id) ?? [])
+  // Every path ended at a step that never started, such as a join waiting for
+  // a branch that wasn't taken. The result is what those steps were sent.
+  return edges.flatMap((e) => (executed.has(e.targetNodeId) ? [] : (edgeItems.get(e.id) ?? [])))
 }
 
 export async function executePipeline(ctx: PipelineContext): Promise<void> {

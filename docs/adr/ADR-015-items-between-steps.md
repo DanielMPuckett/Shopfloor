@@ -24,21 +24,26 @@ An item is a type and a JSON value. Each edge carries the items its source step 
 
 - **Joins:** a step gets the items of all its edges, in the order the edges are declared.
 - **Failure:** the fallback or loop step gets the items the failed command returned. If it returned
-  none, it gets the error and everything the command printed.
+  none on that port, it gets the error and everything the command printed.
 - **Loops:** the target gets its original items plus the latest feedback, not that of every try. All
   steps between the target and the looping step run again. Before, only the target did, so the check
-  that caused the loop was never repeated.
+  that caused the loop was never repeated. A side branch that joins the
+  path again later runs again too. One that never does is left alone, so a handoff on it isn't
+  started twice. A loop inside another loop doesn't get new tries each round.
 - **Per-item retries:** each run gets its own item plus the feedback.
 - **Empty lists:** a step that needs an item does not start, and a per-item step starts no runs.
-- **A pipeline's result** is what its last steps returned.
+- **A pipeline's result** is what its last steps returned. If none of them started, it is what they
+  were sent.
 - **Handoffs** give the items to the new run. They are stored with a queued run, so it still has them
   after Shopfloor restarts.
 
 Item files live in a temporary folder, not the worktree: the worktree is committed when a run ends,
 and per-item runs share it. Commands get paths because environment variables have size limits.
 
-An agent is shown at most 24,000 characters of input, cut from the middle of the longest items.
-Codex and Cursor take the prompt on the command line, which Windows limits to 32,767.
+An agent is shown at most 16,000 characters of input. The longest items are cut in the middle, and
+when there are too many items the last ones are left out; the prompt says so either way. Codex and
+Cursor take the prompt on the command line, which Windows limits to 32,767 characters after quotes
+are escaped.
 
 ## Consequences
 
