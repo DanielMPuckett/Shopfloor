@@ -9,6 +9,7 @@ import type {
   EntryPointKind,
   GraphNode,
   Pipeline,
+  PipelineData,
   PipelineStep,
   PlannerOutput,
   PlannerTask,
@@ -223,6 +224,215 @@ export function flattenGraphToSteps(nodes: GraphNode[]): PipelineStep[] {
 }
 
 // ---------------------------------------------------------------------------
+// Editing a pipeline as a list of steps. The graph is what gets saved and run,
+// so every edit is made to the graph and the step list is derived from it.
+// ---------------------------------------------------------------------------
+
+function toPipelineData(graph: { nodes: GraphNode[]; edges: Edge[]; entryPoints: EntryPoint[] }): PipelineData {
+  return { ...graph, steps: flattenGraphToSteps(graph.nodes) }
+}
+
+/** The pipeline with its graph filled in, and `steps` matching it. */
+export function withGraph(pipeline: PipelineData): PipelineData {
+  return toPipelineData(ensureGraph(pipeline))
+}
+
+function unusedId(prefix: string, taken: Array<{ id: string }>): string {
+  const ids = new Set(taken.map((t) => t.id))
+  let i = taken.length
+  while (ids.has(`${prefix}-${i}`)) i++
+  return `${prefix}-${i}`
+}
+
+/** Adds a step after the last one in the list. */
+export function appendStep(pipeline: PipelineData, step: PipelineStep): PipelineData {
+  const { nodes, edges, entryPoints } = ensureGraph(pipeline)
+  const last = nodes.at(-1)
+  const sourcePort = last?.outputPorts[0]
+  const node: GraphNode = {
+    id: unusedId('node', nodes),
+    name: step.name,
+    step,
+    inputPorts: [defaultPort('in', sourcePort == null ? 0 : 1)],
+    outputPorts: [defaultPort('out', 0)],
+    rules: []
+  }
+  return toPipelineData({
+    nodes: [...nodes, node],
+    edges:
+      last == null || sourcePort == null
+        ? edges
+        : [
+            ...edges,
+            {
+              id: unusedId('edge', edges),
+              sourceNodeId: last.id,
+              sourcePortId: sourcePort.id,
+              targetNodeId: node.id,
+              targetPortId: 'in'
+            }
+          ],
+    entryPoints:
+      last == null && entryPoints.length === 0
+        ? [{ id: 'entry-manual', kind: 'manual', targetNodeId: node.id }]
+        : entryPoints
+  })
+}
+
+/** Changes a step's settings. Its connections, ports and rules stay. */
+export function replaceStep(pipeline: PipelineData, index: number, step: PipelineStep): PipelineData {
+  const { nodes, edges, entryPoints } = ensureGraph(pipeline)
+  return toPipelineData({
+    nodes: nodes.map((n, i) =>
+      i === index ? { ...n, step, name: n.name === n.step.name ? step.name : n.name } : n
+    ),
+    edges,
+    entryPoints
+  })
+}
+
+/**
+ * Removes a step and joins the steps before it to the steps after it. Edges into
+ * it are kept and pointed at the next step, so rules that name them still work.
+ */
+export function removeStep(pipeline: PipelineData, index: number): PipelineData {
+  const { nodes, edges, entryPoints } = ensureGraph(pipeline)
+  const removed = nodes[index]
+  if (removed == null) return withGraph(pipeline)
+
+  // Its loops and fallbacks go with it. Only its normal way forward is kept.
+  const ownRuleEdges = new Set(removed.rules.flatMap((r) => [r.loopBackEdgeId, r.fallbackEdgeId]))
+  const incoming = edges.filter((e) => e.targetNodeId === removed.id && e.sourceNodeId !== removed.id)
+  const onward = edges.filter(
+    (e) => e.sourceNodeId === removed.id && e.targetNodeId !== removed.id && !ownRuleEdges.has(e.id)
+  )
+  const nextEdges = edges.filter((e) => e.sourceNodeId !== removed.id && e.targetNodeId !== removed.id)
+  const nodesById = new Map(nodes.map((n) => [n.id, n]))
+
+  for (const before of incoming) {
+    let idToKeep: string | null = before.id
+    for (const after of onward) {
+      const sourceType = nodesById.get(before.sourceNodeId)?.outputPorts.find((p) => p.id === before.sourcePortId)?.type
+      const targetType = nodesById.get(after.targetNodeId)?.inputPorts.find((p) => p.id === after.targetPortId)?.type
+      const alreadyJoined = nextEdges.some(
+        (e) =>
+          e.sourceNodeId === before.sourceNodeId &&
+          e.sourcePortId === before.sourcePortId &&
+          e.targetNodeId === after.targetNodeId &&
+          e.targetPortId === after.targetPortId
+      )
+      if (
+        alreadyJoined ||
+        before.sourceNodeId === after.targetNodeId ||
+        !arePortTypesCompatible(sourceType ?? 'any', targetType ?? 'any')
+      ) {
+        continue
+      }
+      nextEdges.push({
+        id: idToKeep ?? unusedId('edge', [...edges, ...nextEdges]),
+        sourceNodeId: before.sourceNodeId,
+        sourcePortId: before.sourcePortId,
+        targetNodeId: after.targetNodeId,
+        targetPortId: after.targetPortId
+      })
+      idToKeep = null
+    }
+  }
+
+  const edgeIds = new Set(nextEdges.map((e) => e.id))
+  const hasInput = new Set(nextEdges.map((e) => e.targetNodeId))
+  const newlyFirst = new Set(onward.map((e) => e.targetNodeId).filter((id) => !hasInput.has(id)))
+  const nextNodes = nodes
+    .filter((n) => n.id !== removed.id)
+    .map((n) => {
+      const rules = n.rules.flatMap((r) => dropMissingEdges(r, edgeIds))
+      // A step that nothing feeds any more must not wait for an item.
+      return newlyFirst.has(n.id)
+        ? { ...n, rules, inputPorts: n.inputPorts.map((p) => ({ ...p, minItems: 0 })) }
+        : { ...n, rules }
+    })
+
+  const successorId = onward[0]?.targetNodeId
+  return toPipelineData({
+    nodes: nextNodes,
+    edges: nextEdges,
+    entryPoints: entryPoints.flatMap((e) => {
+      if (e.targetNodeId !== removed.id) return [e]
+      return successorId == null ? [] : [{ ...e, targetNodeId: successorId, targetPortId: undefined }]
+    })
+  })
+}
+
+/** The rule without edges that no longer exist, or nothing if it can't work without them. */
+function dropMissingEdges(rule: Rule, edgeIds: Set<string>): Rule[] {
+  const next: Rule = { ...rule }
+  for (const key of ['thenEdgeId', 'elseEdgeId', 'loopBackEdgeId', 'fallbackEdgeId'] as const) {
+    const id = next[key]
+    if (id != null && !edgeIds.has(id)) delete next[key]
+  }
+  if (rule.kind === 'loop' && rule.loopBackEdgeId != null && next.loopBackEdgeId == null) return []
+  return validateRule(next).length > validateRule(rule).length ? [] : [next]
+}
+
+/** True when each step leads only to the next one, so the list order is the run order. */
+export function isSimpleChain(pipeline: PipelineData): boolean {
+  const { nodes, edges } = ensureGraph(pipeline)
+  if (edges.length !== Math.max(0, nodes.length - 1)) return false
+  return nodes
+    .slice(0, -1)
+    .every((n, i) => edges.some((e) => e.sourceNodeId === n.id && e.targetNodeId === nodes[i + 1].id))
+}
+
+/**
+ * Moves a step in a simple chain. Returns null when that isn't possible: the
+ * pipeline branches, or two steps that would meet have types that don't match.
+ */
+export function moveStep(pipeline: PipelineData, from: number, to: number): PipelineData | null {
+  const { nodes, edges, entryPoints } = ensureGraph(pipeline)
+  if (!isSimpleChain(pipeline) || nodes[from] == null || nodes[to] == null) return null
+  if (from === to) return withGraph(pipeline)
+
+  const order = [...nodes]
+  order.splice(to, 0, ...order.splice(from, 1))
+  const [oldFirst, newFirst] = [nodes[0], order[0]]
+
+  const nextEdges: Edge[] = []
+  for (let i = 0; i < order.length - 1; i++) {
+    // Each step keeps the edge that leaves it, so its own rules still name the right one.
+    const own = edges.find((e) => e.sourceNodeId === order[i].id)
+    const source = own != null ? order[i].outputPorts.find((p) => p.id === own.sourcePortId) : order[i].outputPorts[0]
+    const target = order[i + 1].inputPorts[0]
+    if (source == null || target == null || !arePortTypesCompatible(source.type, target.type)) return null
+    nextEdges.push({
+      id: own?.id ?? unusedId('edge', [...edges, ...nextEdges]),
+      sourceNodeId: order[i].id,
+      sourcePortId: source.id,
+      targetNodeId: order[i + 1].id,
+      targetPortId: target.id
+    })
+  }
+
+  const edgeIds = new Set(nextEdges.map((e) => e.id))
+  const nextNodes = order.map((n) => {
+    const rules = n.rules.flatMap((r) => dropMissingEdges(r, edgeIds))
+    if (oldFirst.id === newFirst.id) return { ...n, rules }
+    // The first step has nothing before it to wait for. Every other step does.
+    if (n.id === newFirst.id) return { ...n, rules, inputPorts: n.inputPorts.map((p) => ({ ...p, minItems: 0 })) }
+    if (n.id === oldFirst.id) {
+      return { ...n, rules, inputPorts: n.inputPorts.map((p, i) => (i === 0 ? { ...p, minItems: Math.max(1, p.minItems) } : p)) }
+    }
+    return { ...n, rules }
+  })
+  return toPipelineData({
+    nodes: nextNodes,
+    edges: nextEdges,
+    entryPoints: entryPoints.map((e) =>
+      e.targetNodeId === oldFirst.id ? { ...e, targetNodeId: newFirst.id, targetPortId: undefined } : e
+    )
+  })
+}
+
+// ---------------------------------------------------------------------------
 // Decoding raw (already-plain-JS, e.g. via yaml's `doc.toJS()`) objects into
 // graph types. Pure, defensive — never throws on malformed input, mirrors the
 // existing `stepToPlain`/`parseStep` style of "never crash, drop what's
@@ -298,7 +508,9 @@ export function decodeNode(raw: unknown, decodeStep: (raw: unknown) => PipelineS
     step: decodeStep(obj['step']),
     inputPorts,
     outputPorts,
-    rules
+    rules,
+    ...(typeof obj['riskyAction'] === 'boolean' ? { riskyAction: obj['riskyAction'] } : {}),
+    ...(optNum(obj, 'budgetLimitTokens') != null ? { budgetLimitTokens: optNum(obj, 'budgetLimitTokens') } : {})
   }
 }
 

@@ -51,7 +51,14 @@ function StatefulCanvas({ initialSteps }: { initialSteps: PipelineStep[] }): Rea
       pipelineName="default"
       steps={steps}
       pipelineNames={PIPELINE_NAMES}
-      onReorder={setSteps}
+      onMoveStep={(from, to) => {
+        setSteps((prev) => {
+          const next = [...prev]
+          next.splice(to, 0, ...next.splice(from, 1))
+          return next
+        })
+        return true
+      }}
       onAddStep={(s) => setSteps((prev) => [...prev, s])}
       onUpdateStep={(i, s) => setSteps((prev) => prev.map((x, idx) => idx === i ? s : x))}
       onDeleteStep={(i) => setSteps((prev) => prev.filter((_, idx) => idx !== i))}

@@ -55,10 +55,11 @@ Shopfloor uses a **unified in-memory AST** as the single source of truth at runt
    detected, the file is re-parsed and the AST is updated, which triggers a re-render
    of the builder.
 
-5. **Conflict resolution**: last-writer-wins. If the file watcher detects a change while
-   the builder has unsaved mutations in flight, the file version wins and the in-flight
-   mutations are discarded. A toast notification informs the developer that the builder was
-   refreshed from the file.
+5. **Conflict resolution**: the person chooses. If the file changes on disk while the builder has
+   edits that aren't written yet, nothing more is written and a banner offers "Use disk" or "Keep
+   mine". Either choice keeps everything else in the file as it is on disk. Shopfloor recognises
+   its own writes by their content, so saving never causes a conflict. (Changed 2026-12-28; this
+   used to say that the file always wins.)
 
 ## Consequences
 

@@ -2,7 +2,10 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
-import { AstService } from '../yaml/ast-service'
+import { AstService, type AstEvent } from '../yaml/ast-service'
+import type { PipelineAST } from '@shared/pipeline-types'
+import { replaceStep } from '@shared/pipeline-graph'
+import { defined } from '../../shared/testing/defined'
 
 const SAMPLE_YAML = `# Project config
 version: 1
@@ -152,8 +155,8 @@ mcp_servers:
     writeFileSync(join(tmpDir, 'shopfloor.yaml'), SAMPLE_YAML, 'utf8')
 
     let updatedAST: unknown = null
-    svc = new AstService(tmpDir, (event, payload) => {
-      if (event === 'updated') updatedAST = payload
+    svc = new AstService(tmpDir, (event) => {
+      if (event.type === 'updated') updatedAST = event.ast
     })
     svc.load()
 
@@ -329,8 +332,8 @@ mcp_servers:
     writeFileSync(join(tmpDir, 'shopfloor.yaml'), SAMPLE_YAML, 'utf8')
 
     let conflictPayload: unknown = null
-    svc = new AstService(tmpDir, (event, payload) => {
-      if (event === 'conflict') conflictPayload = payload
+    svc = new AstService(tmpDir, (event) => {
+      if (event.type === 'conflict') conflictPayload = event.conflict
     })
     const ast = svc.load()
 
@@ -352,5 +355,98 @@ mcp_servers:
     expect(conflictPayload).not.toBeNull()
     const payload = conflictPayload as Record<string, unknown>
     expect((payload['disk'] as Record<string, unknown>)['projectName']).toBe('Disk Change')
+  })
+
+  describe('telling its own saves from other edits', () => {
+    const settle = (ms = 900): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+    const read = (): string => readFileSync(join(tmpDir, 'shopfloor.yaml'), 'utf8')
+    const write = (content: string): void => writeFileSync(join(tmpDir, 'shopfloor.yaml'), content, 'utf8')
+    let events: AstEvent[]
+
+    beforeEach(() => {
+      write(SAMPLE_YAML)
+      events = []
+      svc = new AstService(tmpDir, (event) => events.push(event))
+    })
+
+    function withModel(ast: PipelineAST, model: string): PipelineAST {
+      const step = { ...defined(ast.pipelines['default']).steps[0], model }
+      return { ...ast, pipelines: { default: replaceStep(ast.pipelines['default'], 0, step) } }
+    }
+
+    it('reports nothing for its own saves, also after the builder was opened again', async () => {
+      const service = defined(svc)
+      service.load()
+      const ast = service.load()
+      await settle(300)
+      service.update(withModel(ast, 'ollama/first'))
+      await settle()
+      service.update(withModel(ast, 'ollama/second'))
+      await settle()
+
+      expect(read()).toContain('ollama/second')
+      expect(events).toEqual([])
+    })
+
+    it('takes an outside edit as an update when everything here is saved', async () => {
+      const service = defined(svc)
+      const ast = service.load()
+      await settle(300)
+      service.update(withModel(ast, 'ollama/first'))
+      await settle()
+      write(read().replace('Test Project', 'Disk Change'))
+      await settle()
+
+      expect(events.map((e) => e.type)).toEqual(['updated'])
+    })
+
+    it('writes nothing over an outside edit until a version is chosen, then keeps the rest of the file', async () => {
+      const service = defined(svc)
+      const ast = service.load()
+      await settle(300)
+      service.update(withModel(ast, 'ollama/mine'))
+      write(SAMPLE_YAML.replace('Test Project', 'Disk Change'))
+      await settle(1200)
+      expect(events.map((e) => e.type)).toContain('conflict')
+      expect(read()).not.toContain('ollama/mine')
+
+      service.update(withModel(ast, 'ollama/mine-again'))
+      await settle()
+      expect(read()).not.toContain('ollama/mine')
+      expect(events.at(-1)).toMatchObject({ type: 'conflict' })
+
+      service.resolveConflict(withModel(ast, 'ollama/mine-again'))
+      expect(read()).toContain('ollama/mine-again')
+      expect(read()).toContain('Disk Change')
+    })
+
+    it('saves an edit that is still waiting when the builder is opened again', () => {
+      const service = defined(svc)
+      service.update(withModel(service.load(), 'ollama/quick'))
+      expect(defined(service.load().pipelines['default']).steps[0]).toMatchObject({ model: 'ollama/quick' })
+      expect(read()).toContain('ollama/quick')
+    })
+  })
+
+  it('keeps every step field through a load and a save', async () => {
+    const steps = [
+      { type: 'invoke-model', name: 'plan', model: 'ollama/a', plannerOutput: true, continue_on_error: true },
+      { type: 'run-shell', name: 'shell', command: 'ls', continue_on_error: true },
+      { type: 'run-tests', name: 'tests', continue_on_error: true },
+      { type: 'per-item', name: 'each', subPipelineName: 'default', waitForAll: true },
+      { type: 'handoff', name: 'next', targetPipelineName: 'default', humanStop: true }
+    ]
+    writeFileSync(join(tmpDir, 'shopfloor.yaml'), JSON.stringify({ version: 1, pipelines: { default: { steps } } }), 'utf8')
+    svc = new AstService(tmpDir, () => undefined)
+    const ast = svc.load()
+    const pipeline = defined(ast.pipelines['default'])
+    const nodes = defined(pipeline.nodes).map((n, i) => (i === 1 ? { ...n, riskyAction: true, budgetLimitTokens: 500 } : n))
+    svc.update({ ...ast, pipelines: { default: { ...pipeline, nodes } } })
+    await svc.destroy()
+
+    svc = new AstService(tmpDir, () => undefined)
+    const reloaded = defined(svc.load().pipelines['default'])
+    expect(reloaded.steps).toEqual(steps)
+    expect(defined(reloaded.nodes)[1]).toMatchObject({ riskyAction: true, budgetLimitTokens: 500 })
   })
 })

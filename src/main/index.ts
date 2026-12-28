@@ -6,6 +6,7 @@ import { recoverRunsAfterRestart } from './pipeline/run-recovery'
 import { configureAutoUpdater } from './updater'
 import { providerRegistry } from './providers/registry'
 import { closeAllSessions } from './terminal/interactive-session'
+import { flushAstServices } from './yaml/ast-service'
 
 // Enable Chromium DevTools Protocol for Playwright E2E tests.
 // When pnpm hoisting is active, this call may go through the compatibility
@@ -103,5 +104,6 @@ app.on('window-all-closed', () => {
 // other, before the app actually exits (also covers Cmd+Q on macOS, which
 // window-all-closed alone wouldn't catch).
 app.on('before-quit', () => {
+  flushAstServices()
   closeAllSessions()
 })

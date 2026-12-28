@@ -9,7 +9,6 @@ import {
   type DragEndEvent
 } from '@dnd-kit/core'
 import {
-  arrayMove,
   SortableContext,
   sortableKeyboardCoordinates,
   useSortable,
@@ -57,11 +56,12 @@ interface SortableStepTileProps {
   step: PipelineStep
   isActive: boolean
   highlighted: boolean
+  canReorder: boolean
   onSelect: () => void
   onDelete: () => void
 }
 
-function SortableStepTile({ id, step, isActive, highlighted, onSelect, onDelete }: SortableStepTileProps): React.JSX.Element {
+function SortableStepTile({ id, step, isActive, highlighted, canReorder, onSelect, onDelete }: SortableStepTileProps): React.JSX.Element {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id })
 
@@ -84,7 +84,7 @@ function SortableStepTile({ id, step, isActive, highlighted, onSelect, onDelete 
       }`}
       onClick={onSelect}
     >
-      <button
+      {canReorder && <button
         {...attributes}
         {...listeners}
         className="shrink-0 cursor-grab active:cursor-grabbing text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
@@ -92,7 +92,7 @@ function SortableStepTile({ id, step, isActive, highlighted, onSelect, onDelete 
         aria-label="Drag to reorder"
       >
         <GripVertical size={14} />
-      </button>
+      </button>}
       <span className="text-[var(--color-accent)] shrink-0">{stepIcon(step.type)}</span>
       <div className="flex-1 min-w-0">
         <div className="text-sm font-medium text-[var(--color-text)] truncate">{step.name || 'Unnamed'}</div>
@@ -116,7 +116,10 @@ interface PipelineCanvasProps {
   pipelineNames: string[]
   mcpServers?: Record<string, McpServerDefinition>
   focusStep?: string
-  onReorder: (steps: PipelineStep[]) => void
+  /** False when the pipeline branches: the list order then isn't the run order. */
+  canReorder?: boolean
+  /** Returns whether the step moved. */
+  onMoveStep: (from: number, to: number) => boolean
   onAddStep: (step: PipelineStep) => void
   onUpdateStep: (index: number, step: PipelineStep) => void
   onDeleteStep: (index: number) => void
@@ -128,7 +131,8 @@ export function PipelineCanvas({
   pipelineNames,
   mcpServers,
   focusStep,
-  onReorder,
+  canReorder = true,
+  onMoveStep,
   onAddStep,
   onUpdateStep,
   onDeleteStep
@@ -166,8 +170,7 @@ export function PipelineCanvas({
     const oldIndex = ids.indexOf(String(active.id))
     const newIndex = ids.indexOf(String(over.id))
     if (oldIndex === -1 || newIndex === -1) return
-    onReorder(arrayMove(steps, oldIndex, newIndex))
-    if (selectedIndex === oldIndex) setSelectedIndex(newIndex)
+    if (onMoveStep(oldIndex, newIndex) && selectedIndex === oldIndex) setSelectedIndex(newIndex)
   }
 
   const selectedStep = selectedIndex != null ? steps[selectedIndex] : null
@@ -196,6 +199,7 @@ export function PipelineCanvas({
                       step={step}
                       isActive={selectedIndex === i}
                       highlighted={highlightedId === ids[i]}
+                      canReorder={canReorder}
                       onSelect={() => setSelectedIndex(selectedIndex === i ? null : i)}
                       onDelete={() => setDeleteIndex(i)}
                     />

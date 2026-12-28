@@ -11,7 +11,7 @@ import { generatePipelineFromDescription } from '../pipeline/pipeline-generator'
 import { getDatabase } from '../db/database'
 import { ensureProjectRow } from '../db/project-row'
 import { parseShopfloorYaml } from '../yaml/parser'
-import { getAstService } from '../yaml/ast-service'
+import { flushAstServices, getAstService } from '../yaml/ast-service'
 import { missingProviderMessage } from '../providers/missing-provider'
 import { providerRegistry } from '../providers/registry'
 import { OllamaProvider } from '../providers/ollama'
@@ -824,6 +824,9 @@ integrations:
         .get(taskRow.project_id) as ProjectRow | undefined
       if (!projectRow) throw new Error(`Project not found: ${taskRow.project_id}`)
 
+      // An edit made just before starting the run may not be on disk yet.
+      flushAstServices()
+
       // Parse shopfloor.yaml
       const yamlPath = join(projectRow.path, 'shopfloor.yaml')
       const yamlContent = readFileSync(yamlPath, 'utf8')
@@ -898,12 +901,10 @@ integrations:
     IPC_CHANNELS.PIPELINE_LOAD,
     (_event, { projectPath }: { projectPath: string }): PipelineAST => {
       const win = BrowserWindow.getAllWindows()[0]
-      const svc = getAstService(projectPath, (event, payload) => {
-        if (win != null) {
-          const channel =
-            event === 'updated' ? IPC_CHANNELS.PIPELINE_UPDATED : IPC_CHANNELS.PIPELINE_CONFLICT
-          win.webContents.send(channel, payload)
-        }
+      const svc = getAstService(projectPath, (event) => {
+        if (win == null || win.isDestroyed()) return
+        if (event.type === 'updated') win.webContents.send(IPC_CHANNELS.PIPELINE_UPDATED, projectPath, event.ast)
+        else win.webContents.send(IPC_CHANNELS.PIPELINE_CONFLICT, projectPath, event.conflict)
       })
       return svc.load()
     }
