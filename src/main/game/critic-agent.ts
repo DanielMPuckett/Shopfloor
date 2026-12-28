@@ -1,8 +1,8 @@
 import { execSync } from 'child_process'
-import vm from 'vm'
 import type Database from 'better-sqlite3'
 import { providerRegistry } from '../providers/registry'
 import type { MasteryChallenge } from '../../shared/ipc-types'
+import { runCheckInWorktree, openProjectDb, type ExecutionFile } from '../worktree/check-runner'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -196,14 +196,38 @@ export interface SolutionResult {
   feedback: string
 }
 
-export function submitSolution(
+/**
+ * M6-10 migration: this used to run `acceptance_test` via
+ * `vm.runInNewContext({ userCode, console }, ...)` — an in-process VM
+ * sandbox. It now runs for real in a disposable worktree, reusing the same
+ * real-execution model M6-10 builds for lesson code tasks
+ * (`src/main/worktree/check-runner.ts`'s `runCheckInWorktree`), per the
+ * handoff's explicit instruction to migrate this off `vm.runInNewContext`
+ * onto that model. `mastery_challenges` has no `test_path`/`run_command`
+ * columns (only a free-text `acceptance_test` JS snippet) — rather than add
+ * schema for a single-use case, `acceptance_test` is run as a Node script:
+ * `userCode` (the raw submitted source) is embedded as a top-level `const`
+ * so the snippet can reference it exactly as it did inside the old VM
+ * sandbox, and `console` is simply Node's own global — no sandbox object
+ * needed. A thrown error (same semantics as the VM: `acceptance_test`
+ * throws on failure) produces a non-zero exit code, which `runCheckInWorktree`
+ * already treats as failure — behavior is unchanged from the learner's
+ * perspective (passed = no throw; failure feedback = the thrown message).
+ *
+ * `mastery_challenges.project_id` is a real row id in the GLOBAL `projects`
+ * table (the same registry `worktree:*` IPC handlers already resolve a
+ * project's path through) — no new "project" concept was needed here,
+ * unlike M6-10's course-sandbox case, since a Mastery Challenge always
+ * already belongs to a real project.
+ */
+export async function submitSolution(
   globalDb: Database.Database,
   challengeId: string,
   userCode: string
-): SolutionResult {
+): Promise<SolutionResult> {
   const row = globalDb
-    .prepare('SELECT acceptance_test, xp_reward FROM mastery_challenges WHERE id = ?')
-    .get(challengeId) as { acceptance_test: string | null; xp_reward: number } | undefined
+    .prepare('SELECT acceptance_test, xp_reward, project_id FROM mastery_challenges WHERE id = ?')
+    .get(challengeId) as { acceptance_test: string | null; xp_reward: number; project_id: string } | undefined
 
   if (!row) return { passed: false, feedback: 'Challenge not found' }
 
@@ -213,15 +237,30 @@ export function submitSolution(
     return { passed: true, feedback: 'No test — solution accepted' }
   }
 
-  // Run acceptance test in a sandboxed context; userCode is available as a variable
-  try {
-    const sandbox: Record<string, unknown> = { userCode, console }
-    vm.runInNewContext(row.acceptance_test, sandbox, { timeout: 5000 })
+  const projectRow = globalDb.prepare('SELECT path FROM projects WHERE id = ?').get(row.project_id) as
+    | { path: string }
+    | undefined
+  if (!projectRow) {
+    return { passed: false, feedback: `Project not found for challenge's project_id: ${row.project_id}` }
+  }
+
+  const script = `const userCode = ${JSON.stringify(userCode)};\n${row.acceptance_test}\n`
+  const files: ExecutionFile[] = [{ path: 'acceptance-test.js', content: script }]
+
+  const projectDb = openProjectDb(projectRow.path)
+  const result = await runCheckInWorktree(
+    projectDb,
+    row.project_id,
+    projectRow.path,
+    'node acceptance-test.js',
+    files
+  )
+
+  if (result.passed) {
     recordXp(globalDb, challengeId, row.xp_reward)
     return { passed: true, feedback: 'All checks passed' }
-  } catch (err) {
-    return { passed: false, feedback: (err as Error).message ?? 'Test failed' }
   }
+  return { passed: false, feedback: result.output.trim() || 'Test failed' }
 }
 
 function recordXp(globalDb: Database.Database, challengeId: string, xpReward: number): void {

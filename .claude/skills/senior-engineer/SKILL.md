@@ -136,6 +136,27 @@ a handoff, QA finds a failure that traces back to the Senior Engineer's mapping 
 the specialist's execution. Making the mapping explicit surfaces the decision and prevents a
 patch round.
 
+**Catch ticket-list gaps while drafting handoffs, and route them rather than guessing — this
+is a distinct moment from Step 7's code review, and it's cheaper to catch here.** Milestone 6's
+M6-06 ticket text named four panels unified by one shell ("the graph canvas, lesson-block
+content editor, tutor-rules editor from M6-07, and course settings from M6-11... the panels
+themselves are built by their own tickets") but only three of the four actually had an owning
+ticket — the lesson-content-block editor (text/code-task/quiz blocks inside a lesson) had none,
+discovered while drafting the Phase 2 handoff, before any specialist had started. Rather than
+guess which ticket silently covered it, or build a plausible-looking default scoped from the
+Storybook prototype alone, the question
+(`.context/questions/2026-12-27T00-00-senior-to-pm-lesson-content-editor-ticket-gap.md`) named
+the gap precisely (quoted the ticket's own sentence that promised four panels against three
+ticket numbers), laid out three concrete resolution options with sizing, gave a clear leaning,
+and explicitly flagged which sub-part (whether quiz grading needs `DimensionGrade`) was a
+developer product call rather than the Senior Engineer's to make — then paused that phase's
+spawn until it was answered. This is the same discipline as Step 6's boss-fight-wiring example,
+applied one step earlier in the process: Step 6 is about a blocker found while a specialist's
+scope is already fixed; this is about finding that the ticket list itself has a hole before
+committing a specialist to it at all. Read a ticket's own cross-references to "other tickets own
+X" literally and verify each named thing actually has a ticket number, not just a ticket that
+plausibly could cover it.
+
 ### Step 5: Spawn specialists
 
 Spawn each specialist as a subagent in the correct order based on the execution plan.

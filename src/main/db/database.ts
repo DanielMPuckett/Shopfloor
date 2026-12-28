@@ -666,6 +666,491 @@ const GLOBAL_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       `CREATE INDEX IF NOT EXISTS idx_library_items_kind ON library_items(kind)`,
       `CREATE UNIQUE INDEX IF NOT EXISTS idx_library_items_kind_name ON library_items(kind, name)`
     ]
+  },
+  {
+    version: 5,
+    statements: [
+      // M6-01 (schema only — no IPC/service logic in this phase, per the
+      // "schema now, logic later" house convention, see v13-v16 above). The
+      // courses/lessons/unlock-edges tier for Milestone 6's course-authoring
+      // and -playback system. GLOBAL-flavor (not per-project): a course is
+      // imported once into the app, same tier as `library_items`, not scoped
+      // to a single project.
+
+      // courses: one row per imported/authored course.
+      // `version_stamp` is the system-generated, opaque version identity
+      // (grill decision #26) — a hash or timestamp computed at export time,
+      // NEVER an author-set version number. It is NOT the schema migration
+      // version (`schema_migrations.version` above) — this is per-course
+      // content versioning, unrelated to this database's own DDL versioning;
+      // the similar name is coincidental to both being "the current version
+      // of something," so a reader must not conflate the two.
+      // `sandbox_mode` (grill decision #6): a course declares whether its
+      // code tasks run in a disposable, course-owned sandbox project/worktree
+      // (the default) or against the learner's real project — a per-course
+      // author choice, not a global app setting. CHECK constrains it to the
+      // two decided options.
+      // `default_tutor_rules_ref` (grill decision #11/#18): a reference to
+      // the course's default tutor rules file (reused Milestone 1 `Rule`
+      // engine records) — a lesson may override this (decision #18), stored
+      // on the lesson row below. Nullable: this phase only reserves the
+      // column; M6-07 (a later phase) is what actually writes/reads a real
+      // rules-file reference here. Stored as an opaque TEXT reference (not a
+      // foreign key) because the rules-file storage format itself is M6-07's
+      // job, not this phase's — this column only reserves the slot.
+      // TODO(backend-engineer, M6-07 phase): define what `default_tutor_rules_ref`
+      // actually points to (a library_items row id? a bundled file path
+      // inside the course container?) and read/write it for real.
+      // TODO(backend-engineer, M6-11 phase): read `sandbox_mode` when
+      // starting a course to decide whether to create a disposable
+      // sandbox worktree or operate against the learner's real project.
+      `CREATE TABLE IF NOT EXISTS courses (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        description TEXT,
+        version_stamp TEXT NOT NULL,
+        sandbox_mode TEXT NOT NULL DEFAULT 'sandbox' CHECK (sandbox_mode IN ('sandbox', 'real-project')),
+        default_tutor_rules_ref TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`,
+
+      // lessons: one row per lesson, FK to courses.
+      // `id` is a stable, author-assigned or content-derived identifier, NOT
+      // an auto-increment surrogate — load-bearing per the handoff: M6-04's
+      // version-reconciliation mechanism (grill decision #27 — "keep by
+      // stable lesson ID, drop the rest") and the unlock graph both depend
+      // on a lesson ID remaining stable and meaningful across course
+      // re-exports. TEXT PRIMARY KEY with no AUTOINCREMENT accomplishes
+      // this: the author/authoring-tool controls the id's value and it
+      // never shifts across re-imports of the same course, matching every
+      // other ID in this schema's house convention anyway.
+      // `track_name`/`track_color` (grill decision #20): denormalized pair
+      // on the lesson row rather than a separate `tracks` table — tracks are
+      // scoped to one course (not global/reusable across courses), and the
+      // only query need identified so far is "what track is THIS lesson on,"
+      // which a plain column answers directly. A separate table would only
+      // pay off if tracks needed their own identity (e.g. renaming a track
+      // and having every lesson on it update atomically) — not required by
+      // any ticket or grill decision; nullable since a lesson may be on no
+      // named track (the "shared" convergence lessons in
+      // LessonUnlockGraph.stories.tsx carry no track color).
+      // `completion_kind` mirrors LessonUnlockGraph.stories.tsx's
+      // `CompletionKind` type exactly ('code-task' | 'quiz' | 'view').
+      // `join_type` (grill decision #15's AND/OR requirement): a property of
+      // this lesson as the TARGET/convergence point of its incoming unlock
+      // edges, per the handoff's explicit guidance — "store this as a column
+      // on `lessons` ... rather than per-edge, since the join type is a
+      // property of the convergence point (the target), not of each
+      // individual edge." Meaningless for a lesson with 0-1 incoming edges;
+      // defaults to 'and' (matches the mock's `JOIN_TYPE[n.id] ?? 'and'`
+      // fallback for un-badged nodes).
+      // `tutor_rules_ref` (grill decision #18's per-lesson override): NULL
+      // means "inherit the course's `default_tutor_rules_ref`"; a non-null
+      // value is a full replace, not a layered restriction (grill decision
+      // #23) — reading code must not attempt to merge this with the course
+      // default.
+      // `sort_order` is NOT included deliberately: a lesson's position is
+      // governed by the unlock graph's topology (edges) and the authoring
+      // canvas's x/y layout (stored on the edges/graph-layout concern, not
+      // here), not a flat linear order — this is a non-linear course per
+      // grill decision #15.
+      `CREATE TABLE IF NOT EXISTS lessons (
+        id TEXT PRIMARY KEY,
+        course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        body TEXT,
+        optional INTEGER NOT NULL DEFAULT 0,
+        track_name TEXT,
+        track_color TEXT,
+        completion_kind TEXT NOT NULL DEFAULT 'view' CHECK (completion_kind IN ('code-task', 'quiz', 'view')),
+        join_type TEXT NOT NULL DEFAULT 'and' CHECK (join_type IN ('and', 'or')),
+        tutor_rules_ref TEXT,
+        layout_x REAL,
+        layout_y REAL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_lessons_course_id ON lessons(course_id)`,
+
+      // lesson_unlock_edges: the prerequisite graph (grill decision #15).
+      // Deliberately NOT modeled like `src/shared/pipeline-types.ts`'s `Edge`
+      // (which carries `sourcePortId`/`targetPortId` for typed data flow) —
+      // per the handoff, "no data-flow concept... a lesson-unlock edge
+      // carries nothing but the prerequisite relationship, so no port
+      // concept at all." Just the two lesson references. The join-type
+      // (AND/OR) is NOT a column here — see `lessons.join_type` above; this
+      // table only records which edges exist, never how they combine.
+      // UNIQUE on (from_lesson_id, to_lesson_id): the same prerequisite
+      // relationship shouldn't be recorded twice between the same pair
+      // (an author could otherwise add it twice by accident in the canvas).
+      `CREATE TABLE IF NOT EXISTS lesson_unlock_edges (
+        id TEXT PRIMARY KEY,
+        from_lesson_id TEXT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+        to_lesson_id TEXT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+        created_at INTEGER NOT NULL,
+        UNIQUE (from_lesson_id, to_lesson_id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_lesson_unlock_edges_from ON lesson_unlock_edges(from_lesson_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_lesson_unlock_edges_to ON lesson_unlock_edges(to_lesson_id)`
+    ]
+  },
+  {
+    version: 6,
+    statements: [
+      // M6-02 (schema only, depends on M6-01's `lessons` table above). The
+      // code-task stage/hint tier — grill decisions #30/#31/#33/#34/#35.
+
+      // code_task_stages: a real ordered list of N gated stages per lesson
+      // (grill decision #31 — "ordered, gated stages," explicitly NOT "a
+      // single-row-per-task shortcut that would need reworking for stage
+      // 2," per the handoff). FK to the owning lesson (a code task belongs
+      // to exactly one lesson whose `completion_kind = 'code-task'' — not
+      // enforced by a CHECK across tables, since SQLite can't express a
+      // cross-table CHECK; left to the later service-logic phase to
+      // validate on write).
+      // `stage_order` is the explicit ordering column the handoff calls
+      // for — "an explicit `stage_order` INTEGER column." No UNIQUE
+      // constraint on (lesson_id, stage_order): reordering during authoring
+      // (e.g. an in-place swap) would otherwise require a temporary
+      // placeholder value to avoid a transient collision; left unconstrained
+      // like `wave_steps` and other ordered-row tables in this file, with
+      // ordering correctness left to the authoring UI/service layer.
+      // `starting_files_ref` is a reference/blob column, not inline file
+      // content — per the handoff, "the bundle format itself is M6-04's job;
+      // for now, store a reference/blob column that M6-04's import/export
+      // logic will populate." TEXT so it can hold either an opaque reference
+      // string (a path inside the course bundle) or a JSON/blob payload —
+      // M6-04 decides the concrete shape.
+      // `test_path`/`run_command` (grill decision #35): a structured pair,
+      // "not a single free-text command" — gives the system something to
+      // validate/display meaningfully per-stage.
+      // `dry_run_status` (grill decisions #30/#34): tracked PER STAGE, not
+      // per code task — this is the column the handoff's M6-02 acceptance
+      // criterion ("Dry-run status is tracked per stage, not per task") is
+      // about. CHECK constrains to the state machine a dry run goes
+      // through; 'not_run' is the default for a newly-authored stage.
+      // Publishing (grill decision #34) requires every stage's
+      // `dry_run_status = 'passed'`, not just the stage being edited — that
+      // validation is later service-logic, not enforced here at the schema
+      // level (SQLite can't express "all sibling rows satisfy X" as a
+      // table-level CHECK).
+      // TODO(backend-engineer, later phase): the publish-gate check reading
+      // `dry_run_status` across every stage of every code task in a course
+      // before allowing publish/export is M6-04's or a later phase's job.
+      `CREATE TABLE IF NOT EXISTS code_task_stages (
+        id TEXT PRIMARY KEY,
+        lesson_id TEXT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+        stage_order INTEGER NOT NULL,
+        starting_files_ref TEXT,
+        test_path TEXT NOT NULL DEFAULT '',
+        run_command TEXT NOT NULL DEFAULT '',
+        dry_run_status TEXT NOT NULL DEFAULT 'not_run' CHECK (dry_run_status IN ('not_run', 'running', 'passed', 'failed')),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_code_task_stages_lesson_order ON code_task_stages(lesson_id, stage_order)`,
+
+      // code_task_stage_hints: a flat, ordered, author-reorderable list of
+      // markdown hints per stage (grill decision #30's "flat, ordered"
+      // requirement), revealed progressively to the learner. `hint_order`
+      // is the explicit ordering column, same convention as `stage_order`
+      // above.
+      `CREATE TABLE IF NOT EXISTS code_task_stage_hints (
+        id TEXT PRIMARY KEY,
+        stage_id TEXT NOT NULL REFERENCES code_task_stages(id) ON DELETE CASCADE,
+        hint_order INTEGER NOT NULL,
+        body TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_code_task_stage_hints_stage_order ON code_task_stage_hints(stage_id, hint_order)`
+    ]
+  },
+  {
+    version: 7,
+    statements: [
+      // M6-03 (schema only, depends on M6-01's `lessons` and M6-02's
+      // `code_task_stages` above). Progression tracking — grill decisions
+      // #7/#25/#27.
+      //
+      // Deliberately entirely separate from the existing Mastery Challenge
+      // XP tables (`mastery_challenges`/`mastery_xp`, v2 above) — NO foreign
+      // key or join path couples the two tiers, per the handoff and grill
+      // decision #7: Mastery XP means "challenges generated from your own
+      // real production work"; course completion is a different concept
+      // that must not blur that number. Nothing in this migration
+      // references `mastery_challenges`/`mastery_xp`/`boss_xp`, by design.
+      //
+      // Normalized one-row-per-completed-lesson/stage, NOT one JSON blob per
+      // course — per the handoff: "a learner's completion record for a
+      // lesson ID that still exists in a newer course version must be
+      // preservable by that ID alone," which a normalized table keyed by
+      // lesson_id reconciles far more easily than unpacking/repacking a
+      // single blob would (grill decision #27's keep-by-stable-ID
+      // mechanism). No `learner_id`/`user_id` concept exists anywhere in
+      // this codebase (no accounts/server per VISION.md's non-goal,
+      // reaffirmed grill decision §5) — progress is simply per-course, one
+      // learner using one local app installation; a future multi-profile
+      // feature would need its own migration, not guessed at here.
+
+      // course_enrollments: one row per (local) learner's relationship to
+      // one imported course — tracks which track they're currently on
+      // (grill decision #25: a learner can revisit a branch point and pick
+      // a different track later) and which course version they last saw an
+      // update notice for (grill decisions #28/#36/#38 — the version-update
+      // modal shown on re-import needs to know what the learner last saw to
+      // compute what's new/dropped). `current_track` is a plain TEXT (not
+      // a FK) matching `lessons.track_name`'s free-text convention — a
+      // track has no separate identity table (see v5's lessons note).
+      `CREATE TABLE IF NOT EXISTS course_enrollments (
+        id TEXT PRIMARY KEY,
+        course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+        current_track TEXT,
+        last_seen_version_stamp TEXT,
+        started_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        UNIQUE (course_id)
+      )`,
+
+      // lesson_progress: one row per (enrollment, lesson) completion record
+      // — the normalized, per-lesson-ID-reconcilable shape the handoff
+      // calls for. A row's mere existence with `completed_at NOT NULL`
+      // means that lesson is complete; per grill decision #25, progress on
+      // a track the learner has since left is preserved here (not deleted)
+      // by lesson_id alone, so switching back resumes correctly. When a
+      // course update drops a lesson ID (grill decision #27), the
+      // corresponding row here is removed by the `ON DELETE CASCADE` from
+      // `lessons` the moment the superseding M6-04 import logic deletes the
+      // old lesson row — this schema makes that the natural outcome rather
+      // than something a later phase has to remember to clean up by hand.
+      `CREATE TABLE IF NOT EXISTS lesson_progress (
+        id TEXT PRIMARY KEY,
+        enrollment_id TEXT NOT NULL REFERENCES course_enrollments(id) ON DELETE CASCADE,
+        lesson_id TEXT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+        completed_at INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        UNIQUE (enrollment_id, lesson_id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_lesson_progress_enrollment ON lesson_progress(enrollment_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_lesson_progress_lesson ON lesson_progress(lesson_id)`,
+
+      // code_task_stage_progress: finer-grained than lesson_progress — a
+      // code task with 2+ gated stages (grill decision #31) needs each
+      // stage's own completion tracked, since a lesson with a multi-stage
+      // code task isn't "done" until its last stage passes, and the player
+      // needs to know which earlier stages are already unlocked/passed to
+      // gate stage N+1. Separate table (not a column on lesson_progress)
+      // because a lesson has zero-to-many stages via `code_task_stages`,
+      // not a fixed shape lesson_progress could hold as columns.
+      `CREATE TABLE IF NOT EXISTS code_task_stage_progress (
+        id TEXT PRIMARY KEY,
+        enrollment_id TEXT NOT NULL REFERENCES course_enrollments(id) ON DELETE CASCADE,
+        stage_id TEXT NOT NULL REFERENCES code_task_stages(id) ON DELETE CASCADE,
+        completed_at INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        UNIQUE (enrollment_id, stage_id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_code_task_stage_progress_enrollment ON code_task_stage_progress(enrollment_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_code_task_stage_progress_stage ON code_task_stage_progress(stage_id)`
+    ]
+  },
+  {
+    version: 8,
+    statements: [
+      // M6-06 Phase 2 (schema addition found during the backend-engineer
+      // handoff for M6-06 — the lesson-content-block editor's data model was
+      // never given a table in Phase 1's M6-01/M6-02 migrations, which only
+      // covered the unlock graph and code-task stages. Added here directly
+      // (no separate database-developer phase for M6 Phase 2) since the
+      // M6-06 handoff explicitly calls for "the data model for both
+      // question types" to be built by this ticket.
+
+      // lesson_content_blocks: the ordered list of a single lesson's own
+      // content blocks (text / code-task / quiz), per
+      // CourseBuilder.stories.tsx's vertical block list. A lesson's blocks
+      // are linear (block 1 -> 2 -> 3), unlike the course-level unlock graph
+      // (non-linear) — see that story file's header comment. `text_body`
+      // is only populated for kind='text'. `code_task_lesson_id` is the
+      // integration seam the M6-06 handoff calls for ("a `codeTaskLessonId`
+      // FK or similar") for the code-task block type — M6-09 builds the real
+      // code-task authoring surface this points into; for now it's just an
+      // opaque reference (defaults to this block's own `lesson_id`, since a
+      // code-task block today can only ever reference its own lesson's
+      // `code_task_stages`, already scoped by lesson_id).
+      `CREATE TABLE IF NOT EXISTS lesson_content_blocks (
+        id TEXT PRIMARY KEY,
+        lesson_id TEXT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+        block_order INTEGER NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('text', 'code-task', 'quiz')),
+        text_body TEXT,
+        code_task_lesson_id TEXT REFERENCES lessons(id),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_lesson_content_blocks_lesson_order ON lesson_content_blocks(lesson_id, block_order)`,
+
+      // quiz_questions: one row per question inside a quiz block, typed
+      // PER-QUESTION (not per-quiz) per the M6-06 handoff. `question_type`
+      // decides which of the two type-specific column groups is populated:
+      // multiple-choice/exact-answer uses `options_json` (a JSON array of
+      // `{id, text}`) + `correct_option_id`, graded as a plain local
+      // correctness check (no AI); open-ended uses `expected_answer` (a
+      // rubric/expected-answer field) and is graded via M6-13's
+      // `DimensionGrade` reuse — a later phase, left as an integration seam
+      // (see `lesson-content-service.ts`'s `gradeOpenEndedAnswer`).
+      `CREATE TABLE IF NOT EXISTS quiz_questions (
+        id TEXT PRIMARY KEY,
+        block_id TEXT NOT NULL REFERENCES lesson_content_blocks(id) ON DELETE CASCADE,
+        question_order INTEGER NOT NULL,
+        question_type TEXT NOT NULL CHECK (question_type IN ('multiple-choice', 'open-ended')),
+        prompt TEXT NOT NULL DEFAULT '',
+        options_json TEXT,
+        correct_option_id TEXT,
+        expected_answer TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_quiz_questions_block_order ON quiz_questions(block_id, question_order)`
+    ]
+  },
+  {
+    version: 9,
+    statements: [
+      // M6-07 (schema addition, same phase/reasoning as v8 above). Tutor-rule
+      // storage — reuses ONLY the tier vocabulary from Milestone 1's `Rule`
+      // type (locked/overridable/recommended), deliberately NOT the full
+      // pipeline `Rule` shape (no `kind`/`condition`/edge fields — a tutor
+      // rule has no edge-routing/condition concept) and deliberately NOT
+      // `governanceScope` (dropped entirely per the developer's resolution of
+      // TutorRulesEditor.stories.tsx's open question — a tutor rule only
+      // ever governs the tutor, there's no second actor to scope it to).
+      //
+      // A rule *set* (not a single flat rules table) because a course's
+      // default rules and a lesson's override are two independent,
+      // full-replace-only lists (grill decision #23) that must never merge —
+      // `courses.default_tutor_rules_ref` / `lessons.tutor_rules_ref`
+      // (both already exist from Phase 1 as opaque TEXT references) each
+      // point at one `tutor_rule_sets.id`. `tutor_rule_sets` itself carries
+      // no content — it exists only so `tutor_rules` rows have a stable
+      // parent to cascade-delete from and so a ref column has something
+      // concrete to point at.
+      `CREATE TABLE IF NOT EXISTS tutor_rule_sets (
+        id TEXT PRIMARY KEY,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`,
+
+      // tutor_rules: one row per rule in a set, ordered (`rule_order`, same
+      // explicit-ordering convention as `code_task_stages.stage_order`).
+      // `label` is the plain-English description of the governed action
+      // (TutorRulesEditor.stories.tsx's `TutorRule.label`) — there is no
+      // machine-checkable `condition` for a tutor rule; the one rule this
+      // system DOES enforce mechanically (the graded-file-write guardrail)
+      // is deliberately NOT a row in this table at all — see
+      // `tutor-rules-service.ts`'s hardcoded, always-on check, kept
+      // separate and non-authorable per the story file's "Built-in
+      // guardrail" design.
+      `CREATE TABLE IF NOT EXISTS tutor_rules (
+        id TEXT PRIMARY KEY,
+        rule_set_id TEXT NOT NULL REFERENCES tutor_rule_sets(id) ON DELETE CASCADE,
+        rule_order INTEGER NOT NULL,
+        tier TEXT NOT NULL CHECK (tier IN ('locked', 'overridable', 'recommended')),
+        label TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_tutor_rules_set_order ON tutor_rules(rule_set_id, rule_order)`
+    ]
+  },
+  {
+    version: 10,
+    statements: [
+      // M6 Phase 3 (backend-engineer-m6-phase3). Three small additions needed
+      // by M6-08/M6-10/M6-11, bundled into one migration per the house
+      // convention of assigning the next sequential version once per phase.
+
+      // 1. lesson_activity_entries (M6-08): the lesson-scoped activity feed
+      // the tutor's refusal/redirect two-step moment writes to. NOT the
+      // existing `agent_messages` table — that table is per-project-DB and
+      // keyed to a pipeline `run_id` (a concept lessons don't have, since
+      // courses/lessons are GLOBAL-tier data); a lesson has no run. This is
+      // a new, parallel, lesson-scoped feed instead, same tier as
+      // `lessons` itself. `kind = 'blocked'` rows are the refusal half of
+      // the two-step moment; the very next row for the same lesson (ordered
+      // by `created_at`) is the redirected permitted action — the ordering
+      // AC is satisfied by insertion order, not by a separate "pairs with"
+      // column, since nothing else ever reorders or deletes a row here.
+      `CREATE TABLE IF NOT EXISTS lesson_activity_entries (
+        id TEXT PRIMARY KEY,
+        lesson_id TEXT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+        actor TEXT NOT NULL CHECK (actor IN ('learner', 'tutor')),
+        kind TEXT NOT NULL CHECK (kind IN ('ask', 'action', 'blocked')),
+        content TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_lesson_activity_entries_lesson ON lesson_activity_entries(lesson_id, created_at)`,
+
+      // 2. course_enrollments gets two new nullable columns (M6-10's
+      // architecture resolution): the disposable, course-owned project
+      // `createWorktree` runs against when `courses.sandbox_mode =
+      // 'sandbox'`. Created once per course (on first code-task
+      // execution) and reused for the rest of that course's enrollment —
+      // these columns are where that reuse is remembered. `sandbox_project_id`
+      // is a real row id in the GLOBAL `projects` table (the same one
+      // `worktree:*` handlers already resolve a project's path through);
+      // `sandbox_project_path` denormalizes the path alongside it purely to
+      // avoid a second lookup on every code-task run. Both NULL until the
+      // first sandbox-mode code task actually executes, and both irrelevant
+      // (left NULL) for a course whose `sandbox_mode = 'real-project'`.
+      `ALTER TABLE course_enrollments ADD COLUMN sandbox_project_id TEXT`,
+      `ALTER TABLE course_enrollments ADD COLUMN sandbox_project_path TEXT`,
+
+      // 3. courses.track_definitions (M6-11): the course-level list of named/
+      // colored tracks an author manages in the settings panel, offered to
+      // M6-05's unlock-graph canvas as options when assigning a lesson's
+      // track. A plain JSON array (`[{name, color}]`), not a separate table —
+      // same reasoning `lessons.track_name`/`track_color` already used
+      // (v5's comment): tracks have no identity of their own to look up by,
+      // only a name a lesson's free-text column already carries; this column
+      // is just the author-managed palette, not a source of truth any FK
+      // points at. Defaults to an empty array.
+      `ALTER TABLE courses ADD COLUMN track_definitions TEXT NOT NULL DEFAULT '[]'`
+    ]
+  },
+  {
+    version: 11,
+    statements: [
+      // M6 Phase 5 (final phase, backend-engineer-m6-phase5). Two small
+      // additions needed by M6-14's course list/player and its
+      // real-project↔course link gap.
+
+      // 1. courses.source (M6-14): distinguishes Shopfloor's own first-party
+      // "set courses" from a teacher/colleague's imported "learning packet"
+      // (grill decision #4 — both first-class, same tooling, but the list
+      // page visually distinguishes them per CourseList.stories.tsx's source
+      // chip + accent bar). Defaults to 'imported' because the ONLY existing
+      // writer of a `courses` row today is `importCourseBundle`
+      // (course-bundle-service.ts) — every course that exists before this
+      // migration, and every course a learner imports from a file, is by
+      // definition an imported packet. M6-15's starter-course seed module is
+      // the one caller that explicitly flips this to 'set' after seeding,
+      // via `setCourseSource`.
+      `ALTER TABLE courses ADD COLUMN source TEXT NOT NULL DEFAULT 'imported' CHECK (source IN ('set', 'imported'))`,
+
+      // 2. course_enrollments.real_project_id (M6-14): closes the gap M6-10's
+      // phase explicitly flagged — "no schema/UI anywhere links a course to
+      // one of the learner's real projects." A nullable reference to the
+      // GLOBAL `projects` table (the same table `ensureSandboxProject`
+      // already registers a disposable sandbox project into), resolved once
+      // via a "choose your project" picker shown the first time a
+      // `sandbox_mode = 'real-project'` course is started, then reused for
+      // the rest of that course's enrollment — same one-time-resolve-then-
+      // remember shape `sandbox_project_id`/`_path` (v10) already
+      // established for the sandbox case. Irrelevant (left NULL) for a
+      // `sandbox_mode = 'sandbox'` course.
+      `ALTER TABLE course_enrollments ADD COLUMN real_project_id TEXT REFERENCES projects(id)`
+    ]
   }
 ]
 

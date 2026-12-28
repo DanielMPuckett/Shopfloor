@@ -507,6 +507,62 @@ export const IPC_CHANNELS = {
   // mechanism (a reserved task-title marker, pending a real schema column —
   // see the filed question).
   EVALUATION_RUN: 'evaluation:run',
+  // Milestone 6 Phase 2 — courses. M6-04: export writes a self-contained
+  // bundle file and returns its new version stamp; import reads one back
+  // and returns the keep/drop-by-lesson-ID reconciliation summary. M6-05:
+  // the lesson-unlock graph canvas's read/save. COURSES_DELETE_LESSON is the
+  // explicit node-removal action kept separate from a graph save (see
+  // `lesson-graph-service.ts`'s header comment). M6-07: tutor rule sets
+  // (course-default or lesson-override, by opaque ref id) and the
+  // graded-file-write guardrail check.
+  COURSES_EXPORT: 'courses:export',
+  COURSES_IMPORT: 'courses:import',
+  COURSES_GET: 'courses:get',
+  COURSES_SET_DEFAULT_TUTOR_RULES_REF: 'courses:set-default-tutor-rules-ref',
+  COURSES_GET_GRAPH: 'courses:get-graph',
+  COURSES_SAVE_GRAPH: 'courses:save-graph',
+  COURSES_DELETE_LESSON: 'courses:delete-lesson',
+  TUTOR_RULES_GET: 'tutor-rules:get',
+  TUTOR_RULES_SAVE: 'tutor-rules:save',
+  TUTOR_RULES_CHECK_FILE_WRITE: 'tutor-rules:check-file-write',
+  // M6-06 — the lesson-content-block editor (text/code-task/quiz blocks).
+  LESSON_CONTENT_LIST_BLOCKS: 'lesson-content:list-blocks',
+  LESSON_CONTENT_SAVE_BLOCKS: 'lesson-content:save-blocks',
+  // M6-12 — AI draft assist for lesson content (opens into the same manual
+  // editor above, never auto-saved).
+  LESSON_CONTENT_GENERATE_FROM_DESCRIPTION: 'lesson-content:generate-from-description',
+  // M6-13 — open-ended quiz grading via the grading engine's `DimensionGrade`.
+  LESSON_CONTENT_GRADE_OPEN_ENDED: 'lesson-content:grade-open-ended',
+
+  // Milestone 6 Phase 3. M6-08: the lesson-scoped tutor activity feed plus
+  // the tutor's reactive-only sandbox file-write action (refusal/redirect).
+  LESSON_ACTIVITY_LIST: 'lesson-activity:list',
+  LESSON_ACTIVITY_RECORD_ASK: 'lesson-activity:record-ask',
+  TUTOR_AGENT_INVOKE_FILE_WRITE: 'tutor-agent:invoke-file-write',
+  // M6-09: the code-task authoring editor's stage/hint CRUD, dry-run
+  // execution, and mandatory pre-publish gate.
+  CODE_TASK_LIST_STAGES: 'code-task:list-stages',
+  CODE_TASK_SAVE_STAGES: 'code-task:save-stages',
+  CODE_TASK_DRY_RUN_STAGE: 'code-task:dry-run-stage',
+  CODE_TASK_SUBMIT_STAGE: 'code-task:submit-stage',
+  CODE_TASK_CHECK_PUBLISH_GATE: 'code-task:check-publish-gate',
+  // M6-11: the course settings panel (sandbox-vs-real-project + track list).
+  COURSES_SET_SANDBOX_MODE: 'courses:set-sandbox-mode',
+  COURSES_GET_TRACK_DEFINITIONS: 'courses:get-track-definitions',
+  COURSES_SAVE_TRACK_DEFINITIONS: 'courses:save-track-definitions',
+
+  // Milestone 6 Phase 5 (final) — M6-14 course list/player, backed by
+  // `course-player-service.ts`.
+  COURSES_LIST: 'courses:list',
+  COURSES_GET_SIDEBAR: 'courses:get-sidebar',
+  COURSES_CHOOSE_TRACK: 'courses:choose-track',
+  COURSES_COMPLETE_LESSON: 'courses:complete-lesson',
+  COURSES_GET_ENROLLMENT: 'courses:get-enrollment',
+  COURSES_SET_REAL_PROJECT: 'courses:set-real-project',
+  // A single-file picker for "Import a course file…" (CourseList.stories.tsx)
+  // — no prior M6 phase needed a FILE (as opposed to directory) picker
+  // dialog, so none existed yet.
+  DIALOG_OPEN_COURSE_FILE: 'dialog:open-course-file'
 } as const
 
 export type IpcChannelName = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
@@ -994,6 +1050,262 @@ export interface ConfigImportCommitInput {
 export interface ConfigImportCommitResult {
   committed: Array<{ name: string; kind: LibraryItemKind; item: LibraryItem; copy?: LocalLibraryCopy }>
   failed: Array<{ name: string; kind: string; reason: string }>
+}
+
+// ---------------------------------------------------------------------------
+// Milestone 6 Phase 2 — courses (M6-04/M6-05/M6-06/M6-07). Shapes mirror
+// `src/main/courses/*.ts` exactly, same reason as the rest of this file's
+// duplicated main-process shapes: shared/ is the renderer-visible boundary,
+// main-process-only modules are not importable from preload/renderer code.
+// ---------------------------------------------------------------------------
+
+// M6-04 — course import/export + version-update reconciliation. Mirrors
+// `course-bundle-service.ts`'s `ReconciliationSummary`/`CourseImportResult`.
+export interface ReconciliationSummary {
+  droppedLessonTitles: string[]
+  addedLessonCount: number
+}
+
+export interface CourseImportResult {
+  courseId: string
+  reconciliation: ReconciliationSummary
+  // M6-14, additive (does not change the shape Phase 2's reconciliation
+  // tests assert on, which only inspect `.reconciliation`): true when this
+  // import reconciled against an ALREADY-PRESENT course row (a true
+  // re-import), as opposed to a brand-new course's first-ever import. The
+  // version-update modal (grill decisions #28/#36) fires only on the
+  // former — a first import has nothing to "update" relative to.
+  isReimport?: boolean
+}
+
+export interface CourseExportResult {
+  versionStamp: string
+  filePath: string
+}
+
+export type CourseSourceKind = 'set' | 'imported'
+
+export interface CourseSummary {
+  id: string
+  title: string
+  description: string | null
+  sandboxMode: string
+  defaultTutorRulesRef: string | null
+  source: CourseSourceKind
+}
+
+// ---------------------------------------------------------------------------
+// M6-14 (Phase 5, final) — course list/player. Mirrors
+// `src/main/courses/course-player-service.ts`.
+// ---------------------------------------------------------------------------
+
+/** One card on `/learn`'s course list. */
+export interface LearnerCourseSummary {
+  id: string
+  title: string
+  description: string | null
+  source: CourseSourceKind
+  totalLessons: number
+  completedLessons: number
+}
+
+export type SidebarLessonStatus = 'done' | 'current' | 'available' | 'locked'
+
+export interface SidebarLessonEntry {
+  id: string
+  title: string
+  status: SidebarLessonStatus
+  trackName: string | null
+  trackColor: string | null
+  completionKind: LessonCompletionKind
+}
+
+/** A track-choice moment (grill decision #21) — surfaced explicitly, never auto-assigned. */
+export interface PlayerTrackChoice {
+  afterLessonId: string
+  tracks: Array<{ name: string; color: string | null }>
+}
+
+/** The player's flattened, already-resolved sidebar for the learner's actual path. */
+export interface PlayerSidebar {
+  courseTitle: string
+  lessons: SidebarLessonEntry[]
+  trackChoice: PlayerTrackChoice | null
+  currentTrack: string | null
+  totalLessons: number
+  completedLessons: number
+  courseComplete: boolean
+}
+
+export interface EnrollmentState {
+  enrollmentId: string
+  currentTrack: string | null
+  realProjectId: string | null
+  lastSeenVersionStamp: string | null
+}
+
+// M6-05 — the lesson-unlock graph canvas. Mirrors `lesson-graph-service.ts`.
+export type LessonJoinType = 'and' | 'or'
+export type LessonCompletionKind = 'code-task' | 'quiz' | 'view'
+
+export interface LessonGraphNode {
+  id: string
+  title: string
+  optional: boolean
+  trackName: string | null
+  trackColor: string | null
+  completionKind: LessonCompletionKind
+  joinType: LessonJoinType
+  tutorRulesRef: string | null
+  layoutX: number | null
+  layoutY: number | null
+}
+
+export interface LessonGraphEdge {
+  fromLessonId: string
+  toLessonId: string
+}
+
+export interface LessonGraph {
+  nodes: LessonGraphNode[]
+  edges: LessonGraphEdge[]
+}
+
+// M6-07 — tutor rules. Mirrors `tutor-rules-service.ts`.
+export type TutorRuleTier = 'locked' | 'overridable' | 'recommended'
+
+export interface TutorRule {
+  id: string
+  tier: TutorRuleTier
+  label: string
+}
+
+export interface TutorRuleInput {
+  tier: TutorRuleTier
+  label: string
+}
+
+export interface TutorFileWriteCheckResult {
+  allowed: boolean
+  reason: string | null
+}
+
+// M6-06 — lesson-content-block editor. Mirrors `lesson-content-service.ts`.
+export type LessonBlockKind = 'text' | 'code-task' | 'quiz'
+export type QuizQuestionType = 'multiple-choice' | 'open-ended'
+
+export interface QuizOption {
+  id: string
+  text: string
+}
+
+export interface QuizQuestionInput {
+  questionType: QuizQuestionType
+  prompt: string
+  options?: QuizOption[]
+  correctOptionId?: string
+  expectedAnswer?: string
+}
+
+export interface QuizQuestion extends QuizQuestionInput {
+  id: string
+}
+
+export interface LessonBlockInput {
+  kind: LessonBlockKind
+  textBody?: string
+  codeTaskLessonId?: string
+  questions?: QuizQuestionInput[]
+}
+
+export interface LessonBlock extends LessonBlockInput {
+  id: string
+  questions?: QuizQuestion[]
+}
+
+// M6-12: result of `lesson-content:generate-from-description` (the lesson
+// AI-draft-assist entry point). Same never-throws-to-the-renderer shape as
+// `GeneratePipelineResult` — every failure mode (no provider configured, the
+// call failing, invalid model output) resolves `ok: false` with a
+// developer-visible `message` instead of throwing. `blocks` is the exact
+// `LessonBlockInput[]` shape `lesson-content:save-blocks` already accepts —
+// the draft opens directly into the existing manual editor's state; nothing
+// is saved until the author explicitly saves.
+export interface GenerateLessonContentResult {
+  ok: boolean
+  blocks?: LessonBlockInput[]
+  message?: string
+}
+
+// M6-13: result of `lesson-content:grade-open-ended` — grades a learner's
+// open-ended quiz response via `grading-engine.ts`'s `gradeRun`. Same
+// never-throws-to-the-renderer convention as the AI-backed handlers above.
+export interface GradeOpenEndedQuizResponseResult {
+  ok: boolean
+  grade?: DimensionGrade
+  message?: string
+}
+
+// M6-08 — the lesson-scoped tutor activity feed. Mirrors `lesson-activity-service.ts`.
+export type LessonActivityActor = 'learner' | 'tutor'
+export type LessonActivityKind = 'ask' | 'action' | 'blocked'
+
+export interface LessonActivityEntry {
+  id: string
+  lessonId: string
+  actor: LessonActivityActor
+  kind: LessonActivityKind
+  content: string
+  createdAt: number
+}
+
+export interface TutorWriteAttempt {
+  filePath: string
+  content: string
+}
+
+export interface TutorActionOutcome {
+  entries: LessonActivityEntry[]
+  blocked: boolean
+}
+
+// M6-09 — the code-task authoring editor's stages. Mirrors `code-task-authoring-service.ts`.
+export type CodeTaskDryRunStatus = 'not_run' | 'running' | 'passed' | 'failed'
+
+export interface CodeTaskStageInput {
+  id?: string
+  testPath: string
+  runCommand: string
+  hints: string[]
+}
+
+export interface CodeTaskStageSummary {
+  id: string
+  stageOrder: number
+  startingFilesRef: string | null
+  testPath: string
+  runCommand: string
+  dryRunStatus: CodeTaskDryRunStatus
+  hints: string[]
+}
+
+export interface CodeTaskCheckRunResult {
+  passed: boolean
+  output: string
+}
+
+export interface CodeTaskPublishGateResult {
+  canPublish: boolean
+  failingStages: Array<{ stageId: string; stageOrder: number; status: string }>
+}
+
+// M6-11 — the course settings panel. Mirrors `code-task-execution-service.ts`
+// (sandbox mode) and `course-settings-service.ts` (track definitions).
+export type CourseSandboxMode = 'sandbox' | 'real-project'
+
+export interface CourseTrackDefinition {
+  name: string
+  color: string
 }
 
 export interface StoredRecommendation {
