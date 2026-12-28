@@ -1,8 +1,9 @@
 import { readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
-import { parseDocument, Document, YAMLMap, YAMLSeq, Scalar } from 'yaml'
+import { parseDocument, Document, YAMLMap, Scalar } from 'yaml'
 import type { FSWatcher } from 'chokidar'
-import type { PipelineAST, PipelineStep, PipelineData, McpServerDefinition } from '@shared/pipeline-types'
+import type { PipelineAST, PipelineConflict, PipelineData, McpServerDefinition } from '@shared/pipeline-types'
+import { parseStep } from './parser'
 import {
   migratePipelineToGraph,
   flattenGraphToSteps,
@@ -14,101 +15,8 @@ import {
 } from '@shared/pipeline-graph'
 
 // ---------------------------------------------------------------------------
-// AST extraction helpers
+// AST extraction
 // ---------------------------------------------------------------------------
-
-function stepToPlain(node: unknown): PipelineStep {
-  if (node == null || typeof node !== 'object') {
-    return { type: 'unknown', name: '<invalid>' }
-  }
-
-  const getStr = (key: string): string => {
-    if (node instanceof YAMLMap) {
-      const val = node.get(key)
-      return typeof val === 'string' ? val : ''
-    }
-    const obj = node as Record<string, unknown>
-    return typeof obj[key] === 'string' ? (obj[key]) : ''
-  }
-
-  const getBool = (key: string): boolean => {
-    if (node instanceof YAMLMap) {
-      return node.get(key) === true
-    }
-    const obj = node as Record<string, unknown>
-    return obj[key] === true
-  }
-
-  const getStrArray = (key: string): string[] | undefined => {
-    const val = node instanceof YAMLMap ? node.get(key) : (node as Record<string, unknown>)[key]
-    if (!(val instanceof YAMLSeq) && !Array.isArray(val)) return undefined
-    const items = val instanceof YAMLSeq ? val.items : val
-    const strs = items.filter((v: unknown): v is string => typeof v === 'string')
-    return strs.length > 0 ? strs : undefined
-  }
-
-  const type = getStr('type')
-  const name = getStr('name')
-
-  switch (type) {
-    case 'invoke-model': {
-      const mcpServers = getStrArray('mcp_servers')
-      return {
-        type,
-        name,
-        model: getStr('model'),
-        ...(getStr('system_prompt') ? { system_prompt: getStr('system_prompt') } : {}),
-        ...(getBool('cache_output') ? { cache_output: true } : {}),
-        ...(mcpServers ? { mcp_servers: mcpServers } : {})
-      }
-    }
-    case 'run-shell': {
-      const touchesFiles = getStrArray('touches_files')
-      return { type, name, command: getStr('command'), ...(touchesFiles ? { touches_files: touchesFiles } : {}) }
-    }
-    case 'run-tests':
-      return { type, name, ...(getStr('command') ? { command: getStr('command') } : {}) }
-    case 'human-gate':
-      return {
-        type,
-        name,
-        ...(getStr('prompt') ? { prompt: getStr('prompt') } : {}),
-        ...(getStr('approve_label') ? { approve_label: getStr('approve_label') } : {}),
-        ...(getStr('reject_label') ? { reject_label: getStr('reject_label') } : {})
-      }
-    case 'if-grade-below':
-      return {
-        type,
-        name,
-        dimension: getStr('dimension'),
-        threshold: getStr('threshold'),
-        ...(getStr('then_pipeline') ? { then_pipeline: getStr('then_pipeline') } : {}),
-        ...(getStr('else_pipeline') ? { else_pipeline: getStr('else_pipeline') } : {})
-      }
-    case 'custom': {
-      const getNum = (key: string): number | undefined => {
-        const val = node instanceof YAMLMap ? node.get(key) : (node as Record<string, unknown>)[key]
-        return typeof val === 'number' ? val : undefined
-      }
-      const inputs = getStrArray('inputs')
-      const outputs = getStrArray('outputs')
-      const touchesFiles = getStrArray('touches_files')
-      const timeout = getNum('timeout')
-      return {
-        type,
-        name,
-        exec: getStr('exec'),
-        ...(inputs ? { inputs } : {}),
-        ...(outputs ? { outputs } : {}),
-        ...(touchesFiles ? { touches_files: touchesFiles } : {}),
-        ...(timeout !== undefined ? { timeout } : {}),
-        ...(getBool('continue_on_error') ? { continue_on_error: true } : {})
-      }
-    }
-    default:
-      return { type, name }
-  }
-}
 
 function extractAST(doc: Document): PipelineAST {
   const root = doc.toJS() as Record<string, unknown> | null ?? {}
@@ -131,7 +39,7 @@ function extractAST(doc: Document): PipelineAST {
 
     if (Array.isArray(pipelineObj['nodes'])) {
       // Already graph-shaped on disk — decode directly, no migration needed.
-      const nodes = pipelineObj['nodes'].map((n: unknown) => decodeNode(n, stepToPlain))
+      const nodes = pipelineObj['nodes'].map((n: unknown) => decodeNode(n, parseStep))
       const edges = Array.isArray(pipelineObj['edges']) ? pipelineObj['edges'].map((e: unknown) => decodeEdge(e)) : []
       const entryPoints = Array.isArray(pipelineObj['entryPoints'])
         ? pipelineObj['entryPoints'].map((e: unknown) => decodeEntryPoint(e))
@@ -142,7 +50,7 @@ function extractAST(doc: Document): PipelineAST {
       // stays populated too, so the pre-existing flat-step builder UI keeps
       // working against it unchanged.
       const stepsRaw = Array.isArray(pipelineObj['steps']) ? pipelineObj['steps'] : []
-      const steps = stepsRaw.map((s: unknown) => stepToPlain(s))
+      const steps = stepsRaw.map((s: unknown) => parseStep(s))
       const { nodes, edges, entryPoints } = migratePipelineToGraph({ steps })
       pipelines[key] = { steps, nodes, edges, entryPoints }
     }
@@ -245,13 +153,24 @@ function applyAST(doc: Document, ast: PipelineAST): void {
 // AstService class
 // ---------------------------------------------------------------------------
 
-export type AstEventEmitter = (event: 'updated' | 'conflict', payload: unknown) => void
+export type AstEvent =
+  | { type: 'updated'; ast: PipelineAST }
+  | { type: 'conflict'; conflict: PipelineConflict }
+
+export type AstEventEmitter = (event: AstEvent) => void
 
 export class AstService {
   private doc: Document | null = null
+  /** Edits from the app that aren't on disk yet. */
   private pendingAST: PipelineAST | null = null
+  /** What someone else wrote to the file while there were edits here. Nothing is written until the person chooses. */
+  private conflictingDoc: Document | null = null
+  /** The file as this service last read or wrote it, to tell its own writes from other people's. */
+  private knownContent: string | null = null
   private writeTimer: ReturnType<typeof setTimeout> | null = null
   private watcher: FSWatcher | null = null
+  private watching = false
+  private destroyed = false
   private yamlPath: string
   private emitter: AstEventEmitter
 
@@ -261,15 +180,24 @@ export class AstService {
   }
 
   load(): PipelineAST {
+    this.startWatcher()
+
+    // The builder was closed and opened again before the person chose a version.
+    if (this.conflictingDoc != null && this.pendingAST != null) {
+      this.emitConflict()
+      return this.pendingAST
+    }
+    this.flush()
+
     let content = ''
     try {
       content = readFileSync(this.yamlPath, 'utf8')
+      this.knownContent = content
     } catch {
       content = 'version: 1\nproject:\n  name: Untitled\npipelines:\n  default:\n    steps: []\n'
     }
 
     this.doc = parseDocument(content, { keepSourceTokens: true })
-    this.startWatcher()
     return extractAST(this.doc)
   }
 
@@ -281,83 +209,103 @@ export class AstService {
       applyAST(this.doc, ast)
     }
     this.pendingAST = ast
+    if (this.conflictingDoc != null) {
+      this.emitConflict()
+      return
+    }
     this.scheduleWrite()
   }
 
+  /** Saves the chosen pipelines, and keeps everything else as it is in the file on disk. */
   resolveConflict(ast: PipelineAST): void {
-    if (this.doc != null) {
+    if (this.conflictingDoc != null) {
+      applyAST(this.conflictingDoc, ast)
+      this.doc = this.conflictingDoc
+      this.conflictingDoc = null
+    } else if (this.doc != null) {
       applyAST(this.doc, ast)
     }
     this.writeNow()
   }
 
+  /** Writes edits that are still waiting for the save delay. */
+  flush(): void {
+    if (this.writeTimer != null) this.writeNow()
+  }
+
   async destroy(): Promise<void> {
-    if (this.writeTimer != null) {
-      clearTimeout(this.writeTimer)
-      this.writeTimer = null
-      // Flush any pending write before destroying
-      this.writeNow()
-    }
+    this.destroyed = true
+    this.flush()
     if (this.watcher != null) {
       await this.watcher.close()
       this.watcher = null
     }
   }
 
-  private scheduleWrite(): void {
+  private emitConflict(): void {
+    if (this.conflictingDoc == null || this.pendingAST == null) return
+    this.emitter({ type: 'conflict', conflict: { disk: extractAST(this.conflictingDoc), ui: this.pendingAST } })
+  }
+
+  private cancelWrite(): void {
     if (this.writeTimer != null) clearTimeout(this.writeTimer)
+    this.writeTimer = null
+  }
+
+  private scheduleWrite(): void {
+    this.cancelWrite()
     this.writeTimer = setTimeout(() => {
       this.writeNow()
     }, 500)
   }
 
   private writeNow(): void {
-    if (this.writeTimer != null) {
-      clearTimeout(this.writeTimer)
-      this.writeTimer = null
-    }
+    this.cancelWrite()
     if (this.doc == null) return
 
-    this._ignoreNextChange = true
     try {
-      writeFileSync(this.yamlPath, String(this.doc), 'utf8')
-    } catch {
-      this._ignoreNextChange = false
+      const content = String(this.doc)
+      writeFileSync(this.yamlPath, content, 'utf8')
+      this.knownContent = content
+      this.pendingAST = null
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error(`Could not save ${this.yamlPath}`, err)
     }
   }
 
-  private _ignoreNextChange = false
-
   private startWatcher(): void {
+    if (this.watching) return
+    this.watching = true
     // chokidar v6 is ESM-only; this main-process module is CJS, so it must
     // be loaded via dynamic import rather than a static `require`.
     void import('chokidar').then(({ watch }) => {
+      if (this.destroyed) return
       this.watcher = watch(this.yamlPath, { persistent: false, ignoreInitial: true })
-      this.watcher.on('change', () => {
-        if (this._ignoreNextChange) {
-          this._ignoreNextChange = false
-          return
-        }
-
-        let newContent = ''
-        try {
-          newContent = readFileSync(this.yamlPath, 'utf8')
-        } catch {
-          return
-        }
-
-        const newDoc = parseDocument(newContent, { keepSourceTokens: true })
-        const diskAST = extractAST(newDoc)
-
-        if (this.pendingAST != null) {
-          this.emitter('conflict', { disk: diskAST, ui: this.pendingAST })
-          return
-        }
-
-        this.doc = newDoc
-        this.emitter('updated', diskAST)
-      })
+      this.watcher.on('change', () => this.onFileChanged())
     })
+  }
+
+  private onFileChanged(): void {
+    let content = ''
+    try {
+      content = readFileSync(this.yamlPath, 'utf8')
+    } catch {
+      return
+    }
+    if (content === this.knownContent) return
+    this.knownContent = content
+
+    const diskDoc = parseDocument(content, { keepSourceTokens: true })
+    if (this.pendingAST != null) {
+      this.cancelWrite()
+      this.conflictingDoc = diskDoc
+      this.emitConflict()
+      return
+    }
+
+    this.doc = diskDoc
+    this.emitter({ type: 'updated', ast: extractAST(diskDoc) })
   }
 }
 
@@ -381,4 +329,9 @@ export function destroyAstService(projectPath: string): void {
     void svc.destroy()
     registry.delete(projectPath)
   }
+}
+
+/** Saves edits that are still waiting for the save delay, before the app closes. */
+export function flushAstServices(): void {
+  for (const svc of registry.values()) svc.flush()
 }

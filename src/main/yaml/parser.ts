@@ -56,6 +56,7 @@ export function parseStep(raw: unknown): PipelineStep {
       if (typeof obj['continue_on_error'] === 'boolean')
         step.continue_on_error = obj['continue_on_error']
       if (typeof obj['cache_output'] === 'boolean') step.cache_output = obj['cache_output']
+      if (typeof obj['plannerOutput'] === 'boolean') step.plannerOutput = obj['plannerOutput']
       if (Array.isArray(obj['mcp_servers'])) {
         step.mcp_servers = obj['mcp_servers'].filter((v) => typeof v === 'string')
       }

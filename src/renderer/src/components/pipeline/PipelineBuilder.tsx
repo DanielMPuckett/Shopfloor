@@ -9,6 +9,7 @@ import { usePipelineStore } from '../../stores/pipelineStore'
 import { useAppStore } from '../../stores/appStore'
 import { Button } from '../ui/Button'
 import { toast } from '../ui/Toast'
+import { isSimpleChain } from '@shared/pipeline-graph'
 
 type ViewMode = 'visual' | 'graph' | 'yaml'
 
@@ -29,7 +30,7 @@ export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps
     conflict,
     load,
     setActivePipeline,
-    reorderSteps,
+    moveStep,
     addStep,
     updateStep,
     deleteStep,
@@ -196,7 +197,12 @@ export function PipelineBuilder({ projectPath, focusStep }: PipelineBuilderProps
           pipelineNames={pipelineNames}
           mcpServers={ast?.mcpServers}
           focusStep={focusStep}
-          onReorder={(steps) => reorderSteps(activePipeline, steps)}
+          canReorder={currentPipeline != null && isSimpleChain(currentPipeline)}
+          onMoveStep={(from, to) => {
+            const moved = moveStep(activePipeline, from, to)
+            if (!moved) toast.error("These steps can't run in that order, because what one makes doesn't fit the next.")
+            return moved
+          }}
           onAddStep={(step) => addStep(activePipeline, step)}
           onUpdateStep={(index, step) => updateStep(activePipeline, index, step)}
           onDeleteStep={(index) => deleteStep(activePipeline, index)}

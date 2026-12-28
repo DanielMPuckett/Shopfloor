@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { IPC_CHANNELS } from '../shared/ipc-types'
 import type { Project, Task, TaskImage, Run, RunFile, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, Quest, Boss, MasteryChallenge, StoredRecommendation, GithubStatus, GithubProjectSetup, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, PostPullRequestReviewCommentParams, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride, CourseImportResult, CourseExportResult, CourseSummary, LessonGraph, LessonGraphNode, LessonGraphEdge, TutorRule, TutorRuleInput, TutorFileWriteCheckResult, LessonBlock, LessonBlockInput, LessonActivityEntry, TutorWriteAttempt, TutorActionOutcome, CodeTaskStageInput, CodeTaskStageSummary, CodeTaskCheckRunResult, CodeTaskPublishGateResult, CourseSandboxMode, CourseTrackDefinition, GenerateLessonContentResult, GradeOpenEndedQuizResponseResult, LearnerCourseSummary, PlayerSidebar, EnrollmentState } from '../shared/ipc-types'
-import type { PipelineAST, Rule, RuleDraft } from '../shared/pipeline-types'
+import type { PipelineAST, PipelineConflict, Rule, RuleDraft } from '../shared/pipeline-types'
 
 // Custom APIs for renderer — typed bridge
 const shopfloorAPI = {
@@ -190,13 +190,14 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.PIPELINE_UPDATE, { projectPath, ast }) as Promise<void>,
     resolveConflict: (projectPath: string, ast: PipelineAST) =>
       ipcRenderer.invoke(IPC_CHANNELS.PIPELINE_RESOLVE_CONFLICT, { projectPath, ast }) as Promise<void>,
-    onUpdated: (callback: (ast: PipelineAST) => void) => {
-      const handler = (_event: unknown, ast: PipelineAST): void => callback(ast)
+    onUpdated: (callback: (projectPath: string, ast: PipelineAST) => void) => {
+      const handler = (_event: unknown, projectPath: string, ast: PipelineAST): void => callback(projectPath, ast)
       ipcRenderer.on(IPC_CHANNELS.PIPELINE_UPDATED, handler)
       return (): void => { ipcRenderer.removeListener(IPC_CHANNELS.PIPELINE_UPDATED, handler) }
     },
-    onConflict: (callback: (conflict: { disk: PipelineAST; ui: PipelineAST }) => void) => {
-      const handler = (_event: unknown, conflict: { disk: PipelineAST; ui: PipelineAST }): void => callback(conflict)
+    onConflict: (callback: (projectPath: string, conflict: PipelineConflict) => void) => {
+      const handler = (_event: unknown, projectPath: string, conflict: PipelineConflict): void =>
+        callback(projectPath, conflict)
       ipcRenderer.on(IPC_CHANNELS.PIPELINE_CONFLICT, handler)
       return (): void => { ipcRenderer.removeListener(IPC_CHANNELS.PIPELINE_CONFLICT, handler) }
     },
