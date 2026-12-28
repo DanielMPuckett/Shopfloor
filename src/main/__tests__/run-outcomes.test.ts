@@ -197,7 +197,14 @@ describe('the work of a finished run', () => {
     try {
       execFileSync('git', ['init', '-q', '--bare', origin])
       git('remote', 'add', 'origin', origin)
+      // The page asks as soon as the run ends, while the local branch is being deleted.
+      const asked: Array<ReturnType<typeof listRunFiles>> = []
+      send.mockImplementation((channel: string) => {
+        if (channel !== 'run:completed') return
+        for (let i = 0; i < 5; i++) asked.push(listRunFiles(db, project, runId))
+      })
       await start([shell('echo new > new.txt')], {}, 'branch')
+      expect((await Promise.all(asked)).map((files) => files.length)).toEqual([1, 1, 1, 1, 1])
       expect(branchExists()).toBe(false)
       expect(await listRunFiles(db, project, runId)).toEqual([{ path: 'new.txt', change: 'added', empty: false }])
       expect(readFileSync(join(await checkOutRunWork(db, project, runId), 'new.txt'), 'utf8')).toContain('new')

@@ -18,24 +18,23 @@ function savedWork(db: Database.Database, runId: string): { status: string; bran
   return { status: run.status, branch: run.branch_name }
 }
 
-/** A pushed branch is only kept on the remote, so its short name means nothing to git here. */
-async function refOf(projectPath: string, branch: string): Promise<string> {
-  const local = `refs/heads/${branch}`
-  try {
-    await execFileAsync('git', ['-C', projectPath, 'rev-parse', '--verify', '--quiet', local])
-    return local
-  } catch {
-    return `refs/remotes/origin/${branch}`
-  }
+/**
+ * The last commit of a run's branch. A pushed branch is only kept on the remote,
+ * and its local copy may be deleted at any moment, so its name can't be relied on.
+ */
+async function lastCommitOf(projectPath: string, branch: string): Promise<string> {
+  const commitOf = async (ref: string): Promise<string> =>
+    (await execFileAsync('git', ['-C', projectPath, 'rev-parse', '--verify', '--quiet', ref])).stdout.trim()
+  return commitOf(`refs/heads/${branch}`).catch(() => commitOf(`refs/remotes/origin/${branch}`))
 }
 
 /** The files that the branch of a run adds, changes or deletes. None once the project has the work. */
 export async function listRunFiles(db: Database.Database, projectPath: string, runId: string): Promise<RunFile[]> {
   const { branch } = savedWork(db, runId)
-  const ref = await refOf(projectPath, branch)
+  const commit = await lastCommitOf(projectPath, branch)
   // Three dots: compared with where the branch started, not with later work.
   const diff = async (format: string): Promise<string[]> => {
-    const { stdout } = await execFileAsync('git', ['-C', projectPath, 'diff', '--no-renames', '-z', format, `HEAD...${ref}`], {
+    const { stdout } = await execFileAsync('git', ['-C', projectPath, 'diff', '--no-renames', '-z', format, `HEAD...${commit}`], {
       maxBuffer: 64 * 1024 * 1024
     })
     return stdout.split('\0').filter((part) => part !== '')
