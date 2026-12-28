@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { FolderOpen } from 'lucide-react'
+import { Button } from '@components/ui/Button'
 import type { Project } from '@shared/ipc-types'
 
 // ---------------------------------------------------------------------------
@@ -13,9 +14,11 @@ import type { Project } from '@shared/ipc-types'
 
 export interface RealProjectPickerProps {
   onChoose: (projectId: string) => void
+  /** The picker covers the top bar, so it needs its own way out. */
+  onBack: () => void
 }
 
-export function RealProjectPicker({ onChoose }: RealProjectPickerProps): React.JSX.Element {
+export function RealProjectPicker({ onChoose, onBack }: RealProjectPickerProps): React.JSX.Element {
   const [projects, setProjects] = useState<Project[]>([])
 
   useEffect(() => {
@@ -28,6 +31,7 @@ export function RealProjectPicker({ onChoose }: RealProjectPickerProps): React.J
       style={{ backgroundColor: 'var(--color-scrim)' }}
       role="dialog"
       aria-modal="true"
+      aria-label="Choose a project"
     >
       <div
         className="rounded-lg w-full max-w-sm p-5"
@@ -59,6 +63,7 @@ export function RealProjectPicker({ onChoose }: RealProjectPickerProps): React.J
             ))}
           </ul>
         )}
+        <Button variant="secondary" size="sm" className="mt-4" onClick={onBack}>All courses</Button>
       </div>
     </div>
   )

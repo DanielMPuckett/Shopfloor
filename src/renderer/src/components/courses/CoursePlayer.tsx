@@ -40,14 +40,16 @@ function Sidebar({
       {lessons.map((l) => {
         const locked = l.status === 'locked'
         return (
-          <div
+          <button
+            type="button"
             key={l.id}
-            onClick={() => !locked && onSelect(l.id)}
-            className="flex items-center gap-2 px-2 py-2 rounded-md text-sm"
+            disabled={locked}
+            aria-current={l.id === selectedId ? 'true' : undefined}
+            onClick={() => onSelect(l.id)}
+            className="flex w-full items-center text-left gap-2 px-2 py-2 rounded-md text-sm"
             style={{
               backgroundColor: l.id === selectedId ? 'var(--color-accent-subtle)' : 'transparent',
               color: locked ? 'var(--color-text-faint)' : 'var(--color-text)',
-              opacity: locked ? 0.6 : 1,
               cursor: locked ? 'default' : 'pointer'
             }}
           >
@@ -61,7 +63,7 @@ function Sidebar({
                 {l.trackName}
               </span>
             )}
-          </div>
+          </button>
         )
       })}
     </div>
@@ -230,7 +232,7 @@ export function CoursePlayer({ courseId }: { courseId: string }): React.JSX.Elem
   }
 
   if (needsRealProjectChoice) {
-    return <RealProjectPicker onChoose={handleChooseRealProject} />
+    return <RealProjectPicker onChoose={handleChooseRealProject} onBack={() => navigate('/learn')} />
   }
 
   return (

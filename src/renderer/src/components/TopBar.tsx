@@ -14,13 +14,11 @@ import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 function BarLink({
   label,
   active,
-  soon,
   badgeCount,
   onClick
 }: {
   label: string
   active?: boolean
-  soon?: boolean
   badgeCount?: number
   onClick: () => void
 }): React.JSX.Element {
@@ -35,7 +33,6 @@ function BarLink({
     >
       {label}
       {typeof badgeCount === 'number' && badgeCount > 0 && <span className="text-warning">{badgeCount}</span>}
-      {soon && <span className="text-2xs font-normal text-text-faint">soon</span>}
     </button>
   )
 }
@@ -191,7 +188,7 @@ export function TopBar({
         {children}
       </div>
       <div className="flex h-[52px] items-stretch max-lg:ml-auto">
-        <BarLink label="Learn" active={location.pathname.startsWith('/learn')} soon onClick={go('/learn')} />
+        <BarLink label="Learn" active={location.pathname.startsWith('/learn')} onClick={go('/learn')} />
         <MoreMenu
           persistedTheme={persistedTheme}
           onThemeToggle={onThemeToggle}
