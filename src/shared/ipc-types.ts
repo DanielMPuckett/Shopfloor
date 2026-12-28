@@ -101,6 +101,8 @@ export interface Run {
   noChanges: boolean
   /** A person stopped the run, so its `failed` status is not a fault. */
   stopped: boolean
+  /** Null for runs from before this was recorded. */
+  pipelineName: string | null
 }
 
 /** A file that differs between a run's branch and the project. */

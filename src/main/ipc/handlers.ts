@@ -245,6 +245,7 @@ interface RunRow {
   error: string | null
   stopped: number
   no_changes: number
+  pipeline_name: string | null
 }
 
 // ---------------------------------------------------------------------------
@@ -286,7 +287,8 @@ function rowToRun(row: RunRow): Run {
     completedAt: row.completed_at,
     error: row.error,
     stopped: row.stopped === 1,
-    noChanges: row.no_changes === 1
+    noChanges: row.no_changes === 1,
+    pipelineName: row.pipeline_name
   }
 }
 
@@ -833,10 +835,12 @@ integrations:
       // Parse shopfloor.yaml
       const yamlPath = join(projectRow.path, 'shopfloor.yaml')
       const yamlContent = readFileSync(yamlPath, 'utf8')
-      const { config, errors } = parseShopfloorYaml(yamlContent)
+      const name = pipelineName ?? 'default'
+      const { config, errors } = parseShopfloorYaml(yamlContent, name)
       if (!config || errors.length > 0) {
         throw new Error(`Invalid shopfloor.yaml: ${errors[0]?.message ?? 'parse failed'}`)
       }
+      if (!Object.hasOwn(config.pipelines, name)) throw new Error(`This project has no pipeline named "${name}".`)
 
       // Fire and forget — IPC returns immediately with the runId
       const win = BrowserWindow.getAllWindows()[0]
@@ -850,7 +854,7 @@ integrations:
         projectPath: projectRow.path,
         taskId,
         config,
-        pipelineName: pipelineName ?? 'default',
+        pipelineName: name,
         modelOverride
       })
     }
@@ -878,7 +882,7 @@ integrations:
 
       const yamlPath = join(projectPath, 'shopfloor.yaml')
       const yamlContent = readFileSync(yamlPath, 'utf8')
-      const { config, errors } = parseShopfloorYaml(yamlContent)
+      const { config, errors } = parseShopfloorYaml(yamlContent, pipelineName)
       if (!config || errors.length > 0) {
         throw new Error(`Invalid shopfloor.yaml: ${errors[0]?.message ?? 'parse failed'}`)
       }

@@ -1065,7 +1065,7 @@ async function startHandoffRun(ctx: PipelineContext, step: HandoffStep, inputIte
     : getDatabase(join(targetProjectPath, '.shopfloor', 'state.db'), 'project')
 
   const yamlContent = await readFile(join(targetProjectPath, 'shopfloor.yaml'), 'utf8')
-  const { config: targetConfig, errors } = parseShopfloorYaml(yamlContent)
+  const { config: targetConfig, errors } = parseShopfloorYaml(yamlContent, step.targetPipelineName)
   if (targetConfig == null || errors.length > 0) {
     throw new Error(
       `Handoff target "${targetProjectPath}" has an invalid shopfloor.yaml: ${errors[0]?.message ?? 'parse failed'}`

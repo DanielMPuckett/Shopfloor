@@ -18,5 +18,5 @@ export function ProjectPipeline(): React.JSX.Element {
     )
   }
 
-  return <PipelineBuilder projectPath={project.path} focusStep={focusStep} />
+  return <PipelineBuilder projectId={project.id} projectPath={project.path} focusStep={focusStep} />
 }

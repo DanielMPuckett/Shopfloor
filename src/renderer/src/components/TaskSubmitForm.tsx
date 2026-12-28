@@ -1,6 +1,8 @@
 import * as React from 'react'
 import { Paperclip, X } from 'lucide-react'
 import { Button } from '@components/ui/Button'
+import { PipelineSelect } from '@components/PipelineSelect'
+import { usePipelineChoice } from '@renderer/lib/use-pipeline-choice'
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -53,6 +55,7 @@ export function TaskSubmitForm({
   initialImages,
   prefill
 }: TaskSubmitFormProps): React.JSX.Element {
+  const pipeline = usePipelineChoice(projectId, projectPath)
   const [title, setTitle] = React.useState('')
   const [description, setDescription] = React.useState('')
   const [sourceIssue, setSourceIssue] = React.useState<{ number: number; url: string } | null>(null)
@@ -146,7 +149,8 @@ export function TaskSubmitForm({
         sourceIssueNumber: sourceIssue?.number,
         sourceIssueUrl: sourceIssue?.url
       })
-      const { runId } = await window.shopfloor.runs.submit(task.id)
+      const { runId } = await window.shopfloor.runs.submit(task.id, pipeline.name)
+      pipeline.remember()
       if (selectedQuestId !== '' && projectPath != null) {
         await window.shopfloor.quests.linkRun(projectPath, selectedQuestId, runId)
       }
@@ -334,6 +338,8 @@ export function TaskSubmitForm({
           }}
         />
       </div>
+
+      <PipelineSelect choice={pipeline} disabled={loading} />
 
       {/* Link to quest — only shown when there are active quests */}
       {activeQuests.length > 0 && (

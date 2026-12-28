@@ -167,6 +167,8 @@ export function TaskList({ tasks, selectedTaskId, runs, onTaskSelect }: TaskList
               {task.description}
             </p>
 
+            {run?.pipelineName != null && <span className="text-2xs text-text-muted">{run.pipelineName} pipeline</span>}
+
             {/* Running indicator */}
             {hasActiveRun && (
               <div

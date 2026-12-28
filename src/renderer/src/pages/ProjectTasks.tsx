@@ -7,6 +7,7 @@ import { TaskSubmitForm } from '@components/TaskSubmitForm'
 import { GithubIssuePicker } from '@components/GithubIssuePicker'
 import { MissionHUD } from '@components/MissionHUD'
 import { RunBranchBar, StopRunBar } from '@components/RunNotices'
+import { RunAgainBar } from '@components/RunAgainBar'
 import { IPC_CHANNELS } from '@shared/ipc-types'
 import type { GithubIssueSummary } from '@shared/ipc-types'
 
@@ -42,6 +43,10 @@ export function ProjectTasks(): React.JSX.Element {
       .list(projectId)
       .then((fetched) => {
         setTasks(fetched)
+        // Polling covers only unfinished tasks. The list shows each task's pipeline, also for the others.
+        void Promise.all(
+          fetched.map(async (t) => [t.id, await window.shopfloor.runs.get(t.id).catch(() => null)] as const)
+        ).then((found) => setRuns((prev) => ({ ...Object.fromEntries(found), ...prev })))
         // M3-07: Hub deep-links here via `?taskId=<id>` ("link each item
         // straight to the thing that needs the developer"). Read once, from
         // the initial list load only — deliberately excluded from this
@@ -153,6 +158,22 @@ export function ProjectTasks(): React.JSX.Element {
       })
       .catch(() => {
         // Keep existing task list on error
+      })
+  }
+
+  function handleRunAgain(taskId: string): void {
+    window.shopfloor.runs
+      .get(taskId)
+      .then((run) => {
+        if (run == null) return
+        setRuns((prev) => ({ ...prev, [taskId]: run }))
+        // Polling picks the task up from here.
+        setTasks((prev) =>
+          prev.map((t) => (t.id === taskId ? { ...t, status: run.status === 'queued' ? 'pending' : run.status } : t))
+        )
+      })
+      .catch(() => {
+        // The run has started; the page shows it the next time it is opened.
       })
   }
 
@@ -317,6 +338,15 @@ export function ProjectTasks(): React.JSX.Element {
           {selectedRun != null && ['queued', 'pending', 'running'].includes(selectedRun.status) && (
             <StopRunBar key={selectedRun.id} run={selectedRun} projectPath={project.path} />
           )}
+          {selectedRun != null && ['success', 'failed'].includes(selectedRun.status) && (
+            <RunAgainBar
+              key={`again-${selectedRun.id}`}
+              run={selectedRun}
+              projectId={projectId}
+              projectPath={project.path}
+              onStarted={() => handleRunAgain(selectedRun.taskId)}
+            />
+          )}
           {selectedRun?.noChanges === true && (
             <p
               role="status"
@@ -366,6 +396,7 @@ export function ProjectTasks(): React.JSX.Element {
             runId={activeRunId}
             projectPath={project.path}
             projectId={projectId}
+            pipelineName={selectedRun?.pipelineName ?? ''}
             noChanges={selectedRun?.noChanges === true}
             taskTitle={selectedTaskId !== null ? (tasks.find((t) => t.id === selectedTaskId)?.title ?? 'Run') : 'Run'}
           />
