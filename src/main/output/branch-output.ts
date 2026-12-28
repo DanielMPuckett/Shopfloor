@@ -2,7 +2,7 @@ import { execFile } from 'child_process'
 import { promisify } from 'util'
 import type Database from 'better-sqlite3'
 import type { ShopfloorConfig } from '../../shared/pipeline-types'
-import { createPullRequest, GithubOutputError } from '../integrations/github'
+import { createPullRequest, GithubOutputError, githubGitEnv } from '../integrations/github'
 import { getRuleOverridesForRun } from '../pipeline/rule-override-service'
 
 const execFileAsync = promisify(execFile)
@@ -17,6 +17,24 @@ async function getDefaultBranch(projectPath: string): Promise<string> {
     const { stdout } = await execFileAsync('git', ['-C', projectPath, 'rev-parse', '--abbrev-ref', 'HEAD'])
     return stdout.trim()
   }
+}
+
+/**
+ * With a GitHub repository set up, pushes as the account connected in Shopfloor,
+ * so that it works without a git sign-in on this computer. If that account may
+ * not push, git's own sign-in still can.
+ */
+async function pushBranch(projectPath: string, branchName: string, asGithubAccount: boolean): Promise<void> {
+  const args = ['-C', projectPath, 'push', 'origin', branchName]
+  if (asGithubAccount) {
+    try {
+      await execFileAsync('git', args, { env: githubGitEnv() })
+      return
+    } catch {
+      // Falls through to git's own sign-in.
+    }
+  }
+  await execFileAsync('git', args)
 }
 
 // ---------------------------------------------------------------------------
@@ -98,7 +116,7 @@ export async function writeBranchOutput(opts: BranchOutputOptions): Promise<Bran
   let prUrl: string | null = null
 
   try {
-    await execFileAsync('git', ['-C', projectPath, 'push', 'origin', branchName])
+    await pushBranch(projectPath, branchName, config.integrations?.github?.repo != null)
   } catch {
     // Non-fatal — the work stays on the local branch
     return keepLocalBranch(opts)

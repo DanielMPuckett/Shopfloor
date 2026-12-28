@@ -5,6 +5,8 @@ import {
 } from 'lucide-react'
 import { Button } from '@components/ui/Button'
 import { Input } from '@components/ui/Input'
+import { StateLabel } from '@components/ui/StateLabel'
+import { GithubSignIn } from '@components/GithubSignIn'
 import type { ClaudeSignIn, ProviderStatus, ProviderConfig } from '@shared/ipc-types'
 
 // ---------------------------------------------------------------------------
@@ -605,168 +607,22 @@ function AnthropicAuthForm({
 }
 
 // ---------------------------------------------------------------------------
-// Device flow form (GitHub)
+// GitHub account
 // ---------------------------------------------------------------------------
 
-function DeviceFlowForm({
-  connected,
-  onConnected,
-  onDisconnected
-}: {
-  connected: boolean
-  onConnected: () => void
-  onDisconnected: () => void
-}): React.JSX.Element {
-  const [flow, setFlow] = React.useState<{
-    deviceCode: string
-    userCode: string
-    verificationUri: string
-    expiresAt: number
-  } | null>(null)
-  const [pollState, setPollState] = React.useState<'idle' | 'waiting' | 'expired' | 'error'>('idle')
-  const [errorMessage, setErrorMessage] = React.useState<string | null>(null)
-  const pollTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+function GithubAccountForm({ connected, onChanged }: { connected: boolean; onChanged: () => void }): React.JSX.Element {
+  const [browserSignIn, setBrowserSignIn] = React.useState(false)
 
   React.useEffect(() => {
-    return () => {
-      if (pollTimer.current != null) clearTimeout(pollTimer.current)
-    }
+    void window.shopfloor.github.status().then((status) => setBrowserSignIn(status.browserSignIn))
   }, [])
 
-  async function handleConnect(): Promise<void> {
-    setErrorMessage(null)
-    try {
-      const start = await window.shopfloor.github.startDeviceFlow()
-      setFlow({
-        deviceCode: start.deviceCode,
-        userCode: start.userCode,
-        verificationUri: start.verificationUri,
-        expiresAt: Date.now() + start.expiresIn * 1000
-      })
-      setPollState('waiting')
-      schedulePoll(start.deviceCode, start.interval)
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Failed to start GitHub connection')
-      setPollState('error')
-    }
-  }
-
-  function schedulePoll(deviceCode: string, intervalSeconds: number): void {
-    pollTimer.current = setTimeout(() => {
-      void (async (): Promise<void> => {
-        const result = await window.shopfloor.github.pollDeviceFlow(deviceCode)
-        switch (result.status) {
-          case 'pending':
-            schedulePoll(deviceCode, intervalSeconds)
-            break
-          case 'slow_down':
-            schedulePoll(deviceCode, result.interval)
-            break
-          case 'success':
-            setPollState('idle')
-            setFlow(null)
-            onConnected()
-            break
-          case 'expired':
-            setPollState('expired')
-            break
-          case 'error':
-            setErrorMessage(result.message)
-            setPollState('error')
-            break
-        }
-      })()
-    }, intervalSeconds * 1000)
-  }
-
-  async function handleDisconnect(): Promise<void> {
-    await window.shopfloor.github.disconnect()
-    onDisconnected()
-  }
-
-  function handleRetry(): void {
-    setFlow(null)
-    setPollState('idle')
-    setErrorMessage(null)
-    void handleConnect()
-  }
-
-  if (connected) {
-    return (
-      <div className="flex flex-col gap-4">
-        <div
-          className="flex items-center gap-2 rounded-lg text-xs"
-          style={{
-            padding: '10px 14px',
-            backgroundColor: 'color-mix(in srgb, var(--color-success) 8%, transparent)',
-            border: '1px solid color-mix(in srgb, var(--color-success) 25%, transparent)',
-            color: 'var(--color-success)'
-          }}
-        >
-          <CheckCircle2 size={13} />
-          <span className="font-medium">GitHub account connected</span>
-        </div>
-        <div>
-          <Button size="sm" onClick={() => { void handleDisconnect() }}>
-            Disconnect
-          </Button>
-        </div>
-      </div>
-    )
-  }
-
-  if (pollState === 'waiting' && flow != null) {
-    return (
-      <div className="flex flex-col gap-4">
-        <div
-          className="rounded-lg text-xs"
-          style={{
-            padding: '14px',
-            backgroundColor: 'var(--color-bg-raised)',
-            border: '1px solid var(--color-border)',
-            color: 'var(--color-text-muted)'
-          }}
-        >
-          <p>Go to <code className="font-mono rounded px-1" style={{ backgroundColor: 'var(--color-bg)', color: 'var(--color-text)' }}>{flow.verificationUri}</code> and enter this code:</p>
-          <p className="font-mono text-lg font-semibold mt-2" style={{ color: 'var(--color-text)', }}>
-            {flow.userCode}
-          </p>
-        </div>
-        <span className="text-xs" style={{ color: 'var(--color-text-faint)' }}>Waiting for authorization…</span>
-      </div>
-    )
-  }
-
-  if (pollState === 'expired') {
-    return (
-      <div className="flex flex-col gap-4">
-        <div className="flex items-center gap-2 text-xs font-medium" style={{ color: 'var(--color-error)' }}>
-          <XCircle size={13} /> Code expired before authorization completed
-        </div>
-        <div>
-          <Button size="sm" onClick={handleRetry}>Try again</Button>
-        </div>
-      </div>
-    )
-  }
-
-  if (pollState === 'error') {
-    return (
-      <div className="flex flex-col gap-4">
-        <div className="flex items-center gap-2 text-xs font-medium" style={{ color: 'var(--color-error)' }}>
-          <XCircle size={13} /> {errorMessage ?? 'Something went wrong'}
-        </div>
-        <div>
-          <Button size="sm" onClick={handleRetry}>Try again</Button>
-        </div>
-      </div>
-    )
-  }
-
+  if (!connected) return <GithubSignIn browserSignIn={browserSignIn} onConnected={onChanged} />
   return (
-    <div>
-      <Button size="sm" onClick={() => { void handleConnect() }}>
-        Connect GitHub account
+    <div className="flex items-center justify-between text-sm">
+      <StateLabel state="done">GitHub account connected</StateLabel>
+      <Button size="sm" variant="secondary" onClick={() => { void window.shopfloor.github.disconnect().then(onChanged) }}>
+        Disconnect
       </Button>
     </div>
   )
@@ -865,11 +721,7 @@ function DetailPanel({
         )}
 
         {meta.authType === 'device-flow' && (
-          <DeviceFlowForm
-            connected={status === 'connected'}
-            onConnected={onRefreshStatus}
-            onDisconnected={onRefreshStatus}
-          />
+          <GithubAccountForm connected={status === 'connected'} onChanged={onRefreshStatus} />
         )}
       </div>
     </div>
