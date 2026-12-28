@@ -37,7 +37,7 @@ import type { RunContext as ProviderRunContext } from '../../shared/provider-typ
 import { createWorktree } from '../worktree/manager'
 import { killTree, killTreeOnAbort, spawnTree } from '../process-tree'
 import { providerRegistry } from '../providers/registry'
-import { saveUnfinishedWork, writeBranchOutput } from '../output/branch-output'
+import { hasChanges, saveUnfinishedWork, writeBranchOutput } from '../output/branch-output'
 import { GithubOutputError } from '../integrations/github'
 import {
   startWaveStep,
@@ -1615,6 +1615,11 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
   try {
     const pipeline = config.pipelines[pipelineName]
     if (pipeline == null) throw new Error(`Pipeline "${pipelineName}" not found in config`)
+    if (ensureGraph(pipeline).nodes.length === 0) {
+      throw new Error(
+        `Pipeline "${pipelineName}" has no steps, so nothing was done. Add a step on the project's Pipeline page, then submit the task again.`
+      )
+    }
 
     // 2. Fetch task details for the provider context
     const taskRow = db
@@ -1673,9 +1678,14 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
     controller.signal.throwIfAborted()
     activeRuns.delete(runId)
 
+    // A run that did nothing must not look like finished work. If git can't
+    // tell, the work is saved as usual below, which reports what is wrong.
+    const noChanges = !(await hasChanges(handle.path, handle.baseCommit).catch(() => true))
+
     // 6. Mark success
-    db.prepare(`UPDATE runs SET status = 'success', completed_at = ? WHERE id = ?`).run(
+    db.prepare(`UPDATE runs SET status = 'success', completed_at = ?, no_changes = ? WHERE id = ?`).run(
       Date.now(),
+      noChanges ? 1 : 0,
       runId
     )
 
@@ -1691,7 +1701,7 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
     // and usage/metrics capture (what the comparison view needs) already
     // happened in `runGraph` above and are untouched by this gate.
     if (!ctx.isEvaluation) {
-      // Auto-clear any quests whose linked runs are all successful
+      // Auto-clear any quests whose linked runs all did their work
       checkAndAutoClearQuestsForRun(db, runId)
 
       // Evaluate the automatic trigger orchestrator (non-fatal)
@@ -1746,19 +1756,15 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
       const criticModel = ctx.config.pipelines[ctx.pipelineName]?.steps.find(
         (s) => s.type === 'invoke-model'
       ) as { model?: string } | undefined
-      void generateChallenge(
-        ctx.projectPath,
-        ctx.globalDb,
-        ctx.projectId,
-        runId,
-        criticModel?.model
-      ).then(
-        (challengeId) => {
-          if (challengeId != null) {
-            win.webContents.send(IPC_CHANNELS.MASTERY_CHALLENGE_READY, { challengeId })
+      if (!noChanges) {
+        void generateChallenge(ctx.projectPath, ctx.globalDb, ctx.projectId, runId, criticModel?.model).then(
+          (challengeId) => {
+            if (challengeId != null) {
+              win.webContents.send(IPC_CHANNELS.MASTERY_CHALLENGE_READY, { challengeId })
+            }
           }
-        }
-      )
+        )
+      }
     }
 
     // 7. Write branch output (non-fatal to the run, but a GitHub-specific
@@ -1769,7 +1775,9 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
     let prUrl: string | null = null
     let outputError: { message: string; reason: string } | null = null
     let keep: 'branch' | 'worktree' | undefined
-    if (!ctx.isEvaluation) {
+    // With no changes there is nothing to save, and an empty branch or pull
+    // request would only look like work.
+    if (!ctx.isEvaluation && !noChanges) {
       try {
         const outputResult = await writeBranchOutput({
           db,
@@ -1800,7 +1808,7 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
       }
     }
 
-    win.webContents.send(IPC_CHANNELS.RUN_COMPLETED, { runId, branchUrl, prUrl, outputError })
+    win.webContents.send(IPC_CHANNELS.RUN_COMPLETED, { runId, branchUrl, prUrl, outputError, noChanges })
 
     // 8. Cleanup worktree. The run has already succeeded and handed its slot to
     // the next queued run, so a failure here must not reach the catch below:

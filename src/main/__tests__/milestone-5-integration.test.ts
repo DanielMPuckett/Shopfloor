@@ -155,6 +155,11 @@ function defaultExecFileMock(): void {
       callback(null, { stdout: 'https://github.com/acme/widgets.git\n', stderr: '' })
       return
     }
+    if (Array.isArray(cmdArgs) && cmdArgs.includes('--staged')) {
+      // git's way of saying that the run changed something
+      callback(Object.assign(new Error('exit code 1'), { code: 1 }))
+      return
+    }
     callback(null, { stdout: '', stderr: '' })
   })
 }

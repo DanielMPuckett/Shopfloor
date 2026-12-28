@@ -111,7 +111,9 @@ e2eTest.describe('Pipeline Happy Path', () => {
           cwd: projectDir,
           encoding: 'utf8'
         })
-        expect(remoteBranches).toMatch(/shopfloor\//)
+        const branch = /\S*shopfloor\/run-\S+/.exec(remoteBranches)?.[0]
+        expect(branch).toBeDefined()
+        expect(execSync(`git show ${branch}:hello.txt`, { cwd: projectDir, encoding: 'utf8' })).toContain('hello')
       } finally {
         // Close the app first: Windows can't delete the project's open database.
         await electronApp.close()

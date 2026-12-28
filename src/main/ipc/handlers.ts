@@ -238,6 +238,7 @@ interface RunRow {
   completed_at: number | null
   error: string | null
   stopped: number
+  no_changes: number
 }
 
 // ---------------------------------------------------------------------------
@@ -278,7 +279,8 @@ function rowToRun(row: RunRow): Run {
     startedAt: row.started_at,
     completedAt: row.completed_at,
     error: row.error,
-    stopped: row.stopped === 1
+    stopped: row.stopped === 1,
+    noChanges: row.no_changes === 1
   }
 }
 

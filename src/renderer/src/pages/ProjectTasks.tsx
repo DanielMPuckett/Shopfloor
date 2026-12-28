@@ -317,6 +317,22 @@ export function ProjectTasks(): React.JSX.Element {
           {selectedRun != null && ['queued', 'pending', 'running'].includes(selectedRun.status) && (
             <StopRunBar key={selectedRun.id} run={selectedRun} projectPath={project.path} />
           )}
+          {selectedRun?.noChanges === true && (
+            <p
+              role="status"
+              data-testid="run-no-changes"
+              style={{
+                padding: '10px 16px',
+                fontSize: 'var(--text-xs)',
+                color: 'var(--color-text)',
+                backgroundColor: 'color-mix(in srgb, var(--color-warning) 12%, transparent)',
+                borderBottom: '1px solid color-mix(in srgb, var(--color-warning) 30%, transparent)'
+              }}
+            >
+              Every step ran, but no file in the project changed, so no branch was made. If you expected changes, read
+              the agent&apos;s output below to see why.
+            </p>
+          )}
           {selectedRun?.error != null && (
             <p
               role={selectedRun.stopped ? 'status' : 'alert'}
@@ -350,6 +366,7 @@ export function ProjectTasks(): React.JSX.Element {
             runId={activeRunId}
             projectPath={project.path}
             projectId={projectId}
+            noChanges={selectedRun?.noChanges === true}
             taskTitle={selectedTaskId !== null ? (tasks.find((t) => t.id === selectedTaskId)?.title ?? 'Run') : 'Run'}
           />
         </div>

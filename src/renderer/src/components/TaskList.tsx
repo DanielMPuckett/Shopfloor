@@ -7,11 +7,12 @@ import { StateLabel, type WorkState } from '@components/ui/StateLabel'
 // ---------------------------------------------------------------------------
 
 interface StatusBadgeProps {
-  status: Task['status'] | 'stopped'
+  status: Task['status'] | 'stopped' | 'no-changes'
 }
 
 function badgeOf(task: Task, run: Run | null | undefined): StatusBadgeProps['status'] {
   if (task.status === 'failed' && run?.stopped === true) return 'stopped'
+  if (task.status === 'success' && run?.noChanges === true) return 'no-changes'
   return task.status
 }
 
@@ -21,6 +22,7 @@ function StatusBadge({ status }: StatusBadgeProps): React.JSX.Element {
     running: { state: 'running', label: 'Running' },
     success: { state: 'done', label: 'Success' },
     stopped: { state: 'waiting', label: 'Stopped' },
+    'no-changes': { state: 'needs-you', label: 'No changes' },
     failed: { state: 'failed', label: 'Failed' }
   }
 

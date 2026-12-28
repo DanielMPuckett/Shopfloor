@@ -78,13 +78,42 @@ function start(steps: PipelineStep[], extra: { isEvaluation?: boolean } = {}): P
 
 const shell = (command: string): PipelineStep => ({ type: 'run-shell', name: 'shell', command })
 const agent: PipelineStep = { type: 'invoke-model', name: 'agent', model: 'anthropic/x' }
-const row = (): { status: string; error: string | null; stopped: number; branch_name: string | null } =>
-  db.prepare('SELECT status, error, stopped, branch_name FROM runs WHERE id = ?').get(runId) as never
+const row = (): { status: string; error: string | null; stopped: number; no_changes: number; branch_name: string | null } =>
+  db.prepare('SELECT status, error, stopped, no_changes, branch_name FROM runs WHERE id = ?').get(runId) as never
 const sent = (channel: string): Record<string, unknown> | undefined =>
   send.mock.calls.find(([name]) => name === channel)?.[1]
 const worktree = (): string => join(project, '.shopfloor', 'worktrees', runId)
 const onBranch = (file: string): string => git('show', `${branch}:${file}`)
 const branchExists = (): boolean => git('branch', '--list', branch) !== ''
+
+describe('a run that changed nothing', () => {
+  it('is flagged, and leaves no branch behind', async () => {
+    await start([shell('echo hello')])
+    expect(row()).toMatchObject({ status: 'success', no_changes: 1, branch_name: null })
+    expect(sent('run:completed')).toMatchObject({ noChanges: true })
+    expect(branchExists()).toBe(false)
+  })
+
+  it('is not flagged when it changed a file', async () => {
+    await start([shell('echo new > new.txt')])
+    expect(row()).toMatchObject({ status: 'success', no_changes: 0, branch_name: branch })
+    expect(onBranch('new.txt')).toBe('new')
+  })
+
+  it('is not flagged when a step already committed the change', async () => {
+    await start([shell('echo new > new.txt && git add -A && git commit -q -m mine')])
+    expect(row()).toMatchObject({ no_changes: 0, branch_name: branch })
+    expect(onBranch('new.txt')).toBe('new')
+  })
+})
+
+describe('a pipeline with no steps', () => {
+  it('fails, and says what to do', async () => {
+    await start([])
+    expect(row()).toMatchObject({ status: 'failed', error: expect.stringContaining('has no steps') })
+    expect(existsSync(worktree())).toBe(false)
+  })
+})
 
 describe('unfinished work', () => {
   it('of a failed run is kept on its branch', async () => {

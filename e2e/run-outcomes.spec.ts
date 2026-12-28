@@ -60,3 +60,18 @@ test('stopping a run keeps its work', async ({ page, electronApp }) => {
     await cleanup()
   }
 })
+
+test('a run that changed nothing says so', async ({ page, electronApp }) => {
+  const { projectDir, cleanup } = await createTempProject()
+  try {
+    await submitTask(page, projectDir, 'echo hello')
+    await expect(page.getByTestId('run-no-changes')).toBeVisible()
+    // The run's copy and branch are removed right after the run ends, which takes a moment on Windows.
+    await expect
+      .poll(() => execSync('git branch -a', { cwd: projectDir, encoding: 'utf8' }))
+      .not.toContain('shopfloor/')
+  } finally {
+    await electronApp.close()
+    await cleanup()
+  }
+})

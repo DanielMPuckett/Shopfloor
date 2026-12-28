@@ -97,6 +97,8 @@ export interface Run {
   startedAt: number | null
   completedAt: number | null
   error: string | null
+  /** The run finished, but left the project exactly as it was. */
+  noChanges: boolean
   /** A person stopped the run, so its `failed` status is not a fault. */
   stopped: boolean
 }

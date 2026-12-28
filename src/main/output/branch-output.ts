@@ -191,7 +191,7 @@ async function commitAll(worktreePath: string, message: string, options: string[
 }
 
 /** Whether a run left any file different from how it found it, committed or not. */
-async function hasChanges(worktreePath: string, baseCommit: string): Promise<boolean> {
+export async function hasChanges(worktreePath: string, baseCommit: string): Promise<boolean> {
   await stageAll(worktreePath)
   return stagedDiffersFrom(worktreePath, baseCommit)
 }

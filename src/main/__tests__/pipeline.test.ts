@@ -5,6 +5,7 @@ import { readFileSync } from 'fs'
 import { getDatabase } from '../db/database'
 import type Database from 'better-sqlite3'
 import type { AgentMessage } from '../../shared/ipc-types'
+import type { PipelineStep } from '../../shared/pipeline-types'
 import { IPC_CHANNELS } from '../../shared/ipc-types'
 import { recordRunMerge, getPendingSuggestions } from '../game/held-after-merge'
 import { saveToolingConfig } from '../game/tech-debt/tooling-resolver'
@@ -81,6 +82,8 @@ vi.mock('child_process', () => ({
 // Mock branch-output so pipeline tests don't perform real git/gh calls
 // ---------------------------------------------------------------------------
 vi.mock('../output/branch-output', () => ({
+  hasChanges: async () => true,
+  saveUnfinishedWork: async () => false,
   writeBranchOutput: (...args: unknown[]) => mockWriteBranchOutput(...args)
 }))
 
@@ -184,7 +187,7 @@ function makeMockWin() {
   }
 }
 
-function makeConfig(steps = []) {
+function makeConfig(steps: PipelineStep[] = [{ type: 'run-shell', name: 'work', command: 'echo work' }]) {
   return {
     version: 1 as const,
     project: { name: 'test', max_worktrees: 2, output: { mode: 'local' as const } },
@@ -237,7 +240,7 @@ describe('executePipeline', () => {
     saveToolingConfig(db, { tools: [] })
     win = makeMockWin()
     mockCleanup.mockReset().mockResolvedValue(undefined)
-    mockSpawn.mockReset()
+    mockSpawn.mockReset().mockImplementation(() => makeFakeChild(0))
     mockExecute.mockReset()
     mockWriteBranchOutput.mockReset().mockResolvedValue({
       mode: 'local',
