@@ -10,7 +10,12 @@ on:
       - 'v*'
 
 jobs:
+  real-agents:
+    uses: ./.github/workflows/real-agents.yml
+    secrets: inherit
+
   release:
+    needs: real-agents
     name: Build & publish (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:

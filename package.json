@@ -88,6 +88,8 @@
     "pretest": "pnpm run rebuild:node",
     "test": "vitest run",
     "test:watch": "vitest",
+    "pretest:real": "pnpm run rebuild:node",
+    "test:real": "vitest run --config vitest.real.config.ts",
     "pretest:e2e": "pnpm run rebuild:electron",
     "test:e2e": "playwright test",
     "storybook": "storybook dev -p 6006",
