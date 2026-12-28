@@ -22,6 +22,8 @@ import {
   startDeviceFlow as githubStartDeviceFlow,
   pollDeviceFlow as githubPollDeviceFlow,
   isGithubConnected,
+  isBrowserSignInAvailable,
+  connectWithToken,
   clearGithubToken,
   listOpenIssues,
   listOpenPullRequests,
@@ -33,6 +35,7 @@ import {
   getDeploymentStatuses,
   getPullRequestChecksSummary
 } from '../integrations/github'
+import { connectGithubRepo, createGithubRepo, getGithubProjectSetup } from '../integrations/github-project'
 import { generatePrComprehensionQuestion, checkPrComprehensionAnswer } from '../integrations/pr-comprehension'
 import { detectLanguages } from '../game/tech-debt/language-detector'
 import {
@@ -1209,7 +1212,7 @@ integrations:
 
   // ---- github:status --------------------------------------------------
   ipcMain.handle(IPC_CHANNELS.GITHUB_STATUS, (): import('@shared/ipc-types').GithubStatus => {
-    return { connected: isGithubConnected() }
+    return { connected: isGithubConnected(), browserSignIn: isBrowserSignInAvailable() }
   })
 
   // ---- github:start-device-flow -------------------------------------------
@@ -1232,6 +1235,38 @@ integrations:
   ipcMain.handle(IPC_CHANNELS.GITHUB_DISCONNECT, (): void => {
     clearGithubToken()
   })
+
+  // ---- github:connect-token -------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.GITHUB_CONNECT_TOKEN, (_event, { token }: { token: string }): Promise<void> => {
+    assertNonEmptyString(token, 'token')
+    return connectWithToken(token)
+  })
+
+  // ---- github:get-project-setup, github:connect-repo, github:create-repo ----
+  ipcMain.handle(
+    IPC_CHANNELS.GITHUB_GET_PROJECT_SETUP,
+    (_event, { projectPath }: { projectPath: string }): Promise<import('@shared/ipc-types').GithubProjectSetup> =>
+      getGithubProjectSetup(projectPath)
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.GITHUB_CONNECT_REPO,
+    (
+      _event,
+      { projectPath, repo, openPullRequests }: { projectPath: string; repo: string; openPullRequests: boolean }
+    ): Promise<void> => connectGithubRepo(projectPath, repo, openPullRequests)
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.GITHUB_CREATE_REPO,
+    (
+      _event,
+      {
+        projectPath,
+        name,
+        isPrivate,
+        openPullRequests
+      }: { projectPath: string; name: string; isPrivate: boolean; openPullRequests: boolean }
+    ): Promise<void> => createGithubRepo(projectPath, name, isPrivate, openPullRequests)
+  )
 
   // ---- github:list-issues ---------------------------------------------------
   ipcMain.handle(

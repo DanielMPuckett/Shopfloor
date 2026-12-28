@@ -56,6 +56,9 @@ does not have a `shopfloor.yaml`, the setup wizard walks you through creating on
 Open the project, enter a task title and description (or import a GitHub issue), and submit it.
 Shopfloor creates a worktree, runs the pipeline, and shows each step as it happens.
 
+To review pull requests, open the project's Review page. It connects your GitHub account, and creates a
+repository for the project if it has none.
+
 ---
 
 ## Features
