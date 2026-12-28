@@ -41,7 +41,7 @@ pipelines:
         model: ollama/tinyllama
       - type: run-shell
         name: verify
-        command: echo hello> hello.txt
+        command: echo "done"
 gates: {}
 environment: {}
 improvement_loop:
