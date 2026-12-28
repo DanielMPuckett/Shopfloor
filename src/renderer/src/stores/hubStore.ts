@@ -49,8 +49,18 @@ export interface AttentionItem {
   to: string
 }
 
+/** How many of a project's runs are in each live state, for the Hub's project list. */
+export interface ProjectActivity {
+  running: number
+  queued: number
+  /** Paused runs, open PRs and failing checks. */
+  needsYou: number
+}
+
 interface HubState {
   items: AttentionItem[]
+  /** By project id. A project is missing until its first refresh finishes. */
+  activity: Record<string, ProjectActivity>
   loading: boolean
   /** Project names where the queued-run fetch itself failed (a real error,
    *  not just "no GitHub repo configured") — shown as a quiet warning, same
@@ -73,21 +83,26 @@ const KIND_PRIORITY: Record<AttentionItemKind, number> = {
 
 interface ProjectAttentionResult {
   items: AttentionItem[]
+  activity: ProjectActivity
   /** True when the queued-run fetch or the paused-run fetch (both reuse
    *  tasks:list/runs:get) threw — not when a project simply has no GitHub
    *  repo configured. */
   taskFetchFailed: boolean
 }
 
-async function loadQueuedRunItems(project: Project): Promise<{ items: AttentionItem[]; failed: boolean }> {
+async function loadQueuedRunItems(
+  project: Project
+): Promise<{ items: AttentionItem[]; runningRunIds: string[]; failed: boolean }> {
   try {
     const tasks = await window.shopfloor.tasks.list(project.id)
     const candidates = tasks.filter((t) => t.status === 'pending' || t.status === 'running')
     const runResults = await Promise.allSettled(candidates.map((t) => window.shopfloor.runs.get(t.id)))
 
     const items: AttentionItem[] = []
+    const runningRunIds: string[] = []
     runResults.forEach((result, i) => {
       if (result.status !== 'fulfilled' || result.value == null) return
+      if (result.value.status === 'running') runningRunIds.push(result.value.id)
       if (result.value.status !== 'queued') return
       const task = candidates[i]
       items.push({
@@ -100,9 +115,9 @@ async function loadQueuedRunItems(project: Project): Promise<{ items: AttentionI
         to: `/projects/${project.id}/tasks?taskId=${task.id}`
       })
     })
-    return { items, failed: false }
+    return { items, runningRunIds, failed: false }
   } catch {
-    return { items: [], failed: true }
+    return { items: [], runningRunIds: [], failed: true }
   }
 }
 
@@ -121,10 +136,12 @@ const GATE_KIND_LABELS: Partial<Record<string, string>> = {
   'file-overlap': 'File overlap with another run'
 }
 
-async function loadPausedRunItems(project: Project): Promise<{ items: AttentionItem[]; failed: boolean }> {
+async function loadPausedRunItems(
+  project: Project
+): Promise<{ items: AttentionItem[]; pausedRunIds: string[]; failed: boolean }> {
   try {
     const pauses = await window.shopfloor.runs.getActivePauses(project.id, project.path)
-    if (pauses.length === 0) return { items: [], failed: false }
+    if (pauses.length === 0) return { items: [], pausedRunIds: [], failed: false }
 
     const tasks = await window.shopfloor.tasks.list(project.id)
     const candidates = tasks.filter((t) => t.status === 'pending' || t.status === 'running')
@@ -154,9 +171,9 @@ async function loadPausedRunItems(project: Project): Promise<{ items: AttentionI
         to: `/projects/${project.id}/tasks?taskId=${task.id}`
       })
     }
-    return { items, failed: false }
+    return { items, pausedRunIds: pauses.map((p) => p.runId), failed: false }
   } catch {
-    return { items: [], failed: true }
+    return { items: [], pausedRunIds: [], failed: true }
   }
 }
 
@@ -209,18 +226,25 @@ async function loadProjectAttention(project: Project): Promise<ProjectAttentionR
   ])
   return {
     items: [...queued.items, ...githubItems, ...paused.items],
+    activity: {
+      // A paused run keeps the status 'running', but it is waiting for the person.
+      running: queued.runningRunIds.filter((id) => !paused.pausedRunIds.includes(id)).length,
+      queued: queued.items.length,
+      needsYou: githubItems.length + paused.items.length
+    },
     taskFetchFailed: queued.failed || paused.failed
   }
 }
 
 export const useHubStore = create<HubState>((set) => ({
   items: [],
+  activity: {},
   loading: false,
   failedProjectNames: [],
 
   refresh: async (projects) => {
     if (projects.length === 0) {
-      set({ items: [], failedProjectNames: [], loading: false })
+      set({ items: [], activity: {}, failedProjectNames: [], loading: false })
       return
     }
 
@@ -228,10 +252,12 @@ export const useHubStore = create<HubState>((set) => ({
     const results = await Promise.allSettled(projects.map(loadProjectAttention))
 
     const items: AttentionItem[] = []
+    const activity: Record<string, ProjectActivity> = {}
     const failedProjectNames: string[] = []
     results.forEach((result, i) => {
       if (result.status === 'fulfilled') {
         items.push(...result.value.items)
+        activity[projects[i].id] = result.value.activity
         if (result.value.taskFetchFailed) failedProjectNames.push(projects[i].name)
       } else {
         failedProjectNames.push(projects[i].name)
@@ -243,6 +269,6 @@ export const useHubStore = create<HubState>((set) => ({
       return KIND_PRIORITY[a.kind] - KIND_PRIORITY[b.kind]
     })
 
-    set({ items, failedProjectNames, loading: false })
+    set({ items, activity, failedProjectNames, loading: false })
   }
 }))
