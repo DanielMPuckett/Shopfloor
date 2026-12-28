@@ -14,7 +14,8 @@ import { getAstService } from '../yaml/ast-service'
 import { missingProviderMessage } from '../providers/missing-provider'
 import { providerRegistry } from '../providers/registry'
 import { OllamaProvider } from '../providers/ollama'
-import { ANTHROPIC_MODELS } from '../providers/anthropic'
+import { ANTHROPIC_MODELS, claudeSignIn } from '../providers/anthropic'
+import { saveProvidersConfig } from '../providers/global-config'
 import { saveCredential, loadCredential, clearCredential } from '../providers/keychain'
 import {
   startDeviceFlow as githubStartDeviceFlow,
@@ -770,31 +771,21 @@ integrations:
   })
 
   // ---- providers:get-config -----------------------------------------------
-  // Returns non-secret config (e.g. Ollama base URL) from ~/.shopfloor/config.yaml
+  // Returns non-secret config (e.g. Ollama base URL)
   ipcMain.handle(IPC_CHANNELS.PROVIDERS_GET_CONFIG, (_event, { name }: { name: string }): import('@shared/ipc-types').ProviderConfig => {
     if (name === 'ollama') {
       const provider = providerRegistry.get('ollama')
       if (provider instanceof OllamaProvider) return { baseUrl: provider.baseUrl }
     }
+    if (name === 'anthropic') return { signIn: claudeSignIn() }
     return {}
   })
 
   // ---- providers:save-config ----------------------------------------------
   // Persists non-secret config to ~/.shopfloor/config.yaml
-  ipcMain.handle(IPC_CHANNELS.PROVIDERS_SAVE_CONFIG, async (_event, { name, config }: { name: string; config: import('@shared/ipc-types').ProviderConfig }): Promise<void> => {
-    if (name === 'ollama' && config.baseUrl != null) {
-      const { join } = await import('path')
-      const { homedir } = await import('os')
-      const { readFileSync, writeFileSync, mkdirSync } = await import('fs')
-      const { stringify } = await import('yaml')
-      const cfgDir = join(homedir(), '.shopfloor')
-      mkdirSync(cfgDir, { recursive: true })
-      const cfgPath = join(cfgDir, 'config.yaml')
-      let existing: Record<string, unknown> = {}
-      try { existing = JSON.parse(readFileSync(cfgPath, 'utf8')) as Record<string, unknown> } catch { /* new file */ }
-      const updated = { ...existing, providers: { ...(existing['providers'] as object ?? {}), ollama: { base_url: config.baseUrl } } }
-      writeFileSync(cfgPath, stringify(updated), 'utf8')
-    }
+  ipcMain.handle(IPC_CHANNELS.PROVIDERS_SAVE_CONFIG, (_event, { name, config }: { name: string; config: import('@shared/ipc-types').ProviderConfig }): void => {
+    if (name === 'ollama' && config.baseUrl != null) saveProvidersConfig({ ollama: { base_url: config.baseUrl } })
+    if (name === 'anthropic' && config.signIn != null) saveProvidersConfig({ anthropic: { sign_in: config.signIn } })
   })
 
   // ---- worktree:list-sessions ---------------------------------------------

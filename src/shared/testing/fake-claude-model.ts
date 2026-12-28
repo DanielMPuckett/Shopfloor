@@ -15,12 +15,15 @@ export interface FakeClaudeModel {
   answers: ClaudeAnswer[]
   /** What the program sent, as JSON. */
   requests: string[]
+  /** The key or the sign-in that came with each request. */
+  credentials: string[]
   stop: () => Promise<void>
 }
 
 export async function startFakeClaudeModel(): Promise<FakeClaudeModel> {
   const answers: ClaudeAnswer[] = []
   const requests: string[] = []
+  const credentials: string[] = []
   let count = 0
 
   const server = createServer((request, response) => {
@@ -32,6 +35,7 @@ export async function startFakeClaudeModel(): Promise<FakeClaudeModel> {
         return
       }
       requests.push(body)
+      credentials.push(String(request.headers['x-api-key'] ?? request.headers.authorization))
       const { stream, tools, model } = JSON.parse(body) as { stream?: boolean; tools?: object[]; model: string }
       // Side requests, such as one for a title, have no tools.
       const next = (tools?.length ?? 0) > 0 ? answers.shift() : undefined
@@ -64,6 +68,7 @@ export async function startFakeClaudeModel(): Promise<FakeClaudeModel> {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     answers,
     requests,
+    credentials,
     stop: () => {
       server.closeAllConnections()
       return new Promise((resolve) => server.close(() => resolve()))

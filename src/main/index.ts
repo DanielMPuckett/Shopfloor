@@ -4,6 +4,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { initHandlers } from './ipc/handlers'
 import { recoverRunsAfterRestart } from './pipeline/run-recovery'
 import { configureAutoUpdater } from './updater'
+import { providerRegistry } from './providers/registry'
 import { closeAllSessions } from './terminal/interactive-session'
 
 // Enable Chromium DevTools Protocol for Playwright E2E tests.
@@ -76,6 +77,9 @@ void app.whenReady().then(() => {
 
   // Register all IPC handlers
   const { globalDb, getProjectDb } = initHandlers()
+  // Not when the registry is loaded: tests load it too, and must not start
+  // looking for the AI tools and sign-ins on the computer they run on.
+  providerRegistry.startPolling()
 
   const mainWindow = createWindow()
   // Must stay in the same tick as the two calls above: no IPC request can be

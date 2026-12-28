@@ -13,6 +13,11 @@ vi.mock('../providers/keychain', () => ({
   clearCredential: vi.fn((key: string) => { store.delete(key) })
 }))
 
+let signIn: 'subscription' | 'api_key' | undefined
+vi.mock('../providers/global-config', () => ({
+  readProvidersConfig: () => ({ anthropic: { sign_in: signIn } })
+}))
+
 const mockBuildOcrFallbackText = vi.fn()
 vi.mock('../ocr/extract-text', () => ({
   buildOcrFallbackText: (...args: unknown[]) => mockBuildOcrFallbackText(...args)
@@ -57,6 +62,7 @@ const context: RunContext = {
 describe('AnthropicProvider', () => {
   beforeEach(() => {
     store.clear()
+    signIn = undefined
     mockQuery.mockReset()
     mockBuildOcrFallbackText.mockReset()
     mockBuildOcrFallbackText.mockResolvedValue('[OCR text extracted from attached image "shot.png"]:\nhello world')
@@ -165,7 +171,7 @@ describe('AnthropicProvider', () => {
     )
   })
 
-  it('execute() omits env entirely when no key is configured (subscription OAuth fallback)', async () => {
+  it('execute() omits env entirely when no key is configured ', async () => {
     clearAnthropicApiKey()
     mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))
 
@@ -420,10 +426,40 @@ describe('AnthropicProvider', () => {
     expect(toolResult.images).toEqual([{ name: 'image-0.png', dataUrl: 'data:image/png;base64,AAAA' }])
   })
 
-  it('ping() is a cheap local check and never calls query()', async () => {
-    const provider = new AnthropicProvider()
-    await provider.ping()
+  it('execute() keeps keys away from Claude Code when the person chose their subscription', async () => {
+    saveAnthropicApiKey('sk-saved')
+    vi.stubEnv('ANTHROPIC_API_KEY', 'sk-of-the-computer')
+    signIn = 'subscription'
+    mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))
+    try {
+      for await (const _ of new AnthropicProvider().execute(step, context)) {
+        // drain
+      }
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    const { env } = (mockQuery.mock.calls[0]?.[0] as { options: Options }).options
+    expect(env).toMatchObject({ PATH: process.env['PATH'] })
+    expect(env).not.toHaveProperty('ANTHROPIC_API_KEY')
+  })
+
+  it('execute() does not fall back to the subscription when the person chose a key and there is none', async () => {
+    signIn = 'api_key'
+    await expect(new AnthropicProvider().execute(step, context)[Symbol.asyncIterator]().next()).rejects.toThrow('none is saved')
     expect(mockQuery).not.toHaveBeenCalled()
+  })
+
+  it('ping() only looks for a key when there is one, and remembers a sign-in it found', async () => {
+    saveAnthropicApiKey('sk-saved')
+    expect(await new AnthropicProvider().ping()).toBe(true)
+    expect(mockQuery).not.toHaveBeenCalled()
+
+    clearAnthropicApiKey()
+    mockQuery.mockReturnValue({ accountInfo: async () => ({ apiProvider: 'firstParty', subscriptionType: 'Claude Max' }), close: vi.fn() })
+    const provider = new AnthropicProvider()
+    expect(await provider.ping()).toBe(true)
+    expect(await provider.ping()).toBe(true)
+    expect(mockQuery).toHaveBeenCalledTimes(1)
   })
 
   it('testConnection() returns true when the run reports success', async () => {

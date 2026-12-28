@@ -1,35 +1,10 @@
-import { readFileSync } from 'fs'
-import { join } from 'path'
-import { homedir } from 'os'
-import { parse as parseYaml } from 'yaml'
 import type { Provider } from '../../shared/provider-types'
 import type { ProviderStatus } from '../../shared/ipc-types'
 import { OllamaProvider } from './ollama'
 import { AnthropicProvider } from './anthropic'
 import { CodexProvider } from './codex-provider'
 import { GrokProvider } from './grok-provider'
-
-// ---------------------------------------------------------------------------
-// Global config (~/.shopfloor/config.yaml)
-// ---------------------------------------------------------------------------
-
-interface GlobalConfig {
-  providers?: {
-    ollama?: {
-      base_url?: string
-    }
-  }
-}
-
-function readGlobalConfig(): GlobalConfig {
-  try {
-    const configPath = join(homedir(), '.shopfloor', 'config.yaml')
-    const content = readFileSync(configPath, 'utf-8')
-    return (parseYaml(content) as GlobalConfig) ?? {}
-  } catch {
-    return {}
-  }
-}
+import { readProvidersConfig } from './global-config'
 
 // ---------------------------------------------------------------------------
 // Registry
@@ -116,9 +91,8 @@ export class ProviderRegistry {
 export const providerRegistry = new ProviderRegistry()
 
 // Register built-in providers
-const globalConfig = readGlobalConfig()
 const ollamaBaseUrl =
-  globalConfig.providers?.ollama?.base_url ??
+  readProvidersConfig().ollama?.base_url ??
   process.env['OLLAMA_BASE_URL'] ??
   'http://localhost:11434'
 
@@ -126,8 +100,3 @@ providerRegistry.register(new OllamaProvider({ baseUrl: ollamaBaseUrl }))
 providerRegistry.register(new AnthropicProvider())
 providerRegistry.register(new CodexProvider())
 providerRegistry.register(new GrokProvider())
-
-// Keep the status cache warm from app start — getStatuses() is read synchronously
-// (e.g. by the critic agent) and would otherwise stay empty until the renderer's
-// Settings page happened to trigger a ping-all.
-providerRegistry.startPolling()
