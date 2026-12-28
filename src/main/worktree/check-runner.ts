@@ -4,6 +4,7 @@ import { dirname, join } from 'path'
 import type Database from 'better-sqlite3'
 import { createWorktree } from './manager'
 import { getDatabase } from '../db/database'
+import { ensureProjectRow } from '../db/project-row'
 import type { ShopfloorConfig } from '../../shared/pipeline-types'
 
 // ---------------------------------------------------------------------------
@@ -78,9 +79,7 @@ export async function runCheckInWorktree(
   // PER-PROJECT db — createWorktree is reused completely unmodified, so it
   // needs the same minimal rows any real pipeline run would already have
   // created for it.
-  projectDb
-    .prepare(`INSERT OR IGNORE INTO projects (id, name, path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`)
-    .run(projectId, projectId, projectPath, now, now)
+  ensureProjectRow(projectDb, { id: projectId, name: projectId, path: projectPath })
   projectDb
     .prepare(
       `INSERT INTO tasks (id, project_id, title, status, created_at, updated_at)

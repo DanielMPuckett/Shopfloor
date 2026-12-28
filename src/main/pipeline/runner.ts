@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'child_process'
 import { createInterface } from 'readline'
 import { readFile, mkdir } from 'fs/promises'
-import { join } from 'path'
+import { join, basename } from 'path'
 import type Database from 'better-sqlite3'
 import type { BrowserWindow } from 'electron'
 import type {
@@ -68,6 +68,7 @@ import {
 import { runToolLoop, type McpTool } from '../mcp/tool-loop'
 import { createTerminalExecTool } from '../mcp/terminal-tool'
 import { getDatabase } from '../db/database'
+import { ensureProjectRow } from '../db/project-row'
 import { parseShopfloorYaml } from '../yaml/parser'
 import { recordRuleOverride } from './rule-override-service'
 import {
@@ -1083,6 +1084,7 @@ async function startHandoffRun(ctx: PipelineContext, step: HandoffStep, inputIte
     throw new Error(`Handoff target project "${targetProjectPath}" is not registered`)
   }
   const targetProjectId = targetProjectRow?.id ?? ctx.projectId
+  ensureProjectRow(targetDb, { id: targetProjectId, name: basename(targetProjectPath), path: targetProjectPath })
 
   const taskId = crypto.randomUUID()
   const now = Date.now()
