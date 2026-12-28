@@ -143,7 +143,7 @@ export function EntryPointPanel({
   }
 
   return (
-    <div style={{ width: 420, fontFamily: T.font, padding: 16, overflowY: 'auto' }}>
+    <div style={{ maxWidth: 560, fontFamily: T.font, padding: 16 }}>
       <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: T.muted, marginBottom: 10 }}>
         Entry points
       </div>

@@ -24,11 +24,3 @@ export function alpha(token: string, percent: number): string {
 }
 
 export type GraphRunState = 'waiting' | 'running' | 'done' | 'needs-you' | 'failed'
-
-export const STATE_COLOR: Record<GraphRunState, string> = {
-  waiting: T.waiting,
-  running: T.running,
-  done: T.done,
-  'needs-you': T.needsYou,
-  failed: T.failed
-}

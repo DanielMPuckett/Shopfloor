@@ -1,6 +1,6 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { Project, Task, TaskImage, Run, RunFile, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, Quest, Boss, MasteryChallenge, StoredRecommendation, GithubStatus, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, PostPullRequestReviewCommentParams, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride, CourseImportResult, CourseExportResult, CourseSummary, LessonGraph, LessonGraphNode, LessonGraphEdge, TutorRule, TutorRuleInput, TutorFileWriteCheckResult, LessonBlock, LessonBlockInput, LessonActivityEntry, TutorWriteAttempt, TutorActionOutcome, CodeTaskStageInput, CodeTaskStageSummary, CodeTaskCheckRunResult, CodeTaskPublishGateResult, CourseSandboxMode, CourseTrackDefinition, GenerateLessonContentResult, GradeOpenEndedQuizResponseResult, LearnerCourseSummary, PlayerSidebar, EnrollmentState } from '../shared/ipc-types'
-import type { PipelineAST, PipelineConflict, Rule, RuleDraft } from '../shared/pipeline-types'
+import type { PipelineAST, PipelineConflict, Rule, RuleDraft, SaveSourceResult } from '../shared/pipeline-types'
 
 declare global {
   interface Window {
@@ -106,6 +106,9 @@ declare global {
         load: (projectPath: string) => Promise<PipelineAST>
         update: (projectPath: string, ast: PipelineAST) => Promise<void>
         resolveConflict: (projectPath: string, ast: PipelineAST) => Promise<void>
+        getSource: (projectPath: string) => Promise<string>
+        /** `before` is the text the edit started from; the save is refused if the file has changed since. */
+        saveSource: (projectPath: string, before: string, after: string) => Promise<SaveSourceResult>
         onUpdated: (callback: (projectPath: string, ast: PipelineAST) => void) => () => void
         onConflict: (callback: (projectPath: string, conflict: PipelineConflict) => void) => () => void
         generateFromDescription: (projectPath: string, description: string) => Promise<GeneratePipelineResult>

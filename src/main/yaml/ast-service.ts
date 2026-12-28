@@ -1,9 +1,9 @@
-import { readFileSync, writeFileSync } from 'fs'
+import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { parseDocument, Document, YAMLMap, Scalar } from 'yaml'
 import type { FSWatcher } from 'chokidar'
-import type { PipelineAST, PipelineConflict, PipelineData, McpServerDefinition } from '@shared/pipeline-types'
-import { parseStep } from './parser'
+import type { PipelineAST, PipelineConflict, PipelineData, McpServerDefinition, SaveSourceResult } from '@shared/pipeline-types'
+import { parseShopfloorYaml, parseStep } from './parser'
 import {
   migratePipelineToGraph,
   flattenGraphToSteps,
@@ -226,6 +226,46 @@ export class AstService {
       applyAST(this.doc, ast)
     }
     this.writeNow()
+  }
+
+  /** The file as text, with every edit made so far. */
+  getSource(): string {
+    if (this.doc == null) this.load()
+    this.flush()
+    return this.knownContent ?? String(this.doc)
+  }
+
+  /** Replaces the whole file with text the person edited, if it is valid and nothing else changed it meanwhile. */
+  saveSource(before: string, after: string): SaveSourceResult {
+    if (this.conflictingDoc != null) return { ok: false, message: 'Choose which version of the file to keep first.' }
+    // The file itself, too: the watcher reports an outside edit only a moment later.
+    if (this.getSource() !== before || (existsSync(this.yamlPath) && readFileSync(this.yamlPath, 'utf8') !== before)) {
+      return { ok: false, message: 'The pipeline changed while you were editing. Copy your text, then reload.' }
+    }
+    // A step that was already unfinished must not block other edits. The flowchart points it out.
+    const known = new Set(parseShopfloorYaml(before).errors.map((e) => e.message))
+    const error = parseShopfloorYaml(after).errors.find((e) => !known.has(e.message))
+    if (error != null) {
+      // The parser says line 1 when it has no position.
+      return { ok: false, message: error.message, ...(error.line > 1 ? { line: error.line } : {}) }
+    }
+
+    const doc = parseDocument(after, { keepSourceTokens: true })
+    try {
+      const ast = extractAST(doc)
+      for (const { nodes = [], edges = [] } of Object.values(ast.pipelines)) {
+        validateGraphEdges(nodes, edges)
+        const ruleErrors = validateGraphRules(nodes)
+        if (ruleErrors.length > 0) return { ok: false, message: ruleErrors[0] }
+      }
+      writeFileSync(this.yamlPath, after, 'utf8')
+      this.knownContent = after
+      this.doc = doc
+      this.emitter({ type: 'updated', ast })
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) }
+    }
   }
 
   /** Writes edits that are still waiting for the save delay. */

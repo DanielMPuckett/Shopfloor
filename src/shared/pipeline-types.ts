@@ -438,6 +438,9 @@ export interface PipelineConflict {
   ui: PipelineAST
 }
 
+/** What came of saving `shopfloor.yaml` as text. */
+export type SaveSourceResult = { ok: true } | { ok: false; message: string; line?: number }
+
 export interface ParseError {
   line: number
   column: number

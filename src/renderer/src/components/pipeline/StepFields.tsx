@@ -9,24 +9,32 @@ import type {
   HumanGateStep,
   IfGradeBelowStep,
   CustomStep,
+  HandoffStep,
+  PerItemStep,
   McpServerDefinition
 } from '@shared/pipeline-types'
 
-interface StepEditorProps {
+interface StepFieldsProps {
   step: PipelineStep
-  index: number
   mcpServers?: Record<string, McpServerDefinition>
   pipelineNames: string[]
   onChange: (step: PipelineStep) => void
-  onClose: () => void
 }
 
-function FieldRow({ label, children }: { label: string; children: React.ReactNode }): React.JSX.Element {
+function FieldRow({ label, group, children }: { label: string; group?: boolean; children: React.ReactNode }): React.JSX.Element {
+  if (group !== true) {
+    return (
+      <label className="mb-4 block">
+        <span className="mb-1 block text-xs font-medium text-text-muted">{label}</span>
+        {children}
+      </label>
+    )
+  }
   return (
-    <div className="mb-4">
-      <label className="block text-xs font-medium text-[var(--color-text-muted)] mb-1">{label}</label>
+    <fieldset className="mb-4 min-w-0">
+      <legend className="mb-1 text-xs font-medium text-text-muted">{label}</legend>
       {children}
-    </div>
+    </fieldset>
   )
 }
 
@@ -110,7 +118,7 @@ function ToolsField({
   const addable = Object.keys(configured).filter((name) => !attached.includes(name))
 
   return (
-    <FieldRow label="Tools">
+    <FieldRow label="Tools" group>
       {attached.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mb-2">
           {attached.map((name) => {
@@ -414,61 +422,116 @@ function CustomStepEditor({
   )
 }
 
-function stepTypeLabel(type: string): string {
-  const map: Record<string, string> = {
-    'invoke-model': 'Invoke Model',
-    'run-shell': 'Run Shell',
-    'run-tests': 'Run Tests',
-    'human-gate': 'Human Gate',
-    'if-grade-below': 'If Grade Below',
-    'custom': 'Custom Step'
-  }
-  return map[type] ?? type
+const SELECT_CLASS =
+  'w-full px-3 py-1.5 text-sm bg-bg-raised border border-border rounded-md outline-none focus:ring-1 focus:ring-running'
+
+function PipelineSelect({
+  label,
+  value,
+  names,
+  onChange
+}: {
+  label: string
+  value: string
+  names: string[]
+  onChange: (name: string) => void
+}): React.JSX.Element {
+  return (
+    <FieldRow label={label}>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className={SELECT_CLASS}>
+        <option value="">Choose a pipeline</option>
+        {/* A name from the file that isn't in the list is shown, not silently replaced. */}
+        {value !== '' && !names.includes(value) && <option value={value}>{value}</option>}
+        {names.map((name) => (
+          <option key={name} value={name}>{name}</option>
+        ))}
+      </select>
+    </FieldRow>
+  )
 }
 
-export function StepEditor({ step, index: _index, pipelineNames, mcpServers, onChange, onClose }: StepEditorProps): React.JSX.Element {
+function PerItemEditor({
+  step,
+  pipelineNames,
+  onChange
+}: {
+  step: PerItemStep
+  pipelineNames: string[]
+  onChange: (s: PipelineStep) => void
+}): React.JSX.Element {
   return (
-    <div className="w-80 border-l border-[var(--color-border)] bg-[var(--color-bg)] flex flex-col h-full overflow-hidden">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--color-border)]">
-        <div>
-          <div className="text-xs font-semibold text-[var(--color-accent)]">{stepTypeLabel(step.type)}</div>
-          <div className="text-sm font-medium text-[var(--color-text)]">{step.name || 'Unnamed Step'}</div>
-        </div>
-        <button
-          onClick={onClose}
-          className="p-1 rounded hover:bg-[var(--color-bg-subtle)] text-[var(--color-text-muted)]"
-          aria-label="Close step editor"
-        >
-          <X size={16} />
-        </button>
-      </div>
-      <div className="flex-1 overflow-y-auto p-4">
-        <FieldRow label="Name">
+    <>
+      <PipelineSelect
+        label="Pipeline to run for each item"
+        value={step.subPipelineName}
+        names={pipelineNames}
+        onChange={(subPipelineName) => onChange({ ...step, subPipelineName })}
+      />
+      <ToggleField
+        value={step.waitForAll}
+        onChange={(waitForAll) => onChange({ ...step, waitForAll })}
+        label="Wait for all of them"
+      />
+    </>
+  )
+}
+
+function HandoffEditor({
+  step,
+  pipelineNames,
+  onChange
+}: {
+  step: HandoffStep
+  pipelineNames: string[]
+  onChange: (s: PipelineStep) => void
+}): React.JSX.Element {
+  return (
+    <>
+      {step.targetProjectPath != null ? (
+        // Another project's pipelines aren't known here, so the name is typed.
+        <FieldRow label={`Pipeline in ${step.targetProjectPath}`}>
           <TextField
-            value={step.name}
-            onChange={(v) => onChange({ ...step, name: v })}
-            placeholder="step-name"
+            value={step.targetPipelineName}
+            onChange={(targetPipelineName) => onChange({ ...step, targetPipelineName })}
           />
         </FieldRow>
-        {step.type === 'invoke-model' && (
-          <InvokeModelEditor step={step as InvokeModelStep} mcpServers={mcpServers} onChange={onChange} />
-        )}
-        {step.type === 'run-shell' && (
-          <RunShellEditor step={step as RunShellStep} onChange={onChange} />
-        )}
-        {step.type === 'run-tests' && (
-          <RunTestsEditor step={step as RunTestsStep} onChange={onChange} />
-        )}
-        {step.type === 'human-gate' && (
-          <HumanGateEditor step={step as HumanGateStep} onChange={onChange} />
-        )}
-        {step.type === 'if-grade-below' && (
-          <IfGradeBelowEditor step={step as IfGradeBelowStep} pipelineNames={pipelineNames} onChange={onChange} />
-        )}
-        {step.type === 'custom' && (
-          <CustomStepEditor step={step as CustomStep} onChange={onChange} />
-        )}
-      </div>
-    </div>
+      ) : (
+        <PipelineSelect
+          label="Next pipeline"
+          value={step.targetPipelineName}
+          names={pipelineNames}
+          onChange={(targetPipelineName) => onChange({ ...step, targetPipelineName })}
+        />
+      )}
+      <ToggleField
+        value={step.humanStop}
+        onChange={(humanStop) => onChange({ ...step, humanStop })}
+        label="Wait for my approval first"
+      />
+    </>
   )
+}
+
+/** The settings of one step. What it is called and what it is connected to are edited elsewhere. */
+export function StepFields({ step, pipelineNames, mcpServers, onChange }: StepFieldsProps): React.JSX.Element | null {
+  switch (step.type) {
+    case 'invoke-model':
+      return <InvokeModelEditor step={step as InvokeModelStep} mcpServers={mcpServers} onChange={onChange} />
+    case 'run-shell':
+      return <RunShellEditor step={step as RunShellStep} onChange={onChange} />
+    case 'run-tests':
+      return <RunTestsEditor step={step as RunTestsStep} onChange={onChange} />
+    case 'human-gate':
+      return <HumanGateEditor step={step as HumanGateStep} onChange={onChange} />
+    case 'if-grade-below':
+      return <IfGradeBelowEditor step={step as IfGradeBelowStep} pipelineNames={pipelineNames} onChange={onChange} />
+    case 'per-item':
+      return <PerItemEditor step={step as PerItemStep} pipelineNames={pipelineNames} onChange={onChange} />
+    case 'handoff':
+      return <HandoffEditor step={step as HandoffStep} pipelineNames={pipelineNames} onChange={onChange} />
+    case 'custom':
+      return <CustomStepEditor step={step as CustomStep} onChange={onChange} />
+    default:
+      return <p className="text-sm text-text-muted">Shopfloor doesn’t know this kind of step. Edit it in the code view.</p>
+  }
 }

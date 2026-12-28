@@ -68,6 +68,7 @@ export function RuleBadge({
           display: 'flex',
           alignItems: 'center',
           gap: 6,
+          whiteSpace: 'nowrap',
           padding: '2px 8px',
           borderRadius: 'var(--radius-md)',
           fontSize: 'var(--text-xs)',
@@ -77,17 +78,17 @@ export function RuleBadge({
       >
         <Icon size={12} />
         <span>{ruleLabel}</span>
-        {rule.tier === 'overridable' && (
+        {rule.tier === 'overridable' && hasPendingGate && (
           <button
             type="button"
             onClick={() => setOpen((v) => !v)}
             style={{
               marginLeft: 4,
               fontSize: 'var(--text-2xs)',
-              background: hasPendingGate ? alpha(T.needsYou, 20) : 'transparent',
-              border: `1px solid ${hasPendingGate ? T.needsYou : T.muted}`,
+              background: alpha(T.needsYou, 20),
+              border: `1px solid ${T.needsYou}`,
               borderRadius: 'var(--radius-md)',
-              color: hasPendingGate ? T.needsYou : T.muted,
+              color: T.needsYou,
               cursor: 'pointer',
               padding: '1px 6px'
             }}
@@ -168,11 +169,11 @@ export function RuleBadge({
 function ruleText(rule: Rule): string {
   switch (rule.kind) {
     case 'branch':
-      return 'Branch on recorded result'
+      return rule.condition?.source === 'grade' ? 'Branches by grade' : 'Branches by result'
     case 'loop':
-      return `Loop (max ${rule.maxIterations ?? '?'})`
+      return 'Goes back if it fails'
     case 'fallback':
-      return 'Fallback on failure'
+      return 'Has a fallback'
     case 'judgment-call':
       return 'Judgment call'
     default:

@@ -9,7 +9,7 @@ import type {
   EntryPoint,
   PerItemStep
 } from '@shared/pipeline-types'
-import { appendStep, moveStep, removeStep, replaceStep, withGraph } from '@shared/pipeline-graph'
+import { insertStep, removeEdge, removeStep, replaceStep, withGraph, type StepPlacement } from '@shared/pipeline-graph'
 import { toast } from '@components/ui/Toast'
 
 interface PipelineState {
@@ -20,17 +20,17 @@ interface PipelineState {
 
   load: (projectPath: string) => Promise<void>
   setActivePipeline: (name: string) => void
-  // False when the steps can't run in that order (see `moveStep`); nothing changes then.
-  moveStep: (pipelineName: string, from: number, to: number) => boolean
-  addStep: (pipelineName: string, step: PipelineStep) => void
-  updateStep: (pipelineName: string, index: number, step: PipelineStep) => void
-  deleteStep: (pipelineName: string, index: number) => void
+  /** Returns the new step's node id. */
+  addStep: (pipelineName: string, step: PipelineStep, placement?: StepPlacement) => string | null
+  updateStep: (pipelineName: string, nodeId: string, step: PipelineStep) => void
+  deleteStep: (pipelineName: string, nodeId: string) => void
+  deleteEdge: (pipelineName: string, edgeId: string) => void
   addPipeline: (name: string) => void
   renamePipeline: (oldName: string, newName: string) => void
   deletePipeline: (name: string) => void
   // Graph-model mutations (M1-09) — go through the exact same
   // AstService.update() write path as every flat-step mutation above (see
-  // `pushUpdate`); no second write path for graph data.
+  // `save`); no second write path for graph data.
   updateGraph: (pipelineName: string, nodes: GraphNode[], edges: Edge[]) => void
   setEntryPoints: (pipelineName: string, entryPoints: EntryPoint[]) => void
   // M2-07: accepting the many-into-one recommendation. Converts one node's
@@ -38,20 +38,25 @@ interface PipelineState {
   // `convertNodeToPerItem`'s own comment for why a new sub-pipeline is
   // created rather than discarding the node's original step.
   convertNodeToPerItem: (pipelineName: string, nodeId: string) => void
-  // M2-06: opens a (generated, or blank-fallback) pipeline under a new name
-  // in local state only — deliberately does NOT push to AstService/disk the
-  // way every mutator above does, so a pipeline generated from a
-  // description is "opened unsaved": it's written to disk only once the
-  // developer makes some further edit through one of those mutators, same
-  // as any other authored change.
+  /** A generated pipeline that isn't saved until the person keeps it. */
+  draft: string | null
   openGeneratedPipeline: (name: string, data: PipelineAST['pipelines'][string]) => void
+  keepDraft: () => void
   resolveConflict: (useVersion: 'disk' | 'ui') => void
   _applyExternalUpdate: (ast: PipelineAST) => void
   _setConflict: (conflict: PipelineConflict) => void
 }
 
-function pushUpdate(projectPath: string, ast: PipelineAST): void {
-  window.shopfloor.pipeline.update(projectPath, ast).catch((err: unknown) => {
+function withoutDraft(ast: PipelineAST, draft: string | null): PipelineAST {
+  if (draft == null) return ast
+  const pipelines = { ...ast.pipelines }
+  delete pipelines[draft]
+  return { ...ast, pipelines }
+}
+
+function save({ projectPath, draft }: Pick<PipelineState, 'projectPath' | 'draft'>, ast: PipelineAST): void {
+  if (projectPath == null) return
+  window.shopfloor.pipeline.update(projectPath, withoutDraft(ast, draft)).catch((err: unknown) => {
     toast.error(`Your change to the pipeline wasn't saved: ${err instanceof Error ? err.message : String(err)}`)
   })
 }
@@ -100,6 +105,7 @@ export const usePipelineStore = create<PipelineState>((set, get) => ({
   projectPath: null,
   activePipeline: 'default',
   conflict: null,
+  draft: null,
 
   load: async (projectPath) => {
     unsubscribe?.()
@@ -117,7 +123,7 @@ export const usePipelineStore = create<PipelineState>((set, get) => ({
 
     // Another project's pipelines must not stay on screen, where an edit would save them into this one.
     if (get().projectPath !== projectPath) set({ ast: null })
-    set({ projectPath, conflict: null })
+    set({ projectPath, conflict: null, draft: null })
     const ast = await window.shopfloor.pipeline.load(projectPath)
     if (get().projectPath !== projectPath) return
     set({ ast, activePipeline: ast.activePipeline })
@@ -127,39 +133,39 @@ export const usePipelineStore = create<PipelineState>((set, get) => ({
     set({ activePipeline: name })
   },
 
-  moveStep: (pipelineName, from, to) => {
-    const { ast, projectPath } = get()
-    const moved = ast?.pipelines[pipelineName] != null ? moveStep(ast.pipelines[pipelineName], from, to) : null
-    if (ast == null || moved == null) return false
-    const next = editPipeline(ast, pipelineName, () => moved)
-    if (projectPath != null) pushUpdate(projectPath, next)
+  addStep: (pipelineName, step, placement) => {
+    const { ast } = get()
+    if (ast == null) return null
+    const added = insertStep(ast.pipelines[pipelineName] ?? { steps: [] }, step, placement)
+    const next = editPipeline(ast, pipelineName, () => added.pipeline)
+    save(get(), next)
     set({ ast: next })
-    return true
+    return added.nodeId
   },
 
-  addStep: (pipelineName, step) => {
+  updateStep: (pipelineName, nodeId, step) => {
     set((state) => {
       if (state.ast == null) return {}
-      const ast = editPipeline(state.ast, pipelineName, (p) => appendStep(p, step))
-      if (state.projectPath != null) pushUpdate(state.projectPath, ast)
+      const ast = editPipeline(state.ast, pipelineName, (p) => replaceStep(p, nodeId, step))
+      save(state, ast)
       return { ast }
     })
   },
 
-  updateStep: (pipelineName, index, step) => {
+  deleteStep: (pipelineName, nodeId) => {
     set((state) => {
       if (state.ast == null) return {}
-      const ast = editPipeline(state.ast, pipelineName, (p) => replaceStep(p, index, step))
-      if (state.projectPath != null) pushUpdate(state.projectPath, ast)
+      const ast = editPipeline(state.ast, pipelineName, (p) => removeStep(p, nodeId))
+      save(state, ast)
       return { ast }
     })
   },
 
-  deleteStep: (pipelineName, index) => {
+  deleteEdge: (pipelineName, edgeId) => {
     set((state) => {
       if (state.ast == null) return {}
-      const ast = editPipeline(state.ast, pipelineName, (p) => removeStep(p, index))
-      if (state.projectPath != null) pushUpdate(state.projectPath, ast)
+      const ast = editPipeline(state.ast, pipelineName, (p) => removeEdge(p, edgeId))
+      save(state, ast)
       return { ast }
     })
   },
@@ -168,7 +174,7 @@ export const usePipelineStore = create<PipelineState>((set, get) => ({
     set((state) => {
       if (state.ast == null) return {}
       const ast = editPipeline(state.ast, pipelineName, (p) => ({ ...p, nodes, edges }))
-      if (state.projectPath != null) pushUpdate(state.projectPath, ast)
+      save(state, ast)
       return { ast }
     })
   },
@@ -220,7 +226,7 @@ export const usePipelineStore = create<PipelineState>((set, get) => ({
           [subPipelineName]: withGraph({ steps: [originalStep] })
         }
       }
-      if (state.projectPath != null) pushUpdate(state.projectPath, ast)
+      save(state, ast)
       return { ast }
     })
   },
@@ -229,7 +235,7 @@ export const usePipelineStore = create<PipelineState>((set, get) => ({
     set((state) => {
       if (state.ast == null) return {}
       const ast = editPipeline(state.ast, pipelineName, (p) => ({ ...p, entryPoints }))
-      if (state.projectPath != null) pushUpdate(state.projectPath, ast)
+      save(state, ast)
       return { ast }
     })
   },
@@ -249,7 +255,7 @@ export const usePipelineStore = create<PipelineState>((set, get) => ({
           })
         }
       }
-      if (state.projectPath != null) pushUpdate(state.projectPath, ast)
+      save(state, ast)
       return { ast, activePipeline: name }
     })
   },
@@ -262,9 +268,11 @@ export const usePipelineStore = create<PipelineState>((set, get) => ({
         pipelines[k === oldName ? newName : k] = v
       }
       const ast: PipelineAST = { ...state.ast, pipelines }
-      if (state.projectPath != null) pushUpdate(state.projectPath, ast)
+      const draft = state.draft === oldName ? newName : state.draft
+      save({ ...state, draft }, ast)
       return {
         ast,
+        draft,
         activePipeline: state.activePipeline === oldName ? newName : state.activePipeline
       }
     })
@@ -277,9 +285,10 @@ export const usePipelineStore = create<PipelineState>((set, get) => ({
       delete pipelines[name]
       const ast: PipelineAST = { ...state.ast, pipelines }
       const keys = Object.keys(pipelines)
-      if (state.projectPath != null) pushUpdate(state.projectPath, ast)
+      save(state, ast)
       return {
         ast,
+        draft: state.draft === name ? null : state.draft,
         activePipeline:
           state.activePipeline === name ? (keys[0] ?? 'default') : state.activePipeline
       }
@@ -289,13 +298,20 @@ export const usePipelineStore = create<PipelineState>((set, get) => ({
   openGeneratedPipeline: (name, data) => {
     set((state) => {
       if (state.ast == null) return {}
-      const ast: PipelineAST = {
-        ...state.ast,
-        pipelines: { ...state.ast.pipelines, [name]: data }
+      // Only one draft at a time: an earlier one that wasn't kept is dropped.
+      const kept = withoutDraft(state.ast, state.draft)
+      return {
+        ast: { ...kept, pipelines: { ...kept.pipelines, [name]: withGraph(data) } },
+        activePipeline: name,
+        draft: name
       }
-      // No pushUpdate — see the interface comment above.
-      return { ast, activePipeline: name }
     })
+  },
+
+  keepDraft: () => {
+    const { ast } = get()
+    set({ draft: null })
+    if (ast != null) save(get(), ast)
   },
 
   resolveConflict: (useVersion) => {
@@ -303,11 +319,22 @@ export const usePipelineStore = create<PipelineState>((set, get) => ({
     if (conflict == null || projectPath == null) return
     const resolved = useVersion === 'disk' ? conflict.disk : conflict.ui
     void window.shopfloor.pipeline.resolveConflict(projectPath, resolved)
-    set({ conflict: null, ast: resolved })
+    set({ conflict: null })
+    get()._applyExternalUpdate(resolved)
   },
 
   _applyExternalUpdate: (ast) => {
-    set({ ast, conflict: null })
+    set((state) => {
+      const { draft, activePipeline } = state
+      const drafted = draft != null ? state.ast?.pipelines[draft] : undefined
+      const pipelines =
+        draft != null && drafted != null ? { ...ast.pipelines, [draft]: drafted } : ast.pipelines
+      return {
+        ast: { ...ast, pipelines },
+        activePipeline: activePipeline in pipelines ? activePipeline : ast.activePipeline,
+        conflict: null
+      }
+    })
   },
 
   _setConflict: (conflict) => {

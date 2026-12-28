@@ -1,39 +1,67 @@
 import { expect } from '@playwright/test'
 import { readFileSync } from 'fs'
 import path from 'path'
+import { parse } from 'yaml'
 import { test } from './fixtures/electron'
 import { createTempProject } from './fixtures/temp-project'
 
-test('edits to steps are saved, without a false conflict', async ({ page, electronApp }) => {
+test('a pipeline built on the flowchart is saved as it is shown', async ({ page, electronApp }) => {
   const { projectDir, cleanup } = await createTempProject()
   try {
     const yaml = (): string => readFileSync(path.join(projectDir, 'shopfloor.yaml'), 'utf8')
-    const conflict = page.getByText('was edited on disk')
+    /** The saved connections as "a>b", by step name. */
+    const links = (): string[] => {
+      const { nodes, edges } = parse(yaml()).pipelines.default
+      const name = (id: string): string => nodes.find((n: { id: string }) => n.id === id)?.name
+      return edges
+        .map((e: { sourceNodeId: string; targetNodeId: string }) => `${name(e.sourceNodeId)}>${name(e.targetNodeId)}`)
+        .sort()
+    }
     const id = await page.evaluate(async (dir) => {
       const project = await window.shopfloor.projects.register(dir)
       window.dispatchEvent(new CustomEvent('shopfloor:refresh-projects'))
       return project.id
     }, projectDir)
     const open = (hash: string): Promise<string> => page.evaluate((h) => (window.location.hash = h), hash)
+    const step = (name: string) => page.getByRole('button', { name: new RegExp(`^${name}, `) })
+    const addStep = async (kind: string, name: string, beside = false): Promise<void> => {
+      await page.getByRole('button', { name: 'Add step' }).click()
+      const dialog = page.getByRole('dialog')
+      if (beside) await dialog.getByRole('radio', { name: /same time|beside/i }).check()
+      await dialog.getByRole('button', { name: kind }).click()
+      await page.getByLabel('Name', { exact: true }).fill(name)
+      await expect(step(name)).toBeVisible()
+    }
 
     await open(`#/projects/${id}/pipeline`)
-    await page.getByText('generate', { exact: true }).click()
+    await step('generate').click()
     await page.locator('input[value="ollama/tinyllama"]').fill('ollama/first')
     await expect.poll(yaml).toContain('ollama/first')
 
-    await page.getByRole('button', { name: 'Add Step' }).click()
-    await page.getByText('Human Gate').click()
-    await expect.poll(yaml).toContain('human-gate')
+    await addStep('Command', 'lint')
+    await addStep('Command', 'types', true)
+    await expect.poll(links).toEqual(['generate>lint', 'generate>types', 'lint>verify', 'types>verify'])
+
+    await step('types').press('Delete')
+    await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect.poll(links).toEqual(['generate>lint', 'lint>verify'])
+
+    // Connections are removed and drawn by hand, too.
+    await page.getByRole('button', { name: 'Remove the connection from lint to verify' }).press('Enter')
+    await expect.poll(links).toEqual(['generate>lint'])
+    await page.getByRole('button', { name: 'Output port on lint: any' }).click()
+    await page.getByRole('button', { name: 'Input port on verify: any' }).click()
+    await expect.poll(links).toEqual(['generate>lint', 'lint>verify'])
 
     // Opening the builder again used to make its own next save look like someone else's edit.
     await open('#/hub')
-    await expect(page.getByRole('button', { name: 'Add Step' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Add step' })).toHaveCount(0)
     await open(`#/projects/${id}/pipeline`)
-    await page.getByText('generate', { exact: true }).click()
+    await step('generate').click()
     await page.locator('input[value="ollama/first"]').fill('ollama/second')
     await expect.poll(yaml).toContain('ollama/second')
     await page.waitForTimeout(1000)
-    await expect(conflict).toHaveCount(0)
+    await expect(page.getByText('was edited on disk')).toHaveCount(0)
   } finally {
     await electronApp.close()
     await cleanup()
