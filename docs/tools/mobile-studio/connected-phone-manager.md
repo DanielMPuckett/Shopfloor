@@ -9,20 +9,20 @@ Shows, controls and installs apps on a real phone from the desktop.
 
 ## What it must do
 
-- Find phones over USB and local Wi-Fi.
+- Find Android phones and iPhones over USB and local Wi-Fi.
 - Show and control an Android screen on the desktop.
-- Install, start and remove apps.
+- Install, start and remove apps on both.
 - Browse logs and app files.
 - Take pictures and recordings.
 
-**It is finished when** a connected Android phone can be controlled, and an app installed, on all three systems.
+**It is finished when** a connected Android phone can be controlled, and an app installed, on all three systems. An app can also be installed and started on a connected iPhone, and its log read.
 
 ## How it interacts with the system
 
 - **Receives:** `app-build`, `host`
 - **Produces:** `host`, `image`, `video`, `log`
 - **Saves:** Known phones are in a local list. Recordings are saved only when asked.
-- **Limits and approvals:** The phone's owner must accept the connection. Reading personal files on the phone is not part of the tool. iPhone support is smaller because of Apple's limits.
+- **Limits and approvals:** The phone's owner must accept the connection. Reading personal files on the phone is not part of the tool. iPhone support is smaller because of Apple's limits: the app must be signed for that phone, and Developer Mode must be on.
 - **Works with:** [Phone emulator and simulator](../mobile-studio/phone-emulator-and-simulator.md), [Mobile performance profiler](../mobile-studio/mobile-performance-profiler.md), [Browser and device testing](../qa-workspace/browser-and-device-testing.md)
 
 ## How it is used in a pipeline

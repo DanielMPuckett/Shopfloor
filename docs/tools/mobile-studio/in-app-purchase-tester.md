@@ -13,16 +13,16 @@ Tests purchases and subscriptions without real money.
 - Test success, refusal, refund, renewal and expiry.
 - Speed up time to test a yearly renewal.
 - Check receipts on the user's own server.
-- List what must still be tested in the store's own test mode.
+- Run the same tests in Apple's and Google's own test modes, with test accounts on a real phone.
 
-**It is finished when** a subscription is bought, renewed, refunded and expired in one automated test.
+**It is finished when** a subscription is bought, renewed, refunded and expired in one automated test. The same purchase then works in both stores' test modes.
 
 ## How it interacts with the system
 
-- **Receives:** `app-build`, `project-files`
+- **Receives:** `app-build`, `project-files`, `secret-ref`
 - **Produces:** `test-run`, `service`, `log`
-- **Saves:** The product list and test stories are project files.
-- **Limits and approvals:** No real money is ever used. The stores' own test modes are a separate, approved step.
+- **Saves:** The product list and test stories are project files. Test account details are in the vault.
+- **Limits and approvals:** No real money is ever used. The stores' own test modes are a separate step that a person approves. Connecting to Apple and Google for it is an allowed exception to the rule that new tools use no outside service.
 - **Works with:** [Mock API server](../api-client-and-web-traffic-inspector/mock-api-server.md), [Test runner](../test-lab/test-runner.md), [App store release manager](../mobile-studio/app-store-release-manager.md)
 
 ## How it is used in a pipeline
