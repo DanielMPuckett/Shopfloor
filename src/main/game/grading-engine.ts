@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3'
+import { missingProviderMessage } from '../providers/missing-provider'
 import { providerRegistry } from '../providers/registry'
 import type { DimensionGrade } from '../../shared/ipc-types'
 
@@ -81,7 +82,7 @@ export async function gradeRun(
 
   const onlineName = model.includes('/') ? model.slice(0, model.indexOf('/')) : model
   const provider = providerRegistry.get(onlineName)
-  if (!provider) throw new Error(`Unknown provider for model "${model}"`)
+  if (!provider) throw new Error(missingProviderMessage(onlineName))
 
   let raw = ''
   for await (const msg of provider.execute(

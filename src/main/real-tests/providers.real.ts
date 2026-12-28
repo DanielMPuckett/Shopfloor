@@ -26,6 +26,7 @@ import type { ShopfloorConfig } from '../../shared/pipeline-types'
 const MODELS: Record<string, string> = {
   claude: process.env['REAL_CLAUDE_MODEL'] ?? 'anthropic/claude-haiku-5-5',
   codex: process.env['REAL_CODEX_MODEL'] ?? 'codex',
+  grok: process.env['REAL_GROK_MODEL'] ?? 'grok',
   ollama: process.env['REAL_OLLAMA_MODEL'] ?? 'ollama/qwen3:4b'
 }
 

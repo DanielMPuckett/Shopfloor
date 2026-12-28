@@ -45,7 +45,7 @@ jobs:
           REAL_TOOLS: ollama
 
   accounts:
-    name: Claude and Codex
+    name: Claude, Codex and Grok Build
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -58,18 +58,49 @@ jobs:
         with:
           version: 10
       - run: pnpm install
-      - name: Install Codex and what the sandboxes need
+      - name: Install Codex, Grok Build and what the sandboxes need
         run: |
-          npm install -g @openai/codex
+          npm install -g @openai/codex @xai-official/grok
           sudo apt-get update
           sudo apt-get install -y bubblewrap socat
           # Ubuntu doesn't let programs make their own sandbox by default.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: pnpm test:real
         env:
-          REAL_TOOLS: claude,codex
+          # Grok Build is only tested once its key is there.
+          REAL_TOOLS: claude,codex${{ secrets.XAI_API_KEY != '' && ',grok' || '' }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CODEX_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+
+  grok-limits:
+    name: Grok Build stays in the copy (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - run: pnpm install
+      - run: npm install -g @xai-official/grok
+      - name: Install what the sandbox needs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          # Ubuntu doesn't let programs make their own sandbox by default.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: pnpm test:real grok-limits
+        env:
+          REAL_TOOLS: grok
 
   installed-app:
     name: Claude in the installed app

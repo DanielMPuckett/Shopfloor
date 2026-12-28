@@ -24,7 +24,7 @@ export const SelectDefault: Story = {
         { value: 'ollama', label: 'Ollama (local)' },
         { value: 'anthropic', label: 'Anthropic Claude' },
         { value: 'codex', label: 'Codex CLI' },
-        { value: 'cursor', label: 'Cursor CLI' }
+        { value: 'grok', label: 'Grok Build' }
       ]}
     />
   )

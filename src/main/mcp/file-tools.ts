@@ -4,7 +4,7 @@ import type { McpTool, McpToolResult } from '../../shared/provider-types'
 import { resolveInside } from '../worktree/confine'
 
 // ---------------------------------------------------------------------------
-// File tools for models that bring none of their own. Claude, Codex and Cursor
+// File tools for models that bring none of their own. Claude, Codex and Grok Build
 // ship with their own; a model behind Ollama can only call what it is given.
 // Every path is confined to the run's own copy of the project.
 // ---------------------------------------------------------------------------

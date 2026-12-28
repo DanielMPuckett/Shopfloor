@@ -36,7 +36,7 @@ import { saveToolingConfig } from '../game/tech-debt/tooling-resolver'
 //     `evaluation:run` handler: run-limit consumption, worktree disposal,
 //     Hub/Board exclusion (`tasks:list`), and genuine per-provider usage —
 //     including one model whose usage comes back "unavailable" (simulating
-//     the Codex/Cursor fallback path, not just the happy path).
+//     the Codex/Grok Build fallback path, not just the happy path).
 //  4. Rewrite-skill proposal gate (M5-10): a real triggered run produces a
 //     pending proposal (not a direct write), approved through
 //     `rewrite-skill-proposals:approve`; a second real run whose dimension is
@@ -544,7 +544,7 @@ improvement_loop:
       // A controllable provider: every non-grading call blocks until this
       // test explicitly releases it by model name, so run-limit/queue
       // ordering can be asserted mid-flight. The grading call always
-      // resolves immediately. A `codex/`- or `cursor/`-prefixed model's call
+      // resolves immediately. A `codex/`- or `grok/`-prefixed model's call
       // never yields token counts at all — simulating the real "no usage
       // mechanism produced a number" fallback (never a fabricated number).
       const releasers = new Map<string, () => void>()
@@ -558,7 +558,7 @@ improvement_loop:
             return
           }
           await new Promise<void>((resolve) => releasers.set(step.model ?? '', resolve))
-          if (step.model?.startsWith('codex/') || step.model?.startsWith('cursor/')) {
+          if (step.model?.startsWith('codex/') || step.model?.startsWith('grok/')) {
             yield { type: 'token' as const, content: 'usage unavailable for this provider' }
           } else {
             yield { type: 'token' as const, content: 'done', inputTokens: 10, outputTokens: 20 }

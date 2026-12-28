@@ -10,6 +10,7 @@
 // throwing/timing out, the output failing validation) is caught here and
 // turned into a `{ ok: false, message }` result — this function never
 // throws and never returns something that could crash or block the caller.
+import { missingProviderMessage } from '../providers/missing-provider'
 import { providerRegistry } from '../providers/registry'
 import { parseStep } from '../yaml/parser'
 import {
@@ -80,7 +81,7 @@ export async function generatePipelineFromDescription(
     }
     const provider = providerRegistry.get(onlineName)
     if (provider == null) {
-      return { ok: false, message: `Unknown provider "${onlineName}" — build the pipeline manually instead.` }
+      return { ok: false, message: `${missingProviderMessage(onlineName)} — build the pipeline manually instead.` }
     }
 
     let raw = ''

@@ -10,6 +10,7 @@
 // `lesson-content-service.ts`'s `saveLessonBlocks` already accepts — the
 // draft opens directly into the existing manual editor, there's no separate
 // draft type for the editor to convert.
+import { missingProviderMessage } from '../providers/missing-provider'
 import { providerRegistry } from '../providers/registry'
 import type { GenerateLessonContentResult, LessonBlockInput, QuizQuestionInput } from '../../shared/ipc-types'
 
@@ -121,7 +122,7 @@ export async function generateLessonContentFromDescription(
     }
     const provider = providerRegistry.get(onlineName)
     if (provider == null) {
-      return { ok: false, message: `Unknown provider "${onlineName}" — draft the lesson manually instead.` }
+      return { ok: false, message: `${missingProviderMessage(onlineName)} — draft the lesson manually instead.` }
     }
 
     let raw = ''

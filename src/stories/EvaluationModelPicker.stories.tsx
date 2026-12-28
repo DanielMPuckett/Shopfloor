@@ -14,7 +14,7 @@
  *      provider is entirely absent, not shown-disabled. (Different from the single-select
  *      ModelDropdown used in step authoring, which shows offline providers with a warning —
  *      see "Key decisions" below for why this picker diverges from that precedent.)
- *   5. Codex and Cursor each render as a single fixed, checkable row (their one placeholder
+ *   5. Codex and Grok Build each render as a single fixed, checkable row (their one placeholder
  *      "model") — never an expandable group, since they have no sub-models to choose from.
  *   6. Ollama and Anthropic render as real multi-model groups with a checkbox per model.
  *   7. A footer tracks selection count. "Run evaluation" is disabled below 2 selections,
@@ -38,7 +38,7 @@
  *   - Grouped by provider with a group-select-all checkbox — evaluating "every Anthropic
  *     model" is a plausible single action; forcing one-by-one ticking for that case adds
  *     friction with no benefit.
- *   - Codex/Cursor rows have no checkbox-all affordance (just a single row) since they are
+ *   - Codex/Grok Build rows have no checkbox-all affordance (just a single row) since they are
  *     not groups — rendering them as a one-item group with a redundant "select all" would be
  *     visual noise for a control that only ever toggles one thing.
  *   - Selection count + a live-disabled primary action in the footer (vs. a toast on submit
@@ -57,7 +57,7 @@
  *     view, not a live transition after selection — flagging it since M5-09 is the real
  *     consumer and needs to decide what "run evaluation" does with a stale selection.
  *   - Exact model id format returned by `listModels()` per provider — mocked here as
- *     `{provider}/{model}` for Ollama/Anthropic and a bare provider name for Codex/Cursor;
+ *     `{provider}/{model}` for Ollama/Anthropic and a bare provider name for Codex/Grok Build;
  *     confirm against the real `Provider.listModels()` return shape in provider-types.ts.
  *   - Should the "select all in group" checkbox exist for Anthropic/Ollama, or is per-model
  *     ticking preferred to avoid accidentally queuing a lot of runs? Included here as an
@@ -88,7 +88,7 @@ interface EvalModelEntry {
 interface EvalProviderGroup {
   id: string
   label: string
-  /** true for Codex/Cursor — single fixed row, no group-select-all, no per-model list */
+  /** true for Codex/Grok Build — single fixed row, no group-select-all, no per-model list */
   singleModel: boolean
   models: EvalModelEntry[]
 }
@@ -348,15 +348,15 @@ const GROUPS_ALL_FOUR_ONLINE: EvalProviderGroup[] = [
     models: [{ id: 'codex', label: 'Codex' }]
   },
   {
-    id: 'cursor',
-    label: 'Cursor',
+    id: 'grok',
+    label: 'Grok Build',
     singleModel: true,
-    models: [{ id: 'cursor', label: 'Cursor' }]
+    models: [{ id: 'grok', label: 'Grok Build' }]
   }
 ]
 
 // Ollama offline: its group is entirely absent, not shown-disabled — per the
-// handoff's acceptance criterion and QA note. Codex/Cursor still fixed single rows.
+// handoff's acceptance criterion and QA note. Codex/Grok Build still fixed single rows.
 const GROUPS_OLLAMA_OFFLINE: EvalProviderGroup[] = [
   {
     id: 'anthropic',
@@ -368,10 +368,10 @@ const GROUPS_OLLAMA_OFFLINE: EvalProviderGroup[] = [
     ]
   },
   {
-    id: 'cursor',
-    label: 'Cursor',
+    id: 'grok',
+    label: 'Grok Build',
     singleModel: true,
-    models: [{ id: 'cursor', label: 'Cursor' }]
+    models: [{ id: 'grok', label: 'Grok Build' }]
   }
 ]
 
@@ -430,7 +430,7 @@ export const NoSelectionYet: StoryObj = {
 }
 
 export const AllFourProvidersOnline: StoryObj = {
-  name: 'All four providers online (Codex/Cursor as fixed rows)',
+  name: 'All four providers online (Codex/Grok Build as fixed rows)',
   render: () => <EvaluationPanelFrame groups={GROUPS_ALL_FOUR_ONLINE} initialSelected={[]} />
 }
 

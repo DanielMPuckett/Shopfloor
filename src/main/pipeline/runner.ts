@@ -36,6 +36,7 @@ import { IPC_CHANNELS, type AgentMessage, type StopGateKind } from '../../shared
 import type { RunContext as ProviderRunContext } from '../../shared/provider-types'
 import { createWorktree } from '../worktree/manager'
 import { killTree, killTreeOnAbort, spawnTree } from '../process-tree'
+import { missingProviderMessage } from '../providers/missing-provider'
 import { providerRegistry } from '../providers/registry'
 import { hasChanges, saveUnfinishedWork, writeBranchOutput } from '../output/branch-output'
 import { GithubOutputError } from '../integrations/github'
@@ -96,7 +97,7 @@ import {
 // Providers that loop on tool calls themselves, so an
 // attached step's tools are wired into their native mechanism rather than
 // the generic runToolLoop (see executeStep's invoke-model branch).
-const NATIVE_TOOL_CALLING_PROVIDERS = new Set(['anthropic', 'codex', 'cursor', 'ollama'])
+const NATIVE_TOOL_CALLING_PROVIDERS = new Set(['anthropic', 'codex', 'grok', 'ollama'])
 
 // ---------------------------------------------------------------------------
 // Stop gates — the one pause/resume primitive every stop point in a run goes
@@ -734,7 +735,7 @@ async function executeStep(
       ctx.modelOverride != null ? { ...invokeStep, model: ctx.modelOverride } : invokeStep
     const [providerName] = (effectiveStep.model ?? 'ollama').split('/')
     const provider = providerRegistry.get(providerName)
-    if (!provider) throw new Error(`Provider "${providerName}" not found`)
+    if (!provider) throw new Error(missingProviderMessage(providerName))
 
     let inputTokens: number | null = null
     let outputTokens: number | null = null

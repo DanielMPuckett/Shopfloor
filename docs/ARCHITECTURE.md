@@ -35,7 +35,7 @@ graph TD
 
     subgraph ExecPTY["Provider Layer — Command-line tools"]
         CD[Codex CLI]
-        CU[Cursor CLI]
+        GB[Grok Build]
     end
 
     subgraph Storage["Persistence"]
@@ -83,7 +83,7 @@ graph TD
 - The `shopfloor.yaml` ↔ AST ↔ Visual Pipeline Builder cycle is a closed loop. Changes from
   either side flow through the shared AST; the file watcher detects external edits.
 - The Provider Layer is split into two distinct sub-layers: SDK/REST (Ollama, Anthropic) and
-  command-line tools (Codex, Cursor), which run as separate programs.
+  command-line tools (Codex, Grok Build), which run as separate programs.
 - The Self-Improvement Agent reads from the same SQLite store as the Pipeline Engine —
   it does not need a separate data path to access transcripts.
 - Credentials never touch the pipeline engine directly; they are retrieved from the OS keychain
@@ -171,7 +171,7 @@ shopfloor/
 │   │       ├── ollama.ts       # REST API adapter
 │   │       ├── anthropic.ts    # Anthropic SDK adapter
 │   │       ├── codex.ts        # `codex exec` adapter
-│   │       └── cursor.ts       # PTY subprocess adapter
+│   │       └── grok-provider.ts # Grok Build, a separate program
 │   ├── worktree/               # Worktree pool & port allocation
 │   ├── improvement/            # Self-improvement agent
 │   ├── integrations/           # GitHub, Linear

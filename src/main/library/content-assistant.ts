@@ -9,6 +9,7 @@
 // silently apply itself — it only ever *proposes* content. The approval gate
 // (apply vs. discard) lives entirely in the renderer; nothing here touches
 // `library-service.ts`.
+import { missingProviderMessage } from '../providers/missing-provider'
 import { providerRegistry } from '../providers/registry'
 import type { LibraryItemKind, SuggestLibraryContentResult } from '../../shared/ipc-types'
 
@@ -41,7 +42,7 @@ export async function suggestLibraryContent(
     }
     const provider = providerRegistry.get(onlineName)
     if (provider == null) {
-      return { ok: false, message: `Unknown provider "${onlineName}" — edit the content manually instead.` }
+      return { ok: false, message: `${missingProviderMessage(onlineName)} — edit the content manually instead.` }
     }
 
     const systemPrompt = `You help a developer write ${KIND_DESCRIPTION[kind] ?? 'library content'} for an AI coding

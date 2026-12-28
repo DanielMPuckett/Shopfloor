@@ -347,7 +347,7 @@
           "model": {
             "type": "string",
             "pattern": "^(ollama/.+|anthropic/.+|codex|cursor)$",
-            "description": "Provider/model: ollama/<model>, anthropic/<model>, codex, or cursor"
+            "description": "Provider/model: ollama/<model>, anthropic/<model>, codex, or grok"
           },
           "system_prompt": { "type": "string" }
         },

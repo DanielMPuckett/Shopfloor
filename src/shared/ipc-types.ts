@@ -620,7 +620,7 @@ export interface EvaluationProviderGroup {
   id: string
   label: string
   /** true for a provider with exactly one (placeholder) model — e.g.
-   *  Codex/Cursor — rendered as a single fixed checkable row, never an
+   *  Codex/Grok Build — rendered as a single fixed checkable row, never an
    *  expandable group with a redundant "select all". */
   singleModel: boolean
   models: EvaluationModelEntry[]

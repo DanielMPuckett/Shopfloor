@@ -11,6 +11,7 @@ import { generatePipelineFromDescription } from '../pipeline/pipeline-generator'
 import { getDatabase } from '../db/database'
 import { parseShopfloorYaml } from '../yaml/parser'
 import { getAstService } from '../yaml/ast-service'
+import { missingProviderMessage } from '../providers/missing-provider'
 import { providerRegistry } from '../providers/registry'
 import { OllamaProvider } from '../providers/ollama'
 import { ANTHROPIC_MODELS } from '../providers/anthropic'
@@ -369,7 +370,7 @@ function buildEvaluationModelEntries(
       // id convention the picker (and ModelDropdown before it) expects.
       return { id: `ollama/${rawId}`, label: rawId }
     }
-    // Codex/Cursor (and any future single-placeholder provider):
+    // Codex/Grok Build (and any future single-placeholder provider):
     // listModels() returns [providerName] itself — one fixed row, labeled
     // with the provider's own display name rather than its raw id.
     return { id: rawId, label: capitalizeProviderName(providerName) }
@@ -701,7 +702,7 @@ integrations:
   // ---- providers:list-models ----------------------------------------------
   ipcMain.handle(IPC_CHANNELS.PROVIDERS_LIST_MODELS, async (_event, { provider: providerName }: { provider: string }): Promise<string[]> => {
     const provider = providerRegistry.get(providerName)
-    if (!provider) throw new Error(`Unknown provider: ${providerName}`)
+    if (!provider) throw new Error(missingProviderMessage(providerName))
     // listModels() is a utility method on OllamaProvider, not part of the Provider interface
     if (provider instanceof OllamaProvider) return provider.listModels()
     throw new Error(`Provider "${providerName}" does not support listing models`)
