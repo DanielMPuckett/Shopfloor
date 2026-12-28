@@ -72,7 +72,9 @@ The example in each file uses the `custom` step, which exists today. The `shopfl
 
 ## Rules for every tool
 
-- It works without an account and without an outside cloud service. AI providers are the exception, because the system depends on them.
+- It works without an account and without an outside cloud service. AI providers are exempt, because the system depends on them. Two more exceptions are allowed:
+  - Mobile tools may connect to Apple and Google to publish to their app stores.
+  - IT and security tools may connect to the user's own cloud accounts, only when the user sets that up.
 - It works without Docker wherever that is possible, and says so clearly where it is not.
 - It runs on Windows, macOS and Linux. Where one system cannot do something, the tool says so.
 - It is Shopfloor's own version under the MIT license. No GPL code, artwork, manual text or brand name is copied in.
@@ -91,12 +93,11 @@ These 13 tools work in the desktop app, but need the optional self-hosted server
 
 ## Decisions still open
 
-Until these are decided, the tools they affect are not built to connect to those services.
+Until this is decided, the tool it affects is not built to connect to those services.
 
-| Question                                                                               | Why it matters                                                                                                                                           |
-| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| May mobile tools talk to Apple and Google?                                             | Store releases and notifications to real phones cannot work any other way. This would be an exception to the rule that new tools use no outside service. |
-| May Cloud security checker and similar tools connect to the user's own cloud accounts? | The account is the thing being checked, so the same exception applies.                                                                                   |
+| Question                                                                       | Why it matters                                                                                                                                                          |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| May the Push notification tester send to real phones through Apple and Google? | Delivery to a real phone cannot work any other way, but the allowed exception covers app store publishing only. Tests on an emulator are not affected by this question. |
 
 ## What a tool file contains
 

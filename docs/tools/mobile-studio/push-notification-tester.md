@@ -22,7 +22,7 @@ Previews and tests phone notifications.
 - **Receives:** `app-build`, `text`, `secret-ref`
 - **Produces:** `test-run`, `log`, `image`
 - **Saves:** Test messages are project files. Phone addresses are kept locally.
-- **Limits and approvals:** Sends only to registered test phones. Delivery to real phones passes through Apple's and Google's own systems, which cannot be replaced. This needs a decision, because it is an exception to the rule that new tools use no outside service.
+- **Limits and approvals:** Sends only to registered test phones. Delivery to real phones passes through Apple's and Google's own systems, which cannot be replaced. That still needs a decision, because the allowed exception covers app store publishing only.
 - **Works with:** [Phone emulator and simulator](../mobile-studio/phone-emulator-and-simulator.md), [Test runner](../test-lab/test-runner.md), [Optional self-hosted server](../shared-server/optional-self-hosted-server.md)
 
 ## How it is used in a pipeline
