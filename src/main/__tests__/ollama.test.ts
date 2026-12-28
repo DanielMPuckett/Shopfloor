@@ -150,6 +150,7 @@ describe('OllamaProvider', () => {
         ok: false,
         status: 404,
         statusText: 'Not Found',
+        text: async () => '',
         body: null
       })
     )
@@ -380,5 +381,47 @@ describe('OllamaProvider', () => {
     const out = await collect({ type: 'invoke-model', name: 'agent', model: 'ollama/m' }, { ...context, canEdit: true })
     expect(out[0]).toMatchObject({ type: 'error', content: expect.stringContaining("can't change files") })
     expect(chats[0].tools).toBeUndefined()
+  })
+
+  describe('a model that did not do the work', () => {
+    const step: InvokeModelStep = { type: 'invoke-model', name: 'agent', model: 'ollama/m' }
+    const reply = (chat: object): void => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) =>
+          url.endsWith('/api/show') ? { ok: true, json: async () => ({ capabilities: ['tools'] }) } : chat
+        )
+      )
+    }
+    const run = (): Promise<AgentMessage[]> => collect(step, { ...context, canEdit: true })
+
+    it('makes Ollama say when the conversation no longer fits', async () => {
+      const chats = stubOllama(['tools'], [{ content: 'ok' }])
+      await run()
+      expect(chats[0]).toMatchObject({ truncate: false, shift: false })
+    })
+
+    it('fails when the answer was cut off', async () => {
+      reply({
+        ok: true,
+        body: makeReadableStream([JSON.stringify({ message: { content: 'I will' }, done: true, done_reason: 'length' })])
+      })
+      await expect(run()).rejects.toThrow(/ran out of context/)
+    })
+
+    it.each(['the input length exceeds the context length', 'the request exceeds the available context size'])(
+      'fails when Ollama refuses the conversation: %s',
+      async (error) => {
+        reply({ ok: false, status: 400, statusText: 'Bad Request', text: async () => JSON.stringify({ error }) })
+        await expect(run()).rejects.toThrow(/ran out of context/)
+      }
+    )
+
+    it('fails on an empty answer, but not after the model used its tools', async () => {
+      stubOllama(['tools'], [{ content: '' }])
+      await expect(run()).rejects.toThrow(/empty answer/)
+      stubOllama(['tools'], [callTo('write_file', {}), { content: '' }])
+      await expect(run()).resolves.toBeDefined()
+    })
   })
 })

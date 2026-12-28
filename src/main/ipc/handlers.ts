@@ -2,13 +2,14 @@ import { ipcMain, app, dialog, shell, BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync, readFileSync } from 'fs'
 import { join, basename } from 'path'
 import Database from 'better-sqlite3'
-import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskPublishGateResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
+import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskPublishGateResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
 import { readStepOutputImageAsDataUrl } from '../game/step-output-images'
 import type { PipelineAST, Rule, RuleDraft } from '@shared/pipeline-types'
 import { classifyRuleText, buildRuleFromDraft, mergeInstructionIntoStep } from '../pipeline/rule-authoring'
 import { generatePipelineFromDescription } from '../pipeline/pipeline-generator'
 import { getDatabase } from '../db/database'
+import { ensureProjectRow } from '../db/project-row'
 import { parseShopfloorYaml } from '../yaml/parser'
 import { getAstService } from '../yaml/ast-service'
 import { missingProviderMessage } from '../providers/missing-provider'
@@ -57,7 +58,7 @@ import {
   getMostRecentGradedRunId,
   getGradeHistory
 } from '../game/grading-engine'
-import { checkOutUnfinishedWork, deleteUnfinishedWork } from '../output/unfinished-work'
+import { checkOutRunWork, deleteUnfinishedWork, listRunFiles } from '../output/unfinished-work'
 import { resolveGate, stopRun, submitRun, requestManualTakeover } from '../pipeline/runner'
 import { getRuleOverridesForRun } from '../pipeline/rule-override-service'
 import { getActivePausesForProject, getRunLimit, setRunLimit } from '../pipeline/run-concurrency-service'
@@ -417,17 +418,8 @@ export function registerHandlers(
       project = rowToProject(db.prepare('SELECT * FROM projects WHERE id = ?').get(id) as ProjectRow)
     }
 
-    // Ensure the project row also exists in the per-project DB (satisfies FKs
-    // for tasks/runs that reference projects(id) within the same DB file).
     const projectDb = getProjectDb(projectPath)
-    const existsInProjectDb = projectDb
-      .prepare('SELECT id FROM projects WHERE path = ?')
-      .get(projectPath)
-    if (!existsInProjectDb) {
-      projectDb.prepare(
-        'INSERT INTO projects (id, name, path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)'
-      ).run(project.id, project.name, projectPath, project.createdAt, project.updatedAt)
-    }
+    ensureProjectRow(projectDb, project)
 
     return project
   })
@@ -456,6 +448,7 @@ export function registerHandlers(
       if (!projectRow) throw new Error(`Project not found: ${projectId}`)
 
       const projectDb = getProjectDb(projectRow.path)
+      ensureProjectRow(projectDb, projectRow)
       const now = Date.now()
       const id = crypto.randomUUID()
 
@@ -497,6 +490,7 @@ export function registerHandlers(
     if (!projectRow) return []
 
     const projectDb = getProjectDb(projectRow.path)
+    ensureProjectRow(projectDb, projectRow)
     // M5-09/follow-up: evaluation runs' synthetic tasks are deliberately
     // excluded here — this is the one query every Hub/Board screen goes
     // through to list a project's tasks, so excluding it here excludes it
@@ -567,16 +561,8 @@ export function registerHandlers(
       project = rowToProject(db.prepare('SELECT * FROM projects WHERE id = ?').get(id) as ProjectRow)
     }
 
-    // Open (or warm up) the per-project database.
     const projectDb = getProjectDb(projectPath)
-    const existsInProjectDb = projectDb
-      .prepare('SELECT id FROM projects WHERE path = ?')
-      .get(projectPath)
-    if (!existsInProjectDb) {
-      projectDb.prepare(
-        'INSERT INTO projects (id, name, path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)'
-      ).run(project.id, project.name, projectPath, project.createdAt, project.updatedAt)
-    }
+    ensureProjectRow(projectDb, project)
 
     return project
   })
@@ -601,14 +587,7 @@ export function registerHandlers(
     )
 
     const projectDb = getProjectDb(projectPath)
-    const existsInProjectDb = projectDb
-      .prepare('SELECT id FROM projects WHERE path = ?')
-      .get(projectPath)
-    if (!existsInProjectDb) {
-      projectDb.prepare(
-        'INSERT INTO projects (id, name, path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)'
-      ).run(project.id, project.name, projectPath, project.createdAt, project.updatedAt)
-    }
+    ensureProjectRow(projectDb, project)
 
     return project
   }
@@ -1624,11 +1603,16 @@ integrations:
     }
   )
 
-  // ---- run:open-work / run:delete-work: what a run that didn't finish left ---
+  // ---- run:open-work / run:delete-work: the work a run saved ---
+  ipcMain.handle(
+    IPC_CHANNELS.RUN_LIST_FILES,
+    (_event, { runId, projectPath }: { runId: string; projectPath: string }): Promise<RunFile[]> =>
+      listRunFiles(getProjectDb(projectPath), projectPath, runId)
+  )
   ipcMain.handle(
     IPC_CHANNELS.RUN_OPEN_WORK,
     async (_event, { runId, projectPath }: { runId: string; projectPath: string }): Promise<void> => {
-      const folder = await checkOutUnfinishedWork(getProjectDb(projectPath), projectPath, runId)
+      const folder = await checkOutRunWork(getProjectDb(projectPath), projectPath, runId)
       const problem = await shell.openPath(folder)
       if (problem !== '') throw new Error(`The work is in ${folder}, but the folder could not be opened: ${problem}`)
     }

@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { Button } from '@components/ui/Button'
 import { toast } from '@components/ui/Toast'
-import type { Run } from '@shared/ipc-types'
+import type { Run, RunFile } from '@shared/ipc-types'
 
 const bar: React.CSSProperties = {
   display: 'flex',
@@ -54,7 +54,18 @@ export function StopRunBar({ run, projectPath }: RunNoticeProps): React.JSX.Elem
   )
 }
 
-/** Says which branch a run's work is on. Unfinished work can be opened or deleted. */
+const MAX_FILES_SHOWN = 5
+
+function describeFiles(files: RunFile[]): string {
+  if (files.length === 0) return 'Your project already has this work.'
+  const names = files
+    .slice(0, MAX_FILES_SHOWN)
+    .map((file) => `${file.path} (${file.empty ? 'added, but empty' : file.change})`)
+  const more = files.length - names.length
+  return `Files: ${names.join(', ')}${more > 0 ? ` and ${more} more` : ''}.`
+}
+
+/** Says which branch a run's work is on, and opens it. Unfinished work can also be deleted. */
 export function RunBranchBar({
   run,
   projectPath,
@@ -62,14 +73,28 @@ export function RunBranchBar({
 }: RunNoticeProps & { onDeleted: () => void }): React.JSX.Element {
   const [running, start] = useAction()
   const [confirming, setConfirming] = React.useState(false)
+  const [files, setFiles] = React.useState<RunFile[] | null>(null)
   const unfinished = run.status === 'failed'
+
+  React.useEffect(() => {
+    let current = true
+    window.shopfloor.runs.listFiles(run.id, projectPath).then(
+      (found) => current && setFiles(found),
+      () => {} // E.g. the branch was deleted by hand. "Open folder" says what is wrong.
+    )
+    return () => {
+      current = false
+    }
+  }, [run.id, projectPath])
 
   return (
     <div style={bar} data-testid="run-branch">
       <span style={{ overflowWrap: 'anywhere' }}>
-        {unfinished ? 'The unfinished work of this run' : 'This run\u2019s work'} is on the branch <code>{run.branchName}</code>.
+        {unfinished ? 'The unfinished work of this run' : 'This run\u2019s work'} is on the branch <code>{run.branchName}</code>, not in your
+        project folder.
+        {files != null && <span data-testid="run-files"> {describeFiles(files)}</span>}
       </span>
-      {unfinished && !confirming && (
+      {!confirming && (
         <span style={{ display: 'flex', gap: '0.5rem', flexShrink: 0 }}>
           <Button
             variant="outline"
@@ -80,9 +105,11 @@ export function RunBranchBar({
           >
             Open folder
           </Button>
-          <Button variant="outline" size="sm" onClick={() => setConfirming(true)} data-testid="delete-work">
-            Delete work
-          </Button>
+          {unfinished && (
+            <Button variant="outline" size="sm" onClick={() => setConfirming(true)} data-testid="delete-work">
+              Delete work
+            </Button>
+          )}
         </span>
       )}
       {unfinished && confirming && (
