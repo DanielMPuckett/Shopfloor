@@ -50,11 +50,9 @@ function setupExecFileMock(stdout = ''): void {
 function setupExecFileMockSequence(responses: Array<{ stdout?: string; error?: Error }>): void {
   let callIndex = 0
   mockExecFile.mockImplementation(
-    (
-      _cmd: string,
-      args: string[],
-      callback: (err: Error | null, out: { stdout: string; stderr: string }) => void
-    ) => {
+    (_cmd: string, args: string[], ...rest: unknown[]) => {
+      // Options, such as the environment of a push, may come before the callback.
+      const callback = rest.at(-1) as (err: Error | null, out: { stdout: string; stderr: string }) => void
       // The worktree is on the run's branch; not part of the scripted responses.
       if (args[2] === 'rev-parse' && args[3] === 'HEAD') {
         callback(null, { stdout: 'sha\nsha\n', stderr: '' })
@@ -284,6 +282,31 @@ describe('writeBranchOutput', () => {
 
     expect(result.branchUrl).toBeNull()
     expect(result.prUrl).toBeNull()
+  })
+
+  it("falls back to git's own sign-in when the connected account may not push", async () => {
+    setupExecFileMockSequence([
+      { stdout: '' }, // git add -A
+      { error: Object.assign(new Error('exit code 1'), { code: 1 }) }, // git diff --staged --quiet (has changes)
+      { stdout: '' }, // git commit
+      { error: new Error('403') }, // git push as the connected account
+      { stdout: '' }, // git push
+      { stdout: 'https://github.com/owner/repo.git\n' } // git remote get-url
+    ])
+
+    const result = await writeBranchOutput({
+      db,
+      projectPath: '/tmp/proj',
+      runId,
+      worktreePath: '/tmp/wt',
+      branchName: 'shopfloor/run-abc',
+      config: { ...makeConfig('branch'), integrations: { github: { repo: 'owner/repo' } } },
+      taskTitle: 'My Task'
+    })
+
+    expect(result.branchUrl).toBe('https://github.com/owner/repo/tree/shopfloor/run-abc')
+    const pushes = mockExecFile.mock.calls.filter((call) => (call[1] as string[]).includes('push'))
+    expect(pushes.map((call) => call.length)).toEqual([4, 3]) // Only the first has an environment.
   })
 
   // ---- pr mode — calls gh pr create after pushing --------------------------

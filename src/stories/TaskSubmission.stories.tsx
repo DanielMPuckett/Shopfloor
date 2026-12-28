@@ -296,7 +296,21 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           onReady: () => () => undefined
         },
         github: {
-          status: async () => ({ connected: false }),
+          status: async () => ({ connected: false, browserSignIn: false }),
+          connectToken: async () => {},
+          getProjectSetup: async () => ({
+            connected: false,
+            browserSignIn: false,
+            login: null,
+            repo: null,
+            originUrl: null,
+            originRepo: null,
+            hasCommits: true,
+            opensPullRequests: false,
+            suggestedName: 'project'
+          }),
+          connectRepo: async () => {},
+          createRepo: async () => {},
           startDeviceFlow: async () => ({
             deviceCode: '',
             userCode: '',

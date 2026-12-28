@@ -25,6 +25,11 @@ function getClientId(): string {
   return clientId
 }
 
+/** Whether this build can sign in through the browser. A token always works. */
+export function isBrowserSignInAvailable(): boolean {
+  return Boolean(process.env['SHOPFLOOR_GITHUB_CLIENT_ID'])
+}
+
 export interface DeviceFlowStart {
   deviceCode: string
   userCode: string
@@ -485,6 +490,102 @@ export async function mergePullRequest(
 
   const data = (await response.json()) as { merged: boolean; sha: string; message: string }
   return { merged: data.merged, sha: data.sha, message: data.message }
+}
+
+// ---------------------------------------------------------------------------
+// Account and repositories: what setting up a project needs
+// ---------------------------------------------------------------------------
+
+async function fetchLogin(token: string): Promise<string> {
+  const response = await fetch('https://api.github.com/user', {
+    headers: GITHUB_API_HEADERS(token),
+    signal: AbortSignal.timeout(10_000)
+  })
+  if (!response.ok) {
+    throw new GithubOutputError(
+      response.status === 401 ? "GitHub doesn't accept this token." : `GitHub sign-in failed: ${response.status}`,
+      response.status === 401 ? 'invalid_token' : 'api_error'
+    )
+  }
+  return ((await response.json()) as { login: string }).login
+}
+
+/** Saves a personal access token once GitHub has accepted it. */
+export async function connectWithToken(token: string): Promise<void> {
+  const trimmed = token.trim()
+  // A header can't hold anything else, and fetch would put the token in its error.
+  if (!/^[\w-]+$/.test(trimmed)) throw new GithubOutputError("GitHub doesn't accept this token.", 'invalid_token')
+  await fetchLogin(trimmed)
+  saveGithubToken(trimmed)
+}
+
+export async function getAccountLogin(): Promise<string> {
+  return fetchLogin(requireGithubToken('use your account'))
+}
+
+export interface GithubRepository {
+  fullName: string
+  cloneUrl: string
+  defaultBranch: string
+}
+
+async function readRepository(response: Response): Promise<GithubRepository> {
+  const data = (await response.json()) as { full_name: string; clone_url: string; default_branch: string }
+  return { fullName: data.full_name, cloneUrl: data.clone_url, defaultBranch: data.default_branch }
+}
+
+export async function getRepository(repo: string): Promise<GithubRepository> {
+  const token = requireGithubToken('use a repository')
+  const response = await fetch(`https://api.github.com/repos/${repo}`, { headers: GITHUB_API_HEADERS(token) })
+  if (response.status === 404) {
+    throw new GithubOutputError(`GitHub has no ${repo} that your account can open.`, 'not_found')
+  }
+  if (!response.ok) await throwGithubErrorResponse(response, `lookup of ${repo}`)
+  return readRepository(response)
+}
+
+export async function hasBranches(repo: string): Promise<boolean> {
+  const token = requireGithubToken('use a repository')
+  const response = await fetch(`https://api.github.com/repos/${repo}/branches?per_page=1`, {
+    headers: GITHUB_API_HEADERS(token)
+  })
+  if (!response.ok) await throwGithubErrorResponse(response, `branches of ${repo}`)
+  return ((await response.json()) as unknown[]).length > 0
+}
+
+export async function createRepository(name: string, isPrivate: boolean): Promise<GithubRepository> {
+  const token = requireGithubToken('create a repository')
+  const response = await fetch('https://api.github.com/user/repos', {
+    method: 'POST',
+    headers: GITHUB_API_HEADERS(token),
+    body: JSON.stringify({ name, private: isPrivate })
+  })
+  if (response.status === 403 || response.status === 404) {
+    throw new GithubOutputError("Your GitHub token isn't allowed to create repositories.", 'api_error')
+  }
+  if (response.status === 422) {
+    throw new GithubOutputError(`GitHub can't create "${name}". You may already have a repository with that name.`, 'api_error')
+  }
+  if (!response.ok) await throwGithubErrorResponse(response, 'repository creation')
+  return readRepository(response)
+}
+
+/**
+ * The environment for a git command that talks to GitHub, signed in as the
+ * connected account. The token goes in the environment, where the process list
+ * doesn't show it, and git sends it to github.com only.
+ */
+export function githubGitEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+  const token = loadGithubToken()
+  if (token == null) return env
+  const count = Number(process.env['GIT_CONFIG_COUNT'] ?? 0)
+  return {
+    ...env,
+    GIT_CONFIG_COUNT: String(count + 1),
+    [`GIT_CONFIG_KEY_${count}`]: 'http.https://github.com/.extraheader',
+    [`GIT_CONFIG_VALUE_${count}`]: `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`
+  }
 }
 
 // ---------------------------------------------------------------------------
