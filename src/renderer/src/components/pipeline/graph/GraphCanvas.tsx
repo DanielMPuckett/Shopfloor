@@ -51,10 +51,12 @@ export interface GraphCanvasProps {
 /** What a rule's connection means, so that it can be told apart from a plain one. */
 function edgeLabel(nodes: GraphNode[], edge: Edge): string | null {
   for (const rule of nodes.find((n) => n.id === edge.sourceNodeId)?.rules ?? []) {
-    if (rule.loopBackEdgeId === edge.id) return `if it fails, ${rule.maxIterations ?? 1} times at most`
-    if (rule.fallbackEdgeId === edge.id) return 'if it fails'
-    if (rule.thenEdgeId === edge.id) return 'yes'
-    if (rule.elseEdgeId === edge.id) return 'no'
+    const { condition } = rule
+    const isGrade = condition?.source === 'grade'
+    const fails = isGrade ? `below ${condition.threshold}` : 'if it fails'
+    if (rule.loopBackEdgeId === edge.id) return `${fails}, ${rule.maxIterations ?? 1} times at most`
+    if (rule.fallbackEdgeId === edge.id || rule.thenEdgeId === edge.id) return fails
+    if (rule.elseEdgeId === edge.id) return isGrade ? `${condition.threshold} or better` : 'if it passes'
   }
   return null
 }

@@ -121,7 +121,7 @@ const GATE_QUESTION: Record<string, string> = {
   'risky-action': 'This step is marked as risky. Let it run?',
   'budget-exceeded': 'This run has used its token budget. Continue anyway?',
   'judgment-call': 'This step needs your judgment. Accept the result?',
-  'stuck-retry': 'This step keeps failing. Try again?',
+  'stuck-retry': 'This step keeps failing. Continue anyway?',
   'handoff-stop': 'Start the next pipeline?',
   'file-overlap': 'Another run has changed a file this step wants to write. Continue?',
 }

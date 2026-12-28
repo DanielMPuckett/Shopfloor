@@ -37,6 +37,7 @@ import type { RunContext as ProviderRunContext } from '../../shared/provider-typ
 import { createWorktree } from '../worktree/manager'
 import { killTree, killTreeOnAbort, spawnTree } from '../process-tree'
 import { describeLibraryItems, findStepLibraryItems, withLibraryItems } from '../library/step-library'
+import { describeRule } from '@shared/pipeline-rules'
 import { missingProviderMessage } from '../providers/missing-provider'
 import { providerRegistry } from '../providers/registry'
 import { hasChanges, saveUnfinishedWork, writeBranchOutput } from '../output/branch-output'
@@ -709,6 +710,46 @@ function runCommand(
   })
 }
 
+/** The step with its rules' own words added to its instructions, so that the agent knows them beforehand. */
+function withRules(step: InvokeModelStep, rules: Rule[]): InvokeModelStep {
+  const texts = rules.flatMap((r) => (r.text != null ? [`- ${r.text}`] : []))
+  if (texts.length === 0) return step
+  return { ...step, system_prompt: [step.system_prompt, `Rules:\n${texts.join('\n')}`].filter(Boolean).join('\n\n') }
+}
+
+/**
+ * Grades the run so far on what a step's rules ask for, and shows the grades.
+ * A grade that can't be had is an error: the rule must not count as met.
+ */
+async function gradeForRules(node: GraphNode, rules: Rule[], ctx: PipelineContext): Promise<RecordedResult | null> {
+  const conditions = rules.flatMap((r) => (r.condition?.source === 'grade' ? [r.condition] : []))
+  const dimensions = [...new Set(conditions.flatMap((c) => (c.dimension != null ? [c.dimension] : [])))]
+  if (dimensions.length === 0) return null
+
+  const { db, win, runId, projectPath } = ctx
+  const pipeline = ctx.config.pipelines[ctx.pipelineName]
+  const steps = [node.step, ...(pipeline != null ? ensureGraph(pipeline).nodes.map((n) => n.step) : [])]
+  const grader = steps.find((s) => s.type === 'invoke-model') as InvokeModelStep | undefined
+  const model = ctx.modelOverride ?? grader?.model
+  if (model == null) throw new Error(`"${node.name}" has a rule about grades, but this pipeline has no agent to grade with.`)
+  const grades = await gradeRun(buildTranscript(db, runId), dimensions, model)
+  const missing = dimensions.filter((d) => !grades.some((g) => g.dimension === d))
+  if (missing.length > 0) throw new Error(`"${node.name}" could not be graded on ${missing.join(', ')}.`)
+  const text = `Graded ${grades.map((g) => `${g.dimension}: ${g.grade}`).join(', ')}`
+  win.webContents.send(
+    IPC_CHANNELS.RUN_MESSAGE,
+    insertMessage(db, projectPath, runId, node.step.name, 'system', 'info', text)
+  )
+  return { kind: 'grade', grades, producedBy: 'agent' }
+}
+
+/** Whether what was recorded breaks a rule. A step that failed can't have earned its grade. */
+function breaksRule(rule: Rule, recorded: RecordedResult): boolean {
+  if (rule.kind === 'fallback' && rule.condition?.source !== 'grade') return isRecordedFailure(recorded)
+  if (rule.condition == null) return false
+  return evaluateCondition(rule.condition, recorded) || (rule.condition.source === 'grade' && isRecordedFailure(recorded))
+}
+
 async function executeStep(
   node: GraphNode,
   ctx: PipelineContext,
@@ -734,9 +775,12 @@ async function executeStep(
     // sub-pipelines, is the exact same object graph) for every subsequent run
     // in this process, not just this one.
     const libraryItems = findStepLibraryItems(db, invokeStep.library ?? [])
-    const effectiveStep = withLibraryItems(
-      ctx.modelOverride != null ? { ...invokeStep, model: ctx.modelOverride } : invokeStep,
-      libraryItems
+    const effectiveStep = withRules(
+      withLibraryItems(
+        ctx.modelOverride != null ? { ...invokeStep, model: ctx.modelOverride } : invokeStep,
+        libraryItems
+      ),
+      node.rules
     )
     const [providerName] = (effectiveStep.model ?? 'ollama').split('/')
     const provider = providerRegistry.get(providerName)
@@ -1187,7 +1231,8 @@ async function runNode(
     // failure is still recorded truthfully — nothing here pretends the run
     // succeeded; the caller rethrows `error` itself if neither rule ends up
     // claiming it.
-    const hasRecoveryRule = node.rules.some((r) => r.kind === 'fallback' || r.kind === 'loop')
+    // A rule about grades judges finished work. It says nothing about a step that broke down.
+    const hasRecoveryRule = node.rules.some((r) => r.kind !== 'judgment-call' && r.condition?.source !== 'grade')
     const error = err instanceof Error ? err : new Error(String(err))
     if (!hasRecoveryRule) throw error
     const output: StepOutput = err instanceof CommandFailure ? err.output : { kind: 'text', text: error.message }
@@ -1248,6 +1293,8 @@ async function runGraph(
   // What each edge last delivered. An edge that is missing here has not
   // delivered; one holding an empty list has, with nothing to pass on.
   const edgeItems = new Map<string, PortItem[]>()
+  // Edges the run went past without taking, such as the other side of a branch.
+  const passedBy = new Set<string>()
   // nodeId -> what the run itself (not another node) put on its input ports.
   const seedItems = new Map<string, Array<{ portId: string; item: PortItem }>>()
   const results = new Map<string, PortItem[]>()
@@ -1276,7 +1323,17 @@ async function runGraph(
     return inputs
   }
 
+  /** Nothing will come along this edge, so steps after it stop waiting for it, or are passed by themselves. */
+  function passBy(edge: Edge): void {
+    if (passedBy.has(edge.id)) return
+    passedBy.add(edge.id)
+    const inbound = inboundOf.get(edge.targetNodeId) ?? []
+    if (inbound.every((e) => passedBy.has(e.id))) (outboundOf.get(edge.targetNodeId) ?? []).forEach(passBy)
+    else enqueueIfReady(edge.targetNodeId)
+  }
+
   function deliver(edge: Edge, output: StepOutput): void {
+    passedBy.delete(edge.id)
     const port = nodesById.get(edge.sourceNodeId)?.outputPorts.find((p) => p.id === edge.sourcePortId)
     edgeItems.set(edge.id, itemsOnPort(output, edge.sourcePortId, port))
     enqueueIfReady(edge.targetNodeId)
@@ -1303,6 +1360,7 @@ async function runGraph(
     const body = new Set([targetId, ...[...after].filter((id) => before.has(id))])
     for (const id of body) executed.delete(id)
     for (const edge of edges) {
+      if (body.has(edge.sourceNodeId)) passedBy.delete(edge.id)
       if (body.has(edge.sourceNodeId) && body.has(edge.targetNodeId)) edgeItems.delete(edge.id)
     }
   }
@@ -1312,8 +1370,10 @@ async function runGraph(
     if (node == null) return false
     const inbound = inboundOf.get(nodeId) ?? []
     // Parallel join: every inbound edge must have delivered, not just enough
-    // raw item count on the port it happens to share.
-    if (!inbound.every((e) => edgeItems.has(e.id))) return false
+    // raw item count on the port it happens to share. Edges the run went past
+    // don't count, as long as something arrived.
+    if (!inbound.every((e) => edgeItems.has(e.id) || passedBy.has(e.id))) return false
+    if (inbound.length > 0 && !inbound.some((e) => edgeItems.has(e.id))) return false
     const { ports } = inputsOf(nodeId)
     return node.inputPorts.every((port) => (ports[port.id]?.length ?? 0) >= port.minItems)
   }
@@ -1465,11 +1525,11 @@ async function runGraph(
     // no condition/edges of its own (see rule-authoring.ts), so approval
     // simply clears whatever was recorded and falls through to the node's
     // normal forwarding below.
-    const judgmentCallRule = scopedRules.find((r) => r.kind === 'judgment-call')
-    if (judgmentCallRule != null) {
+    for (const judgmentCallRule of scopedRules.filter((r) => r.kind === 'judgment-call')) {
       const resolution = await pauseForStopGate(ctx, node.step.name, 'judgment-call', {
         nodeId: node.id,
-        ruleId: judgmentCallRule.id
+        ruleId: judgmentCallRule.id,
+        prompt: judgmentCallRule.text
       })
       if (resolution.decision === 'reject') {
         throw new Error(`Judgment call rejected for node "${node.name}"`)
@@ -1479,8 +1539,7 @@ async function runGraph(
     }
 
     const branchRule = scopedRules.find((r) => r.kind === 'branch')
-    const loopRule = scopedRules.find((r) => r.kind === 'loop')
-    const fallbackRule = scopedRules.find((r) => r.kind === 'fallback')
+    const fallbackRules = scopedRules.filter((r) => r.kind === 'fallback')
 
     // Edges a rule only fires conditionally (a fallback edge, a branch's
     // then/else edge) must never also fire as part of the node's default
@@ -1494,77 +1553,90 @@ async function runGraph(
     )
     const defaultForwardEdges = (outboundOf.get(nodeId) ?? []).filter((e) => !specialEdgeIds.has(e.id))
 
-    let forwardEdges: Edge[]
+    // Grades are only worth asking for when the step itself went well.
+    if (error == null && !isRecordedFailure(recorded)) {
+      const graded = await gradeForRules(node, scopedRules, ctx)
+      ctx.signal?.throwIfAborted()
+      if (graded != null) recorded = { ...graded, producedBy }
+    }
 
-    if (fallbackRule != null && isRecordedFailure(recorded)) {
-      // A fallback edge fires only on a recorded failure — never an agent's
-      // unprompted claim of failure, since `recorded` only ever reflects the
-      // node's own run outcome (see runNode). M1-06: the rule's tier governs
-      // whether/how that failure can be bypassed.
-      if (fallbackRule.tier === 'recommended') {
-        // A recommended rule's failure never blocks forward progress — only
-        // a warning, never the fallback/failure path.
-        emitRuleWarning(
-          ctx,
-          node,
-          `Recommended rule failed on node "${node.name}" — continuing without blocking (warning only).`
-        )
-        forwardEdges = defaultForwardEdges
-      } else if (fallbackRule.tier === 'overridable') {
-        const key = gateKey(runId, node.step.name)
-        pendingRuleOverrides.set(key, { db: ctx.db, runId, nodeId: node.id, ruleId: fallbackRule.id, tier: fallbackRule.tier })
-        const resolution = await pauseForStopGate(ctx, node.step.name, 'rule-override', {
-          nodeId: node.id,
-          ruleId: fallbackRule.id
-        })
-        pendingRuleOverrides.delete(key)
-        if (resolution.decision === 'approve') {
+    // Trying again comes first. The other rules decide once the tries are used up.
+    const triesOf = (rule: Rule): number => loopIterations.get(rule.id) ?? 0
+    const brokenLoops = scopedRules.filter((r) => r.kind === 'loop' && breaksRule(r, recorded))
+    const loopRule = brokenLoops.find((r) => r.maxIterations != null && triesOf(r) < r.maxIterations)
+    if (loopRule != null) {
+      loopIterations.set(loopRule.id, triesOf(loopRule) + 1)
+      const backEdge = loopRule.loopBackEdgeId != null ? edgesById.get(loopRule.loopBackEdgeId) : undefined
+      if (backEdge != null) {
+        resetLoop(backEdge.targetNodeId, nodeId)
+        deliver(backEdge, output)
+      }
+      continue
+    }
+
+    let forwardEdges: Edge[]
+    const broken = fallbackRules.filter((r) => breaksRule(r, recorded))
+
+    if (broken.length > 0) {
+      // Fires only on a recorded result — never an agent's unprompted claim of
+      // failure. M1-06: each rule's tier governs whether the failure can be
+      // bypassed. The first rule that isn't decides where the run goes.
+      forwardEdges = defaultForwardEdges
+      for (const rule of broken) {
+        if (rule.tier === 'recommended') {
+          // A recommended rule's failure never blocks forward progress.
+          emitRuleWarning(
+            ctx,
+            node,
+            `Recommended rule failed on node "${node.name}" — continuing without blocking (warning only).`
+          )
+          continue
+        }
+        if (rule.tier === 'overridable') {
+          const key = gateKey(runId, node.step.name)
+          pendingRuleOverrides.set(key, { db: ctx.db, runId, nodeId: node.id, ruleId: rule.id, tier: rule.tier })
+          const resolution = await pauseForStopGate(ctx, node.step.name, 'rule-override', {
+            nodeId: node.id,
+            ruleId: rule.id,
+            prompt: rule.text
+          })
+          pendingRuleOverrides.delete(key)
           // Bypassed — `resolveGate` already recorded the override (with its
           // required, non-empty reason) before resolving this Promise.
-          forwardEdges = defaultForwardEdges
-        } else {
-          const edge = fallbackRule.fallbackEdgeId != null ? edgesById.get(fallbackRule.fallbackEdgeId) : undefined
-          forwardEdges = edge != null ? [edge] : []
+          if (resolution.decision === 'approve') continue
         }
-      } else {
-        // 'locked' — no pause, no bypass path exists at all: always takes
-        // the fallback/failure path exactly as before M1-06.
-        const edge = fallbackRule.fallbackEdgeId != null ? edgesById.get(fallbackRule.fallbackEdgeId) : undefined
+        // 'locked' has no bypass path at all.
+        if (rule.fallbackEdgeId == null) {
+          throw error ?? new Error(`"${node.name}" broke a rule: ${rule.text ?? describeRule(rule, nodes, edges)}`)
+        }
+        const edge = edgesById.get(rule.fallbackEdgeId)
         forwardEdges = edge != null ? [edge] : []
+        break
       }
-    } else if (loopRule?.condition != null && evaluateCondition(loopRule.condition, recorded)) {
-      const iterations = loopIterations.get(loopRule.id) ?? 0
-      if (loopRule.maxIterations != null && iterations < loopRule.maxIterations) {
-        loopIterations.set(loopRule.id, iterations + 1)
-        const backEdge = loopRule.loopBackEdgeId != null ? edgesById.get(loopRule.loopBackEdgeId) : undefined
-        if (backEdge != null) {
-          resetLoop(backEdge.targetNodeId, nodeId)
-          deliver(backEdge, output)
-        }
-        continue
-      }
+    } else if (brokenLoops.length > 0) {
+      const tries = triesOf(brokenLoops[0]) + 1
       // Iteration limit reached on an actual recorded failure (M1-07): this
       // is the stuck/retry-loop condition — pause for a human decision
       // instead of silently failing the run, through the same stop-gate
       // mechanism as everything else here.
-      if (error != null) {
+      if (error != null || recorded.kind === 'grade') {
         const resolution = await pauseForStopGate(ctx, node.step.name, 'stuck-retry', {
           nodeId: node.id,
-          consecutiveFailures: iterations + 1
+          consecutiveFailures: tries
         })
-        if (resolution.decision === 'reject') throw error
-        forwardEdges = defaultForwardEdges
-      } else {
-        forwardEdges = defaultForwardEdges
+        if (resolution.decision === 'reject') {
+          throw error ?? new Error(`"${node.name}" still broke its rule after ${tries} tries.`)
+        }
       }
+      forwardEdges = defaultForwardEdges
+    } else if (branchRule?.condition != null) {
+      const edgeId = breaksRule(branchRule, recorded) ? branchRule.thenEdgeId : branchRule.elseEdgeId
+      const edge = edgeId != null ? edgesById.get(edgeId) : undefined
+      if (edge == null && error != null) throw error
+      forwardEdges = edge != null ? [edge] : []
     } else if (error != null) {
       // Nothing (no fallback, no loop) claimed this recorded failure.
       throw error
-    } else if (branchRule?.condition != null) {
-      const takeThen = evaluateCondition(branchRule.condition, recorded)
-      const edgeId = takeThen ? branchRule.thenEdgeId : branchRule.elseEdgeId
-      const edge = edgeId != null ? edgesById.get(edgeId) : undefined
-      forwardEdges = edge != null ? [edge] : []
     } else {
       forwardEdges = defaultForwardEdges
     }
@@ -1580,6 +1652,7 @@ async function runGraph(
     if (forwardEdges.length === 0) results.set(nodeId, allItems(output, node))
     else results.delete(nodeId)
     for (const edge of forwardEdges) deliver(edge, output)
+    for (const edge of outboundOf.get(nodeId) ?? []) if (!forwardEdges.includes(edge)) passBy(edge)
   }
 
   if (results.size > 0) return nodes.flatMap((n) => results.get(n.id) ?? [])

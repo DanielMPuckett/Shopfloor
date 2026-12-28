@@ -1,10 +1,11 @@
 import * as React from 'react'
 import { Plus, Trash2, X } from 'lucide-react'
-import type { Edge, GraphNode, McpServerDefinition, PipelineStep, Port } from '@shared/pipeline-types'
+import type { Edge, GraphNode, McpServerDefinition, PipelineData, PipelineStep, Port } from '@shared/pipeline-types'
 import { arePortTypesCompatible } from '@shared/pipeline-graph'
 import { ITEM_TYPES, itemTypeInfo } from '@components/items/itemTypes'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
+import { RulesField } from './RulesField'
 import { StepFields } from './StepFields'
 import { stepKind } from './stepKinds'
 
@@ -131,6 +132,8 @@ export interface StepPanelProps {
   mcpServers?: Record<string, McpServerDefinition>
   onChangeStep: (step: PipelineStep) => void
   onChangeNode: (node: GraphNode) => void
+  /** Rules can change connections too, so they change the whole pipeline. */
+  onChangePipeline: (edit: (pipeline: PipelineData) => PipelineData) => void
   onRemove: () => void
   onClose: () => void
 }
@@ -146,6 +149,7 @@ export function StepPanel({
   mcpServers,
   onChangeStep,
   onChangeNode,
+  onChangePipeline,
   onRemove,
   onClose
 }: StepPanelProps): React.JSX.Element {
@@ -159,7 +163,7 @@ export function StepPanel({
         <Button variant="ghost" size="sm" leftIcon={<Trash2 size={14} />} onClick={onRemove}>Remove step</Button>
         <Button variant="ghost" size="sm" aria-label="Close settings" onClick={onClose}><X size={16} /></Button>
       </header>
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(280px,2fr)_minmax(220px,1fr)_minmax(220px,1fr)] gap-8 overflow-y-auto px-4 pb-4 pt-3">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(260px,5fr)_minmax(210px,3fr)_minmax(280px,4fr)] gap-8 overflow-y-auto px-4 pb-4 pt-3">
         <div>
           <div className="mb-4">
             <Input
@@ -184,15 +188,16 @@ export function StepPanel({
             edges={edges}
             onChange={(inputPorts) => onChangeNode({ ...node, inputPorts })}
           />
+          <PortList
+            side="out"
+            node={node}
+            nodes={nodes}
+            edges={edges}
+            onChange={(outputPorts) => onChangeNode({ ...node, outputPorts })}
+          />
           {problems.map((p) => <p key={p} className="text-xs text-warning">{p}</p>)}
         </div>
-        <PortList
-          side="out"
-          node={node}
-          nodes={nodes}
-          edges={edges}
-          onChange={(outputPorts) => onChangeNode({ ...node, outputPorts })}
-        />
+        <RulesField node={node} nodes={nodes} edges={edges} onChange={onChangePipeline} />
       </div>
       <datalist id="pipeline-item-types">
         <option value="any" />

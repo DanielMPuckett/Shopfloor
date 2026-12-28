@@ -135,9 +135,6 @@ export function validateRule(rule: Rule): string[] {
   if (rule.kind === 'branch' && rule.thenEdgeId == null && rule.elseEdgeId == null) {
     errors.push(`Branch rule "${rule.id}" must declare at least one of thenEdgeId/elseEdgeId`)
   }
-  if (rule.kind === 'fallback' && rule.fallbackEdgeId == null) {
-    errors.push(`Fallback rule "${rule.id}" must declare fallbackEdgeId`)
-  }
   return errors
 }
 
@@ -234,7 +231,7 @@ export function withGraph(pipeline: PipelineData): PipelineData {
   return { ...graph, steps: flattenGraphToSteps(graph.nodes) }
 }
 
-function unusedId(prefix: string, taken: Array<{ id: string }>): string {
+export function unusedId(prefix: string, taken: Array<{ id: string }>): string {
   const ids = new Set(taken.map((t) => t.id))
   let i = taken.length
   while (ids.has(`${prefix}-${i}`)) i++
@@ -264,7 +261,7 @@ export function loopBackEdgeIds(nodes: GraphNode[]): Set<string> {
 }
 
 /** The step and every step that comes after it. */
-function reachableFrom(nodeId: string, edges: Edge[], back: Set<string>): Set<string> {
+export function reachableFrom(nodeId: string, edges: Edge[], back: Set<string>): Set<string> {
   const reached = new Set([nodeId])
   for (const id of reached) {
     for (const e of edges) if (e.sourceNodeId === id && !back.has(e.id)) reached.add(e.targetNodeId)
@@ -581,6 +578,7 @@ export function decodeRule(raw: unknown): Rule {
 
   return {
     id: str(obj, 'id'),
+    ...(optStr(obj, 'text') != null ? { text: optStr(obj, 'text') } : {}),
     kind: (optStr(obj, 'kind') ?? 'branch') as RuleKind,
     tier: (optStr(obj, 'tier') ?? 'overridable') as RuleTier,
     governanceScope: (optStr(obj, 'governanceScope') ?? 'both') as RuleGovernanceScope,

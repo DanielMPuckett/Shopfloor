@@ -55,6 +55,39 @@ test('a pipeline built on the flowchart is saved as it is shown', async ({ page,
     const copies = await page.evaluate((dir) => window.shopfloor.library.listLocalCopies(dir, 'skill'), projectDir)
     expect(copies.map((c) => c.name)).toEqual(['Accessibility'])
 
+    // A rule is written as a sentence. What will be checked shows before it is saved, and can be changed.
+    const rules = page.getByRole('region', { name: 'Rules' })
+    const choose = async (field: string, option: string): Promise<void> => {
+      await rules.getByRole('combobox', { name: field }).click()
+      await page.getByRole('option', { name: option }).click()
+    }
+    const savedRules = (): Array<Record<string, unknown>> => parse(yaml()).pipelines.default.nodes[0].rules ?? []
+    await rules.getByRole('button', { name: 'Add rule' }).click()
+    await rules.getByLabel('In your words').fill('Security must be graded A or better')
+    await rules.getByLabel('In your words').press('Tab')
+    await expect(rules.getByLabel('Graded on')).toHaveValue('security')
+    expect(savedRules()).toEqual([])
+    await choose('How strict', 'Overridable: I can let it pass')
+    await rules.getByRole('button', { name: 'Save rule' }).click()
+    await expect.poll(savedRules).toMatchObject([
+      { kind: 'fallback', tier: 'overridable', text: 'Security must be graded A or better', condition: { dimension: 'security', threshold: 'A' } }
+    ])
+
+    // Leaving the screen and coming back shows the saved rule, and it can be changed and removed.
+    await open('#/hub')
+    await expect(page.getByRole('button', { name: 'Add step' })).toHaveCount(0)
+    await open(`#/projects/${id}/pipeline`)
+    await step('generate').click()
+    await rules.getByRole('button', { name: /^Change rule/ }).click()
+    await choose('If not', 'Go back and try again')
+    await choose('Step', 'generate (this step)')
+    await rules.getByRole('button', { name: 'Save rule' }).click()
+    await expect.poll(savedRules).toMatchObject([{ kind: 'loop', text: 'Security must be graded A or better' }])
+    await expect.poll(links).toEqual(['generate>generate', 'generate>verify'])
+    await rules.getByRole('button', { name: /^Remove rule/ }).click()
+    await expect.poll(savedRules).toEqual([])
+    await expect.poll(links).toEqual(['generate>verify'])
+
     await addStep('Command', 'lint')
     await addStep('Command', 'types', true)
     await expect.poll(links).toEqual(['generate>lint', 'generate>types', 'lint>verify', 'types>verify'])

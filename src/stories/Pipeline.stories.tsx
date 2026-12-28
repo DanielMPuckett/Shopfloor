@@ -93,6 +93,7 @@ function installLibraryMock(): void {
     listLocalCopies: async () => [],
     copyItemIntoProject: async () => ({})
   }
+  sf.rules = { draftFromText: async (_: string, text: string) => ({ instructionText: text, check: null, reasoning: '' }) }
   sf.providers = {
     listEvaluationModels: async () => [
       { id: 'ollama', label: 'Ollama', singleModel: true, models: [{ id: 'ollama/qwen3:8b', label: 'qwen3:8b' }] }
@@ -118,6 +119,7 @@ function StepPanelDemo({ step }: { step: PipelineStep }): React.JSX.Element | nu
         pipelineNames={PIPELINE_NAMES}
         onChangeStep={(next) => setPipeline((p) => replaceStep(p, node.id, next))}
         onChangeNode={(next) => setPipeline((p) => withGraph({ ...p, nodes: nodes.map((n) => (n.id === next.id ? next : n)) }))}
+        onChangePipeline={(edit) => setPipeline(edit)}
         onRemove={() => undefined}
         onClose={() => undefined}
       />

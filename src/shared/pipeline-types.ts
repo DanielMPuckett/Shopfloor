@@ -175,6 +175,8 @@ export interface RuleCondition {
 
 export interface Rule {
   id: string
+  /** The rule in the person's own words. Agents are told it, and reviewers see it. */
+  text?: string
   kind: RuleKind
   tier: RuleTier
   governanceScope: RuleGovernanceScope
@@ -188,17 +190,15 @@ export interface Rule {
   loopBackEdgeId?: string
   maxIterations?: number
   // 'fallback': edge to take only on a recorded failure (run error or
-  // failed check) — never on an agent's unprompted claim of failure.
+  // failed check) — never on an agent's unprompted claim of failure. Without
+  // an edge, the failure stops the run.
   fallbackEdgeId?: string
 }
 
 // ---------------------------------------------------------------------------
-// Plain-English rule authoring (M1-05) — the draft shape `rules:draft-from-text`
-// returns and `rules:save-draft` accepts. `DraftCheck` is a `Rule` minus `id`
-// (assigned at save time) and minus edge-wiring (filled in from the node's
-// real edges at save time, not draft time) — deliberately not a parallel
-// schema: its fields map 1:1 onto `Rule`'s own. See
-// src/main/pipeline/rule-authoring.ts for the classification/build logic.
+// Plain-English rule authoring (M1-05) — what `rules:draft-from-text` makes of
+// a sentence. Its check maps 1:1 onto `Rule`'s own fields. The rule editor
+// turns it into a rule and its connection (src/shared/pipeline-rules.ts).
 // ---------------------------------------------------------------------------
 
 export interface DraftCheck {
@@ -209,7 +209,7 @@ export interface DraftCheck {
 }
 
 export interface RuleDraft {
-  /** Appended to the node's agent prompt — the plain-English sentence itself. */
+  /** The plain-English sentence itself. */
   instructionText: string
   /** A concrete enforced check, or null when none could be derived (routes to judgment call). */
   check: DraftCheck | null
