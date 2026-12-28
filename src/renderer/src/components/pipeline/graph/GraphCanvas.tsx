@@ -172,10 +172,6 @@ export function GraphCanvas({
     const targetNode = nodesById.get(target.nodeId)
     setPendingEnd(null)
     if (sourceNode == null || targetNode == null) return
-    if (sourceNode === targetNode) {
-      setRefusal(`Can't connect ${sourceNode.name} to itself.`)
-      return
-    }
 
     if (arePortTypesCompatible(source.port.type, target.port.type)) {
       const newEdge: Edge = {
