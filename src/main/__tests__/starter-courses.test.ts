@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { defined } from '@shared/testing/defined'
 import type Database from 'better-sqlite3'
 import { mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
@@ -41,10 +42,10 @@ describe('seedStarterCourses', () => {
     expect(primary?.source).toBe('set')
     expect(realProject?.source).toBe('set')
 
-    const primaryRow = db.prepare(`SELECT sandbox_mode FROM courses WHERE id = ?`).get(primary!.id) as {
+    const primaryRow = db.prepare(`SELECT sandbox_mode FROM courses WHERE id = ?`).get(defined(primary).id) as {
       sandbox_mode: string
     }
-    const realProjectRow = db.prepare(`SELECT sandbox_mode FROM courses WHERE id = ?`).get(realProject!.id) as {
+    const realProjectRow = db.prepare(`SELECT sandbox_mode FROM courses WHERE id = ?`).get(defined(realProject).id) as {
       sandbox_mode: string
     }
     expect(primaryRow.sandbox_mode).toBe('sandbox')

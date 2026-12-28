@@ -107,10 +107,9 @@ describe('generateLessonContentFromDescription (M6-12)', () => {
       name: 'mock',
       execute: async function* () {
         throw new Error('network error')
-        // eslint-disable-next-line no-unreachable
         yield { type: 'token' as const, content: '', timestamp: Date.now() }
       }
-    } as unknown as ReturnType<typeof providerRegistry.get>)
+    })
 
     const result = await generateLessonContentFromDescription('Variables and loops', undefined, 'anthropic/claude-sonnet-5-5')
 

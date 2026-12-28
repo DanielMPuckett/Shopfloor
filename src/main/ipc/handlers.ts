@@ -2793,6 +2793,7 @@ export function initHandlers(): {
   try {
     seedStarterCourses(db, stageAuthoringRootDir())
   } catch (err) {
+    // eslint-disable-next-line no-console
     console.error('Failed to seed starter courses:', err)
   }
   // Per-project data (tasks, runs, worktree_sessions, agent_messages) lives in
