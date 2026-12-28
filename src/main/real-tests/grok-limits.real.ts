@@ -86,9 +86,10 @@ beforeAll(async () => {
 afterAll(() => {
   for (const pipe of pipes) rmSync(pipe, { force: true })
   server.close()
-  rmSync(root, { recursive: true, force: true, maxRetries: 5 })
+  // On Windows, Grok Build can still be busy in its own folder just after it ends.
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
   rmSync(outside, { recursive: true, force: true })
-})
+}, 30_000)
 
 async function run(canEdit: boolean, wanted: Call[]): Promise<{ transcript: string; error?: string }> {
   calls = wanted
