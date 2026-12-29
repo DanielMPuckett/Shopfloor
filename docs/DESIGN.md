@@ -64,8 +64,8 @@ name, a monospace for code. The app bundles them.
 
 - Always shown: Shopfloor (home), Hub with its count of items needing the user, All boards, Learn, and a
   "More" menu holding Library, Add project and Settings. The developer confirmed this menu is fine.
-- Inside a project: a project switcher followed by Board, Pipelines, Review, Code, Metrics and
-  Evaluate.
+- Inside a project: a project switcher, which also holds Project settings, followed by Board, Pipelines,
+  Review, Code, Metrics and Evaluate. Metrics leads to Grade history.
 
 ## Screens
 

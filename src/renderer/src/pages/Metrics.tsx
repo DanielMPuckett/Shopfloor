@@ -1,6 +1,7 @@
 import * as React from 'react'
-import { useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { useAppStore } from '@stores/appStore'
+import { Button } from '@components/ui/Button'
 import type { PipelineMetrics } from '@shared/ipc-types'
 
 // ---------------------------------------------------------------------------
@@ -93,6 +94,7 @@ function EffectivenessEfficiencyRow({
 }
 
 export function Metrics(): React.JSX.Element {
+  const navigate = useNavigate()
   const { id: projectId } = useParams<{ id: string }>()
   const projects = useAppStore((s) => s.projects)
   const project = projects.find((p) => p.id === projectId)
@@ -138,6 +140,10 @@ export function Metrics(): React.JSX.Element {
     <div className="flex h-full flex-col">
       <header className="px-6 py-4 border-b border-border flex items-center justify-between">
         <h1 className="text-xl font-semibold text-text">{project.name} — Metrics</h1>
+        <div className="flex items-center gap-3">
+        <Button variant="outline" size="sm" onClick={() => navigate(`/projects/${project.id}/improvement`)}>
+          Grade history
+        </Button>
         {pipelineNames.length > 0 && (
           <select
             aria-label="Pipeline"
@@ -154,6 +160,7 @@ export function Metrics(): React.JSX.Element {
             ))}
           </select>
         )}
+        </div>
       </header>
       <main className="flex-1 overflow-y-auto p-6">
         <p className="text-xs text-text-muted mb-4 max-w-2xl">
