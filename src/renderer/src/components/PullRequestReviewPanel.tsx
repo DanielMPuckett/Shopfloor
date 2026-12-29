@@ -1,3 +1,4 @@
+import { Dialog, DialogContent } from '@components/ui/Dialog'
 import * as React from 'react'
 import type {
   ExperienceLevel,
@@ -59,6 +60,7 @@ export function PullRequestReviewPanel({ projectPath, onSetUpGithub }: PullReque
   // M5-02: merge action. `headRef` (already in `selectedPr`) is threaded
   // through so the main process can resolve the run that produced this PR
   // (via `runs.branch_name`) and persist the merge SHA against it.
+  const [confirmMerge, setConfirmMerge] = React.useState(false)
   const [mergeSubmitting, setMergeSubmitting] = React.useState(false)
   const [mergeError, setMergeError] = React.useState<string | null>(null)
   const [mergeResult, setMergeResult] = React.useState<string | null>(null)
@@ -231,6 +233,9 @@ export function PullRequestReviewPanel({ projectPath, onSetUpGithub }: PullReque
     }
     // generating / asking / blocked: button is disabled, nothing to do.
   }
+
+  // Someone new to the code passes the same check to merge as to approve.
+  const mergeBlocked = experienceLevel === 'new' && gateStage !== 'correct'
 
   const requestChangesDisabled = reviewSubmitting || reviewResult != null || reviewComment.trim() === ''
   const approveDisabled =
@@ -453,27 +458,46 @@ export function PullRequestReviewPanel({ projectPath, onSetUpGithub }: PullReque
               >
                 Request changes
               </button>
-              <button
-                type="button"
+              <Button
+                variant="outline"
+                size="sm"
                 data-testid="pr-merge-button"
-                onClick={(): void => {
-                  void handleMerge()
-                }}
-                disabled={mergeSubmitting || mergeResult != null}
-                style={{
-                  padding: '7px 16px',
-                  fontSize: 'var(--text-sm)',
-                  fontWeight: 600,
-                  borderRadius: 'var(--radius-md, 4px)',
-                  border: '1px solid var(--color-accent)',
-                  background: 'transparent',
-                  color: 'var(--color-accent)',
-                  cursor: mergeSubmitting || mergeResult != null ? 'not-allowed' : 'pointer',
-                  opacity: mergeSubmitting || mergeResult != null ? 0.6 : 1
-                }}
+                className="ml-auto"
+                loading={mergeSubmitting}
+                disabled={mergeResult != null || mergeBlocked}
+                title={mergeBlocked ? 'Answer the check first' : undefined}
+                onClick={(): void => setConfirmMerge(true)}
               >
-                {mergeSubmitting ? 'Merging…' : 'Merge'}
-              </button>
+                Merge…
+              </Button>
+              <Dialog open={confirmMerge} onOpenChange={setConfirmMerge}>
+                <DialogContent
+                  size="sm"
+                  title={`Merge #${selectedPr.number} into ${selectedPr.baseRef}?`}
+                  footer={
+                    <>
+                      <Button size="sm" variant="ghost" onClick={(): void => setConfirmMerge(false)}>
+                        Cancel
+                      </Button>
+                      <Button
+                        size="sm"
+                        data-testid="pr-merge-confirm"
+                        onClick={(): void => {
+                          setConfirmMerge(false)
+                          void handleMerge()
+                        }}
+                      >
+                        Merge
+                      </Button>
+                    </>
+                  }
+                >
+                  <p className="text-sm text-text [overflow-wrap:anywhere]">{selectedPr.title}</p>
+                  <p className="mt-2 text-sm text-text-muted">
+                    This adds {selectedPr.headRef} to {selectedPr.baseRef} on GitHub. It can’t be undone here.
+                  </p>
+                </DialogContent>
+              </Dialog>
             </div>
             </div>
           </div>
@@ -565,7 +589,7 @@ function ComprehensionGate({
             marginBottom: 8
           }}
         >
-          Not quite — try again
+          Couldn’t prepare a question
         </div>
         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-error)' }}>{blockMessage}</div>
         <button
@@ -608,7 +632,7 @@ function ComprehensionGate({
           marginBottom: 8
         }}
       >
-        {isBlocked ? 'Not quite — try again' : 'Quick check before you approve'}
+        {isBlocked ? 'Approval is blocked' : 'Quick check before you approve'}
       </div>
 
       <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text)', marginBottom: 10 }}>{question.prompt}</div>

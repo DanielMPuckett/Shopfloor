@@ -1,7 +1,8 @@
 import { create } from 'zustand'
-import type { AutomaticStartRef, Project, Task } from '@shared/ipc-types'
+import { dismissRun, dismissedRuns } from '@renderer/lib/dismissed-runs'
 import { relativeTime } from '@renderer/lib/relative-time'
 import { isUnfinished } from '@renderer/lib/task-status'
+import type { AutomaticStartRef, Project, RunPause, Task } from '@shared/ipc-types'
 
 // ---------------------------------------------------------------------------
 // hubStore — M3-07. Aggregates the cross-project "needs you" list the Hub
@@ -17,7 +18,7 @@ import { isUnfinished } from '@renderer/lib/task-status'
 // Per project, four independently-best-effort fetches (one project's
 // failure never blocks another's, and one kind of data's failure never
 // blocks the others for the same project):
-//   1. Queued runs — tasks:list(projectId) for pending/running tasks, then
+//   1. Failed and queued runs — tasks:list(projectId) for unfinished and failed tasks, then
 //      runs:get(taskId) per task (M3-02's run-concurrency-service sets a
 //      run's *persisted* `status` to 'queued' when it's over the project's
 //      run limit — see run-concurrency-service.ts).
@@ -37,7 +38,7 @@ import { isUnfinished } from '@renderer/lib/task-status'
 //      matching active pauses' `runId` against each task's own run.
 // ---------------------------------------------------------------------------
 
-export type AttentionItemKind = 'queued-run' | 'open-pr' | 'failing-ci' | 'paused-run' | 'missed-start' | 'failed-start'
+export type AttentionItemKind = 'failed-run' | 'open-pr' | 'failing-ci' | 'paused-run' | 'missed-start' | 'failed-start'
 
 export interface AttentionItem {
   /** Stable, unique across the whole merged list. */
@@ -49,6 +50,12 @@ export interface AttentionItem {
   detail: string
   /** The page that answers it. */
   to: string
+  /** A failed run stays until the person dismisses it. */
+  runId?: string
+  /** A paused run can be answered where it is listed. */
+  pause?: RunPause
+  /** What the paused run has changed so far. */
+  changed?: string[]
   /** For a missed start, which can be answered on the spot. */
   start?: AutomaticStartRef
 }
@@ -74,20 +81,17 @@ interface HubState {
   taskProjectId: string | null
   setTaskProjectId: (projectId: string) => void
   refresh: (projects: Project[]) => Promise<void>
+  dismissFailedRun: (item: AttentionItem) => void
 }
 
-/** Sort weight within a project — most urgent first. A paused run ranks
- *  above everything else: it's not just waiting its turn (queued-run) or
- *  something that can be reviewed whenever (open-pr/failing-ci) — the run
- *  itself is blocked mid-flight and makes zero further progress until a
- *  human resolves the gate, so it's the most actionable item in the list. */
+/** Most urgent first: a paused run makes no progress until it is answered. */
 const KIND_PRIORITY: Record<AttentionItemKind, number> = {
   'paused-run': 0,
-  'failed-start': 1,
-  'missed-start': 2,
-  'failing-ci': 3,
-  'open-pr': 4,
-  'queued-run': 5
+  'failed-run': 1,
+  'failed-start': 2,
+  'missed-start': 3,
+  'failing-ci': 4,
+  'open-pr': 5
 }
 
 interface ProjectAttentionResult {
@@ -102,32 +106,43 @@ interface ProjectAttentionResult {
 
 async function loadQueuedRunItems(
   project: Project
-): Promise<{ items: AttentionItem[]; runningRunIds: string[]; lastActiveAt: number | null; failed: boolean }> {
+): Promise<{
+  items: AttentionItem[]
+  runningRunIds: string[]
+  queued: number
+  lastActiveAt: number | null
+  failed: boolean
+}> {
   try {
     const tasks = await window.shopfloor.tasks.list(project.id)
-    const candidates = tasks.filter(isUnfinished)
+    const candidates = tasks.filter((t) => isUnfinished(t) || t.status === 'failed')
     const runResults = await Promise.allSettled(candidates.map((t) => window.shopfloor.runs.get(t.id)))
 
+    const dismissed = dismissedRuns()
+    let queued = 0
     const items: AttentionItem[] = []
     const runningRunIds: string[] = []
     runResults.forEach((result, i) => {
       if (result.status !== 'fulfilled' || result.value == null) return
       if (result.value.status === 'running') runningRunIds.push(result.value.id)
-      if (result.value.status !== 'queued') return
+      // A queued run is waiting its turn, not for the person.
+      if (result.value.status === 'queued') queued++
+      if (result.value.status !== 'failed' || result.value.stopped || dismissed.has(result.value.id)) return
       const task = candidates[i]
       items.push({
-        id: `run:${result.value.id}`,
+        id: `failed:${result.value.id}`,
+        runId: result.value.id,
         projectId: project.id,
         projectName: project.name,
-        kind: 'queued-run',
+        kind: 'failed-run',
         title: task.title,
-        detail: 'Queued — waiting for a free run slot',
+        detail: 'Run failed',
         to: `/projects/${project.id}/tasks?taskId=${task.id}`
       })
     })
-    return { items, runningRunIds, lastActiveAt: tasks.length > 0 ? Math.max(...tasks.map((t) => t.updatedAt)) : null, failed: false }
+    return { items, runningRunIds, queued, lastActiveAt: tasks.length > 0 ? Math.max(...tasks.map((t) => t.updatedAt)) : null, failed: false }
   } catch {
-    return { items: [], runningRunIds: [], lastActiveAt: null, failed: true }
+    return { items: [], runningRunIds: [], queued: 0, lastActiveAt: null, failed: true }
   }
 }
 
@@ -171,13 +186,18 @@ async function loadPausedRunItems(
       // other way) has nothing sensible to link to — skip it rather than
       // show a dead link.
       if (task == null) continue
+      // The list is extra context, so a failure to read it hides only the list.
+      const files = await window.shopfloor.runs.listFiles(pause.runId, project.path).catch(() => [])
       items.push({
         id: `pause:${pause.id}`,
+        runId: pause.runId,
+        pause,
+        changed: files.map((f) => f.path),
         projectId: project.id,
         projectName: project.name,
         kind: 'paused-run',
         title: task.title,
-        detail: `Paused — ${GATE_KIND_LABELS[pause.gateKind] ?? pause.gateKind} needs your attention`,
+        detail: `Paused: ${GATE_KIND_LABELS[pause.gateKind] ?? pause.gateKind}`,
         to: `/projects/${project.id}/tasks?taskId=${task.id}`
       })
     }
@@ -274,7 +294,7 @@ async function loadProjectAttention(project: Project): Promise<ProjectAttentionR
     activity: queued.failed ? undefined : {
       // A paused run keeps the status 'running', but it is waiting for the person.
       running: queued.runningRunIds.filter((id) => !paused.pausedRunIds.includes(id)).length,
-      queued: queued.items.length,
+      queued: queued.queued,
       lastActiveAt: queued.lastActiveAt
     },
     taskFetchFailed: queued.failed || paused.failed
@@ -289,6 +309,16 @@ export const useHubStore = create<HubState>((set) => ({
   taskProjectId: null,
 
   setTaskProjectId: (projectId) => set({ taskProjectId: projectId }),
+
+  dismissFailedRun: (item) => {
+    if (item.runId === undefined) return
+    try {
+      dismissRun(item.runId)
+    } catch {
+      // It comes back at the next launch.
+    }
+    set((state) => ({ items: state.items.filter((i) => i.id !== item.id) }))
+  },
 
   refresh: async (projects) => {
     if (projects.length === 0) {
@@ -312,10 +342,8 @@ export const useHubStore = create<HubState>((set) => ({
       }
     })
 
-    items.sort((a, b) => {
-      if (a.projectName !== b.projectName) return a.projectName.localeCompare(b.projectName)
-      return KIND_PRIORITY[a.kind] - KIND_PRIORITY[b.kind]
-    })
+    // Most urgent first, across projects.
+    items.sort((a, b) => KIND_PRIORITY[a.kind] - KIND_PRIORITY[b.kind] || a.projectName.localeCompare(b.projectName))
 
     set({ items, activity, failedProjectNames, loading: false })
   }

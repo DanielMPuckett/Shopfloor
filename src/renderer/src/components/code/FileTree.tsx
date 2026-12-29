@@ -196,10 +196,29 @@ function TreeRow({
   return (
     <div>
       <div
+        role="treeitem"
+        tabIndex={0}
+        aria-expanded={isFolder ? isExpanded : undefined}
+        aria-selected={isSelected}
         onClick={() => {
           onSelect(node.path)
           if (isFolder) toggle()
           else onOpen(node.path)
+        }}
+        onKeyDown={(e) => {
+          // Keys typed into the rename box are its own.
+          if (e.target !== e.currentTarget) return
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            e.currentTarget.click()
+          } else if (isFolder && (e.key === 'ArrowRight') !== isExpanded && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+            e.preventDefault()
+            toggle()
+          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault()
+            const rows = Array.from(e.currentTarget.closest('[role="tree"]')?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? [])
+            rows[rows.indexOf(e.currentTarget) + (e.key === 'ArrowDown' ? 1 : -1)]?.focus()
+          }
         }}
         onContextMenu={(e) => {
           e.preventDefault()
@@ -387,7 +406,7 @@ export function FileTree({
           <Plus size={14} />
         </button>
       </div>
-      <div style={{ flex: 1, overflowY: 'auto', paddingTop: 4 }}>
+      <div role="tree" aria-label="Files" style={{ flex: 1, overflowY: 'auto', paddingTop: 4 }}>
         {tree == null ? (
           <div style={{ padding: 10, color: T.muted, fontSize: 'var(--text-xs)' }}>Loading…</div>
         ) : (

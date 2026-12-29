@@ -1,14 +1,16 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
-import { CalendarClock, Clock, GitPullRequest, AlertTriangle, PauseCircle, Plus, RefreshCw } from 'lucide-react'
+import { XCircle, CalendarClock, GitPullRequest, AlertTriangle, PauseCircle, Plus, RefreshCw, X } from 'lucide-react'
 import { useAppStore } from '@stores/appStore'
 import { useHubStore, type AttentionItem, type AttentionItemKind, type ProjectActivity } from '@stores/hubStore'
 import { Button } from '@components/ui/Button'
 import { StateLabel } from '@components/ui/StateLabel'
+import { GateControl, pauseToGatePrompt } from '@components/GateControl'
 import { StartTaskForm } from '@components/StartTaskForm'
 import { toast } from '@components/ui/Toast'
 import { errorReason } from '@renderer/lib/error-reason'
 import { relativeTime } from '@renderer/lib/relative-time'
+import { shortPath } from '@renderer/lib/utils'
 import type { AutomaticStartRef, Project } from '@shared/ipc-types'
 
 // ---------------------------------------------------------------------------
@@ -31,7 +33,7 @@ import type { AutomaticStartRef, Project } from '@shared/ipc-types'
 const KIND_ICON: Record<AttentionItemKind, React.ReactNode> = {
   'failing-ci': <AlertTriangle size={14} />,
   'open-pr': <GitPullRequest size={14} />,
-  'queued-run': <Clock size={14} />,
+  'failed-run': <XCircle size={14} />,
   'paused-run': <PauseCircle size={14} />,
   'missed-start': <CalendarClock size={14} />,
   'failed-start': <AlertTriangle size={14} />
@@ -43,11 +45,9 @@ const KIND_ICON: Record<AttentionItemKind, React.ReactNode> = {
 const KIND_COLOR: Record<AttentionItemKind, string> = {
   'failing-ci': 'var(--color-error)',
   'open-pr': 'var(--color-warning)',
-  'queued-run': 'var(--color-text-faint)',
-  // A paused run is the most actionable item (see hubStore.ts's
-  // KIND_PRIORITY comment) — colored the same as a failing check, not the
-  // quiet waiting colour queued-run uses.
-  'paused-run': 'var(--color-error)',
+  'failed-run': 'var(--color-error)',
+  // Amber is "needs you", as on the flowchart.
+  'paused-run': 'var(--color-warning)',
   'missed-start': 'var(--color-warning)',
   'failed-start': 'var(--color-error)'
 }
@@ -55,8 +55,8 @@ const KIND_COLOR: Record<AttentionItemKind, string> = {
 const KIND_ACTION: Record<AttentionItemKind, string> = {
   'failing-ci': 'See failure',
   'open-pr': 'Review',
-  'queued-run': 'Open',
-  'paused-run': 'Answer',
+  'failed-run': 'Open',
+  'paused-run': 'Open',
   'missed-start': 'Run now',
   'failed-start': 'Open'
 }
@@ -80,7 +80,7 @@ function ProjectRow({
         <span className="min-w-40 flex-1">
           <span className="block truncate text-base font-semibold text-text">{project.name}</span>
           <span className="block truncate font-mono text-xs text-text-muted" title={project.path}>
-            {project.path}
+            {shortPath(project.path)}
           </span>
         </span>
         {activity !== undefined && (
@@ -108,6 +108,7 @@ export function Hub(): React.JSX.Element {
   const loading = useHubStore((s) => s.loading)
   const failedProjectNames = useHubStore((s) => s.failedProjectNames)
   const refresh = useHubStore((s) => s.refresh)
+  const dismissFailedRun = useHubStore((s) => s.dismissFailedRun)
 
   // Immediate refresh on mount / whenever the project list changes — don't
   // make opening Hub wait on AppShell's background poll interval.
@@ -183,7 +184,7 @@ export function Hub(): React.JSX.Element {
           ) : (
             <ul role="list" className="border-t border-border">
               {items.map((item) => (
-                <li key={item.id} className="flex items-center gap-3 border-b border-border px-5 py-3">
+                <li key={item.id} className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3">
                   <span className="shrink-0" style={{ color: KIND_COLOR[item.kind] }}>
                     {KIND_ICON[item.kind]}
                   </span>
@@ -214,6 +215,34 @@ export function Hub(): React.JSX.Element {
                   >
                     {KIND_ACTION[item.kind]}
                   </Button>
+                  {item.kind === 'failed-run' && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="shrink-0"
+                      aria-label={`Dismiss: ${item.title}`}
+                      onClick={() => dismissFailedRun(item)}
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </Button>
+                  )}
+                  {item.pause !== undefined && (
+                    <div className="w-full pl-6">
+                      {item.changed !== undefined && item.changed.length > 0 && (
+                        <p className="mb-2 text-xs text-text-muted [overflow-wrap:anywhere]">
+                          Changed: <span className="font-mono">{item.changed.slice(0, 5).join(', ')}</span>
+                          {item.changed.length > 5 && ` and ${item.changed.length - 5} more`}
+                        </p>
+                      )}
+                      <GateControl
+                        projectId={item.projectId}
+                        runId={item.pause.runId}
+                        stepName={item.pause.stepName}
+                        gatePrompt={pauseToGatePrompt(item.pause)}
+                        onResolved={() => void refresh(projects)}
+                      />
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

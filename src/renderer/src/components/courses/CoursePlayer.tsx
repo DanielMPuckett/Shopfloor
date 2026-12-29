@@ -191,8 +191,8 @@ export function CoursePlayer({ courseId }: { courseId: string }): React.JSX.Elem
         </Button>
       </footer>
       {sidebar.trackChoice != null && (
-        <Dialog open>
-          <DialogContent size="sm" title="Choose your track" hideCloseButton>
+        <Dialog open onOpenChange={() => navigate('/learn')}>
+          <DialogContent size="sm" title="Choose your track" onPointerDownOutside={(e) => e.preventDefault()}>
             <div className="flex flex-col gap-2">
               {sidebar.trackChoice.tracks.map(({ name }) => (
                 <Button key={name} variant="outline" onClick={() => void save(window.shopfloor.courses.chooseTrack(courseId, name))}>{name}</Button>

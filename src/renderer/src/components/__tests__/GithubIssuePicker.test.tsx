@@ -17,7 +17,7 @@ async function open(list: List): Promise<{ list: ReturnType<typeof vi.fn<List>>;
   const picked = vi.fn()
   stubApi({ github: { listIssues, listLabels: async () => ['bug', 'design'] } })
   renderPage(<GithubIssuePicker projectPath="/demo" onIssueSelected={picked} />, '/', '/')
-  await userEvent.click(screen.getByRole('button', { name: 'From GitHub Issue' }))
+  await userEvent.click(screen.getByRole('button', { name: 'From GitHub issue' }))
   return { list: listIssues, picked }
 }
 

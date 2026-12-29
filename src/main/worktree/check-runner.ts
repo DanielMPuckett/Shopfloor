@@ -5,6 +5,7 @@ import { createWorktree } from './manager'
 import { killTree, spawnTree } from '../process-tree'
 import { getDatabase } from '../db/database'
 import { ensureProjectRow } from '../db/project-row'
+import { resolveScoped } from '../files/file-service'
 import type { ShopfloorConfig } from '../../shared/pipeline-types'
 
 // ---------------------------------------------------------------------------
@@ -105,7 +106,7 @@ export async function runCheckInWorktree(
     // never actually created.
     mkdirSync(handle.path, { recursive: true })
     for (const file of files) {
-      const absPath = join(handle.path, file.path)
+      const absPath = resolveScoped(handle.path, file.path)
       mkdirSync(dirname(absPath), { recursive: true })
       writeFileSync(absPath, file.content, 'utf8')
     }

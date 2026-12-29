@@ -8,7 +8,7 @@ import { getDatabase } from '../db/database'
 import { seedStarterCourses } from '../courses/starter-courses'
 import { listCoursesForLearner } from '../courses/course-player-service'
 import { getLessonGraph } from '../courses/lesson-graph-service'
-import { listStages } from '../courses/code-task-authoring-service'
+import { getStageFiles, listStages, saveStages } from '../courses/code-task-authoring-service'
 
 // ---------------------------------------------------------------------------
 // M6-15 — the starter-course seed module itself: idempotent install, and
@@ -57,6 +57,19 @@ describe('seedStarterCourses', () => {
     seedStarterCourses(db, stagesRootDir)
     const courses = db.prepare(`SELECT COUNT(*) as n FROM courses`).get() as { n: number }
     expect(courses.n).toBe(2)
+  })
+
+  it('replaces the checks of earlier installs, which passed with nothing written', () => {
+    seedStarterCourses(db, stagesRootDir)
+    const lessonId = 'sc-primary-l3-count-items'
+    const [old] = saveStages(db, lessonId, stagesRootDir, [{ runCommand: 'node -e "process.exit(0)"', hints: [] }])
+
+    seedStarterCourses(db, stagesRootDir)
+
+    const stages = listStages(db, lessonId)
+    expect(stages.map((s) => s.runCommand)).toEqual(['node stage1.check.js', 'node stage2.check.js'])
+    expect(stages.map((s) => s.id)).not.toContain(old.id)
+    expect(getStageFiles(db, stages[0].id).starting.map((f) => f.path)).toEqual(['count.js'])
   })
 
   it('the primary course graph contains an AND-join, an OR-join, an optional lesson, and a branching track', () => {

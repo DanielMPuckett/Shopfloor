@@ -40,7 +40,7 @@ test('a run on a GitHub issue ends in a pull request that closes it', async ({ p
       window.location.hash = `#/projects/${project.id}/tasks`
     }, projectDir)
 
-    await page.getByRole('button', { name: 'From GitHub Issue' }).click()
+    await page.getByRole('button', { name: 'From GitHub issue' }).click()
     await expect(page.getByTestId('github-issue-5')).toBeVisible()
     await page.getByRole('searchbox', { name: 'Search issues' }).fill('crash')
     await expect(page.getByTestId('github-issue-5')).toBeHidden()

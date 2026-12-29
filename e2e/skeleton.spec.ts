@@ -13,8 +13,8 @@ smokeTest.describe('Walking Skeleton', () => {
     // Verify the app loaded — Electron apps use the file: protocol so title may be empty;
     // check the empty-state element is present instead
     await expect(page.locator('[data-testid="empty-state"]')).toBeVisible({ timeout: 10000 })
-    // The heading text signals that no projects have been registered yet
-    await expect(page.getByText(/no projects registered yet/i)).toBeVisible({ timeout: 5000 })
+    // The heading is what a first run is asked to do
+    await expect(page.getByRole('heading', { name: 'Add a project' })).toBeVisible({ timeout: 5000 })
   })
 
   smokeTest('top bar renders with correct structure', async ({ page }) => {

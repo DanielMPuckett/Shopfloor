@@ -53,7 +53,7 @@ export function ToastProvider(): React.JSX.Element {
   return (
     <SonnerToaster
       theme={theme}
-      position="top-right"
+      position="bottom-right"
       toastOptions={{
         style: {
           background: 'var(--color-bg)',

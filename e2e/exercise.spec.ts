@@ -20,7 +20,7 @@ test('a finished run offers an exercise about its change, and nothing waits for 
     }, projectDir)
     await page.getByTestId('task-title-input').fill('Say hello')
     await page.getByTestId('task-description-input').fill('Write a greeting')
-    await page.getByRole('button', { name: 'Submit Task' }).click()
+    await page.getByRole('button', { name: 'Submit task' }).click()
 
     await page.getByRole('button', { name: 'Approve' }).click({ timeout: 20_000 })
 

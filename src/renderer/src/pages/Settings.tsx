@@ -1,6 +1,6 @@
 import * as React from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Server, Sparkles, Info, X } from 'lucide-react'
+import { Server, Info, Sparkles } from 'lucide-react'
+import { savedMotion, setMotion, type Motion } from '@renderer/lib/motion'
 import { ProviderSettings } from '@components/settings/ProviderSettings'
 import { Button } from '@components/ui/Button'
 import type { UpdateCheckResult } from '@shared/ipc-types'
@@ -19,16 +19,33 @@ const NAV: NavItem[] = [
   { id: 'about',       label: 'About',       icon: <Info size={14} /> }
 ]
 
-function PlaceholderSection({ title, description }: { title: string; description: string }): React.JSX.Element {
+const MOTION_OPTIONS: Array<{ value: Motion; label: string }> = [
+  { value: 'system', label: 'Follow the system setting' },
+  { value: 'reduced', label: 'Reduce motion' }
+]
+
+function AppearanceSection(): React.JSX.Element {
+  const [motion, choose] = React.useState(savedMotion)
   return (
-    <div className="flex-1 flex flex-col">
-      <div className="p-6 border-b" style={{ borderColor: 'var(--color-border)' }}>
-        <h2 className="text-sm font-semibold text-text">{title}</h2>
-        <p className="text-xs mt-1" style={{ color: 'var(--color-text-muted)' }}>{description}</p>
-      </div>
-      <div className="flex-1 flex items-center justify-center">
-        <p className="text-sm" style={{ color: 'var(--color-text-faint)' }}>Coming in a future sprint.</p>
-      </div>
+    <div className="flex-1 overflow-y-auto p-5">
+      <h2 className="mb-4 text-sm font-semibold text-text">Appearance</h2>
+      <fieldset className="flex flex-col gap-2 text-sm">
+        <legend className="mb-2 text-xs font-medium text-text-muted">Motion</legend>
+        {MOTION_OPTIONS.map((option) => (
+          <label key={option.value} className="flex items-center gap-2">
+            <input
+              type="radio"
+              name="motion"
+              checked={motion === option.value}
+              onChange={() => {
+                setMotion(option.value)
+                choose(option.value)
+              }}
+            />
+            {option.label}
+          </label>
+        ))}
+      </fieldset>
     </div>
   )
 }
@@ -135,7 +152,6 @@ function AboutSection(): React.JSX.Element {
 }
 
 export function Settings(): React.JSX.Element {
-  const navigate = useNavigate()
   const [section, setSection] = React.useState<SettingsSection>('providers')
 
   return (
@@ -146,15 +162,6 @@ export function Settings(): React.JSX.Element {
         style={{ padding: '0 20px', height: 48, borderColor: 'var(--color-border)' }}
       >
         <h1 className="text-sm font-semibold text-text">Settings</h1>
-        <button
-          type="button"
-          onClick={() => navigate(-1)}
-          className="inline-flex items-center justify-center rounded-md transition-colors hover:bg-bg-subtle"
-          style={{ width: 30, height: 30, color: 'var(--color-text-muted)' }}
-          aria-label="Close settings"
-        >
-          <X size={15} />
-        </button>
       </div>
 
       {/* Body: left nav + content */}
@@ -188,8 +195,8 @@ export function Settings(): React.JSX.Element {
                   fontWeight: active ? 500 : 400,
                   fontSize: 'var(--text-sm)',
                   backgroundColor: active ? 'var(--color-bg)' : 'transparent',
-                  borderLeft: active ? '2px solid var(--color-accent)' : '2px solid transparent',
                   border: 'none',
+                  borderLeft: `2px solid ${active ? 'var(--color-accent)' : 'transparent'}`,
                   cursor: 'pointer',
                   fontFamily: 'inherit'
                 }}
@@ -214,9 +221,7 @@ export function Settings(): React.JSX.Element {
               <ProviderSettings />
             </>
           )}
-          {section === 'appearance' && (
-            <PlaceholderSection title="Appearance" description="Theme, font size, and display preferences." />
-          )}
+          {section === 'appearance' && <AppearanceSection />}
           {section === 'about' && <AboutSection />}
         </div>
       </div>

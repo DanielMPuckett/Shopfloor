@@ -148,7 +148,7 @@ function RepositorySection({
   return (
     <section aria-label="Repository" className="py-5">
       <form onSubmit={(event) => void save(event)}>
-        <fieldset disabled={disabled || busy} className="flex flex-col gap-4 disabled:opacity-60">
+        <fieldset disabled={disabled || busy} className="flex flex-col gap-4">
           <h2 className="text-sm font-semibold">Repository</h2>
 
           {canCreate && (

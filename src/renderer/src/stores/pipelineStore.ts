@@ -29,6 +29,8 @@ interface PipelineState {
   addPipeline: (name: string) => void
   renamePipeline: (oldName: string, newName: string) => void
   deletePipeline: (name: string) => void
+  /** Puts a deleted pipeline back. */
+  restorePipeline: (name: string, data: PipelineAST['pipelines'][string]) => void
   // Graph-model mutations (M1-09) — go through the exact same
   // AstService.update() write path as every flat-step mutation above (see
   // `save`); no second write path for graph data.
@@ -296,6 +298,15 @@ export const usePipelineStore = create<PipelineState>((set, get) => ({
         activePipeline:
           state.activePipeline === name ? (keys[0] ?? 'default') : state.activePipeline
       }
+    })
+  },
+
+  restorePipeline: (name, data) => {
+    set((state) => {
+      if (state.ast == null) return {}
+      const ast: PipelineAST = { ...state.ast, pipelines: { ...state.ast.pipelines, [name]: data } }
+      save(state, ast)
+      return { ast, activePipeline: name }
     })
   },
 

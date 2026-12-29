@@ -38,8 +38,8 @@ function SelfImprovementSection({ projectPath, onOpenHistory }: { projectPath: s
     <div className="max-w-lg mt-8">
       <h2 className="text-sm font-semibold text-text mb-1">Self-Improvement</h2>
       <p className="text-xs text-text-muted mb-4">
-        Grades the most recent pipeline run against the dimensions configured in
-        shopfloor.yaml&apos;s <code className="font-mono text-xs">improvement_loop.dimensions</code>.
+        Grades the latest run against the qualities listed under{' '}
+        <code className="font-mono text-xs">improvement_loop.dimensions</code> in shopfloor.yaml.
       </p>
       <div className="mb-4 flex gap-2 pt-1">
         <Button size="sm" loading={grading} onClick={() => { void handleRunNow() }}>

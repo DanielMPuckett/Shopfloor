@@ -39,7 +39,7 @@ beforeEach(() => {
 })
 
 const show = (): ReturnType<typeof renderPage> => renderPage(<MissionHUD runId="r" projectPath="/demo" projectId="p" />, '/', '/')
-const openLog = async (): Promise<void> => userEvent.click(await screen.findByRole('button', { name: 'Log of look' }))
+const openLog = async (): Promise<void> => userEvent.click(await screen.findByRole('button', { name: 'Show log of look' }))
 
 describe('what a step made', () => {
   it('is still there after leaving the page', async () => {

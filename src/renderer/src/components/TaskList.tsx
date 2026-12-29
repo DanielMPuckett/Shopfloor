@@ -48,34 +48,43 @@ export function TaskList({ tasks, selectedTaskId, runs, onTaskSelect }: TaskList
       role="listbox"
       aria-label="Tasks"
       style={{
-        flex: 1,
+        flex: '1 0 12rem',
         listStyle: 'none',
         margin: 0,
-        padding: '0.5rem',
+        padding: 0,
         overflowY: 'auto',
         display: 'flex',
-        flexDirection: 'column',
-        gap: '0.25rem'
+        flexDirection: 'column'
       }}
     >
       {tasks.map((task) => {
         const run = runs[task.id]
         const isSelected = task.id === selectedTaskId
-        const hasActiveRun = task.status === 'running'
 
         return (
           <li
             key={task.id}
             role="option"
             aria-selected={isSelected}
+            tabIndex={task.id === (selectedTaskId ?? tasks[0]?.id) ? 0 : -1}
             onClick={() => onTaskSelect(task.id)}
+            onKeyDown={(e) => {
+              const move = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+              if (move !== 0) {
+                e.preventDefault()
+                const next = (move === 1 ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling) as HTMLElement | null
+                next?.focus()
+                next?.click()
+              } else if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onTaskSelect(task.id)
+              }
+            }}
             style={{
               padding: '0.75rem',
-              borderRadius: 'var(--radius-md)',
               cursor: 'pointer',
-              border: isSelected
-                ? '1px solid var(--color-accent)'
-                : '1px solid var(--color-border)',
+              borderBottom: '1px solid var(--color-border)',
+              outlineOffset: -2,
               backgroundColor: isSelected
                 ? 'var(--color-accent-subtle)'
                 : 'var(--color-bg)',
@@ -137,30 +146,6 @@ export function TaskList({ tasks, selectedTaskId, runs, onTaskSelect }: TaskList
             </p>
 
             {run?.pipelineName != null && <span className="text-2xs text-text-muted">{run.pipelineName} pipeline</span>}
-
-            {/* Running indicator */}
-            {hasActiveRun && (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.375rem',
-                  fontSize: 'var(--text-2xs)',
-                  color: 'var(--color-accent)'
-                }}
-              >
-                <span
-                  style={{
-                    width: '6px',
-                    height: '6px',
-                    borderRadius: '50%',
-                    backgroundColor: 'var(--color-accent)',
-                    animation: 'pulse 1.5s ease-in-out infinite'
-                  }}
-                />
-                <span>Pipeline running…</span>
-              </div>
-            )}
           </li>
         )
       })}

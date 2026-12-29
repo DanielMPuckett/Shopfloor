@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3'
 import { saveLessonGraph } from './lesson-graph-service'
 import { saveLessonBlocks } from './lesson-content-service'
-import { saveStages } from './code-task-authoring-service'
+import { listStages, saveStageFiles, saveStages } from './code-task-authoring-service'
 import { createTutorRuleSet } from './tutor-rules-service'
 import { setCourseDefaultTutorRulesRef } from './course-bundle-service'
 import { saveTrackDefinitions } from './course-settings-service'
@@ -39,9 +39,115 @@ function alreadySeeded(db: Database.Database): boolean {
   return row != null
 }
 
+const WELCOME_LESSON_ID = 'sc-primary-l1-welcome'
+const COUNT_LESSON_ID = 'sc-primary-l3-count-items'
+
+function saveWelcome(db: Database.Database): void {
+  // Originally drafted via the AI draft-assist flow, then reviewed and committed by hand —
+  // satisfying spec AC #10 without a live model call at seed time.
+  saveLessonBlocks(db, WELCOME_LESSON_ID, [
+    {
+      kind: 'text',
+      textBody:
+        "Welcome! In this short course you'll write code, choose a path and take a short quiz. " +
+        "You don't need any programming experience. Choose Next when you're ready."
+    }
+  ])
+}
+
+function saveCountTaskBrief(db: Database.Database): void {
+  saveLessonBlocks(db, COUNT_LESSON_ID, [
+    {
+      kind: 'text',
+      textBody:
+        "Let's write some real code. Finish the function below, then choose “Check my work”. " +
+        'There are two stages, and the second opens once the first passes. The check needs Node.js.'
+    },
+    { kind: 'code-task', codeTaskLessonId: COUNT_LESSON_ID }
+  ])
+}
+
+const COUNT_STAGES = [
+  {
+    testPath: 'stage1.check.js',
+    hints: ['Make countItems return the number of items in the list.', 'A list has a length property.'],
+    file: 'count.js',
+    starting: `// Return how many items are in the list.
+function countItems(items) {
+  return 0
+}
+
+module.exports = { countItems }
+`,
+    solution: `exports.countItems = (items) => items.length
+`,
+    check: `const assert = require('assert')
+const { countItems } = require('./count.js')
+
+assert.strictEqual(countItems([]), 0, 'countItems([]) should be 0')
+assert.strictEqual(countItems(['a', 'b', 'c']), 3, "countItems(['a', 'b', 'c']) should be 3")
+console.log('Both checks passed.')
+`
+  },
+  {
+    testPath: 'stage2.check.js',
+    hints: ['Count only the items equal to value.', 'Loop over the list, or use filter.'],
+    file: 'matching.js',
+    starting: `// Return how many items in the list are equal to value.
+function countMatching(items, value) {
+  return 0
+}
+
+module.exports = { countMatching }
+`,
+    solution: `exports.countMatching = (items, value) => items.filter((item) => item === value).length
+`,
+    check: `const assert = require('assert')
+const { countMatching } = require('./matching.js')
+
+assert.strictEqual(countMatching([], 'a'), 0, "countMatching([], 'a') should be 0")
+assert.strictEqual(countMatching(['a', 'b', 'a'], 'a'), 2, "countMatching(['a', 'b', 'a'], 'a') should be 2")
+assert.strictEqual(countMatching(['b'], 'a'), 0, "countMatching(['b'], 'a') should be 0")
+console.log('All checks passed.')
+`
+  }
+]
+
+/** Saves the code task's stages, each with its starting file, hidden check and solution. */
+function seedCountTask(db: Database.Database, stagesRootDir: string): void {
+  const saved = saveStages(
+    db,
+    COUNT_LESSON_ID,
+    stagesRootDir,
+    COUNT_STAGES.map(({ testPath, hints }) => ({ testPath, runCommand: `node ${testPath}`, hints }))
+  )
+  COUNT_STAGES.forEach((stage, i) => {
+    saveStageFiles(db, stagesRootDir, saved[i].id, {
+      starting: [{ path: stage.file, content: stage.starting }],
+      check: [{ path: stage.testPath, content: stage.check }],
+      solution: [{ path: stage.file, content: stage.solution }]
+    })
+  })
+}
+
+/**
+ * Earlier installs have checks that passed with nothing written. Replaces them with new stages,
+ * so that work saved for the old ones, which had no files, isn't shown for these.
+ */
+function repairCountTask(db: Database.Database, stagesRootDir: string): void {
+  const stages = listStages(db, COUNT_LESSON_ID)
+  if (!stages.some((s) => s.runCommand.startsWith('node -e '))) return
+  seedCountTask(db, stagesRootDir)
+  saveWelcome(db)
+  saveCountTaskBrief(db)
+}
+
 /** Seeds the starter courses once, idempotently — safe to call on every app start. */
 export function seedStarterCourses(db: Database.Database, stagesRootDir: string): void {
-  if (alreadySeeded(db)) return
+  if (alreadySeeded(db)) {
+    repairCountTask(db, stagesRootDir)
+    return
+  }
   seedPrimaryCourse(db, stagesRootDir)
   seedRealProjectCourse(db)
 }
@@ -82,7 +188,7 @@ function seedPrimaryCourse(db: Database.Database, stagesRootDir: string): void {
   ).run(
     courseId,
     'Loops, Branches, and Tracks',
-    'A short starter course proving Shopfloor\'s own course system end-to-end — not a deep curriculum.',
+    'Variables, loops and branches, with real code to write. About ten minutes.',
     defaultTutorRulesRef,
     now,
     now
@@ -137,26 +243,11 @@ function seedPrimaryCourse(db: Database.Database, stagesRootDir: string): void {
   // here as plain content, per the handoff ("you can generate it once
   // during seed authoring and commit the resulting content — it doesn't
   // need to call the AI generator live at app-startup/seed-time").
-  saveLessonBlocks(db, l1, [
-    {
-      kind: 'text',
-      // Originally drafted via the AI draft-assist flow (description: "a
-      // warm welcome lesson for absolute beginners starting a programming
-      // fundamentals course"), then reviewed and committed by hand —
-      // satisfying spec AC #10 without a live model call at seed time.
-      textBody:
-        "Welcome! This short course proves out Shopfloor's own learning system from end to end — " +
-        "you'll see a code task, a branching path, and a short quiz. No prior programming " +
-        "experience is assumed. Click Next when you're ready."
-    }
-  ])
+  saveWelcome(db)
   saveLessonBlocks(db, l2, [
     { kind: 'text', textBody: 'A variable is a named place to store a value. In most languages you write something like `count = 0` to create one.' }
   ])
-  saveLessonBlocks(db, l3, [
-    { kind: 'text', textBody: "Let's write some real code. This task has two stages — the second only unlocks once the first passes." },
-    { kind: 'code-task', codeTaskLessonId: l3 }
-  ])
+  saveCountTaskBrief(db)
   saveLessonBlocks(db, l4a, [
     { kind: 'text', textBody: "You're on the Beginner track. Here's the step-by-step version of what comes next." }
   ])
@@ -195,23 +286,8 @@ function seedPrimaryCourse(db: Database.Database, stagesRootDir: string): void {
   ])
 
   // L3's multi-stage code task (grill decision #31) — two ordered, gated
-  // stages, each its own real {starting files + acceptance check + hints}.
-  // Trivial `node -e` checks (same convention `code-task-execution-service.test.ts`
-  // already uses for a real-but-fast worktree run) rather than a real test
-  // framework, since this course exists to prove the SYSTEM, not to teach a
-  // specific testing tool.
-  saveStages(db, l3, stagesRootDir, [
-    {
-      testPath: 'stage1.check.js',
-      runCommand: 'node -e "if (3 + 4 !== 7) { process.exit(1) }"',
-      hints: ['Stage 1 just checks that your sandbox can run real code.', 'Nothing to write yet — click "Check my work."']
-    },
-    {
-      testPath: 'stage2.check.js',
-      runCommand: 'node -e "if (\'loop\'.length !== 4) { process.exit(1) }"',
-      hints: ['Stage 2 only unlocks once stage 1 passes.', 'This one checks a tiny string fact for real, inside the worktree.']
-    }
-  ])
+  // stages. Their checks are plain Node scripts, so nothing has to be installed.
+  seedCountTask(db, stagesRootDir)
 
   setCourseDefaultTutorRulesRef(db, courseId, defaultTutorRulesRef)
   setCourseSource(db, courseId, 'set')

@@ -61,7 +61,7 @@ export function RunCode(): React.JSX.Element {
         className="flex h-full w-full items-center justify-center text-sm"
         style={{ color: 'var(--color-text-muted)' }}
       >
-        Loading worktree…
+        Loading the run’s files…
       </div>
     )
   }
@@ -78,8 +78,8 @@ export function RunCode(): React.JSX.Element {
         className="flex h-full w-full items-center justify-center p-6 text-center text-sm"
         style={{ color: 'var(--color-text-muted)' }}
       >
-        No worktree found for this run — it may not have created a sandboxed
-        environment yet, or it was already cleaned up.
+        This run has no copy of the project to show. It may not have started, or
+        its copy was already removed.
       </div>
     )
   }

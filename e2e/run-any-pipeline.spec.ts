@@ -59,7 +59,7 @@ test('any pipeline can be run, and the run says which', async ({ page, electronA
     await page.getByTestId('task-description-input').press('Control+Enter')
     await expect(page.getByTestId('run-pipeline')).toHaveText('docs pipeline')
     await open('#/hub')
-    await expect(formChoice).toHaveCount(0)
+    await expect(page.getByTestId('task-title-input')).toHaveCount(0)
     await open(`#/projects/${id}/tasks`)
     await expect(formChoice).toHaveText('docs pipeline')
     await expect(page.getByRole('option', { name: /More docs/ })).toContainText('docs pipeline')

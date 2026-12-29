@@ -24,7 +24,7 @@ export function GithubIssuePicker({ projectPath, onIssueSelected }: GithubIssueP
       <DialogTrigger asChild>
         <Button variant="secondary" type="button">
           <Github size={14} className="mr-1.5" aria-hidden="true" />
-          From GitHub Issue
+          From GitHub issue
         </Button>
       </DialogTrigger>
       <DialogContent title="Import a GitHub Issue" size="md">

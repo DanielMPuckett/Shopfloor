@@ -5,7 +5,7 @@ import { ProjectBar } from './ProjectBar'
 import { CommandPalette } from './CommandPalette'
 import { useAppStore } from '@stores/appStore'
 import { useHubStore } from '@stores/hubStore'
-import type { Project } from '@shared/ipc-types'
+import type { Project, Task } from '@shared/ipc-types'
 
 /** How often AppShell re-polls the Hub aggregation for the Hub count, while
  *  mounted (i.e. always — AppShell is the layout route). Not tied to any
@@ -71,10 +71,56 @@ export function AppShell(): React.JSX.Element {
     setTheme(next)
   }
 
-
   function handleCommandPaletteSelect(project: Project): void {
     navigate(`/projects/${project.id}/tasks`)
   }
+
+  const openProject = projects.find((p) => p.id === activeProjectId)
+  const screens: Array<[string, string]> = [
+    ['Hub', '/hub'],
+    ['All boards', '/board'],
+    ['Learn', '/learn'],
+    ['Library', '/library'],
+    ['Exercises', '/exercises'],
+    ['Settings', '/settings'],
+    ['Add project', '/empty'],
+    ['New task', '/hub'],
+    ...(openProject == null
+      ? []
+      : [
+          ['Tasks', 'tasks'],
+          ['Board', 'board'],
+          ['Pipelines', 'pipeline'],
+          ['Review', 'review'],
+          ['Code', 'code'],
+          ['Metrics', 'metrics'],
+          ['Evaluate', 'evaluation'],
+          ['Tech debt', 'tech-debt'],
+          ['Project settings', 'settings']
+        ].map(([name, path]): [string, string] => [`${openProject.name}: ${name}`, `/projects/${openProject.id}/${path}`]))
+  ]
+  // Read when the palette opens, so it lists the open project's tasks as they are now.
+  const [tasks, setTasks] = React.useState<Task[]>([])
+  React.useEffect(() => {
+    setTasks([])
+    if (!commandPaletteOpen || activeProjectId == null) return
+    window.shopfloor.tasks
+      .list(activeProjectId)
+      .then(setTasks)
+      .catch(() => {
+        // The screens and projects are still there to choose from.
+      })
+  }, [commandPaletteOpen, activeProjectId])
+
+  const commands = [
+    ...screens,
+    ...tasks.map((t): [string, string] => [`Task: ${t.title}`, `/projects/${t.projectId}/tasks?taskId=${t.id}`])
+  ].map(([label, path]) => ({
+    // Two entries can lead to the same page.
+    id: `${label} ${path}`,
+    label,
+    run: () => navigate(path)
+  }))
 
   function handleAddProject(): void {
     navigate('/empty')
@@ -99,6 +145,7 @@ export function AppShell(): React.JSX.Element {
         <Outlet />
       </main>
       <CommandPalette
+        commands={commands}
         projects={projects}
         open={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}

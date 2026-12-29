@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '@components/ui/Button'
+import { Input } from '@components/ui/Input'
 import { FolderOpen, GitBranch, FilePlus } from 'lucide-react'
 import { ProjectSetupWizard, type WizardConfig } from '@components/ProjectSetupWizard'
 import { useAppStore } from '@stores/appStore'
@@ -28,7 +29,7 @@ function ProjectPicker({ projects }: { projects: Project[] }): React.JSX.Element
         className="text-xs font-semibold text-center"
         style={{ color: 'var(--color-text-muted)' }}
       >
-        Open a project
+        Your projects
       </div>
       <ul role="list" className="space-y-0.5">
         {projects.map((project) => {
@@ -63,6 +64,7 @@ export function EmptyState(): React.JSX.Element {
   const [error, setError] = React.useState<string | null>(null)
   const [cloneUrl, setCloneUrl] = React.useState('')
   const [newProjectName, setNewProjectName] = React.useState('')
+  const [source, setSource] = React.useState<'clone' | 'new' | null>(null)
 
   // Shared by open-folder, clone, and new. A project that already has
   // pipelines is ready: setting it up again would write over them.
@@ -146,85 +148,54 @@ export function EmptyState(): React.JSX.Element {
         data-testid="empty-state"
         className="flex h-full flex-col items-center justify-center gap-4 text-text"
       >
-        <FolderOpen size={48} className="text-text-muted" />
-        {projects.length === 0 ? (
-          <>
-            <h2 className="text-xl font-semibold">No projects registered yet</h2>
-            <p className="text-text-muted">
-              Register a project folder to get started with Shopfloor.
-            </p>
-          </>
-        ) : (
-          <>
-            <h2 className="text-xl font-semibold">Open a project, or register another</h2>
-            <ProjectPicker projects={projects} />
-          </>
+        <h1 className="text-xl font-semibold">Add a project</h1>
+        {projects.length === 0 && (
+          <p className="text-text-muted">A project is a folder of code that agents can work on.</p>
         )}
         {error && (
           <p className="text-sm text-error">
             {error}
           </p>
         )}
-        <Button
-          variant="default"
-          disabled={loading}
-          onClick={() => void handleOpenProject()}
-        >
-          <FolderOpen size={16} />
-          {loading ? 'Opening…' : 'Open Project'}
-        </Button>
-
-        <div className="flex w-full max-w-sm flex-col gap-2">
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={cloneUrl}
-              onChange={(e) => setCloneUrl(e.target.value)}
-              placeholder="https://github.com/owner/repo"
-              aria-label="Repository URL to clone"
-              disabled={loading}
-              className="w-full rounded-md border px-3 py-2 text-sm"
-              style={{
-                backgroundColor: 'var(--color-bg-subtle)',
-                borderColor: 'var(--color-border)',
-                color: 'var(--color-text)'
-              }}
-            />
-            <Button
-              variant="secondary"
-              disabled={loading || !cloneUrl.trim()}
-              onClick={() => void handleCloneProject()}
-            >
-              <GitBranch size={16} />
-              Clone
-            </Button>
-          </div>
-
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={newProjectName}
-              onChange={(e) => setNewProjectName(e.target.value)}
-              placeholder="New project name"
-              aria-label="New project name"
-              disabled={loading}
-              className="w-full rounded-md border px-3 py-2 text-sm"
-              style={{
-                backgroundColor: 'var(--color-bg-subtle)',
-                borderColor: 'var(--color-border)',
-                color: 'var(--color-text)'
-              }}
-            />
-            <Button
-              variant="secondary"
-              disabled={loading || !newProjectName.trim()}
-              onClick={() => void handleCreateNewProject()}
-            >
-              <FilePlus size={16} />
-              New
-            </Button>
-          </div>
+        <div role="group" aria-label="Where the project is" className="flex flex-wrap justify-center gap-2">
+          <Button variant="default" disabled={loading} onClick={() => void handleOpenProject()}>
+            <FolderOpen size={16} />
+            {loading ? 'Opening…' : 'Open project'}
+          </Button>
+          <Button variant="secondary" aria-expanded={source === 'clone'} onClick={() => setSource('clone')}>
+            <GitBranch size={16} />
+            Clone from a URL
+          </Button>
+          <Button variant="secondary" aria-expanded={source === 'new'} onClick={() => setSource('new')}>
+            <FilePlus size={16} />
+            Start a new one
+          </Button>
         </div>
+
+        {source !== null && (
+          <form
+            className="flex w-full max-w-sm gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void (source === 'clone' ? handleCloneProject() : handleCreateNewProject())
+            }}
+          >
+            <Input
+              key={source}
+              autoFocus
+              value={source === 'clone' ? cloneUrl : newProjectName}
+              onChange={(e) => (source === 'clone' ? setCloneUrl : setNewProjectName)(e.target.value)}
+              placeholder={source === 'clone' ? 'https://github.com/owner/repo' : 'my-project'}
+              aria-label={source === 'clone' ? 'Repository URL to clone' : 'New project name'}
+              disabled={loading}
+            />
+            <Button type="submit" disabled={loading || !(source === 'clone' ? cloneUrl : newProjectName).trim()}>
+              {source === 'clone' ? 'Clone' : 'Create'}
+            </Button>
+          </form>
+        )}
+
+        {projects.length > 0 && <ProjectPicker projects={projects} />}
       </div>
 
       {pending != null && (

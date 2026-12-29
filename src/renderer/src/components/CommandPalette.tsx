@@ -1,4 +1,5 @@
-﻿import * as React from 'react'
+﻿import { shortPath } from '@renderer/lib/utils'
+import * as React from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { Search, FolderOpen } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
@@ -10,6 +11,14 @@ export interface CommandPaletteProps {
   loading?: boolean
   onClose: () => void
   onProjectSelect: (project: Project) => void
+  /** Screens that can be opened by name, listed after the projects. */
+  commands?: PaletteCommand[]
+}
+
+export interface PaletteCommand {
+  id: string
+  label: string
+  run: () => void
 }
 
 function fuzzyMatch(query: string, text: string): boolean {
@@ -28,7 +37,8 @@ export function CommandPalette({
   open,
   loading = false,
   onClose,
-  onProjectSelect
+  onProjectSelect,
+  commands = []
 }: CommandPaletteProps): React.JSX.Element {
   const [query, setQuery] = React.useState('')
   const [selectedIndex, setSelectedIndex] = React.useState(0)
@@ -36,8 +46,13 @@ export function CommandPalette({
   const listRef = React.useRef<HTMLUListElement>(null)
 
   const filtered = React.useMemo(
-    () => projects.filter((p) => fuzzyMatch(query, p.name)),
-    [projects, query]
+    () => [
+      ...projects
+        .filter((p) => fuzzyMatch(query, p.name))
+        .map((p) => ({ id: p.id, label: p.name, path: p.path, run: () => onProjectSelect(p) })),
+      ...commands.filter((c) => fuzzyMatch(query, c.label)).map((c) => ({ ...c, path: null }))
+    ],
+    [projects, commands, query, onProjectSelect]
   )
 
   // Reset selection when filtered results change
@@ -71,16 +86,13 @@ export function CommandPalette({
       setSelectedIndex((i) => Math.max(i - 1, 0))
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      const project = filtered[selectedIndex]
-      if (project != null) {
-        onProjectSelect(project)
-        onClose()
-      }
+      const item = filtered[selectedIndex]
+      if (item != null) handleSelect(item)
     }
   }
 
-  function handleSelect(project: Project): void {
-    onProjectSelect(project)
+  function handleSelect(item: { run: () => void }): void {
+    item.run()
     onClose()
   }
 
@@ -112,12 +124,12 @@ export function CommandPalette({
             <input
               ref={inputRef}
               type="text"
-              placeholder="Search projects..."
+              placeholder="Go to a project or screen"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="flex-1 bg-transparent text-sm outline-none placeholder:text-text-muted"
               style={{ color: 'var(--color-text)' }}
-              aria-label="Search projects"
+              aria-label="Search projects and screens"
               aria-autocomplete="list"
               aria-controls="command-palette-list"
               aria-activedescendant={
@@ -143,20 +155,20 @@ export function CommandPalette({
                 className="flex items-center justify-center py-8 text-sm"
                 style={{ color: 'var(--color-text-muted)' }}
               >
-                {query ? `No results for "${query}"` : 'No projects yet'}
+                {query ? `No results for "${query}"` : 'Nothing to open yet'}
               </div>
             ) : (
               <ul
                 id="command-palette-list"
                 ref={listRef}
                 role="listbox"
-                aria-label="Project results"
+                aria-label="Results"
                 className="px-1"
               >
-                {filtered.map((project, index) => (
+                {filtered.map((item, index) => (
                   <li
-                    key={project.id}
-                    id={`cp-item-${project.id}`}
+                    key={item.id}
+                    id={`cp-item-${item.id}`}
                     role="option"
                     aria-selected={index === selectedIndex}
                   >
@@ -168,7 +180,7 @@ export function CommandPalette({
                           ? 'bg-accent-subtle text-accent'
                           : 'text-text hover:bg-bg-subtle'
                       )}
-                      onClick={() => handleSelect(project)}
+                      onClick={() => handleSelect(item)}
                       onMouseEnter={() => setSelectedIndex(index)}
                     >
                       <FolderOpen
@@ -180,13 +192,12 @@ export function CommandPalette({
                             : 'text-text-muted'
                         )}
                       />
-                      <span className="flex-1 truncate font-medium">{project.name}</span>
-                      <span
-                        className="shrink-0 text-xs font-mono truncate max-w-32"
-                        style={{ color: 'var(--color-text-muted)' }}
-                      >
-                        {project.path}
-                      </span>
+                      <span className="flex-1 truncate font-medium">{item.label}</span>
+                      {item.path != null && (
+                        <span className="shrink-0 text-xs font-mono truncate max-w-48 text-text-muted" title={item.path}>
+                          {shortPath(item.path)}
+                        </span>
+                      )}
                     </button>
                   </li>
                 ))}

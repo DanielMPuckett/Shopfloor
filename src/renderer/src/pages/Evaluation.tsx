@@ -1,3 +1,4 @@
+import { NativeSelect } from '@components/ui/NativeSelect'
 import * as React from 'react'
 import { useParams } from 'react-router-dom'
 import { useAppStore } from '@stores/appStore'
@@ -20,7 +21,7 @@ import { EvaluationModelPicker } from '@components/EvaluationModelPicker'
 // ---------------------------------------------------------------------------
 
 function formatDuration(ms: number | null): string {
-  if (ms == null) return 'unavailable'
+  if (ms == null) return '—'
   if (ms < 1000) return `${ms}ms`
   const seconds = ms / 1000
   if (seconds < 60) return `${seconds.toFixed(1)}s`
@@ -28,7 +29,7 @@ function formatDuration(ms: number | null): string {
 }
 
 function formatTokens(tokens: number | null): string {
-  if (tokens == null) return 'unavailable'
+  if (tokens == null) return '—'
   return tokens.toLocaleString()
 }
 
@@ -82,41 +83,34 @@ export function Evaluation(): React.JSX.Element {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="px-6 py-4 border-b border-border flex items-center justify-between">
+      <header className="px-5 py-4 border-b border-border flex items-center justify-between">
         <h1 className="text-xl font-semibold text-text">{project.name} — Evaluate</h1>
         {pipelineNames.length > 0 && (
-          <select
+          <NativeSelect
             aria-label="Pipeline"
             data-testid="evaluation-pipeline-select"
             value={selectedPipeline}
             onChange={(e) => setSelectedPipeline(e.target.value)}
-            className="text-sm rounded-md px-2 py-1"
-            style={{ background: 'var(--color-bg-raised)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
           >
             {pipelineNames.map((name) => (
               <option key={name} value={name}>
                 {name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         )}
       </header>
       <main className="flex-1 overflow-y-auto p-6">
-        <p className="text-xs text-text-muted mb-4 max-w-2xl">
-          Runs the selected pipeline once per model, each genuinely overriding every
-          invoke-model step for that run only — the pipeline's own saved model fields are never
-          changed. Each run executes in its own disposable worktree and counts against this
-          project's run-limit/queue like any other run; it never appears on the Board.
-        </p>
 
         <div className="mb-6 max-w-md">
           <EvaluationModelPicker selected={selectedModels} onChange={setSelectedModels} />
         </div>
 
-        <div className="flex items-center gap-3 mb-6">
+        <div className="sticky -bottom-6 z-10 mb-6 flex flex-wrap items-center gap-3 border-t border-border bg-bg py-3">
           <span className="text-xs text-text-muted" data-testid="evaluation-selection-count">
             {selectedModels.length} model{selectedModels.length === 1 ? '' : 's'} selected
             {selectedModels.length === 1 && ' (select at least 2 to compare)'}
+            {selectedModels.length > 1 && ', one run each on its own copy of the project'}
           </span>
           <button
             type="button"
@@ -153,10 +147,10 @@ export function Evaluation(): React.JSX.Element {
                 {result.results.map((row) => (
                   <tr key={row.runId} style={{ borderBottom: '1px solid var(--color-border)' }}>
                     <td className="py-2 pr-4 text-text font-medium">{row.model}</td>
-                    <td className="py-2 pr-4 text-text">{row.status}</td>
+                    <td className="py-2 pr-4 text-text">{row.status === 'success' ? 'Done' : row.status === 'failed' ? 'Failed' : 'Running'}</td>
                     <td className="py-2 pr-4 text-text">
                       {row.grades.length === 0
-                        ? 'unavailable'
+                        ? '—'
                         : row.grades.map((g) => `${g.dimension}: ${g.grade}`).join(', ')}
                     </td>
                     <td className="py-2 pr-4 text-text">{formatDuration(row.durationMs)}</td>

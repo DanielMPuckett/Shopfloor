@@ -7,8 +7,9 @@ import { test } from './fixtures/electron-app'
 
 /** Goes through setup as a person would, up to the choice of pipeline. */
 async function createProject(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: 'Start a new one' }).click()
   await page.getByRole('textbox', { name: 'New project name' }).fill(name)
-  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('button', { name: 'Create', exact: true }).click()
   await page.getByRole('button', { name: 'Skip' }).click()
   for (let step = 0; step < 3; step++) await page.getByRole('button', { name: 'Next' }).click()
 }
@@ -41,7 +42,7 @@ for (const kind of ['Write and test', 'Write and review'] as const) {
       await submitTask(page)
       if (kind === 'Write and review') {
         await expect(page.getByText('Keep these changes?').first()).toBeVisible({ timeout: 20_000 })
-        await page.getByRole('button', { name: 'Approve' }).first().click()
+        await page.getByRole('button', { name: 'Approve', exact: true }).first().click()
       }
       await expect(page.getByText('Run complete', { exact: true }).first()).toBeVisible({ timeout: 20_000 })
       await expect(page.getByTestId('run-files')).toContainText('hello.txt (added)')

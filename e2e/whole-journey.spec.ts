@@ -16,8 +16,9 @@ test('from a new project to an approved change', async ({ page, electronApp }) =
     await electronApp.evaluate(({ app }, dir) => app.setPath('documents', dir), documents)
 
     await test.step('create a project with a starter pipeline', async () => {
+      await page.getByRole('button', { name: 'Start a new one' }).click()
       await page.getByRole('textbox', { name: 'New project name' }).fill('journey')
-      await page.getByRole('button', { name: 'New', exact: true }).click()
+      await page.getByRole('button', { name: 'Create', exact: true }).click()
       await page.getByRole('button', { name: 'Skip' }).click()
       for (let step = 0; step < 3; step++) await page.getByRole('button', { name: 'Next' }).click()
       await page.getByRole('radio', { name: 'Write and review' }).check()
@@ -56,7 +57,7 @@ test('from a new project to an approved change', async ({ page, electronApp }) =
 
     await test.step('approve the result', async () => {
       await card('Needs you').getByText('Greet the reader').click()
-      await page.getByRole('button', { name: 'Approve' }).first().click()
+      await page.getByRole('button', { name: 'Approve', exact: true }).first().click()
       await expect(page.getByText('Run complete', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
       await expect(page.getByTestId('run-files')).toContainText('hello.txt (added)')
     })

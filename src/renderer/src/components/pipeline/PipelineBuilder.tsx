@@ -62,6 +62,7 @@ export function PipelineBuilder({ projectId, projectPath, focusStep, openPipelin
     addPipeline,
     renamePipeline,
     deletePipeline,
+    restorePipeline,
     updateGraph,
     setEntryPoints,
     openGeneratedPipeline,
@@ -188,7 +189,7 @@ export function PipelineBuilder({ projectId, projectPath, focusStep, openPipelin
       )}
 
       {/* Header: pipeline tabs + view toggle */}
-      <div className="flex items-center justify-between border-b border-[var(--color-border)]">
+      <div className="flex flex-wrap items-center justify-between border-b border-[var(--color-border)]">
         <PipelineTabs
           pipelineNames={pipelineNames}
           activePipeline={activePipeline}
@@ -200,8 +201,22 @@ export function PipelineBuilder({ projectId, projectPath, focusStep, openPipelin
             void window.shopfloor.starts.renamePipeline(projectId, from, to)
           }}
           onDelete={(name) => {
+            const removed = ast?.pipelines[name]
+            const project = projectPath
             deletePipeline(name)
-            toast.success(`Pipeline "${name}" deleted`)
+            toast.success(`Pipeline "${name}" deleted`, {
+              duration: 10000,
+              action:
+                removed == null
+                  ? undefined
+                  : {
+                      label: 'Undo',
+                      onClick: () => {
+                        // The store may have moved to another project since.
+                        if (usePipelineStore.getState().projectPath === project) restorePipeline(name, removed)
+                      }
+                    }
+            })
           }}
         />
         <div className="flex items-center gap-2 px-4">
