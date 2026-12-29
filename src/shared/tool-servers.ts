@@ -3,8 +3,15 @@ import type { McpServerDefinition } from './pipeline-types'
 // Tool servers speak MCP. A project lists the ones it uses under `mcp_servers`
 // in shopfloor.yaml, and a step names those its model may call.
 
-/** Every AI tool accepts these, and puts the name in front of the tools' own names. */
-export const TOOL_SERVER_NAME = /^[A-Za-z0-9_-]{1,40}$/
+/** Built into Shopfloor: runs commands in the run's copy of the project. */
+export const TERMINAL_SERVER = 'shopfloor-terminal'
+
+/** Why a new server can't have this name. The AI tools put it in front of the names of its tools. */
+export function toolServerNameProblem(name: string, taken: string[]): string | null {
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(name)) return 'Use up to 40 letters, digits, - and _.'
+  if (name.toLowerCase().startsWith('shopfloor')) return 'This name is used by Shopfloor itself.'
+  return taken.includes(name) ? 'This name is taken.' : null
+}
 
 export interface ToolServerTool {
   name: string

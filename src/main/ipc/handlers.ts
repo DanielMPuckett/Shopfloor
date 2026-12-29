@@ -6,8 +6,10 @@ import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskIma
 import { sendToWindow } from '../send-to-window'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
 import { getRunMessages } from '../pipeline/run-messages'
+import { startToolServer } from '../mcp/tool-server'
+import type { ToolServerTool } from '@shared/tool-servers'
 import { readStoredImage } from '../stored-images'
-import type { InvokeModelStep, SaveSourceResult, PipelineAST, RuleDraft } from '@shared/pipeline-types'
+import type { McpServerDefinition, InvokeModelStep, SaveSourceResult, PipelineAST, RuleDraft } from '@shared/pipeline-types'
 import { classifyRuleText } from '../pipeline/rule-authoring'
 import { generatePipelineFromDescription } from '../pipeline/pipeline-generator'
 import { getDatabase } from '../db/database'
@@ -938,6 +940,27 @@ export function registerHandlers(
       _event,
       { projectPath, before, after }: { projectPath: string; before: string; after: string }
     ): SaveSourceResult => getAstService(projectPath, () => undefined).saveSource(before, after)
+  )
+
+  // ---- tool-servers ----------------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.TOOL_SERVERS_LIST, (_event, { projectPath }: { projectPath: string }) =>
+    getAstService(projectPath, () => undefined).load().mcpServers ?? {}
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.TOOL_SERVERS_SAVE,
+    (_event, { projectPath, name, definition }: { projectPath: string; name: string; definition: McpServerDefinition }) =>
+      getAstService(projectPath, () => undefined).setToolServer(name, definition)
+  )
+  ipcMain.handle(IPC_CHANNELS.TOOL_SERVERS_REMOVE, (_event, { projectPath, name }: { projectPath: string; name: string }) =>
+    getAstService(projectPath, () => undefined).setToolServer(name, null)
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.TOOL_SERVERS_TEST,
+    async (_event, { projectPath, name, definition }: { projectPath: string; name: string; definition: McpServerDefinition }): Promise<ToolServerTool[]> => {
+      const server = await startToolServer(name, definition, projectPath)
+      await server.close()
+      return server.tools.map((tool) => ({ name: tool.name, description: tool.description }))
+    }
   )
 
   // ---- pipeline:generate-from-description ----------------------------------

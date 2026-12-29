@@ -67,6 +67,7 @@ import {
   dispatchTriggerActions
 } from '../game/trigger-orchestrator'
 import { runToolLoop, type McpTool } from '../mcp/tool-loop'
+import { TERMINAL_SERVER } from '../../shared/tool-servers'
 import { startToolServers } from '../mcp/tool-server'
 import { createTerminalExecTool } from '../mcp/terminal-tool'
 import { getDatabase } from '../db/database'
@@ -419,7 +420,7 @@ function bindTools(tools: Map<string, McpTool>, worktreePath: string, signal?: A
 // bespoke app-startup wiring step. A project opts a step into it by
 // declaring 'shopfloor-terminal' in that step's own `mcp_servers` array,
 // exactly like any other M4-02-gated tool/server pair.
-registerMcpTool('shopfloor-terminal', createTerminalExecTool())
+registerMcpTool(TERMINAL_SERVER, createTerminalExecTool())
 
 // ---------------------------------------------------------------------------
 // Custom step — declared `outputs`, captured from a per-run scratch file and

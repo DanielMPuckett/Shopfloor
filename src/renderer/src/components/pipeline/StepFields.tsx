@@ -1,5 +1,10 @@
 import React from 'react'
 import { X, Plus, Wrench, Eye, ScanText } from 'lucide-react'
+import { Button } from '@components/ui/Button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@components/ui/DropdownMenu'
+import { StateLabel } from '@components/ui/StateLabel'
+import { ToolServerDialog } from '@components/ToolServers'
+import { TERMINAL_SERVER } from '@shared/tool-servers'
 import { supportsVision } from '@shared/vision'
 import { FieldRow } from './FieldRow'
 import { LibraryItemsField } from './LibraryItemsField'
@@ -82,103 +87,74 @@ function ToggleField({
   )
 }
 
-// ---------------------------------------------------------------------------
-// Tools field — attach configured MCP servers to an invoke-model step.
-// Modeled on the ToolAttachment throwaway design
-// (.context/designs/mcp-tool-attachment/ToolAttachment.stories.tsx): attached
-// servers render as removable chips, "+ Add tool" opens an inline list of
-// configured-but-unattached servers. There is no MCP-server-registration UI
-// yet (shopfloor.yaml's top-level mcp_servers dict can only be hand-edited),
-// so an empty/missing server list degrades to a message rather than blocking.
-// ---------------------------------------------------------------------------
-
+/** The tool servers whose tools the model of a step may call. */
 function ToolsField({
+  projectPath,
   attached,
   configured,
   onChange
 }: {
+  projectPath: string
   attached: string[]
   configured: Record<string, McpServerDefinition>
   onChange: (names: string[]) => void
 }): React.JSX.Element {
-  const [open, setOpen] = React.useState(false)
-  const addable = Object.keys(configured).filter((name) => !attached.includes(name))
+  const [adding, setAdding] = React.useState(false)
+  const known = [...Object.keys(configured), TERMINAL_SERVER]
+  const addable = known.filter((name) => !attached.includes(name))
 
   return (
     <FieldRow label="Tools" group>
       {attached.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 mb-2">
-          {attached.map((name) => {
-            const unavailable = configured[name] == null
-            return (
-              <span
-                key={name}
-                className="inline-flex items-center gap-1.5 rounded-full text-xs"
-                style={{
-                  padding: '3px 8px 3px 10px',
-                  backgroundColor: unavailable
-                    ? 'color-mix(in srgb, var(--color-error) 10%, transparent)'
-                    : 'var(--color-bg-raised)',
-                  border: `1px solid ${unavailable ? 'color-mix(in srgb, var(--color-error) 25%, transparent)' : 'var(--color-border)'}`,
-                  color: unavailable ? 'var(--color-error)' : 'var(--color-text)'
-                }}
-              >
-                <Wrench size={11} />
-                {name}
-                <button
-                  onClick={() => onChange(attached.filter((n) => n !== name))}
-                  aria-label={`Remove tool ${name}`}
-                  className="rounded-full hover:opacity-70"
-                  style={{ display: 'inline-flex' }}
-                >
-                  <X size={11} />
-                </button>
-              </span>
-            )
-          })}
-        </div>
-      )}
-
-      {open ? (
-        <div
-          className="rounded-md text-xs"
-          style={{ border: '1px solid var(--color-border)', backgroundColor: 'var(--color-bg-subtle)' }}
-        >
-          {addable.length === 0 ? (
-            <div className="p-3" style={{ color: 'var(--color-text-muted)' }}>
-              {Object.keys(configured).length === 0
-                ? 'No MCP servers configured yet. Add one under mcp_servers in shopfloor.yaml.'
-                : 'All configured servers are already attached.'}
-            </div>
-          ) : (
-            addable.map((name) => (
+        <ul aria-label="Tools of this step" className="mb-2 divide-y divide-border">
+          {attached.map((name) => (
+            <li key={name} className="flex items-center gap-2 py-1.5 text-sm">
+              <Wrench size={12} className="text-text-muted" aria-hidden="true" />
+              <span className="flex-1 truncate">{serverLabel(name)}</span>
+              {!known.includes(name) && <StateLabel state="failed">Not in this project</StateLabel>}
               <button
-                key={name}
-                className="flex items-center gap-2 w-full text-left px-3 py-2 hover:opacity-80"
-                style={{ color: 'var(--color-text)' }}
-                onClick={() => {
-                  onChange([...attached, name])
-                  setOpen(false)
-                }}
+                type="button"
+                onClick={() => onChange(attached.filter((other) => other !== name))}
+                aria-label={`Remove tool ${serverLabel(name)}`}
+                className="text-text-muted hover:text-text"
               >
-                <Wrench size={12} />
-                {name}
+                <X size={12} />
               </button>
-            ))
-          )}
-        </div>
-      ) : (
-        <button
-          onClick={() => setOpen(true)}
-          className="inline-flex items-center gap-1 text-xs font-medium"
-          style={{ color: 'var(--color-accent)' }}
-        >
-          <Plus size={12} /> Add tool
-        </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="sm">
+            <Plus size={12} className="mr-1" aria-hidden="true" />
+            Add tool
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          {addable.map((name) => (
+            <DropdownMenuItem key={name} onSelect={() => onChange([...attached, name])}>{serverLabel(name)}</DropdownMenuItem>
+          ))}
+          {addable.length > 0 && <DropdownMenuSeparator />}
+          <DropdownMenuItem onSelect={() => setAdding(true)}>New tool server…</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {adding && (
+        <ToolServerDialog
+          projectPath={projectPath}
+          servers={configured}
+          onClose={() => setAdding(false)}
+          onSaved={(name) => {
+            setAdding(false)
+            onChange([...attached, name])
+          }}
+        />
       )}
     </FieldRow>
   )
 }
+
+const serverLabel = (name: string): string => (name === TERMINAL_SERVER ? 'Run commands' : name)
 
 function InvokeModelEditor({
   projectPath,
@@ -220,6 +196,7 @@ function InvokeModelEditor({
         />
       </FieldRow>
       <ToolsField
+        projectPath={projectPath}
         attached={step.mcp_servers ?? []}
         configured={mcpServers ?? {}}
         onChange={(names) => onChange({ ...step, mcp_servers: names.length > 0 ? names : undefined })}

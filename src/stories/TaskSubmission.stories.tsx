@@ -194,6 +194,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           dismissNotification: async () => {},
           onNotificationCreated: () => () => {}
         },
+        toolServers: { list: async () => ({}), save: async () => ({}), remove: async () => ({}), test: async () => [] },
         images: { read: async () => '' },
         runs: {
           getMessages: async () => [],

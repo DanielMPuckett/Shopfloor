@@ -1,5 +1,5 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
-import type { McpServerDefinition, McpTool, McpToolInputSchema, McpToolResult } from '../../shared/provider-types'
+import type { McpServerDefinition, McpTool, McpToolResult } from '../../shared/provider-types'
 import { commandToText } from '../../shared/tool-servers'
 
 /** The first start of a server may download it, as `npx` does. */
@@ -38,7 +38,7 @@ export async function startToolServer(
         tools.push({
           name: tool.name,
           description: tool.description,
-          inputSchema: tool.inputSchema as McpToolInputSchema,
+          inputSchema: tool.inputSchema,
           call: async (args, callSignal) => {
             const options = { signal: callSignal ?? signal, timeout: CALL_TIMEOUT_MS }
             return toResult((await client.callTool({ name: tool.name, arguments: args }, undefined, options)) as CallToolResult)
@@ -61,7 +61,8 @@ function reasonOf(err: unknown, printed: string): string {
   return lastWords !== '' ? lastWords : err instanceof Error ? err.message : String(err)
 }
 
-function toResult({ content, structuredContent, isError }: CallToolResult): McpToolResult {
+/** The answer of a tool as text and pictures. */
+export function toResult({ content, structuredContent, isError }: Pick<CallToolResult, 'content' | 'structuredContent' | 'isError'>): McpToolResult {
   const images: NonNullable<McpToolResult['images']> = []
   const texts = content.flatMap((part) => {
     if (part.type === 'text') return [part.text]
@@ -94,7 +95,7 @@ export async function startToolServers(
   const started = await Promise.allSettled(names.map((name) => startToolServer(name, definitions[name], cwd, signal)))
   const servers = started.map((result) => (result.status === 'fulfilled' ? result.value : null))
   const close = async (): Promise<void> => {
-    await Promise.allSettled(servers.map((server) => server?.close()))
+    await Promise.allSettled(servers.flatMap((server) => (server != null ? [server.close()] : [])))
   }
   const failed = started.find((result) => result.status === 'rejected')
   if (failed != null) {

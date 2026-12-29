@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { IPC_CHANNELS } from '../shared/ipc-types'
+import type { McpServerDefinition } from '@shared/pipeline-types'
+import type { ToolServerTool } from '@shared/tool-servers'
 import type { Project, Task, TaskImage, Run, RunFile, RunWithTitle, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, StoredRecommendation, GithubStatus, GithubProjectSetup, GithubDeviceFlowStart, GithubDeviceFlowPollResult, AgentMessage, GithubIssueFilter, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LibraryItemInProject, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride, CourseImportResult, CourseExportResult, CourseSummary, LessonGraph, LessonGraphNode, LessonGraphEdge, TutorRule, TutorRuleInput, TutorFileWriteCheckResult, LessonBlock, LessonBlockInput, LessonActivityEntry, TutorWriteAttempt, TutorActionOutcome, CodeTaskStageInput, CodeTaskStageSummary, CodeTaskCheckRunResult, CourseSandboxMode, CourseTrackDefinition, GenerateLessonContentResult, GradeOpenEndedQuizResponseResult, LearnerCourseSummary, PlayerSidebar, EnrollmentState, TaskChanges, TechDebt, RunExercise, ExerciseResult, PostReviewCommentParams, AutomaticStart, AutomaticStartRef, CodeTaskFiles } from '../shared/ipc-types'
 import type { ProjectFacts, ProjectSetup } from '../shared/starter-pipelines'
 import type { PipelineAST, PipelineConflict, RuleDraft, SaveSourceResult } from '../shared/pipeline-types'
@@ -41,6 +43,15 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.TASKS_DELETE, { projectPath, taskId }) as Promise<void>,
     getImages: (taskId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.TASKS_GET_IMAGES, taskId) as Promise<TaskImage[]>
+  },
+  toolServers: {
+    list: (projectPath: string) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_SERVERS_LIST, { projectPath }) as Promise<Record<string, McpServerDefinition>>,
+    save: (projectPath: string, name: string, definition: McpServerDefinition) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TOOL_SERVERS_SAVE, { projectPath, name, definition }) as Promise<Record<string, McpServerDefinition>>,
+    remove: (projectPath: string, name: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TOOL_SERVERS_REMOVE, { projectPath, name }) as Promise<Record<string, McpServerDefinition>>,
+    test: (projectPath: string, name: string, definition: McpServerDefinition) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TOOL_SERVERS_TEST, { projectPath, name, definition }) as Promise<ToolServerTool[]>
   },
   images: {
     read: (filePath: string) => ipcRenderer.invoke(IPC_CHANNELS.IMAGES_READ, { filePath }) as Promise<string>

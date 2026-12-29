@@ -42,12 +42,17 @@ export async function startMockOllama(): Promise<MockOllamaServer> {
         let body = ''
         req.on('data', (chunk: Buffer) => (body += chunk.toString()))
         req.on('end', () => {
-          const { messages } = JSON.parse(body) as { messages: Array<{ role: string; content?: string }> }
+          const { messages, tools = [] } = JSON.parse(body) as {
+            messages: Array<{ role: string; content?: string }>
+            tools?: Array<{ function: { name: string } }>
+          }
           const text = messages.map((message) => message.content ?? '').join('\n')
           // Like a real model: writes a file, then answers once it sees the
-          // tool's result. Asked for an exercise, it writes one about the change.
+          // tool's result. Given the test tool server, it calls that. Asked for an exercise, it writes one about the change.
           const answers = text.includes('Write an exercise about this change')
             ? [{ content: JSON.stringify(exerciseAbout(text)) }]
+            : tools.some((tool) => tool.function.name === 'secret_word') && !text.includes('The word is')
+            ? [{ content: '', tool_calls: ['secret_word', 'draw'].map((name) => ({ function: { name, arguments: {} } })) }]
             : messages.some((message) => message.role === 'tool')
             ? [{ content: 'Hello' }, { content: ' world' }]
             : [{ content: '', tool_calls: [{ function: { name: 'write_file', arguments: { path: 'hello.txt', content: 'hello' } } }] }]

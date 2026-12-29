@@ -110,6 +110,26 @@ mcp_servers:
     expect(ast.mcpServers).toBeUndefined()
   })
 
+  it('saves and removes a tool server at once, together with a change that was still waiting', () => {
+    const file = join(tmpDir, 'shopfloor.yaml')
+    const read = (): string => readFileSync(file, 'utf8')
+    writeFileSync(file, SAMPLE_YAML, 'utf8')
+    const events: AstEvent[] = []
+    svc = new AstService(tmpDir, (event) => events.push(event))
+    const ast = svc.load()
+    svc.update({ ...ast, pipelines: { default: { steps: [{ type: 'run-tests', name: 'renamed' }] } } })
+
+    expect(svc.setToolServer('web', { command: 'npx', args: ['web'] })).toEqual({ web: { command: 'npx', args: ['web'] } })
+    expect(read()).toContain('# Project config')
+    expect(read()).toContain('name: renamed')
+    expect(read()).toMatch(/mcp_servers:\n {2}web:\n {4}command: npx/)
+    expect(events.at(-1)).toMatchObject({ type: 'updated', ast: { mcpServers: { web: { command: 'npx' } } } })
+
+    expect(svc.setToolServer('web', null)).toEqual({})
+    expect(read()).not.toContain('mcp_servers')
+    expect(read()).toContain('name: renamed')
+  })
+
   it('preserves mcp_servers untouched when the pipeline builder saves a step change', async () => {
     const yamlWithServers = `${SAMPLE_YAML}
 mcp_servers:

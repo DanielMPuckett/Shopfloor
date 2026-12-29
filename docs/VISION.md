@@ -136,11 +136,8 @@ Status comes from project docs and a light code search and was not re-tested.
   ports (`port-assigner.ts`) injected as `SHOPFLOOR_PORT_<NAME>` env vars — `environment`'s
   YAML schema just has no `start` field for a dev server yet (`additionalProperties: false`
   blocks adding one without a schema change) and no DB-path env convention beyond ports.
-  Separately, `InvokeModelStep.mcp_servers` is a real half-built mechanism: today it's a
-  boolean "unlock the entire global tool registry" switch, not per-step filtering by name —
-  `codex`/`grok` providers do pass it through to their own CLIs correctly, but the in-
-  process tool loop (Anthropic/Ollama path) ignores it. Split into its own milestone (see
-  Internal milestones) given its size.
+  Tool servers (MCP) of a project are added and tested in its settings or in a step, and every
+  AI tool can call the ones a step has.
 - N: CI and deploy status — verified: 100% missing, no code reads check runs, workflow runs or
   deploy status anywhere. (Milestone 3, alongside PR review.)
 

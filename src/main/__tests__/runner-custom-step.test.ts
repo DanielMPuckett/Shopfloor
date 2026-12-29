@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync, readFileSync } from 'fs'
+import { existsSync, mkdtempSync, rmSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import { getDatabase } from '../db/database'
@@ -151,6 +151,22 @@ describe('executePipeline — custom step (real process)', () => {
 
     const row = db.prepare('SELECT status FROM runs WHERE id = ?').get(runId) as { status: string }
     expect(row.status).toBe('success')
+  })
+
+  it.each([false, true])('stops a step whose tool server does not start, and goes on only when told to (%s)', async (goOn) => {
+    const config = {
+      ...makeConfig([
+        { type: 'invoke-model', name: 'think', model: 'ollama/any', mcp_servers: ['gone'], continue_on_error: goOn },
+        { type: 'custom', name: 'after', exec: `node -e "require('fs').writeFileSync('after.txt', '')"` }
+      ]),
+      mcp_servers: { gone: { command: 'no-such-program-here' } }
+    }
+    await executePipeline({
+      db, globalDb: db, win: win as never, projectId,
+      projectPath: '/tmp/test-project', taskId, runId, config, pipelineName: 'default'
+    })
+    expect(existsSync(join(worktreePath, 'after.txt'))).toBe(goOn)
+    expect(JSON.stringify(win.webContents.send.mock.calls)).toContain('did not start (no-such-program-here)')
   })
 
   it('enforces timeout by killing the process and failing the step', async () => {
