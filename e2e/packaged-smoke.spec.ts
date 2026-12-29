@@ -1,5 +1,6 @@
 import { execSync } from 'child_process'
-import { existsSync, readFileSync, writeFileSync } from 'fs'
+import { createHash } from 'crypto'
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'fs'
 import path from 'path'
 import type { Page } from '@playwright/test'
 import type { ClaudeAnswer } from '../src/shared/testing/fake-claude-model'
@@ -25,8 +26,28 @@ const writeHello: ClaudeAnswer =
     ? { type: 'tool_use', name: 'Write', input: { file_path: 'hello.txt', content: 'hello' } }
     : { type: 'tool_use', name: 'Bash', input: { command: 'echo hello > hello.txt', description: 'Write a file' } }
 
+function programsIn(anthropicPackages: string): string[] {
+  return readdirSync(anthropicPackages)
+    .flatMap((name) => ['claude', 'claude.exe'].map((file) => path.join(anthropicPackages, name, file)))
+    .filter((file) => existsSync(file))
+}
+
+function sha256(file: string): string {
+  return createHash('sha256').update(readFileSync(file)).digest('hex')
+}
+
 test.describe('Packaged build smoke test', () => {
   test.skip(!releaseDirExists, 'No release/ build found — run "pnpm run package:win" (or :mac / :linux) first')
+
+  test('Claude Code is in the app exactly as Anthropic published it', async ({ electronApp }) => {
+    const resources = await electronApp.evaluate(() => process.resourcesPath)
+    const inApp = programsIn(path.join(resources, 'app.asar.unpacked', 'node_modules', '@anthropic-ai'))
+    expect(inApp).toHaveLength(1)
+
+    const sdk = realpathSync(path.join(process.cwd(), 'node_modules', '@anthropic-ai', 'claude-agent-sdk'))
+    const published = path.join(path.dirname(sdk), path.relative(path.join(resources, 'app.asar.unpacked', 'node_modules', '@anthropic-ai'), inApp[0]))
+    expect(sha256(inApp[0])).toBe(sha256(published))
+  })
 
   test('app opens, a project can be registered, a task can be submitted', async ({ page, electronApp }) => {
     // 1. App opens — empty state is visible

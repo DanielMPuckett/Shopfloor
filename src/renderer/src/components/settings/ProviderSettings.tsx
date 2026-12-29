@@ -519,6 +519,18 @@ function ClaudeSubscriptionForm({ onTested }: { onTested: () => void }): React.J
           <p className="mt-1">
             To sign in, run <code className="font-mono rounded px-1" style={{ backgroundColor: 'var(--color-bg)', color: 'var(--color-text)' }}>claude auth login</code> in a terminal, then test the connection below.
           </p>
+          <p className="mt-1">
+            If the terminal doesn&apos;t know that command,{' '}
+            <a
+              href="https://code.claude.com/docs/en/setup"
+              target="_blank"
+              rel="noreferrer"
+              className="text-text underline decoration-2 underline-offset-4 hover:decoration-running"
+            >
+              install Claude Code
+            </a>{' '}
+            first.
+          </p>
         </div>
       </div>
 
