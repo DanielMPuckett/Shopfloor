@@ -7,6 +7,7 @@ import { WaveSummary } from './WaveSummary'
 import { GateControl, pauseToGatePrompt, TakeOverButton, type GatePrompt } from './GateControl'
 import { StateLabel, type WorkState } from './ui/StateLabel'
 import { RuleOverridesPanel } from './RuleOverridesPanel'
+import { StoredImage } from './StoredImage'
 import { toast } from './ui/Toast'
 
 // ---------------------------------------------------------------------------
@@ -24,8 +25,6 @@ interface CardState {
   inputTokens: number | null
   outputTokens: number | null
   durationMs: number | null
-  log: string[]
-  images: Array<{ name: string; filePath: string }>
   doneBy?: 'person'
   startedAt: number | null
   gatePrompt?: GatePrompt
@@ -87,32 +86,12 @@ function formatMs(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`
 }
 
-function StepOutputImage({ name, filePath }: { name: string; filePath: string }): React.JSX.Element {
-  const [dataUrl, setDataUrl] = React.useState<string | null>(null)
-
-  React.useEffect(() => {
-    let cancelled = false
-    void window.shopfloor.runs.getMessageImage(filePath).then((url) => {
-      if (!cancelled) setDataUrl(url)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [filePath])
-
-  if (dataUrl == null) {
-    return <p style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)' }}>Loading {name}…</p>
-  }
-
-  return <img src={dataUrl} alt={name} style={{ maxWidth: '100%', height: 'auto', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)' }} />
-}
-
 /** Marks `stepName` as waiting on the developer, adding its card if a gate opened before the step started. */
 function withPendingGate(cards: Map<string, CardState>, stepName: string, gatePrompt: GatePrompt): Map<string, CardState> {
   const next = new Map(cards)
   const card = next.get(stepName) ?? {
     stepName, stepType: gatePrompt.kind ?? 'unknown', status: 'blocked' as const,
-    inputTokens: null, outputTokens: null, durationMs: null, log: [], images: [], startedAt: null,
+    inputTokens: null, outputTokens: null, durationMs: null, startedAt: null,
   }
   next.set(stepName, {
     ...card, status: 'blocked', gatePrompt,
@@ -135,8 +114,6 @@ function waveStepToCardState(ws: WaveStep): CardState {
     inputTokens: ws.inputTokens,
     outputTokens: ws.outputTokens,
     durationMs: ws.durationMs,
-    log: [],
-    images: [],
     startedAt: ws.startedAt,
     doneBy: ws.doneBy,
   }
@@ -295,9 +272,11 @@ function OptimizePanel({
 // ---------------------------------------------------------------------------
 
 function MissionCard({
-  card, isRunning, projectPath, projectId, pipelineName, runId, onGateResolved
+  card, messages, isRunning, projectPath, projectId, pipelineName, runId, onGateResolved
 }: {
   card: CardState
+  /** What this step reported. */
+  messages: AgentMessage[]
   isRunning: boolean
   onGateResolved: (gate: GatePrompt) => void
   projectPath: string
@@ -310,6 +289,7 @@ function MissionCard({
   const pendingGatePrompt = card.status === 'blocked' ? card.gatePrompt : undefined
   const awaitingGate = pendingGatePrompt != null
   const [expanded, setExpanded] = React.useState(false)
+  const images = messages.flatMap((message) => message.images ?? [])
   const [showOptimize, setShowOptimize] = React.useState(false)
   const liveRunning = isRunning && card.status === 'running'
   const navigate = useNavigate()
@@ -388,13 +368,16 @@ function MissionCard({
           )}
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             {liveRunning && <TakeOverButton runId={runId} stepName={card.stepName} />}
-            {(card.log.length > 0 || card.images.length > 0) && (
-              <span
+            {messages.length > 0 && (
+              <button
+                type="button"
+                aria-expanded={expanded}
+                aria-label={`Log of ${card.stepName}`}
                 onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v) }}
-                style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)', cursor: 'pointer' }}
+                className="text-2xs text-text-faint"
               >
                 {expanded ? '▲' : '▼'} log
-              </span>
+              </button>
             )}
             {card.stepType === 'invoke-model' && card.status === 'complete' && (
               <button
@@ -417,7 +400,7 @@ function MissionCard({
       </div>
 
       {/* Expanded log */}
-      {expanded && card.log.length > 0 && (
+      {expanded && messages.length > 0 && (
         <div
           style={{
             padding: '0 16px 12px',
@@ -428,15 +411,15 @@ function MissionCard({
             whiteSpace: 'pre-wrap', wordBreak: 'break-word',
           }}
         >
-          {card.log.join('')}
+          {messages.map((message) => message.content).join('')}
         </div>
       )}
 
       {/* Image artifacts from tool-call results (e.g. a Playwright MCP screenshot) */}
-      {expanded && card.images.length > 0 && (
+      {expanded && images.length > 0 && (
         <div style={{ padding: '0 16px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {card.images.map((img) => (
-            <StepOutputImage key={img.filePath} name={img.name} filePath={img.filePath} />
+          {images.map((img) => (
+            <StoredImage key={img.filePath} name={img.name} filePath={img.filePath} className="max-w-full rounded-md border border-border" />
           ))}
         </div>
       )}
@@ -619,6 +602,7 @@ function EmptyState(): React.JSX.Element {
 export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', noChanges = false, taskTitle = 'Run' }: MissionHUDProps): React.JSX.Element {
   const navigate = useNavigate()
   const [cards, setCards] = React.useState<Map<string, CardState>>(new Map())
+  const [messages, setMessages] = React.useState<AgentMessage[]>([])
   const [waveStatus, setWaveStatus] = React.useState<WaveStatus>('idle')
   const [showSummary, setShowSummary] = React.useState(false)
   const [summaryData, setSummaryData] = React.useState<WaveSummaryData | null>(null)
@@ -673,6 +657,32 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
     return () => { cancelled = true }
   }, [runId, projectId, projectPath])
 
+  const messagesOf = React.useMemo(() => {
+    const byStep = new Map<string, AgentMessage[]>()
+    for (const message of messages) {
+      const own = byStep.get(message.stepName)
+      if (own == null) byStep.set(message.stepName, [message])
+      else own.push(message)
+    }
+    return byStep
+  }, [messages])
+
+  // What was reported before this view was listening
+  React.useEffect(() => {
+    setMessages([])
+    if (runId === null) return
+    let current = true
+    window.shopfloor.runs.getMessages(runId, projectPath).then(
+      (stored) => {
+        if (!current) return
+        const known = new Set(stored.map((message) => message.id))
+        setMessages((live) => [...stored, ...live.filter((message) => !known.has(message.id))])
+      },
+      () => {} // The steps themselves still show
+    )
+    return () => { current = false }
+  }, [runId, projectPath])
+
   // Subscribe to IPC events
   React.useEffect(() => {
     if (runId === null) return
@@ -690,7 +700,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
           next.set(stepName, {
             stepName, stepType: p.stepType ?? 'unknown',
             status: 'running', inputTokens: null, outputTokens: null,
-            durationMs: null, log: [], images: [], startedAt: Date.now(),
+            durationMs: null, startedAt: Date.now(),
           })
         } else {
           next.set(stepName, { ...existing, status: 'running' })
@@ -716,18 +726,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
     const cleanupMessage = ipc.on(IPC_CHANNELS.RUN_MESSAGE, (_e: unknown, payload: unknown) => {
       const msg = payload as AgentMessage
       if (msg.runId !== runId) return
-      setCards((prev) => {
-        const next = new Map(prev)
-        const card = next.get(msg.stepName)
-        if (card != null) {
-          next.set(msg.stepName, {
-            ...card,
-            log: [...card.log, msg.content],
-            images: msg.images != null && msg.images.length > 0 ? [...card.images, ...msg.images] : card.images
-          })
-        }
-        return next
-      })
+      setMessages((prev) => [...prev, msg])
     })
 
     const cleanupCompleted = ipc.on(IPC_CHANNELS.RUN_STEP_COMPLETED, (_e: unknown, payload: unknown) => {
@@ -865,6 +864,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
           <MissionCard
             key={card.stepName}
             card={card}
+            messages={messagesOf.get(card.stepName) ?? []}
             isRunning={isLive}
             projectPath={projectPath}
             projectId={projectId}

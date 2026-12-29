@@ -1,6 +1,7 @@
 import type { ChildProcess } from 'child_process'
 import { createInterface } from 'readline'
 import { readFile, mkdir } from 'fs/promises'
+import { readFileSync } from 'fs'
 import { join, basename } from 'path'
 import type Database from 'better-sqlite3'
 import type { BrowserWindow } from 'electron'
@@ -59,7 +60,7 @@ import { buildTranscript, gradeRun, saveGradeResults } from '../game/grading-eng
 import { recordMergeAttributionSuggestions } from '../game/held-after-merge'
 import { checkTechDebt } from '../tech-debt/tech-debt'
 import { getTaskImages } from '../tasks/task-images'
-import { saveStepOutputImages } from '../game/step-output-images'
+import { insertMessage } from './run-messages'
 import {
   recordRunCompleted,
   recordAutoGrade,
@@ -67,6 +68,9 @@ import {
   dispatchTriggerActions
 } from '../game/trigger-orchestrator'
 import { runToolLoop, type McpTool } from '../mcp/tool-loop'
+import { TERMINAL_SERVER } from '../../shared/tool-servers'
+import { readImprovedSkills } from '../game/improved-skills'
+import { startToolServers } from '../mcp/tool-server'
 import { createTerminalExecTool } from '../mcp/terminal-tool'
 import { getDatabase } from '../db/database'
 import { ensureProjectRow } from '../db/project-row'
@@ -100,6 +104,8 @@ import {
 // attached step's tools are wired into their native mechanism rather than
 // the generic runToolLoop (see executeStep's invoke-model branch).
 const NATIVE_TOOL_CALLING_PROVIDERS = new Set(['anthropic', 'codex', 'grok', 'ollama'])
+/** These start a project's own tool servers themselves. */
+const PROVIDERS_THAT_START_SERVERS = new Set(['anthropic', 'codex', 'grok'])
 
 // ---------------------------------------------------------------------------
 // Stop gates — the one pause/resume primitive every stop point in a run goes
@@ -361,9 +367,8 @@ function emitRuleWarning(ctx: PipelineContext, node: GraphNode, message: string)
 // ---------------------------------------------------------------------------
 // MCP tool registry for invoke-model steps' `mcp_servers` field.
 //
-// No real MCP transport exists yet (spawning a Playwright MCP server, etc.) —
-// that's later wiring. This registry is how tests (and eventually real
-// wiring) make a tool available by name for the runner to execute against.
+// This registry holds the tools that are built into Shopfloor. The servers a
+// project adds itself are started for each step, see mcp/tool-server.ts.
 //
 // Each registered tool records which server it belongs to (`serverName`), so
 // a step's own declared `mcp_servers` names can be used to filter the
@@ -417,7 +422,7 @@ function bindTools(tools: Map<string, McpTool>, worktreePath: string, signal?: A
 // bespoke app-startup wiring step. A project opts a step into it by
 // declaring 'shopfloor-terminal' in that step's own `mcp_servers` array,
 // exactly like any other M4-02-gated tool/server pair.
-registerMcpTool('shopfloor-terminal', createTerminalExecTool())
+registerMcpTool(TERMINAL_SERVER, createTerminalExecTool())
 
 // ---------------------------------------------------------------------------
 // Custom step — declared `outputs`, captured from a per-run scratch file and
@@ -622,29 +627,6 @@ export type RunContext = PipelineContext
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
-
-function insertMessage(
-  db: Database.Database,
-  projectPath: string,
-  runId: string,
-  stepName: string,
-  role: AgentMessage['role'],
-  type: AgentMessage['type'],
-  content: string,
-  rawImages?: Array<{ name: string; dataUrl: string }>
-): AgentMessage {
-  const id = crypto.randomUUID()
-  const timestamp = Date.now()
-  const images =
-    rawImages != null && rawImages.length > 0
-      ? saveStepOutputImages(projectPath, runId, id, rawImages)
-      : undefined
-  db.prepare(
-    `INSERT INTO agent_messages (id, run_id, step_name, role, type, content, timestamp, images)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(id, runId, stepName, role, type, content, timestamp, images != null ? JSON.stringify(images) : null)
-  return { id, runId, stepName, role, type, content, timestamp, images }
-}
 
 // ---------------------------------------------------------------------------
 // Step executor
@@ -863,7 +845,10 @@ async function executeStep(
     // would corrupt the in-memory config (and, for `if-grade-below`/`per-item`
     // sub-pipelines, is the exact same object graph) for every subsequent run
     // in this process, not just this one.
-    const libraryItems = findStepLibraryItems(db, invokeStep.library ?? [])
+    const libraryItems = [
+      ...findStepLibraryItems(db, invokeStep.library ?? []),
+      ...readImprovedSkills(projectPath, ctx.config.improvement_loop.dimensions)
+    ]
     const effectiveStep = withRules(
       withLibraryItems(
         ctx.modelOverride != null ? { ...invokeStep, model: ctx.modelOverride } : invokeStep,
@@ -887,23 +872,33 @@ async function executeStep(
     let rawOutput = ''
 
     const { text: inputText, images: inputImages } = describeInputs(inputs)
-    const attachedTools = bindTools(toolsForServers(effectiveStep.mcp_servers ?? []), worktreePath, ctx.signal)
-    const stepContext: ProviderRunContext = {
-      ...providerContext,
-      ...(attachedTools.size > 0 ? { mcpTools: attachedTools } : {}),
-      ...(inputText !== '' ? { inputText } : {}),
-      ...(inputImages.length > 0 ? { images: [...(providerContext.images ?? []), ...inputImages] } : {})
-    }
-    const rawStream = provider.execute(effectiveStep, stepContext)
-    const hasAttachedTools = effectiveStep.mcp_servers != null && effectiveStep.mcp_servers.length > 0
-    // Providers in this set execute attached tools themselves and already emit tool-call/tool-result
-    // messages directly — wrapping their stream here would double-dispatch.
-    const stream =
-      hasAttachedTools && !NATIVE_TOOL_CALLING_PROVIDERS.has(providerName)
-        ? runToolLoop(rawStream, attachedTools)
-        : rawStream
+    const attachedServers = effectiveStep.mcp_servers ?? []
+    const attachedTools = bindTools(toolsForServers(attachedServers), worktreePath, ctx.signal)
+    let closeServers = async (): Promise<void> => undefined
 
     try {
+      const ownServers = attachedServers.filter((name) => ![...mcpTools.values()].some((tool) => tool.serverName === name))
+      if (ownServers.length > 0) {
+        const servers = await startToolServers(ownServers, providerContext.mcpServerDefinitions ?? {}, worktreePath, ctx.signal)
+        // Those that start servers themselves only skip one that fails, so it was tried first.
+        if (PROVIDERS_THAT_START_SERVERS.has(providerName)) await servers.close()
+        else {
+          closeServers = servers.close
+          for (const [name, tool] of servers.tools) attachedTools.set(name, tool)
+        }
+      }
+      const rawStream = provider.execute(effectiveStep, {
+        ...providerContext,
+        ...(attachedTools.size > 0 ? { mcpTools: attachedTools } : {}),
+        ...(inputText !== '' ? { inputText } : {}),
+        ...(inputImages.length > 0 ? { images: [...(providerContext.images ?? []), ...inputImages] } : {})
+      })
+      // Providers in this set execute attached tools themselves and already emit tool-call/tool-result
+      // messages directly — wrapping their stream here would double-dispatch.
+      const stream =
+        attachedServers.length > 0 && !NATIVE_TOOL_CALLING_PROVIDERS.has(providerName)
+          ? runToolLoop(rawStream, attachedTools)
+          : rawStream
       for await (const agentMsg of stream) {
         if (agentMsg.inputTokens != null) inputTokens = agentMsg.inputTokens
         if (agentMsg.outputTokens != null) outputTokens = agentMsg.outputTokens
@@ -933,6 +928,8 @@ async function executeStep(
       )
       sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE, msg)
       if (rawOutput === '') rawOutput = (err as Error).message
+    } finally {
+      await closeServers()
     }
 
     // M2-09: whether this planner step's output actually validated becomes
@@ -2118,6 +2115,8 @@ export interface SubmitRunParams {
   isEvaluation?: boolean
   /** What started the run, in words, when no person did. */
   startedBy?: string
+  /** The run with a low grade that this one tries again. */
+  retryOf?: string
 }
 
 // M3-02: a queued run's full launch params, kept in-process until a freed
@@ -2200,7 +2199,8 @@ export async function submitRun(params: SubmitRunParams): Promise<{ runId: strin
     modelOverride: params.modelOverride,
     inputItems: params.inputItems,
     startChain: params.startChain,
-    uncommitted: params.uncommitted
+    uncommitted: params.uncommitted,
+    retryOf: params.retryOf
   }
   const launchParamsJson = JSON.stringify(stored)
 
@@ -2237,6 +2237,35 @@ export async function submitRun(params: SubmitRunParams): Promise<{ runId: strin
   return { runId }
 }
 
+function launchParamsOf(db: Database.Database, runId: string): StoredLaunchParams {
+  const json = db.prepare('SELECT launch_params FROM runs WHERE id = ?').pluck().get(runId) as string | null | undefined
+  return json == null ? {} : (JSON.parse(json) as StoredLaunchParams)
+}
+
+/** Starts the task of a finished run once more, the way that run was started, with the project's pipelines and skills of now. */
+export async function tryAgain(
+  where: Pick<SubmitRunParams, 'db' | 'globalDb' | 'win' | 'projectId' | 'projectPath'>,
+  runId: string
+): Promise<{ runId: string }> {
+  const run = where.db.prepare('SELECT task_id, pipeline_name FROM runs WHERE id = ?').get(runId) as
+    | { task_id: string; pipeline_name: string | null }
+    | undefined
+  if (run == null) throw new Error('The run to try again is gone.')
+  const pipelineName = run.pipeline_name ?? 'default'
+  const { config, errors } = parseShopfloorYaml(readFileSync(join(where.projectPath, 'shopfloor.yaml'), 'utf8'), pipelineName)
+  if (config == null || errors.length > 0) throw new Error(`Invalid shopfloor.yaml: ${errors[0]?.message ?? 'parse failed'}`)
+  if (!Object.hasOwn(config.pipelines, pipelineName)) throw new Error(`This project has no pipeline named "${pipelineName}".`)
+  return submitRun({
+    ...launchParamsOf(where.db, runId),
+    ...where,
+    taskId: run.task_id,
+    config,
+    pipelineName,
+    startedBy: 'a low grade on the try before',
+    retryOf: runId
+  })
+}
+
 // Evaluates the automatic (non-manual) trigger orchestrator after a
 // successful run and, if due, grades the run and dispatches each triggered
 // dimension's on_trigger actions. Non-fatal — the run itself already
@@ -2245,7 +2274,9 @@ async function maybeRunAutomaticGrading(ctx: PipelineContext): Promise<void> {
   const { db, win, config, projectId, projectPath, runId, taskId } = ctx
   const state = recordRunCompleted(db, projectId)
   const now = Date.now()
-  if (!shouldAutoTrigger(config.improvement_loop.triggers, state, now)) return
+  // A second try is always graded: that shows whether the new skill helped.
+  const isSecondTry = launchParamsOf(db, runId).retryOf != null
+  if (!isSecondTry && !shouldAutoTrigger(config.improvement_loop.triggers, state, now)) return
 
   const dimensions = config.improvement_loop.dimensions
   const dimensionNames = dimensions.map((d) => d.name)
@@ -2269,19 +2300,8 @@ async function maybeRunAutomaticGrading(ctx: PipelineContext): Promise<void> {
       taskId,
       model: model.model,
       config,
-      resubmitRun: (resubmitTaskId, pipelineName) =>
-        submitRun({
-          db,
-          globalDb: ctx.globalDb,
-          win,
-          projectId,
-          projectPath,
-          taskId: resubmitTaskId,
-          config,
-          pipelineName,
-          // Another pipeline wouldn't know what to do with these.
-          inputItems: pipelineName === ctx.pipelineName ? ctx.inputItems : undefined
-        })
+      isSecondTry,
+      tryAgain: () => tryAgain({ db, globalDb: ctx.globalDb, win, projectId, projectPath }, runId)
     },
     dimensions,
     grades

@@ -1,9 +1,11 @@
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { exec } from 'child_process'
 import { createInterface } from 'readline'
 import type { Provider, RunContext, AgentMessage, McpServerDefinition } from '../../shared/provider-types'
 import { ProviderError } from '../../shared/provider-types'
 import type { InvokeModelStep } from '../../shared/pipeline-types'
 import { killTree, killTreeOnAbort, spawnTree } from '../process-tree'
+import { toResult } from '../mcp/tool-server'
 import { resolveAttachedMcpServers } from './mcp-config-files'
 import { buildCliPrompt } from './prompt'
 
@@ -29,7 +31,7 @@ interface CodexItem {
   server?: string
   tool?: string
   arguments?: unknown
-  result?: unknown
+  result?: { content?: CallToolResult['content'] } | null
   error?: { message?: string } | null
   status?: string
 }
@@ -140,6 +142,9 @@ export function mcpArgs(servers: Record<string, McpServerDefinition>): string[] 
     return [
       '-c',
       `${key}.command=${JSON.stringify(command)}`,
+      // The step's author attached it, which is the approval. Nobody is there to ask.
+      '-c',
+      `${key}.default_tools_approval_mode="approve"`,
       ...(args != null ? ['-c', `${key}.args=${JSON.stringify(args)}`] : [])
     ]
   })
@@ -188,7 +193,10 @@ function* toMessages(event: CodexEvent): Generator<AgentMessage> {
       yield result(toolName, `${item.aggregated_output ?? ''}\n(exit code ${item.exit_code ?? 'none'})`.trim())
     }
     if (item.type === 'mcp_tool_call') {
-      yield result(toolName, item.error?.message ?? JSON.stringify(item.result ?? null))
+      const answer = Array.isArray(item.result?.content)
+        ? toResult({ content: item.result.content })
+        : { content: item.error?.message ?? JSON.stringify(item.result ?? null) }
+      yield { ...result(toolName, answer.content), ...(answer.images != null ? { images: answer.images } : {}) }
     }
     if (item.type === 'file_change') {
       const changes = (item.changes ?? []).map((change) => `${change.kind} ${change.path}`).join('\n')

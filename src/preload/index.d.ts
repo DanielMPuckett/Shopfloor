@@ -1,6 +1,8 @@
+import type { McpServerDefinition } from '@shared/pipeline-types'
+import type { ToolServerTool } from '@shared/tool-servers'
 import type { ProjectFacts, ProjectSetup } from '@shared/starter-pipelines'
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { Project, Task, TaskChanges, TaskImage, Run, RunFile, RunWithTitle, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, TechDebt, RunExercise, ExerciseResult, StoredRecommendation, GithubStatus, GithubProjectSetup, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueFilter, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, PostReviewCommentParams, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LibraryItemInProject, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, AutomaticStart, AutomaticStartRef, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride, CourseImportResult, CourseExportResult, CourseSummary, LessonGraph, LessonGraphNode, LessonGraphEdge, TutorRule, TutorRuleInput, TutorFileWriteCheckResult, LessonBlock, LessonBlockInput, LessonActivityEntry, TutorWriteAttempt, TutorActionOutcome, CodeTaskStageInput, CodeTaskStageSummary, CodeTaskCheckRunResult, CodeTaskFiles, CourseSandboxMode, CourseTrackDefinition, GenerateLessonContentResult, GradeOpenEndedQuizResponseResult, LearnerCourseSummary, PlayerSidebar, EnrollmentState } from '../shared/ipc-types'
+import type { Project, Task, TaskChanges, TaskImage, Run, RunFile, RunWithTitle, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, TechDebt, RunExercise, ExerciseResult, StoredRecommendation, GithubStatus, GithubProjectSetup, GithubDeviceFlowStart, GithubDeviceFlowPollResult, AgentMessage, GithubIssueFilter, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, PostReviewCommentParams, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LibraryItemInProject, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, AutomaticStart, AutomaticStartRef, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride, CourseImportResult, CourseExportResult, CourseSummary, LessonGraph, LessonGraphNode, LessonGraphEdge, TutorRule, TutorRuleInput, TutorFileWriteCheckResult, LessonBlock, LessonBlockInput, LessonActivityEntry, TutorWriteAttempt, TutorActionOutcome, CodeTaskStageInput, CodeTaskStageSummary, CodeTaskCheckRunResult, CodeTaskFiles, CourseSandboxMode, CourseTrackDefinition, GenerateLessonContentResult, GradeOpenEndedQuizResponseResult, LearnerCourseSummary, PlayerSidebar, EnrollmentState } from '../shared/ipc-types'
 import type { PipelineAST, PipelineConflict, Rule, RuleDraft, SaveSourceResult } from '../shared/pipeline-types'
 
 declare global {
@@ -33,6 +35,17 @@ declare global {
         delete: (projectPath: string, taskId: string) => Promise<void>
         getImages: (taskId: string) => Promise<TaskImage[]>
       }
+      toolServers: {
+        list: (projectPath: string) => Promise<Record<string, McpServerDefinition>>
+        save: (projectPath: string, name: string, definition: McpServerDefinition) => Promise<Record<string, McpServerDefinition>>
+        remove: (projectPath: string, name: string) => Promise<Record<string, McpServerDefinition>>
+        /** Starts the server, and returns the tools it has. */
+        test: (projectPath: string, name: string, definition: McpServerDefinition) => Promise<ToolServerTool[]>
+      }
+      images: {
+        /** An image that a task or a step has stored, as a data URL. */
+        read: (filePath: string) => Promise<string>
+      }
       runs: {
         submit: (taskId: string, pipelineName?: string, modelOverride?: string) => Promise<{ runId: string }>
         get: (taskId: string) => Promise<Run | null>
@@ -43,8 +56,9 @@ declare global {
         listFiles: (runId: string, projectPath: string) => Promise<RunFile[]>
         openWork: (runId: string, projectPath: string) => Promise<void>
         deleteWork: (runId: string, projectPath: string) => Promise<void>
-        getMessageImage: (filePath: string) => Promise<string>
         /** The pipeline's run that is going, or else its latest. With `runId`, that run. */
+        /** What the steps of a run reported, oldest first. */
+        getMessages: (runId: string, projectPath: string) => Promise<AgentMessage[]>
         getLatest: (projectId: string, projectPath: string, pipelineName: string, runId?: string) => Promise<RunWithTitle | null>
         /** Pauses a step, by name, for a person to do. One that is running is interrupted. */
         manualTakeover: (runId: string, step: string) => Promise<void>
@@ -74,8 +88,8 @@ declare global {
       // M5-10: the `rewrite_skill` approval-gate queue.
       rewriteSkillProposals: {
         list: (projectPath: string, projectId: string) => Promise<RewriteSkillProposal[]>
-        approve: (projectPath: string, id: string) => Promise<RewriteSkillProposal>
-        reject: (projectPath: string, id: string) => Promise<RewriteSkillProposal>
+        approve: (projectPath: string, id: string) => Promise<{ tryingAgain: boolean }>
+        reject: (projectPath: string, id: string) => Promise<{ tryingAgain: boolean }>
         onCreated: (callback: (proposal: RewriteSkillProposal) => void) => () => void
       }
       metrics: {

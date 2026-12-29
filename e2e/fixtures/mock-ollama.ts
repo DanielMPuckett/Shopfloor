@@ -42,15 +42,27 @@ export async function startMockOllama(): Promise<MockOllamaServer> {
         let body = ''
         req.on('data', (chunk: Buffer) => (body += chunk.toString()))
         req.on('end', () => {
-          const { messages } = JSON.parse(body) as { messages: Array<{ role: string; content?: string }> }
+          const { messages, tools = [] } = JSON.parse(body) as {
+            messages: Array<{ role: string; content?: string }>
+            tools?: Array<{ function: { name: string } }>
+          }
           const text = messages.map((message) => message.content ?? '').join('\n')
           // Like a real model: writes a file, then answers once it sees the
-          // tool's result. Asked for an exercise, it writes one about the change.
-          const answers = text.includes('Write an exercise about this change')
+          // tool's result. Given the test tool server, it calls that. Asked for an exercise, it writes one about the change.
+          // Its work gets a better grade once it has the skill it wrote after a low one.
+          const answers = text.includes('You are a grading agent')
+            ? [{ content: JSON.stringify([{ dimension: 'manners', grade: text.includes('hello, friend') ? 'A' : 'D', rationale: 'The greeting is short.' }]) }]
+            : text.includes('Rewrite the skill') || text.includes('There is no skill for this dimension yet')
+            ? [{ content: 'Write hello, friend.' }]
+            : text.includes('Another agent has just changed the files')
+            ? [{ content: 'I checked it. Nothing to change.' }]
+            : text.includes('Write an exercise about this change')
             ? [{ content: JSON.stringify(exerciseAbout(text)) }]
+            : tools.some((tool) => tool.function.name === 'secret_word') && !text.includes('The word is')
+            ? [{ content: '', tool_calls: ['secret_word', 'draw'].map((name) => ({ function: { name, arguments: {} } })) }]
             : messages.some((message) => message.role === 'tool')
             ? [{ content: 'Hello' }, { content: ' world' }]
-            : [{ content: '', tool_calls: [{ function: { name: 'write_file', arguments: { path: 'hello.txt', content: 'hello' } } }] }]
+            : [{ content: '', tool_calls: [{ function: { name: 'write_file', arguments: { path: 'hello.txt', content: text.includes('Write hello, friend.') ? 'hello, friend' : 'hello' } } }] }]
           res.writeHead(200, { 'Content-Type': 'application/x-ndjson' })
           for (const message of answers) {
             res.write(JSON.stringify({ model: 'tinyllama', message: { role: 'assistant', ...message }, done: false }) + '\n')

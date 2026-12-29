@@ -44,7 +44,7 @@ function Select({
   ariaLabel,
   className
 }: SelectProps): React.JSX.Element {
-  const id = label?.toLowerCase().replace(/\s+/g, '-')
+  const id = React.useId()
 
   return (
     <div className={cn('flex flex-col gap-1.5', className)}>

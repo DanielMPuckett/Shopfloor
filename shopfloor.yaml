@@ -1,0 +1,217 @@
+version: 1
+
+project:
+  name: Shopfloor
+  max_worktrees: 2
+  output:
+    mode: pr
+
+pipelines:
+  default:
+    nodes:
+      - id: node-0
+        name: install
+        step:
+          type: run-shell
+          name: install
+          command: pnpm install --frozen-lockfile
+        inputPorts:
+          - id: in
+            type: any
+            minItems: 0
+            maxItems: null
+            allowsMixedTypes: true
+        outputPorts:
+          - id: out
+            type: any
+            minItems: 0
+            maxItems: null
+            allowsMixedTypes: true
+        rules: []
+      - id: node-1
+        name: write
+        step:
+          type: invoke-model
+          name: write
+          model: anthropic/claude-opus-5-5
+          system_prompt: "Do the task by changing the files in this project. Follow
+            CLAUDE.md for how the code and the screens are made, but do all the
+            work yourself: start no other agents. Add or change tests for what
+            you change."
+        inputPorts:
+          - id: in
+            type: any
+            minItems: 1
+            maxItems: null
+            allowsMixedTypes: true
+        outputPorts:
+          - id: out
+            type: any
+            minItems: 0
+            maxItems: null
+            allowsMixedTypes: true
+        rules: []
+      - id: node-2
+        name: lint
+        step:
+          type: run-shell
+          name: lint
+          command: pnpm lint
+        inputPorts:
+          - id: in
+            type: any
+            minItems: 1
+            maxItems: null
+            allowsMixedTypes: true
+        outputPorts:
+          - id: out
+            type: any
+            minItems: 0
+            maxItems: null
+            allowsMixedTypes: true
+        rules:
+          - id: rule-0
+            kind: loop
+            tier: overridable
+            governanceScope: both
+            text: Lint must pass
+            condition:
+              source: check
+            loopBackEdgeId: edge-5
+            maxIterations: 3
+      - id: node-3
+        name: types
+        step:
+          type: run-shell
+          name: types
+          command: pnpm typecheck
+        inputPorts:
+          - id: in
+            type: any
+            minItems: 1
+            maxItems: null
+            allowsMixedTypes: true
+        outputPorts:
+          - id: out
+            type: any
+            minItems: 0
+            maxItems: null
+            allowsMixedTypes: true
+        rules:
+          - id: rule-1
+            kind: loop
+            tier: overridable
+            governanceScope: both
+            text: The types must be right
+            condition:
+              source: check
+            loopBackEdgeId: edge-6
+            maxIterations: 3
+      - id: node-4
+        name: test
+        step:
+          type: run-tests
+          name: test
+          command: pnpm test
+        inputPorts:
+          - id: in
+            type: any
+            minItems: 1
+            maxItems: null
+            allowsMixedTypes: true
+        outputPorts:
+          - id: out
+            type: any
+            minItems: 0
+            maxItems: null
+            allowsMixedTypes: true
+        rules:
+          - id: rule-2
+            kind: loop
+            tier: overridable
+            governanceScope: both
+            text: The tests must pass
+            condition:
+              source: check
+            loopBackEdgeId: edge-7
+            maxIterations: 3
+      - id: node-5
+        name: approve
+        step:
+          type: human-gate
+          name: approve
+          prompt: Keep these changes?
+        inputPorts:
+          - id: in
+            type: any
+            minItems: 1
+            maxItems: null
+            allowsMixedTypes: true
+        outputPorts:
+          - id: out
+            type: any
+            minItems: 0
+            maxItems: null
+            allowsMixedTypes: true
+        rules: []
+    edges:
+      - id: edge-0
+        sourceNodeId: node-0
+        sourcePortId: out
+        targetNodeId: node-1
+        targetPortId: in
+      - id: edge-1
+        sourceNodeId: node-1
+        sourcePortId: out
+        targetNodeId: node-2
+        targetPortId: in
+      - id: edge-2
+        sourceNodeId: node-2
+        sourcePortId: out
+        targetNodeId: node-3
+        targetPortId: in
+      - id: edge-3
+        sourceNodeId: node-3
+        sourcePortId: out
+        targetNodeId: node-4
+        targetPortId: in
+      - id: edge-4
+        sourceNodeId: node-4
+        sourcePortId: out
+        targetNodeId: node-5
+        targetPortId: in
+      - id: edge-5
+        sourceNodeId: node-2
+        sourcePortId: out
+        targetNodeId: node-1
+        targetPortId: in
+      - id: edge-6
+        sourceNodeId: node-3
+        sourcePortId: out
+        targetNodeId: node-1
+        targetPortId: in
+      - id: edge-7
+        sourceNodeId: node-4
+        sourcePortId: out
+        targetNodeId: node-1
+        targetPortId: in
+    entryPoints:
+      - id: entry-manual
+        kind: manual
+        targetNodeId: node-0
+
+environment:
+  ports: []
+  setup: {}
+  teardown: {}
+
+improvement_loop:
+  dimensions: []
+  triggers:
+    manual: true
+
+integrations:
+  github:
+    repo: DanielMPuckett/Shopfloor
+  linear:
+    team_id: null

@@ -194,7 +194,10 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           dismissNotification: async () => {},
           onNotificationCreated: () => () => {}
         },
+        toolServers: { list: async () => ({}), save: async () => ({}), remove: async () => ({}), test: async () => [] },
+        images: { read: async () => '' },
         runs: {
+          getMessages: async () => [],
           submit: overrides.runsSubmit ?? (async () => ({ runId: `run-${Date.now()}` })),
           get: overrides.runsGet ?? (async () => null),
           stop: () => Promise.resolve(true),
@@ -202,7 +205,6 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           openWork: () => Promise.resolve(),
           deleteWork: () => Promise.resolve(),
       resolveGate: async () => true,
-          getMessageImage: async () => '',
           getLatest: async () => null,
           manualTakeover: async () => undefined,
           getActivePauses: async () => [],

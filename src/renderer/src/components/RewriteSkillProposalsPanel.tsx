@@ -1,200 +1,86 @@
 import * as React from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Button } from '@components/ui/Button'
+import { toast } from '@components/ui/Toast'
+import { errorReason } from '@renderer/lib/error-reason'
 import type { RewriteSkillProposal } from '@shared/ipc-types'
 
-// M5-10: the `rewrite_skill` approval-gate queue. `trigger-orchestrator.ts`
-// no longer writes `SKILL.md` directly when a dimension crosses
-// `trigger_rewrite_below` with `rewrite_skill` in `on_trigger` — it creates a
-// pending proposal here instead. Approving writes the file; rejecting
-// discards it without writing anything.
-//
-// Follows `HeldAfterMergePanel.tsx`'s "pending item needing developer
-// action" pattern (itself modeled on `GradeHistory.tsx`'s pending
-// notifications list) — fetch-on-mount, per-row action, list shrinks as
-// items resolve. Old/new content is shown side-by-side; no diff viewer, per
-// the handoff ("a simple diff or side-by-side is enough").
-
-export interface RewriteSkillProposalsPanelProps {
-  projectPath: string
-  projectId: string
-}
-
-function ContentColumn({ label, content }: { label: string; content: string | null }): React.JSX.Element {
+function Content({ label, text }: { label: string; text: string }): React.JSX.Element {
   return (
-    <div style={{ flex: 1, minWidth: 0 }}>
-      <div
-        style={{
-          fontSize: 'var(--text-2xs)',
-          fontWeight: 700,
-          color: 'var(--color-text-faint)',
-          marginBottom: 4
-        }}
-      >
-        {label}
-      </div>
-      <pre
-        style={{
-          fontSize: 'var(--text-2xs)',
-          fontFamily: 'var(--font-mono)',
-          whiteSpace: 'pre-wrap',
-          wordBreak: 'break-word',
-          background: 'var(--color-bg)',
-          border: '1px solid var(--color-border)',
-          borderRadius: 'var(--radius-md, 4px)',
-          padding: 8,
-          margin: 0,
-          maxHeight: 200,
-          overflow: 'auto'
-        }}
-      >
-        {content ?? '(no existing skill file)'}
-      </pre>
+    <div className="min-w-0 flex-1">
+      <h4 className="mb-1 text-xs text-text-muted">{label}</h4>
+      <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words font-mono text-xs text-text">{text}</pre>
     </div>
   )
 }
 
-export function RewriteSkillProposalsPanel({
-  projectPath,
-  projectId
-}: RewriteSkillProposalsPanelProps): React.JSX.Element {
-  const [proposals, setProposals] = React.useState<RewriteSkillProposal[]>([])
+/** The better skills that low grades led to. Nothing is written before a person accepts one. */
+export function RewriteSkillProposalsPanel({ projectPath, projectId }: { projectPath: string; projectId: string }): React.JSX.Element {
+  const navigate = useNavigate()
+  const [pending, setPending] = React.useState<RewriteSkillProposal[]>([])
   const [error, setError] = React.useState<string | null>(null)
-  const [busyId, setBusyId] = React.useState<string | null>(null)
+  const [busy, setBusy] = React.useState(false)
 
-  const refresh = React.useCallback(() => {
-    setError(null)
-    window.shopfloor.rewriteSkillProposals
-      .list(projectPath, projectId)
-      .then(setProposals)
-      .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : 'Failed to load rewrite proposals')
-      })
+  const refresh = React.useCallback(async () => {
+    try {
+      const all = await window.shopfloor.rewriteSkillProposals.list(projectPath, projectId)
+      setPending(all.filter((proposal) => proposal.status === 'pending'))
+    } catch (err) {
+      setError(errorReason(err, 'The better skills could not be read'))
+    }
   }, [projectPath, projectId])
 
   React.useEffect(() => {
-    refresh()
+    void refresh()
+    return window.shopfloor.rewriteSkillProposals.onCreated(() => void refresh())
   }, [refresh])
 
-  React.useEffect(() => {
-    const unsub = window.shopfloor.rewriteSkillProposals.onCreated(() => refresh())
-    return unsub
-  }, [refresh])
-
-  async function handleApprove(id: string): Promise<void> {
-    setBusyId(id)
+  async function answer(id: string, how: 'approve' | 'reject'): Promise<void> {
+    setBusy(true)
+    setError(null)
     try {
-      await window.shopfloor.rewriteSkillProposals.approve(projectPath, id)
-      refresh()
+      const { tryingAgain } = await window.shopfloor.rewriteSkillProposals[how](projectPath, id)
+      if (tryingAgain) {
+        toast.success('Trying the task again', { action: { label: 'Open', onClick: () => navigate(`/projects/${projectId}/tasks`) } })
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to approve this proposal')
+      setError(errorReason(err, 'Your answer could not be saved'))
     } finally {
-      setBusyId(null)
+      setBusy(false)
+      void refresh()
     }
   }
-
-  async function handleReject(id: string): Promise<void> {
-    setBusyId(id)
-    try {
-      await window.shopfloor.rewriteSkillProposals.reject(projectPath, id)
-      refresh()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to reject this proposal')
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  const pending = proposals.filter((p) => p.status === 'pending')
-
-  if (pending.length === 0) return <></>
 
   return (
-    <div data-testid="rewrite-skill-proposals-panel">
-      {error != null && (
-        <p role="alert" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-error)', marginBottom: 10 }}>
-          {error}
-        </p>
+    <>
+      {error != null && <p role="alert" className="text-sm text-error">{error}</p>}
+      {pending.length > 0 && (
+        <section aria-label="Better skills" data-testid="rewrite-skill-proposals-panel">
+          <h2 className="mb-2 text-sm font-semibold text-text">Better skills</h2>
+          <ul className="divide-y divide-border border-y border-border">
+            {pending.map((proposal) => (
+              <li key={proposal.id} aria-label={proposal.dimension} className="py-3">
+                <div className="flex items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-sm font-medium text-text">{proposal.dimension}</h3>
+                    <p className="text-xs text-text-muted">{proposal.rationale}</p>
+                  </div>
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => void answer(proposal.id, 'reject')}>
+                    Reject
+                  </Button>
+                  <Button size="sm" disabled={busy} onClick={() => void answer(proposal.id, 'approve')}>
+                    {proposal.retry ? 'Accept and try again' : 'Accept'}
+                  </Button>
+                </div>
+                <div className="mt-3 flex gap-6">
+                  {proposal.oldContent != null && <Content label="Now" text={proposal.oldContent} />}
+                  <Content label={proposal.oldContent != null ? 'Better' : 'New'} text={proposal.newContent} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
-      <h2 className="text-xs font-bold text-text-faint mb-2">
-        Pending skill rewrites
-      </h2>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {pending.map((proposal) => (
-          <div
-            key={proposal.id}
-            data-testid={`rewrite-proposal-${proposal.id}`}
-            style={{
-              border: '1px solid var(--color-border)',
-              borderRadius: 'var(--radius-md, 4px)',
-              padding: 12
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-              <div>
-                <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600 }}>{proposal.dimension}</div>
-                <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)', marginTop: 2 }}>
-                  {proposal.rationale}
-                </div>
-                <div
-                  style={{
-                    fontSize: 'var(--text-2xs)',
-                    color: 'var(--color-text-faint)',
-                    marginTop: 4,
-                    fontFamily: 'var(--font-mono)'
-                  }}
-                >
-                  {proposal.targetPath}
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-                <button
-                  type="button"
-                  data-testid={`rewrite-proposal-approve-${proposal.id}`}
-                  disabled={busyId === proposal.id}
-                  onClick={(): void => {
-                    void handleApprove(proposal.id)
-                  }}
-                  style={{
-                    padding: '5px 12px',
-                    fontSize: 'var(--text-xs)',
-                    fontWeight: 600,
-                    borderRadius: 'var(--radius-md, 4px)',
-                    border: 'none',
-                    background: 'var(--color-success)',
-                    color: 'var(--color-on-accent)',
-                    cursor: busyId === proposal.id ? 'not-allowed' : 'pointer'
-                  }}
-                >
-                  Approve
-                </button>
-                <button
-                  type="button"
-                  data-testid={`rewrite-proposal-reject-${proposal.id}`}
-                  disabled={busyId === proposal.id}
-                  onClick={(): void => {
-                    void handleReject(proposal.id)
-                  }}
-                  style={{
-                    padding: '5px 12px',
-                    fontSize: 'var(--text-xs)',
-                    fontWeight: 600,
-                    borderRadius: 'var(--radius-md, 4px)',
-                    border: '1px solid var(--color-border)',
-                    background: 'transparent',
-                    color: 'var(--color-text-muted)',
-                    cursor: busyId === proposal.id ? 'not-allowed' : 'pointer'
-                  }}
-                >
-                  Reject
-                </button>
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
-              <ContentColumn label="Current" content={proposal.oldContent} />
-              <ContentColumn label="Proposed" content={proposal.newContent} />
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
+    </>
   )
 }

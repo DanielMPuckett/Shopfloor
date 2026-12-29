@@ -146,8 +146,8 @@ independently with a letter grade. Grade history is written to SQLite.
 If the grade for any dimension falls below its `trigger_rewrite_below` threshold, and the
 configured trigger conditions are met (manual, every_n, schedule), the Self-Improvement Agent:
 1. Reads the full session transcript from SQLite.
-2. Optionally rewrites the relevant `.claude/skills/` file (`rewrite_skill` action).
-3. Optionally re-queues the task (`retry_task` action).
+2. Optionally proposes a better `.claude/skills/` file, which a person accepts (`rewrite_skill` action).
+3. Optionally runs the task once more, with the accepted skill (`retry_task` action).
 4. Optionally notifies the developer in the UI (`notify_user` action).
 
 Skill files modified by the Self-Improvement Agent are written to the developer's project

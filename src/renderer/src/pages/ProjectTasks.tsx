@@ -10,6 +10,7 @@ import { RunBranchBar, StopRunBar } from '@components/RunNotices'
 import { RunAgainBar } from '@components/RunAgainBar'
 import { isUnfinished } from '@renderer/lib/task-status'
 import { IPC_CHANNELS } from '@shared/ipc-types'
+import { TaskImages } from '@components/StoredImage'
 import type { GithubIssueSummary } from '@shared/ipc-types'
 
 const POLL_INTERVAL_MS = 2000
@@ -334,6 +335,7 @@ export function ProjectTasks(): React.JSX.Element {
               onStarted={() => handleRunAgain(selectedTaskId)}
             />
           )}
+          {selectedTaskId != null && <TaskImages key={selectedTaskId} taskId={selectedTaskId} />}
           {selectedRun?.startedBy != null && (
             <p data-testid="run-started-by" className="border-b border-border px-4 py-2 text-xs text-text-muted">
               Started by {selectedRun.startedBy}.

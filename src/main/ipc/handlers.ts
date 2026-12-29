@@ -2,11 +2,14 @@ import { ipcMain, app, dialog, shell, BrowserWindow } from 'electron'
 import Database from 'better-sqlite3'
 import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'fs'
 import { join, basename, sep } from 'path'
-import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, RunWithTitle, type WorktreeSession, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type LibraryItemInProject, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState, type AutomaticStart, type AutomaticStartRef, type GithubIssueFilter, type GithubIssueSummary, type TechDebt, type RunExercise, type ExerciseResult, type TaskChanges, type CodeTaskFiles } from '@shared/ipc-types'
+import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, RunWithTitle, type WorktreeSession, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type LibraryItemInProject, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState, type AutomaticStart, type AutomaticStartRef, type AgentMessage, type GithubIssueFilter, type GithubIssueSummary, type TechDebt, type RunExercise, type ExerciseResult, type TaskChanges, type CodeTaskFiles } from '@shared/ipc-types'
 import { sendToWindow } from '../send-to-window'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
-import { readStepOutputImageAsDataUrl } from '../game/step-output-images'
-import type { InvokeModelStep, SaveSourceResult, PipelineAST, RuleDraft } from '@shared/pipeline-types'
+import { getRunMessages } from '../pipeline/run-messages'
+import { startToolServer } from '../mcp/tool-server'
+import type { ToolServerTool } from '@shared/tool-servers'
+import { readStoredImage } from '../stored-images'
+import type { McpServerDefinition, InvokeModelStep, SaveSourceResult, PipelineAST, RuleDraft } from '@shared/pipeline-types'
 import { classifyRuleText } from '../pipeline/rule-authoring'
 import { generatePipelineFromDescription } from '../pipeline/pipeline-generator'
 import { getDatabase } from '../db/database'
@@ -67,10 +70,11 @@ import {
   saveGradeResults,
   getGradesForRun,
   getMostRecentGradedRunId,
-  getGradeHistory
+  getGradeHistory,
+  recordTriggerAction
 } from '../game/grading-engine'
 import { checkOutRunWork, deleteUnfinishedWork, listRunFiles } from '../output/unfinished-work'
-import { resolveGate, stopRun, submitRun, requestManualTakeover } from '../pipeline/runner'
+import { resolveGate, stopRun, submitRun, tryAgain, requestManualTakeover } from '../pipeline/runner'
 import { getRuleOverridesForRun } from '../pipeline/rule-override-service'
 import { getActivePausesForProject, getRunLimit, setRunLimit } from '../pipeline/run-concurrency-service'
 import { listNotifications, dismissNotification } from '../game/notifications'
@@ -85,10 +89,13 @@ import {
   confirmSuggestedFlag,
   rejectSuggestedFlag
 } from '../game/held-after-merge'
+import { dispatchTriggerActions, LockedRewriteTargetError } from '../game/trigger-orchestrator'
 import {
   listRewriteSkillProposals,
   approveRewriteSkillProposal,
-  rejectRewriteSkillProposal
+  rejectRewriteSkillProposal,
+  runToTryAgain,
+  type RewriteSkillProposal
 } from '../game/rewrite-skill-proposals'
 import { getPipelineMetrics } from '../pipeline/metrics-service'
 import { runEvaluation } from '../pipeline/evaluation-service'
@@ -939,6 +946,27 @@ export function registerHandlers(
     ): SaveSourceResult => getAstService(projectPath, () => undefined).saveSource(before, after)
   )
 
+  // ---- tool-servers ----------------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.TOOL_SERVERS_LIST, (_event, { projectPath }: { projectPath: string }) =>
+    getAstService(projectPath, () => undefined).load().mcpServers ?? {}
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.TOOL_SERVERS_SAVE,
+    (_event, { projectPath, name, definition }: { projectPath: string; name: string; definition: McpServerDefinition }) =>
+      getAstService(projectPath, () => undefined).setToolServer(name, definition)
+  )
+  ipcMain.handle(IPC_CHANNELS.TOOL_SERVERS_REMOVE, (_event, { projectPath, name }: { projectPath: string; name: string }) =>
+    getAstService(projectPath, () => undefined).setToolServer(name, null)
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.TOOL_SERVERS_TEST,
+    async (_event, { projectPath, name, definition }: { projectPath: string; name: string; definition: McpServerDefinition }): Promise<ToolServerTool[]> => {
+      const server = await startToolServer(name, definition, projectPath)
+      await server.close()
+      return server.tools.map((tool) => ({ name: tool.name, description: tool.description }))
+    }
+  )
+
   // ---- pipeline:generate-from-description ----------------------------------
   // M2-06: never throws back to the renderer — `generatePipelineFromDescription`
   // itself catches every failure mode (no provider configured, the call
@@ -978,6 +1006,11 @@ export function registerHandlers(
   ipcMain.handle(IPC_CHANNELS.WAVES_GET_STEPS, async (_event, { runId, projectPath }: { runId: string; projectPath: string }) => {
     return getWaveSteps(getProjectDb(projectPath), runId)
   })
+
+  // ---- run:get-messages -----------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.RUN_GET_MESSAGES, (_event, { runId, projectPath }: { runId: string; projectPath: string }): AgentMessage[] =>
+    getRunMessages(getProjectDb(projectPath), runId)
+  )
 
   // ---- waves:get-summary --------------------------------------------------
   ipcMain.handle(IPC_CHANNELS.WAVES_GET_SUMMARY, async (_event, { runId, projectPath, projectId, pipelineName }: { runId: string; projectPath: string; projectId: string; pipelineName: string }) => {
@@ -1033,6 +1066,13 @@ export function registerHandlers(
     IPC_CHANNELS.GRADING_RUN_NOW,
     async (_event, { projectPath }: { projectPath: string }): Promise<DimensionGrade[]> => {
       const projectDb = getProjectDb(projectPath)
+      const runRow = projectDb
+        .prepare(
+          `SELECT r.id, r.task_id, r.pipeline_name, t.project_id FROM runs r JOIN tasks t ON t.id = r.task_id
+           WHERE t.is_evaluation = 0 AND r.status IN ('success', 'failed') ORDER BY r.rowid DESC LIMIT 1`
+        )
+        .get() as { id: string; task_id: string; pipeline_name: string | null; project_id: string } | undefined
+      if (!runRow) return []
 
       const yamlPath = join(projectPath, 'shopfloor.yaml')
       const { config, errors } = parseShopfloorYaml(readFileSync(yamlPath, 'utf8'))
@@ -1041,19 +1081,36 @@ export function registerHandlers(
       }
 
       const dimensions = config.improvement_loop.dimensions.map((d) => d.name)
-      const model = config.pipelines.default.steps.find((s) => s.type === 'invoke-model') as
+      const pipeline = config.pipelines[runRow.pipeline_name ?? 'default'] as (typeof config.pipelines)[string] | undefined
+      const model = pipeline?.steps.find((s) => s.type === 'invoke-model') as
         | { model?: string }
         | undefined
       if (model?.model == null) throw new Error('No invoke-model step found to grade with')
 
-      const runRow = projectDb.prepare('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1').get() as
-        | { id: string }
-        | undefined
-      if (!runRow) return []
-
       const transcript = buildTranscript(projectDb, runRow.id)
       const grades = await gradeRun(transcript, dimensions, model.model)
       saveGradeResults(projectDb, runRow.id, grades)
+
+      // What a low grade leads to is the same as after an automatic one.
+      const win = BrowserWindow.getAllWindows()[0]
+      const where = { db: projectDb, globalDb: db, win, projectId: runRow.project_id, projectPath }
+      try {
+        await dispatchTriggerActions(
+          {
+            ...where,
+            runId: runRow.id,
+            taskId: runRow.task_id,
+            model: model.model,
+            config,
+            tryAgain: () => tryAgain(where, runRow.id)
+          },
+          config.improvement_loop.dimensions,
+          grades
+        )
+      } catch (err) {
+        // Already told in a notification
+        if (!(err instanceof LockedRewriteTargetError)) throw err
+      }
       return grades
     }
   )
@@ -1398,13 +1455,27 @@ export function registerHandlers(
   // ---- rewrite-skill-proposals:approve ---------------------------------------
   // M5-10: writes the proposed `newContent` to `targetPath` and marks the
   // proposal resolved — the only place this file write happens.
+  /** The answer to a skill change can be what a second try was waiting for. */
+  const afterAnswer = async (projectPath: string, proposal: RewriteSkillProposal): Promise<{ tryingAgain: boolean }> => {
+    const projectDb = getProjectDb(projectPath)
+    const runId = runToTryAgain(projectDb, proposal)
+    if (runId == null) return { tryingAgain: false }
+    try {
+      await tryAgain({ db: projectDb, globalDb: db, win: BrowserWindow.getAllWindows()[0], projectId: proposal.projectId, projectPath }, runId)
+    } catch (err) {
+      throw new Error(`Your answer is saved, but the task could not start again. ${err instanceof Error ? err.message : String(err)}`)
+    }
+    recordTriggerAction(projectDb, runId, proposal.dimension, 'retry_task')
+    return { tryingAgain: true }
+  }
+
   ipcMain.handle(
     IPC_CHANNELS.REWRITE_SKILL_PROPOSALS_APPROVE,
     (
       _event,
       { projectPath, id }: { projectPath: string; id: string }
-    ): import('@shared/ipc-types').RewriteSkillProposal => {
-      return approveRewriteSkillProposal(getProjectDb(projectPath), id)
+    ): Promise<{ tryingAgain: boolean }> => {
+      return afterAnswer(projectPath, approveRewriteSkillProposal(getProjectDb(projectPath), id))
     }
   )
 
@@ -1415,8 +1486,8 @@ export function registerHandlers(
     (
       _event,
       { projectPath, id }: { projectPath: string; id: string }
-    ): import('@shared/ipc-types').RewriteSkillProposal => {
-      return rejectRewriteSkillProposal(getProjectDb(projectPath), id)
+    ): Promise<{ tryingAgain: boolean }> => {
+      return afterAnswer(projectPath, rejectRewriteSkillProposal(getProjectDb(projectPath), id))
     }
   )
 
@@ -1690,13 +1761,8 @@ export function registerHandlers(
     quitAndInstall()
   })
 
-  // ---- run:get-message-image --------------------------------------------
-  ipcMain.handle(
-    IPC_CHANNELS.RUN_GET_MESSAGE_IMAGE,
-    (_event, { filePath }: { filePath: string }): string => {
-      return readStepOutputImageAsDataUrl(filePath)
-    }
-  )
+  // ---- images:read ----------------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.IMAGES_READ, (_event, { filePath }: { filePath: string }): string => readStoredImage(filePath))
 
   // ---- rules:draft-from-text -----------------------------------------------
   // Pattern-matching classification only (M1-05) — no LLM call. Pure, so no

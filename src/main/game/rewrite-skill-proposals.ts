@@ -26,6 +26,8 @@ export interface RewriteSkillProposal {
   newContent: string
   rationale: string
   status: 'pending' | 'approved' | 'rejected'
+  runId: string | null
+  retry: boolean
   createdAt: number
   resolvedAt: number | null
 }
@@ -39,6 +41,8 @@ interface RewriteSkillProposalRow {
   new_content: string
   rationale: string
   status: 'pending' | 'approved' | 'rejected'
+  run_id: string | null
+  retry: number
   created_at: number
   resolved_at: number | null
 }
@@ -53,6 +57,8 @@ function rowToProposal(row: RewriteSkillProposalRow): RewriteSkillProposal {
     newContent: row.new_content,
     rationale: row.rationale,
     status: row.status,
+    runId: row.run_id,
+    retry: row.retry === 1,
     createdAt: row.created_at,
     resolvedAt: row.resolved_at
   }
@@ -64,6 +70,8 @@ export interface CreateRewriteSkillProposalInput {
   targetPath: string
   newContent: string
   rationale: string
+  runId?: string
+  retry?: boolean
 }
 
 /**
@@ -93,14 +101,16 @@ export function createRewriteSkillProposal(
     new_content: input.newContent,
     rationale: input.rationale,
     status: 'pending',
+    run_id: input.runId ?? null,
+    retry: input.retry === true ? 1 : 0,
     created_at: Date.now(),
     resolved_at: null
   }
 
   db.prepare(
     `INSERT INTO rewrite_skill_proposals
-       (id, project_id, dimension, target_path, old_content, new_content, rationale, status, created_at, resolved_at)
-     VALUES (@id, @project_id, @dimension, @target_path, @old_content, @new_content, @rationale, @status, @created_at, @resolved_at)`
+       (id, project_id, dimension, target_path, old_content, new_content, rationale, status, run_id, retry, created_at, resolved_at)
+     VALUES (@id, @project_id, @dimension, @target_path, @old_content, @new_content, @rationale, @status, @run_id, @retry, @created_at, @resolved_at)`
   ).run(row)
 
   return rowToProposal(row)
@@ -166,6 +176,19 @@ export function approveRewriteSkillProposal(db: Database.Database, id: string): 
     id
   )
   return { ...proposal, status: 'approved', resolvedAt }
+}
+
+/**
+ * The run whose task is to be tried again now that `proposal` was answered.
+ * That is after the last of its changes, and only when one was accepted.
+ */
+export function runToTryAgain(db: Database.Database, proposal: RewriteSkillProposal): string | null {
+  if (!proposal.retry || proposal.runId == null) return null
+  const statuses = db
+    .prepare('SELECT DISTINCT status FROM rewrite_skill_proposals WHERE run_id = ? AND retry = 1')
+    .pluck()
+    .all(proposal.runId) as string[]
+  return statuses.includes('approved') && !statuses.includes('pending') ? proposal.runId : null
 }
 
 /** Reject: marks the proposal resolved/rejected. Never touches the filesystem. */

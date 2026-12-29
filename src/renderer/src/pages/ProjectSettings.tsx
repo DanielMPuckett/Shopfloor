@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useAppStore } from '@stores/appStore'
 import type { ToolingConfig, DimensionGrade } from '@shared/ipc-types'
 import { errorReason } from '@renderer/lib/error-reason'
+import { ToolServersSection } from '@components/ToolServers'
 import { Button } from '@components/ui/Button'
 import { toast } from '@components/ui/Toast'
 
@@ -230,6 +231,7 @@ export function ProjectSettings(): React.JSX.Element {
       </header>
       <main className="flex-1 overflow-y-auto p-6">
         <TechDebtToolingSection projectPath={project.path} />
+        <ToolServersSection projectPath={project.path} />
         <RunLimitSection projectPath={project.path} />
         <SelfImprovementSection projectPath={project.path} onOpenHistory={() => navigate(`/projects/${project.id}/improvement`)} />
       </main>

@@ -13,7 +13,8 @@ export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> 
 
 const Input = React.forwardRef<HTMLInputElement, InputProps>(
   ({ className, label, hint, error, leftIcon, rightIcon, onClear, id, ...props }, ref) => {
-    const inputId = id ?? label?.toLowerCase().replace(/\s+/g, '-')
+    const ownId = React.useId()
+    const inputId = id ?? ownId
     const hasError = Boolean(error)
     const showClear = props.type === 'search' && onClear && props.value
 

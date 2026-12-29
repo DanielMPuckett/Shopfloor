@@ -17,7 +17,9 @@ export default [
       '**/out/**',
       'storybook-static/**',
       '**/*.d.ts',
-      '.remember/**'
+      '.remember/**',
+      // Copies of the project that Shopfloor's own runs work in
+      '.shopfloor/**'
     ]
   },
   {

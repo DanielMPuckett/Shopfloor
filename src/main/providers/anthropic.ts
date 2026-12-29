@@ -19,6 +19,7 @@ import { supportsVision } from './vision'
 import { buildOcrFallbackText } from '../ocr/extract-text'
 import { resolveInside } from '../worktree/confine'
 import { AGENT_RULES } from './prompt'
+import { resolveAttachedMcpServers } from './mcp-config-files'
 
 // The Agent SDK is ESM-only and this main-process bundle is CommonJS, so it is
 // loaded with a dynamic import() where it is used. A static import becomes a
@@ -336,6 +337,8 @@ export class AnthropicProvider implements Provider {
         ? context.mcpTools
         : null
 
+    const ownServers = resolveAttachedMcpServers(step.mcp_servers, context.mcpServerDefinitions)
+
     // tool_result blocks only carry the originating tool_use's id, not its
     // name — tracked here so the shared transcript's tool-result message can
     // still include the tool name, consistent with the generic loop's shape.
@@ -359,11 +362,17 @@ export class AnthropicProvider implements Provider {
           model: modelId,
           systemPrompt: context.canEdit === true ? `${role}\n\n${AGENT_RULES}` : role,
           cwd: context.worktreePath,
-          ...(attachedTools != null
+          ...(attachedTools != null || Object.keys(ownServers).length > 0
             ? {
-                mcpServers: { [MCP_SERVER_NAME]: await buildMcpServer(attachedTools) },
+                mcpServers: {
+                  ...ownServers,
+                  ...(attachedTools != null ? { [MCP_SERVER_NAME]: await buildMcpServer(attachedTools) } : {})
+                },
                 // The step's author attached these, which is the approval.
-                allowedTools: [...attachedTools.keys()].map((name) => `mcp__${MCP_SERVER_NAME}__${name}`)
+                allowedTools: [
+                  ...Object.keys(ownServers).map((name) => `mcp__${name}`),
+                  ...[...(attachedTools?.keys() ?? [])].map((name) => `mcp__${MCP_SERVER_NAME}__${name}`)
+                ]
               }
             : {})
         }

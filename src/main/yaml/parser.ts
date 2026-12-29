@@ -16,6 +16,7 @@ import type {
   ImprovementDimension,
   CustomAgent
 } from '@shared/pipeline-types'
+import { parseToolServers } from '../../shared/tool-servers'
 import { decodeNode, decodeEdge, decodeEntryPoint } from '@shared/pipeline-graph'
 import { lineAt, lineOfOffset } from './positions'
 
@@ -407,8 +408,11 @@ export function parseShopfloorYaml(content: string, forPipeline?: string): Parse
     ? (raw['agents'] as CustomAgent[])
     : undefined
 
+  const toolServers = parseToolServers(raw['mcp_servers'])
+
   const config: ShopfloorConfig = {
     version: 1,
+    ...(Object.keys(toolServers).length > 0 ? { mcp_servers: toolServers } : {}),
     project: {
       name: String(projectObj['name']),
       max_worktrees:

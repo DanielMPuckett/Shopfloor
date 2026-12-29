@@ -433,12 +433,7 @@ export interface PipelineAST {
   projectName: string
   pipelines: Record<string, PipelineData>
   activePipeline: string
-  // Read-only pass-through of the document's top-level `mcp_servers` dict (see
-  // McpServerDefinition), for the step editor's tool-attachment picker. The
-  // editor only ever writes step-level `mcp_servers: string[]` names (which
-  // attaches a tool to a step) — registering a new server definition here has
-  // no UI yet, so this field is populated from disk and never written back by
-  // the pipeline builder's save path.
+  /** The project's tool servers. Changed on their own (AstService.setToolServer), not with the pipelines. */
   mcpServers?: Record<string, McpServerDefinition>
 }
 

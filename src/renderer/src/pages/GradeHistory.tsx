@@ -251,8 +251,6 @@ export function GradeHistory(): React.JSX.Element {
           </div>
         )}
 
-        {/* M5-10: rewrite_skill approval gate — pending proposals (old/new
-            content + rationale) awaiting developer approve/reject. */}
         <RewriteSkillProposalsPanel projectPath={project.path} projectId={project.id} />
       </div>
     </div>
