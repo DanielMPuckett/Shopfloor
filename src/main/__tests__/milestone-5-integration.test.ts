@@ -9,7 +9,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { getDatabase } from '../db/database'
 import type Database from 'better-sqlite3'
 import type { GraphNode, Edge, EntryPoint, ShopfloorConfig, Rule } from '../../shared/pipeline-types'
-import { saveToolingConfig } from '../game/tech-debt/tooling-resolver'
+import { saveToolingConfig } from '../tech-debt/tooling-resolver'
 
 // ---------------------------------------------------------------------------
 // M5-11 — Integration & regression sweep.
@@ -30,7 +30,7 @@ import { saveToolingConfig } from '../game/tech-debt/tooling-resolver'
 //     `held-after-merge:confirm`/`reject`. The automatic (git-blame)
 //     suggestion half of this composition is itself driven through a real
 //     triggered run (`runs:submit` -> `executePipeline`'s post-run
-//     static-analysis scan, wired by M5-12) rather than calling
+//     static-analysis scan) rather than calling
 //     `recordMergeAttributionSuggestions` directly — see the gap note below.
 //  3. Evaluation matrix (M5-09) across 2+ models, through the real
 //     `evaluation:run` handler: run-limit consumption, worktree disposal,
@@ -45,9 +45,9 @@ import { saveToolingConfig } from '../game/tech-debt/tooling-resolver'
 //
 // Both gaps noted in earlier drafts of this file are now closed:
 //   - The automatic git-blame-suggestion path now has a live production
-//     trigger: M5-12 wired `runStaticAnalysis`/`syncBossesForProject` into
+//     trigger: `checkTechDebt` is wired into
 //     `executePipeline`'s real post-run completion block (gated on
-//     `!ctx.isEvaluation`), which immediately feeds any newly-spawned boss
+//     `!ctx.isEvaluation`), which immediately feeds any new
 //     findings into `recordMergeAttributionSuggestions`. Composition #2 below
 //     exercises this end-to-end: it drives a real third run through
 //     `runs:submit`/`executePipeline` with a real `ToolingConfig` (persisted
@@ -253,19 +253,6 @@ describe('Milestone 5 — integration & regression sweep (M5-11)', () => {
 
     const { registerHandlers } = await import('../ipc/handlers')
     registerHandlers(db)
-
-    // M5-12: every real (non-evaluation) run now triggers the boss-fight
-    // static-analysis scan from `executePipeline`'s post-run block. Pre-seed
-    // an empty `ToolingConfig` so that scan's fallback (`detectLanguages`,
-    // real synchronous fs access against this test's scratch paths) is never
-    // exercised by the three compositions that don't care about it — only
-    // composition #2 overrides this with a real tool config for the one run
-    // meant to produce a finding. Without this, `pipeline.test.ts`'s own
-    // M5-12 implementation note documents a reproducible native
-    // better-sqlite3/worker-teardown crash under repeated real `fs` calls in
-    // this test runner; the same risk applies here since every composition
-    // drives multiple real runs.
-    saveToolingConfig(db, { tools: [] })
   })
 
   afterEach(() => {
@@ -449,10 +436,11 @@ improvement_loop:
       { filePath: 'src/app.ts', messages: [{ line: 1, severity: 2, ruleId: 'rule-m', message: 'm issue' }] },
       { filePath: 'src/other.ts', messages: [{ line: 1, severity: 2, ruleId: 'rule-n', message: 'n issue' }] }
     ])
-    mockSpawn.mockReturnValue(makeFakeChild([eslintOutput]))
+    // Made when the app starts it. Made here, it could end before the app listens.
+    mockSpawn.mockImplementation(() => makeFakeChild([eslintOutput]))
 
     // A third real run whose completion fires the real post-run
-    // static-analysis scan (`runStaticAnalysis` -> `syncBossesForProject` ->
+    // static-analysis scan (`checkTechDebt` ->
     // `recordMergeAttributionSuggestions`), never a direct call.
     const taskO = createTask(projectId, 'Task O')
     const { runId: runO } = await submitRunViaHandler(taskO.id)

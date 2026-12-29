@@ -1,16 +1,17 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
-import { XCircle, GitPullRequest, AlertTriangle, PauseCircle, Plus, RefreshCw, X } from 'lucide-react'
+import { XCircle, CalendarClock, GitPullRequest, AlertTriangle, PauseCircle, Plus, RefreshCw, X } from 'lucide-react'
 import { useAppStore } from '@stores/appStore'
 import { useHubStore, type AttentionItem, type AttentionItemKind, type ProjectActivity } from '@stores/hubStore'
-import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 import { Button } from '@components/ui/Button'
 import { StateLabel } from '@components/ui/StateLabel'
 import { GateControl, pauseToGatePrompt } from '@components/GateControl'
 import { StartTaskForm } from '@components/StartTaskForm'
+import { toast } from '@components/ui/Toast'
+import { errorReason } from '@renderer/lib/error-reason'
 import { relativeTime } from '@renderer/lib/relative-time'
 import { shortPath } from '@renderer/lib/utils'
-import type { Project } from '@shared/ipc-types'
+import type { AutomaticStartRef, Project } from '@shared/ipc-types'
 
 // ---------------------------------------------------------------------------
 // Hub — M3-07. The app's real root/landing screen (see App.tsx's
@@ -33,7 +34,9 @@ const KIND_ICON: Record<AttentionItemKind, React.ReactNode> = {
   'failing-ci': <AlertTriangle size={14} />,
   'open-pr': <GitPullRequest size={14} />,
   'failed-run': <XCircle size={14} />,
-  'paused-run': <PauseCircle size={14} />
+  'paused-run': <PauseCircle size={14} />,
+  'missed-start': <CalendarClock size={14} />,
+  'failed-start': <AlertTriangle size={14} />
 }
 
 // DESIGN.md token names ("needs you" / "failed") reused via the same CSS var
@@ -44,14 +47,18 @@ const KIND_COLOR: Record<AttentionItemKind, string> = {
   'open-pr': 'var(--color-warning)',
   'failed-run': 'var(--color-error)',
   // Amber is "needs you", as on the flowchart.
-  'paused-run': 'var(--color-warning)'
+  'paused-run': 'var(--color-warning)',
+  'missed-start': 'var(--color-warning)',
+  'failed-start': 'var(--color-error)'
 }
 
 const KIND_ACTION: Record<AttentionItemKind, string> = {
   'failing-ci': 'See failure',
   'open-pr': 'Review',
   'failed-run': 'Open',
-  'paused-run': 'Open'
+  'paused-run': 'Open',
+  'missed-start': 'Run now',
+  'failed-start': 'Open'
 }
 
 function ProjectRow({
@@ -94,7 +101,6 @@ function ProjectRow({
 
 export function Hub(): React.JSX.Element {
   const navigate = useNavigate()
-  const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
   const projects = useAppStore((s) => s.projects)
 
   const items = useHubStore((s) => s.items)
@@ -110,8 +116,19 @@ export function Hub(): React.JSX.Element {
     void refresh(projects)
   }, [projects, refresh])
 
+  function answerMissed(start: AutomaticStartRef, run: boolean): void {
+    window.shopfloor.starts
+      .answer(start, run)
+      .catch((err: unknown) => toast.error('Could not start the pipeline', { description: errorReason(err, 'Try again.') }))
+      .finally(() => void refresh(projects))
+  }
+
   function handleItemClick(item: AttentionItem): void {
-    guardNavigate(() => navigate(item.to))
+    if (item.start != null) {
+      answerMissed(item.start, true)
+      return
+    }
+    navigate(item.to)
   }
 
   return (
@@ -130,7 +147,7 @@ export function Hub(): React.JSX.Element {
             <h2 id="hub-projects" className="text-base font-semibold text-text">
               Projects
             </h2>
-            <Button variant="ghost" size="sm" onClick={() => guardNavigate(() => navigate('/empty'))}>
+            <Button variant="ghost" size="sm" onClick={() => navigate('/empty')}>
               <Plus size={14} /> Add project
             </Button>
           </div>
@@ -143,7 +160,7 @@ export function Hub(): React.JSX.Element {
                   key={project.id}
                   project={project}
                   activity={activity[project.id]}
-                  onOpen={() => guardNavigate(() => navigate(`/projects/${project.id}/tasks`))}
+                  onOpen={() => navigate(`/projects/${project.id}/tasks`)}
                 />
               ))}
             </ul>
@@ -178,6 +195,17 @@ export function Hub(): React.JSX.Element {
                     <span className="block text-sm text-text-muted">{item.detail}</span>
                     <span className="block truncate text-xs text-text-muted">{item.projectName}</span>
                   </span>
+                  {item.start != null && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="shrink-0"
+                      aria-label={`Skip: ${item.title}`}
+                      onClick={() => item.start != null && answerMissed(item.start, false)}
+                    >
+                      Skip
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     size="sm"

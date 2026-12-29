@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { dismissRun, dismissedRuns } from '@renderer/lib/dismissed-runs'
+import { relativeTime } from '@renderer/lib/relative-time'
 import { isUnfinished } from '@renderer/lib/task-status'
-import type { Project, RunPause, Task } from '@shared/ipc-types'
+import type { AutomaticStartRef, Project, RunPause, Task } from '@shared/ipc-types'
 
 // ---------------------------------------------------------------------------
 // hubStore — M3-07. Aggregates the cross-project "needs you" list the Hub
@@ -37,7 +38,7 @@ import type { Project, RunPause, Task } from '@shared/ipc-types'
 //      matching active pauses' `runId` against each task's own run.
 // ---------------------------------------------------------------------------
 
-export type AttentionItemKind = 'failed-run' | 'open-pr' | 'failing-ci' | 'paused-run'
+export type AttentionItemKind = 'failed-run' | 'open-pr' | 'failing-ci' | 'paused-run' | 'missed-start' | 'failed-start'
 
 export interface AttentionItem {
   /** Stable, unique across the whole merged list. */
@@ -47,7 +48,7 @@ export interface AttentionItem {
   kind: AttentionItemKind
   title: string
   detail: string
-  /** Route to navigate to via guardNavigate. */
+  /** The page that answers it. */
   to: string
   /** A failed run stays until the person dismisses it. */
   runId?: string
@@ -55,6 +56,8 @@ export interface AttentionItem {
   pause?: RunPause
   /** What the paused run has changed so far. */
   changed?: string[]
+  /** For a missed start, which can be answered on the spot. */
+  start?: AutomaticStartRef
 }
 
 /** What a project is doing, for the Hub's project list. */
@@ -85,8 +88,10 @@ interface HubState {
 const KIND_PRIORITY: Record<AttentionItemKind, number> = {
   'paused-run': 0,
   'failed-run': 1,
-  'failing-ci': 2,
-  'open-pr': 3
+  'failed-start': 2,
+  'missed-start': 3,
+  'failing-ci': 4,
+  'open-pr': 5
 }
 
 interface ProjectAttentionResult {
@@ -243,14 +248,49 @@ async function loadGithubItems(project: Project): Promise<AttentionItem[]> {
   }
 }
 
+/** Automatic starts that passed while Shopfloor was closed, or that failed. */
+async function loadStartItems(project: Project): Promise<AttentionItem[]> {
+  try {
+    const starts = await window.shopfloor.starts.list(project.id)
+    return starts.flatMap(({ pipelineName, entryPointId, missedAt, missedCount, problem }): AttentionItem[] => {
+      const start = { projectId: project.id, pipelineName, entryPointId }
+      const common = {
+        projectId: project.id,
+        projectName: project.name,
+        title: pipelineName,
+        to: `/projects/${project.id}/pipeline?pipeline=${encodeURIComponent(pipelineName)}`
+      }
+      const id = `${project.id}:${pipelineName}:${entryPointId}`
+      return [
+        ...(problem != null
+          ? [{ ...common, id: `failed-start:${id}`, kind: 'failed-start' as const, detail: problem }]
+          : []),
+        ...(missedAt != null
+          ? [{
+              ...common,
+              id: `missed-start:${id}`,
+              kind: 'missed-start' as const,
+              detail: `Missed ${missedCount === 1 ? 'a scheduled start' : `${missedCount} scheduled starts`}, ${relativeTime(missedAt).toLowerCase()}`,
+              start
+            }]
+          : [])
+      ]
+    })
+  } catch {
+    // The tasks of the same project are read too, and their failure is shown.
+    return []
+  }
+}
+
 async function loadProjectAttention(project: Project): Promise<ProjectAttentionResult> {
-  const [queued, githubItems, paused] = await Promise.all([
+  const [queued, githubItems, paused, starts] = await Promise.all([
     loadQueuedRunItems(project),
     loadGithubItems(project),
-    loadPausedRunItems(project)
+    loadPausedRunItems(project),
+    loadStartItems(project)
   ])
   return {
-    items: [...queued.items, ...githubItems, ...paused.items],
+    items: [...queued.items, ...githubItems, ...paused.items, ...starts],
     activity: queued.failed ? undefined : {
       // A paused run keeps the status 'running', but it is waiting for the person.
       running: queued.runningRunIds.filter((id) => !paused.pausedRunIds.includes(id)).length,

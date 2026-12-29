@@ -2,16 +2,16 @@
 import { cn } from '@renderer/lib/utils'
 import { Button } from '@components/ui/Button'
 import type { ExperienceLevel } from '@shared/ipc-types'
+import type { ProjectFacts, ProjectSetup } from '@shared/starter-pipelines'
+import { StarterPipelineStep, toStarterPipeline, type StarterChoice } from './StarterPipelineStep'
 
-export interface WizardConfig {
-  name: string
-  maxWorktrees: number
-  outputMode: 'pr' | 'branch' | 'local'
-}
+export type WizardConfig = ProjectSetup
 
 export interface ProjectSetupWizardProps {
   open: boolean
   projectPath: string
+  /** What is already known about the project, to start from fitting answers. */
+  facts?: ProjectFacts
   onComplete: (config: WizardConfig) => void
   onCancel: () => void
 }
@@ -19,7 +19,7 @@ export interface ProjectSetupWizardProps {
 // The wizard's steps, in order. 'experience' is only included when the
 // developer hasn't answered the onboarding question yet (see M2-05) — once
 // answered, it's simply not part of the sequence on later add-project flows.
-type StepKind = 'experience' | 'name' | 'worktrees' | 'output'
+type StepKind = 'experience' | 'name' | 'worktrees' | 'output' | 'pipeline'
 
 const OUTPUT_MODE_LABELS: Record<WizardConfig['outputMode'], string> = {
   pr: 'Pull Request',
@@ -123,6 +123,7 @@ function ExperienceStep({ onSelect, onSkip }: ExperienceStepProps): React.JSX.El
 export function ProjectSetupWizard({
   open,
   projectPath,
+  facts,
   onComplete,
   onCancel
 }: ProjectSetupWizardProps): React.JSX.Element | null {
@@ -140,6 +141,10 @@ export function ProjectSetupWizard({
   const [maxWorktrees, setMaxWorktrees] = React.useState(3)
   const [outputMode, setOutputMode] = React.useState<WizardConfig['outputMode']>('branch')
 
+  const [starter, setStarter] = React.useState<StarterChoice>({ kind: 'write-and-review', model: '', testCommand: '' })
+  const firstOutputMode = facts?.hasRemote === false ? 'local' : 'branch'
+  const testCommand = facts?.testCommand ?? ''
+
   // Reset when opened, and check (once) whether the experience-level question
   // still needs to be asked.
   React.useEffect(() => {
@@ -147,7 +152,9 @@ export function ProjectSetupWizard({
     setStepIndex(0)
     setName(dirName)
     setMaxWorktrees(3)
-    setOutputMode('branch')
+    setOutputMode(firstOutputMode)
+    // Testing makes sense only where there are tests.
+    setStarter({ kind: testCommand !== '' ? 'write-and-test' : 'write-and-review', model: '', testCommand })
     setNeedsExperienceStep(undefined)
 
     let cancelled = false
@@ -157,13 +164,13 @@ export function ProjectSetupWizard({
     return () => {
       cancelled = true
     }
-  }, [open, dirName])
+  }, [open, dirName, firstOutputMode, testCommand])
 
   const steps = React.useMemo<StepKind[]>(() => {
     if (needsExperienceStep === undefined) return []
     return needsExperienceStep
-      ? ['experience', 'name', 'worktrees', 'output']
-      : ['name', 'worktrees', 'output']
+      ? ['experience', 'name', 'worktrees', 'output', 'pipeline']
+      : ['name', 'worktrees', 'output', 'pipeline']
   }, [needsExperienceStep])
 
   if (!open || steps.length === 0) return null
@@ -198,10 +205,12 @@ export function ProjectSetupWizard({
   }
 
   function handleFinish(): void {
-    onComplete({ name: name.trim() || dirName, maxWorktrees, outputMode })
+    if (pipeline == null) return
+    onComplete({ name: name.trim() || dirName, maxWorktrees, outputMode, pipeline })
   }
 
-  const canAdvance = currentStep === 'name' ? name.trim().length > 0 : true
+  const pipeline = toStarterPipeline(starter)
+  const canAdvance = currentStep === 'name' ? name.trim().length > 0 : currentStep === 'pipeline' ? pipeline != null : true
 
   return (
     <div
@@ -339,6 +348,8 @@ export function ProjectSetupWizard({
               </div>
             </div>
           )}
+
+          {currentStep === 'pipeline' && <StarterPipelineStep choice={starter} onChange={setStarter} />}
         </div>
 
         {/* Footer — the experience step has its own Skip control in the body

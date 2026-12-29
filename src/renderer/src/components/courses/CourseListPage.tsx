@@ -1,180 +1,123 @@
-import { StateLabel } from '@components/ui/StateLabel'
-import React, { useCallback, useEffect, useState } from 'react'
+import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
-import { GraduationCap, FolderOpen, Upload, BookOpen } from 'lucide-react'
-import type { LearnerCourseSummary, ReconciliationSummary } from '@shared/ipc-types'
+import { Copy, Pencil, Plus, Upload } from 'lucide-react'
+import type { CourseImportResult, CourseSourceKind, LearnerCourseSummary } from '@shared/ipc-types'
+import { Button } from '@components/ui/Button'
+import { StateLabel } from '@components/ui/StateLabel'
+import { errorReason } from '@renderer/lib/error-reason'
 import { VersionUpdateModal } from './VersionUpdateModal'
 
-// ---------------------------------------------------------------------------
-// M6-14 — the real `/learn` landing page, replacing `Learn.tsx`'s
-// `ComingSoonPanel`. Implements `CourseList.stories.tsx`: set courses and
-// imported packets in one browsable grid, visually distinguished by a
-// source chip + left accent bar (not segregated into tabs, per the story's
-// "Key decisions"); progress as "N/M lessons," never XP (grill decision
-// #7); a persistent "Import a course file…" action.
-//
-// The version-update modal (VersionUpdateNotice.stories.tsx) fires HERE,
-// right after an import that reconciled against an already-present course
-// (`CourseImportResult.isReimport`) — "before returning the learner to the
-// player" (M6-14's AC) means before navigating to `/learn/:courseId`, which
-// happens only once this modal's "Continue to course" is clicked.
-// ---------------------------------------------------------------------------
+const SOURCE: Record<CourseSourceKind, string> = { set: 'Shopfloor', imported: 'Imported', own: 'Yours' }
 
-function SourceChip({ source }: { source: LearnerCourseSummary['source'] }): React.JSX.Element {
-  return source === 'set' ? (
-    <span
-      className="inline-flex items-center gap-1 rounded-full text-2xs px-2 py-0.5"
-      style={{ backgroundColor: 'var(--color-accent-subtle)', color: 'var(--color-accent)' }}
-    >
-      <GraduationCap size={11} /> Shopfloor
-    </span>
-  ) : (
-    <span
-      className="inline-flex items-center gap-1 rounded-full text-2xs px-2 py-0.5"
-      style={{ backgroundColor: 'var(--color-bg-raised)', color: 'var(--color-text-muted)' }}
-    >
-      <FolderOpen size={11} /> Imported
-    </span>
-  )
-}
-
-function CourseRow({
-  course,
-  onOpen
-}: {
-  course: LearnerCourseSummary
-  onOpen: () => void
-}): React.JSX.Element {
-  const complete = course.totalLessons > 0 && course.completedLessons === course.totalLessons
+function CourseRow({ course, busy, onOpen, onEdit, onCopy }: { course: LearnerCourseSummary; busy: boolean; onOpen: () => void; onEdit: () => void; onCopy: () => void }): React.JSX.Element {
+  const { totalLessons, completedLessons } = course
+  const finished = totalLessons > 0 && completedLessons === totalLessons
   return (
-    <li className="border-b border-border">
-      <button
-        onClick={onOpen}
-        className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-3 py-3 text-left -outline-offset-2 hover:bg-bg-raised"
-      >
-        <span className="min-w-56 flex-1">
-          <span className="block text-base font-semibold text-text">{course.title}</span>
-          {course.description != null && <span className="block text-sm text-text-muted">{course.description}</span>}
-        </span>
-        <SourceChip source={course.source} />
-        <span className="w-32 text-right text-xs text-text-muted">
-          {complete ? (
-            <StateLabel state="done">Complete</StateLabel>
-          ) : (
-            `${course.completedLessons} of ${course.totalLessons} lessons`
-          )}
-        </span>
+    <li aria-label={course.title} className="flex items-center gap-6 py-3">
+      <button type="button" onClick={onOpen} className="group min-w-0 flex-1 text-left">
+        <span className="text-sm font-semibold text-text group-hover:underline">{course.title}</span>
+        {course.description != null && <span className="block truncate text-sm text-text-muted">{course.description}</span>}
       </button>
+      <span className="w-20 text-sm text-text-muted">{SOURCE[course.source]}</span>
+      <span className="w-32 text-sm text-text-muted">
+        {finished ? <StateLabel state="done">Finished</StateLabel> : totalLessons === 0 ? 'No lessons' : `${completedLessons} of ${totalLessons} ${totalLessons === 1 ? 'lesson' : 'lessons'}`}
+      </span>
+      <span className="flex w-44 gap-1">
+        <Button variant="ghost" size="sm" leftIcon={<Copy size={14} />} disabled={busy} onClick={onCopy}>Copy</Button>
+        {course.source !== 'set' && (
+          <Button variant="ghost" size="sm" leftIcon={<Pencil size={14} />} onClick={onEdit}>Edit</Button>
+        )}
+      </span>
     </li>
   )
 }
 
+/** Every course, with how far the person is in it. */
 export function CourseListPage(): React.JSX.Element {
   const navigate = useNavigate()
-  const [courses, setCourses] = useState<LearnerCourseSummary[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [pendingUpdate, setPendingUpdate] = useState<{ courseId: string; reconciliation: ReconciliationSummary } | null>(
-    null
-  )
+  const [courses, setCourses] = React.useState<LearnerCourseSummary[] | null>(null)
+  const [error, setError] = React.useState<string | null>(null)
+  const [busy, setBusy] = React.useState(false)
+  const [updated, setUpdated] = React.useState<CourseImportResult | null>(null)
 
-  const reload = useCallback(() => {
-    setLoading(true)
-    void window.shopfloor.courses
-      .list()
-      .then((list) => setCourses(list))
-      .finally(() => setLoading(false))
-  }, [])
-
-  useEffect(() => {
-    reload()
-  }, [reload])
-
-  async function handleImport(): Promise<void> {
-    setError(null)
-    const filePath = await window.shopfloor.courses.openImportDialog()
-    if (filePath == null) return
+  const load = React.useCallback(async (): Promise<void> => {
     try {
+      setCourses(await window.shopfloor.courses.list())
+    } catch (err) {
+      setError(errorReason(err, 'The courses could not be read.'))
+    }
+  }, [])
+  React.useEffect(() => void load(), [load])
+
+  /** Makes a course one way or another, and opens it in the builder. */
+  async function make(call: () => Promise<string>, failed: string): Promise<void> {
+    setBusy(true)
+    setError(null)
+    try {
+      navigate(`/learn/${await call()}/edit`)
+    } catch (err) {
+      setError(errorReason(err, failed))
+      setBusy(false)
+    }
+  }
+
+  async function importCourse(): Promise<void> {
+    setError(null)
+    try {
+      const filePath = await window.shopfloor.courses.openImportDialog()
+      if (filePath == null) return
       const result = await window.shopfloor.courses.import(filePath)
-      reload()
-      const changed = result.reconciliation.droppedLessonTitles.length > 0 || result.reconciliation.addedLessonCount > 0
-      if (result.isReimport === true && changed) {
-        setPendingUpdate({ courseId: result.courseId, reconciliation: result.reconciliation })
+      const { droppedLessonTitles, addedLessonCount } = result.reconciliation
+      if (result.isReimport === true && (droppedLessonTitles.length > 0 || addedLessonCount > 0)) {
+        setUpdated(result)
+        void load()
       } else {
         navigate(`/learn/${result.courseId}`)
       }
-    } catch {
-      setError("Couldn't import that file — it doesn't look like a Shopfloor course packet.")
+    } catch (err) {
+      setError(`The course could not be imported: ${errorReason(err, 'it is not a Shopfloor course file.')}`)
     }
   }
 
   return (
-    <div className="flex flex-col flex-1 overflow-hidden">
-      <div
-        className="flex items-center justify-between px-6 py-4 border-b shrink-0"
-        style={{ borderColor: 'var(--color-border)' }}
-      >
-        <div className="flex items-center gap-2">
-          <GraduationCap size={20} color="var(--color-accent)" />
-          <h1 className="text-base font-bold" style={{ color: 'var(--color-text)' }}>
-            Learn
-          </h1>
-        </div>
-        <button
-          onClick={() => void handleImport()}
-          className="inline-flex items-center gap-1.5 text-xs rounded-md px-3 py-1.5"
-          style={{ backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)' }}
+    <div className="flex flex-1 flex-col overflow-hidden">
+      <header className="flex items-center gap-2 border-b border-border px-6 py-4">
+        <h1 className="flex-1 text-base font-bold text-text">Learn</h1>
+        <Button variant="outline" size="sm" leftIcon={<Upload size={14} />} onClick={() => void importCourse()}>
+          Import course
+        </Button>
+        <Button
+          size="sm"
+          leftIcon={<Plus size={14} />}
+          disabled={busy}
+          onClick={() => void make(() => window.shopfloor.courses.create('Untitled course'), 'The course could not be made.')}
         >
-          <Upload size={13} /> Import a course file…
-        </button>
-      </div>
-
-      <div className="flex-1 overflow-y-auto p-6">
-        {error != null && (
-          <div
-            role="alert"
-            className="rounded-md px-3 py-2 text-sm mb-4"
-            style={{ backgroundColor: 'color-mix(in srgb, var(--color-error) 10%, transparent)', color: 'var(--color-error)' }}
-          >
-            {error}
-          </div>
-        )}
-
-        {loading ? (
-          <div className="grid grid-cols-3 gap-4">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="h-36 rounded-lg animate-pulse" style={{ backgroundColor: 'var(--color-bg-raised)' }} />
-            ))}
-          </div>
+          New course
+        </Button>
+      </header>
+      <div className="flex-1 overflow-y-auto px-6 py-3">
+        {error != null && <p role="alert" className="py-2 text-sm text-error">{error}</p>}
+        {courses == null ? (
+          error == null && <p className="py-3 text-sm text-text-muted">Loading…</p>
         ) : courses.length === 0 ? (
-          <div className="flex flex-col items-center justify-center text-center py-20">
-            <BookOpen size={40} color="var(--color-text-faint)" />
-            <div className="mt-3 text-sm font-medium" style={{ color: 'var(--color-text)' }}>
-              No courses yet
-            </div>
-            <div className="text-xs mt-1 max-w-sm" style={{ color: 'var(--color-text-muted)' }}>
-              Shopfloor's starter courses will appear here, or import a learning packet a
-              teacher shared with you.
-            </div>
-          </div>
+          <p className="py-3 text-sm text-text-muted">No courses yet.</p>
         ) : (
-          <ul role="list" className="border-t border-border">
-            {courses.map((c) => (
-              <CourseRow key={c.id} course={c} onOpen={() => navigate(`/learn/${c.id}`)} />
+          <ul className="divide-y divide-border">
+            {courses.map((course) => (
+              <CourseRow
+                key={course.id}
+                course={course}
+                busy={busy}
+                onOpen={() => navigate(`/learn/${course.id}`)}
+                onEdit={() => navigate(`/learn/${course.id}/edit`)}
+                onCopy={() => void make(() => window.shopfloor.courses.copy(course.id), 'The course could not be copied.')}
+              />
             ))}
           </ul>
         )}
       </div>
-
-      {pendingUpdate != null && (
-        <VersionUpdateModal
-          reconciliation={pendingUpdate.reconciliation}
-          onContinue={() => {
-            const courseId = pendingUpdate.courseId
-            setPendingUpdate(null)
-            navigate(`/learn/${courseId}`)
-          }}
-        />
+      {updated != null && (
+        <VersionUpdateModal reconciliation={updated.reconciliation} onContinue={() => navigate(`/learn/${updated.courseId}`)} />
       )}
     </div>
   )

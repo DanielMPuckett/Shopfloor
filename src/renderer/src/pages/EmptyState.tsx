@@ -5,8 +5,8 @@ import { Input } from '@components/ui/Input'
 import { FolderOpen, GitBranch, FilePlus } from 'lucide-react'
 import { ProjectSetupWizard, type WizardConfig } from '@components/ProjectSetupWizard'
 import { useAppStore } from '@stores/appStore'
-import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 import type { Project } from '@shared/ipc-types'
+import type { ProjectFacts } from '@shared/starter-pipelines'
 
 // ---------------------------------------------------------------------------
 // Project picker — M3-06 nav restructure. The old Sidebar.tsx used to list
@@ -20,7 +20,6 @@ import type { Project } from '@shared/ipc-types'
 
 function ProjectPicker({ projects }: { projects: Project[] }): React.JSX.Element | null {
   const navigate = useNavigate()
-  const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
 
   if (projects.length === 0) return null
 
@@ -39,7 +38,7 @@ function ProjectPicker({ projects }: { projects: Project[] }): React.JSX.Element
             <li key={project.id}>
               <button
                 data-testid={`sidebar-project-${slug}`}
-                onClick={() => guardNavigate(() => navigate(`/projects/${project.id}/tasks`))}
+                onClick={() => navigate(`/projects/${project.id}/tasks`)}
                 className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors text-text-muted hover:text-text hover:bg-bg-raised focus-visible:outline-none focus-visible:ring-2"
               >
                 <FolderOpen size={16} className="shrink-0" />
@@ -58,20 +57,23 @@ export function EmptyState(): React.JSX.Element {
   const setProjects = useAppStore((s) => s.setProjects)
   const setActiveProjectId = useAppStore((s) => s.setActiveProjectId)
 
-  const [pendingPath, setPendingPath] = React.useState<string | null>(null)
+  const navigate = useNavigate()
+
+  const [pending, setPending] = React.useState<{ project: Project; facts: ProjectFacts } | null>(null)
   const [loading, setLoading] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [cloneUrl, setCloneUrl] = React.useState('')
   const [newProjectName, setNewProjectName] = React.useState('')
   const [source, setSource] = React.useState<'clone' | 'new' | null>(null)
 
-  // Shared by open-folder, clone, and new: once a Project row exists, always
-  // route through the same setup step (ProjectSetupWizard) before the
-  // project is considered ready — mirrors the existing open-folder behavior.
+  // Shared by open-folder, clone, and new. A project that already has
+  // pipelines is ready: setting it up again would write over them.
   async function finishAddingProject(project: Project): Promise<void> {
-    setPendingPath(project.path)
+    const facts = await window.shopfloor.projects.getFacts(project.path)
     setProjects(await window.shopfloor.projects.list())
     setActiveProjectId(project.id)
+    if (facts.hasPipelines) navigate(`/projects/${project.id}/tasks`)
+    else setPending({ project, facts })
   }
 
   async function handleOpenProject(): Promise<void> {
@@ -121,23 +123,23 @@ export function EmptyState(): React.JSX.Element {
   }
 
   async function handleWizardComplete(config: WizardConfig): Promise<void> {
-    if (!pendingPath) return
+    if (pending == null) return
     setError(null)
     setLoading(true)
     try {
-      await window.shopfloor.projects.createYaml(pendingPath, config)
-      const updated = await window.shopfloor.projects.list()
-      setProjects(updated)
+      await window.shopfloor.projects.createYaml(pending.project.path, config)
+      setProjects(await window.shopfloor.projects.list())
+      navigate(`/projects/${pending.project.id}/tasks`)
     } catch {
       setError('Failed to create shopfloor.yaml. Please try again.')
     } finally {
-      setPendingPath(null)
+      setPending(null)
       setLoading(false)
     }
   }
 
   function handleWizardCancel(): void {
-    setPendingPath(null)
+    setPending(null)
   }
 
   return (
@@ -196,10 +198,11 @@ export function EmptyState(): React.JSX.Element {
         {projects.length > 0 && <ProjectPicker projects={projects} />}
       </div>
 
-      {pendingPath && (
+      {pending != null && (
         <ProjectSetupWizard
           open
-          projectPath={pendingPath}
+          projectPath={pending.project.path}
+          facts={pending.facts}
           onComplete={(config) => void handleWizardComplete(config)}
           onCancel={handleWizardCancel}
         />

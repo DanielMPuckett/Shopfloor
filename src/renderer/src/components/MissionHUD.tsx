@@ -599,8 +599,6 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
   const [waveStatus, setWaveStatus] = React.useState<WaveStatus>('idle')
   const [showSummary, setShowSummary] = React.useState(false)
   const [summaryData, setSummaryData] = React.useState<WaveSummaryData | null>(null)
-  const [challengeAvailable, setChallengeAvailable] = React.useState(false)
-  const [challengeId, setChallengeId] = React.useState<string | null>(null)
   const [optimizeToast, setOptimizeToast] = React.useState<string | null>(null)
   const isLive = waveStatus === 'running' || waveStatus === 'idle'
 
@@ -742,7 +740,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
       // The summary celebrates finished work, and there is none.
       if (p.noChanges === true) return
 
-      if (p.outputError?.reason === 'save_failed') {
+      if (p.outputError?.reason === 'save_failed' || p.outputError?.reason === 'nested_repository') {
         toast.error("Could not save this run's work to a branch", { description: p.outputError.message })
       } else if (p.outputError != null) {
         toast.error('Could not create the pull request', {
@@ -750,16 +748,8 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
           action: { label: 'Open Settings', onClick: () => navigate('/settings') }
         })
       }
-      // Fetch summary and check for challenge
-      Promise.all([
-        window.shopfloor.waves.getSummary(runId, projectPath, projectId, pipelineName),
-        window.shopfloor.mastery.getChallenge(runId),
-      ]).then(([summary, challenge]) => {
+      window.shopfloor.waves.getSummary(runId, projectPath, projectId, pipelineName).then((summary) => {
         setSummaryData(summary)
-        if (challenge != null) {
-          setChallengeAvailable(true)
-          setChallengeId(challenge.id)
-        }
         setShowSummary(true)
       }).catch(() => { /* summary is best-effort */ })
     })
@@ -832,13 +822,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
           summary={summaryData}
           waveResult={waveStatus === 'failed' ? 'failed' : 'success'}
           taskTitle={taskTitle}
-          challengeAvailable={challengeAvailable}
-          onContinueToChallenge={() => {
-            setShowSummary(false)
-            if (challengeId != null) {
-              window.location.hash = `#/mastery/challenge/${challengeId}`
-            }
-          }}
+          onOpenExercise={() => navigate(`/projects/${projectId}/runs/${runId}/exercise`)}
           onSkip={() => setShowSummary(false)}
         />
       )}

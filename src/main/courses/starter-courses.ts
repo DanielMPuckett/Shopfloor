@@ -1,9 +1,7 @@
-import { writeFileSync } from 'fs'
-import { join } from 'path'
 import type Database from 'better-sqlite3'
 import { saveLessonGraph } from './lesson-graph-service'
 import { saveLessonBlocks } from './lesson-content-service'
-import { listStages, saveStages } from './code-task-authoring-service'
+import { listStages, saveStageFiles, saveStages } from './code-task-authoring-service'
 import { createTutorRuleSet } from './tutor-rules-service'
 import { setCourseDefaultTutorRulesRef } from './course-bundle-service'
 import { saveTrackDefinitions } from './course-settings-service'
@@ -81,6 +79,8 @@ function countItems(items) {
 
 module.exports = { countItems }
 `,
+    solution: `exports.countItems = (items) => items.length
+`,
     check: `const assert = require('assert')
 const { countItems } = require('./count.js')
 
@@ -100,6 +100,8 @@ function countMatching(items, value) {
 
 module.exports = { countMatching }
 `,
+    solution: `exports.countMatching = (items, value) => items.filter((item) => item === value).length
+`,
     check: `const assert = require('assert')
 const { countMatching } = require('./matching.js')
 
@@ -111,32 +113,31 @@ console.log('All checks passed.')
   }
 ]
 
-/** Saves the code task's stages and writes each one's starting file and hidden check. */
-function seedCountTask(db: Database.Database, stagesRootDir: string, stageIds: string[] = []): void {
+/** Saves the code task's stages, each with its starting file, hidden check and solution. */
+function seedCountTask(db: Database.Database, stagesRootDir: string): void {
   const saved = saveStages(
     db,
     COUNT_LESSON_ID,
     stagesRootDir,
-    COUNT_STAGES.map((stage, i) => ({
-      id: stageIds[i],
-      testPath: stage.testPath,
-      runCommand: `node ${stage.testPath}`,
-      hints: stage.hints
-    }))
+    COUNT_STAGES.map(({ testPath, hints }) => ({ testPath, runCommand: `node ${testPath}`, hints }))
   )
-  saved.forEach((summary, i) => {
-    const stage = COUNT_STAGES[i]
-    if (stage == null || summary.startingFilesRef == null) return
-    writeFileSync(join(summary.startingFilesRef, 'starting', stage.file), stage.starting)
-    writeFileSync(join(summary.startingFilesRef, 'check', stage.testPath), stage.check)
+  COUNT_STAGES.forEach((stage, i) => {
+    saveStageFiles(db, stagesRootDir, saved[i].id, {
+      starting: [{ path: stage.file, content: stage.starting }],
+      check: [{ path: stage.testPath, content: stage.check }],
+      solution: [{ path: stage.file, content: stage.solution }]
+    })
   })
 }
 
-/** Earlier installs have checks that passed with nothing written. Replaces them, keeping the stage ids. */
+/**
+ * Earlier installs have checks that passed with nothing written. Replaces them with new stages,
+ * so that work saved for the old ones, which had no files, isn't shown for these.
+ */
 function repairCountTask(db: Database.Database, stagesRootDir: string): void {
   const stages = listStages(db, COUNT_LESSON_ID)
   if (!stages.some((s) => s.runCommand.startsWith('node -e '))) return
-  seedCountTask(db, stagesRootDir, stages.map((s) => s.id))
+  seedCountTask(db, stagesRootDir)
   saveWelcome(db)
   saveCountTaskBrief(db)
 }
@@ -285,11 +286,7 @@ function seedPrimaryCourse(db: Database.Database, stagesRootDir: string): void {
   ])
 
   // L3's multi-stage code task (grill decision #31) — two ordered, gated
-  // stages, each its own real {starting files + acceptance check + hints}.
-  // Trivial `node -e` checks (same convention `code-task-execution-service.test.ts`
-  // already uses for a real-but-fast worktree run) rather than a real test
-  // framework, since this course exists to prove the SYSTEM, not to teach a
-  // specific testing tool.
+  // stages. Their checks are plain Node scripts, so nothing has to be installed.
   seedCountTask(db, stagesRootDir)
 
   setCourseDefaultTutorRulesRef(db, courseId, defaultTutorRulesRef)

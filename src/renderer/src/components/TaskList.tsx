@@ -1,7 +1,6 @@
 import * as React from 'react'
 import type { Task, Run } from '@shared/ipc-types'
-import { StateLabel } from '@components/ui/StateLabel'
-import { taskState } from '@renderer/lib/run-state'
+import { TaskState } from '@components/TaskState'
 
 // ---------------------------------------------------------------------------
 // Props
@@ -61,7 +60,6 @@ export function TaskList({ tasks, selectedTaskId, runs, onTaskSelect }: TaskList
       {tasks.map((task) => {
         const run = runs[task.id]
         const isSelected = task.id === selectedTaskId
-        const { state, label } = taskState(task, run)
 
         return (
           <li
@@ -128,7 +126,7 @@ export function TaskList({ tasks, selectedTaskId, runs, onTaskSelect }: TaskList
               >
                 {task.title}
               </span>
-              <StateLabel state={state} className="text-2xs">{label}</StateLabel>
+              <TaskState task={task} className="text-2xs" />
             </div>
 
             {/* Description preview */}

@@ -1,10 +1,11 @@
-import { spawn } from 'child_process'
 import { mkdirSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import type Database from 'better-sqlite3'
 import { createWorktree } from './manager'
+import { killTree, spawnTree } from '../process-tree'
 import { getDatabase } from '../db/database'
 import { ensureProjectRow } from '../db/project-row'
+import { resolveScoped } from '../files/file-service'
 import type { ShopfloorConfig } from '../../shared/pipeline-types'
 
 // ---------------------------------------------------------------------------
@@ -12,8 +13,7 @@ import type { ShopfloorConfig } from '../../shared/pipeline-types'
 // primitive, deliberately placed here (worktree/, not courses/) since both
 // of this phase's consumers reuse it: the course-authoring code-task
 // execution service (`src/main/courses/code-task-execution-service.ts`) and
-// the migrated `critic-agent.ts` (Mastery Challenge's `submitSolution`,
-// which previously used `vm.runInNewContext` — see that file). Neither
+// `run-exercise.ts` (the check of an optional exercise). Neither
 // "belongs" to the other, so the shared mechanics live next to
 // `worktree/manager.ts` itself rather than inside either feature folder.
 // ---------------------------------------------------------------------------
@@ -58,7 +58,7 @@ export function openProjectDb(projectPath: string): Database.Database {
  * Runs `runCommand` for real inside a disposable worktree seeded with
  * `files`, against the given registered project (`projectId`/`projectPath`
  * — the caller resolves what "project" means: a course's disposable sandbox
- * project, a learner's real project, or Mastery Challenge's real project).
+ * project, a learner's real project, or the project of a run's exercise).
  * Follows `runner.ts`'s run-shell step convention exactly: success = exit
  * code 0. The worktree is always cleaned up before returning — disposable
  * per grill decision #29/#32 — on pass, fail, or spawn error alike.
@@ -68,7 +68,8 @@ export async function runCheckInWorktree(
   projectId: string,
   projectPath: string,
   runCommand: string,
-  files: ExecutionFile[]
+  files: ExecutionFile[],
+  { timeoutMs }: { timeoutMs?: number } = {}
 ): Promise<CheckRunResult> {
   const runId = crypto.randomUUID()
   const taskId = crypto.randomUUID()
@@ -105,7 +106,7 @@ export async function runCheckInWorktree(
     // never actually created.
     mkdirSync(handle.path, { recursive: true })
     for (const file of files) {
-      const absPath = join(handle.path, file.path)
+      const absPath = resolveScoped(handle.path, file.path)
       mkdirSync(dirname(absPath), { recursive: true })
       writeFileSync(absPath, file.content, 'utf8')
     }
@@ -119,7 +120,14 @@ export async function runCheckInWorktree(
         resolve(r)
       }
       try {
-        const child = spawn(runCommand, [], { shell: true, cwd: handle.path })
+        const child = spawnTree(runCommand, [], { shell: true, cwd: handle.path })
+        if (timeoutMs != null) {
+          const timer = setTimeout(() => {
+            output += `\nStopped after ${timeoutMs / 1000} seconds without an answer.`
+            killTree(child)
+          }, timeoutMs)
+          child.once('close', () => clearTimeout(timer))
+        }
         child.stdout?.on('data', (d: Buffer) => {
           output += d.toString()
         })

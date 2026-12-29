@@ -1,13 +1,11 @@
 import { CircleHelp } from 'lucide-react'
 import { HelpDialog } from './HelpDialog'
-import { toast } from './ui/Toast'
 import * as React from 'react'
 import * as RadixDropdown from '@radix-ui/react-dropdown-menu'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ChevronDown, Settings, Plus, Library as LibraryIcon, Moon, Sun, Monitor } from 'lucide-react'
+import { ChevronDown, Settings, Plus, Library as LibraryIcon, Moon, Sun, Monitor, Dumbbell } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
 import { AVAILABLE_THEMES, type PersistedTheme } from '@stores/appStore'
-import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 
 // ---------------------------------------------------------------------------
 // TopBar: the one navigation bar. Hub, All boards, Learn and More are app-wide;
@@ -52,18 +50,43 @@ function themeLabel(persistedTheme: PersistedTheme): string {
   return 'System theme'
 }
 
+function useXp(): number {
+  const [xp, setXp] = React.useState(0)
+  React.useEffect(() => {
+    window.shopfloor.exercises.getXp().then(setXp).catch(() => {})
+  }, [])
+  return xp
+}
+
+/** Only drawn while the menu is open, so the points are up to date. */
+function ExercisesItem({ onSelect }: { onSelect: () => void }): React.JSX.Element {
+  const xp = useXp()
+  return (
+    <RadixDropdown.Item
+      onSelect={onSelect}
+      className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-sm outline-none cursor-pointer hover:bg-bg-raised"
+      style={{ color: 'var(--color-text)' }}
+    >
+      <Dumbbell size={15} /> Exercises
+      {xp > 0 && <span className="ml-auto text-xs text-text-muted">{xp.toLocaleString()} XP</span>}
+    </RadixDropdown.Item>
+  )
+}
+
 function MoreMenu({
   persistedTheme,
   onThemeToggle,
   onAddProject,
   onSettingsClick,
-  onLibraryClick
+  onLibraryClick,
+  onExercisesClick
 }: {
   persistedTheme: PersistedTheme
   onThemeToggle: () => void
   onAddProject: () => void
   onSettingsClick: () => void
   onLibraryClick: () => void
+  onExercisesClick: () => void
 }): React.JSX.Element {
   const [helpOpen, setHelpOpen] = React.useState(false)
   const trigger = React.useRef<HTMLButtonElement>(null)
@@ -91,6 +114,7 @@ function MoreMenu({
           >
             <LibraryIcon size={15} /> Library
           </RadixDropdown.Item>
+          <ExercisesItem onSelect={onExercisesClick} />
           <div className="my-1 h-px" style={{ background: 'var(--color-border)' }} />
           <RadixDropdown.Item
             onSelect={onAddProject}
@@ -150,20 +174,8 @@ export function TopBar({
 }: TopBarProps): React.JSX.Element {
   const navigate = useNavigate()
   const location = useLocation()
-  const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
 
-  // Always-mounted listener, so a ready challenge is surfaced on any page.
-  React.useEffect(() => {
-    const unsub = window.shopfloor.mastery.onChallengeReady(({ challengeId }) => {
-      toast.info('A mastery challenge is ready', {
-        duration: Number.POSITIVE_INFINITY,
-        action: { label: 'Start', onClick: () => guardNavigate(() => navigate(`/mastery/challenge/${challengeId}`)) }
-      })
-    })
-    return unsub
-  }, [navigate, guardNavigate])
-
-  const go = (path: string) => (): void => guardNavigate(() => navigate(path))
+  const go = (path: string) => (): void => navigate(path)
 
   return (
     <header
@@ -194,6 +206,7 @@ export function TopBar({
           onAddProject={onAddProject}
           onSettingsClick={onSettingsClick}
           onLibraryClick={go('/library')}
+          onExercisesClick={go('/exercises')}
         />
       </div>
     </header>

@@ -317,18 +317,13 @@ export class AnthropicProvider implements Provider {
     const modelHasVision = supportsVision(step.model)
 
     // Non-vision models can't see attached images directly — OCR gives them
-    // some signal instead of the image being silently dropped. OCR failure
-    // (e.g. no network on first use, before the language model is cached) is
-    // not fatal: the step proceeds exactly as it did before this fallback
-    // existed, with the image dropped.
+    // some signal instead of the image being silently dropped. An image that
+    // can't be read doesn't stop the step, but the person is told.
     let promptText = basePromptText
     if (images.length > 0 && !modelHasVision) {
-      try {
-        const ocrText = await buildOcrFallbackText(images)
-        promptText = `${basePromptText}\n\n${ocrText}`
-      } catch {
-        // fall through with basePromptText unchanged
-      }
+      const { text, problems } = await buildOcrFallbackText(images)
+      promptText = `${basePromptText}\n\n${text}`
+      for (const content of problems) yield { type: 'error', content, timestamp: Date.now() }
     }
 
     const prompt: string | AsyncIterable<SDKUserMessage> =

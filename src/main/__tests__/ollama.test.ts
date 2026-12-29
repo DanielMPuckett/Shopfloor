@@ -35,6 +35,7 @@ describe('OllamaProvider', () => {
   beforeEach(() => {
     provider = new OllamaProvider({ baseUrl: 'http://localhost:11434' })
     vi.restoreAllMocks()
+    mockBuildOcrFallbackText.mockResolvedValue({ text: '', problems: [] })
   })
 
   // ---- ping ----------------------------------------------------------------
@@ -226,7 +227,7 @@ describe('OllamaProvider', () => {
   })
 
   it('execute() appends OCR text when the model does not support vision but images are attached', async () => {
-    mockBuildOcrFallbackText.mockResolvedValue('[OCR text extracted from attached image "shot.png"]:\nhello world')
+    mockBuildOcrFallbackText.mockResolvedValue({ text: '[OCR text extracted from attached image "shot.png"]:\nhello world', problems: [] })
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       body: makeReadableStream([JSON.stringify({ message: { content: 'ok' }, done: true })])
@@ -246,8 +247,8 @@ describe('OllamaProvider', () => {
     expect(body.messages[1].content).toContain('hello world')
   })
 
-  it('execute() falls back to the base prompt when OCR extraction throws', async () => {
-    mockBuildOcrFallbackText.mockRejectedValue(new Error('no network, no cached language data'))
+  it('execute() tells the person about an unreadable image, and still runs the step', async () => {
+    mockBuildOcrFallbackText.mockResolvedValue({ text: '[Attached image "shot.png" could not be read]', problems: ['shot.png is damaged'] })
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       body: makeReadableStream([JSON.stringify({ message: { content: 'ok' }, done: true })])
@@ -260,13 +261,13 @@ describe('OllamaProvider', () => {
       images: [{ name: 'shot.png', mediaType: 'image/png', base64Data: 'ZmFrZS1wbmctYnl0ZXM=' }]
     }
 
-    for await (const _ of provider.execute(step, contextWithImage)) {
-      // drain
-    }
+    const messages: AgentMessage[] = []
+    for await (const message of provider.execute(step, contextWithImage)) messages.push(message)
 
+    expect(messages).toContainEqual(expect.objectContaining({ type: 'error', content: 'shot.png is damaged' }))
     const body = JSON.parse(fetchMock.mock.calls[0][1].body as string) as { messages: Array<{ content: string }> }
     expect(body.messages[1].content).toContain('Task: Title')
-    expect(body.messages[1].content).not.toContain('hello world')
+    expect(body.messages[1].content).toContain('could not be read')
   })
 
   // ---- execute() — tool-calling capability gating ---------------------------

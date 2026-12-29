@@ -13,6 +13,34 @@ const MARGIN = 56
 /** Room for each rule shown under a step's name. */
 export const RULE_HEIGHT = 28
 
+/** The column of each item: its longest distance, in connections, from one that nothing leads to. */
+export function columnsOf(ids: string[], links: Array<[from: string, to: string]>): Map<string, number> {
+  const outboundOf = new Map<string, string[]>()
+  const inboundCount = new Map<string, number>(ids.map((id) => [id, 0]))
+  for (const [from, to] of links) {
+    if (!inboundCount.has(to)) continue
+    outboundOf.set(from, [...(outboundOf.get(from) ?? []), to])
+    inboundCount.set(to, (inboundCount.get(to) ?? 0) + 1)
+  }
+
+  const queue = ids.filter((id) => inboundCount.get(id) === 0)
+  const depth = new Map<string, number>(queue.map((id) => [id, 0]))
+  // An item is placed once everything before it is, so each connection points right.
+  for (const id of queue) {
+    const d = depth.get(id) ?? 0
+    for (const to of outboundOf.get(id) ?? []) {
+      depth.set(to, Math.max(depth.get(to) ?? 0, d + 1))
+      const waitingFor = (inboundCount.get(to) ?? 0) - 1
+      inboundCount.set(to, waitingFor)
+      if (waitingFor === 0) queue.push(to)
+    }
+  }
+
+  // Defensive: an item in a circle that nothing explains still gets a position.
+  for (const id of ids) if (!depth.has(id)) depth.set(id, 0)
+  return depth
+}
+
 /**
  * Pure, local auto-layout — the graph model carries no saved node positions
  * (a graph's shape is its nodes/edges/rules, not pixel coordinates), so the
@@ -26,39 +54,7 @@ export const RULE_HEIGHT = 28
 export function layoutGraph(nodes: GraphNode[], allEdges: Edge[]): Map<string, NodePosition> {
   const back = loopBackEdgeIds(nodes)
   const edges = allEdges.filter((e) => !back.has(e.id))
-  const outboundOf = new Map<string, string[]>()
-  const inboundCount = new Map<string, number>()
-  for (const n of nodes) inboundCount.set(n.id, 0)
-  for (const e of edges) {
-    if (!inboundCount.has(e.targetNodeId)) continue
-    if (!outboundOf.has(e.sourceNodeId)) outboundOf.set(e.sourceNodeId, [])
-    outboundOf.get(e.sourceNodeId)?.push(e.targetNodeId)
-    inboundCount.set(e.targetNodeId, (inboundCount.get(e.targetNodeId) ?? 0) + 1)
-  }
-
-  const depth = new Map<string, number>()
-  const queue: string[] = []
-  for (const n of nodes) {
-    if ((inboundCount.get(n.id) ?? 0) === 0) {
-      depth.set(n.id, 0)
-      queue.push(n.id)
-    }
-  }
-
-  // A node is placed once everything before it is, so each edge points right.
-  for (const id of queue) {
-    const d = depth.get(id) ?? 0
-    for (const targetId of outboundOf.get(id) ?? []) {
-      depth.set(targetId, Math.max(depth.get(targetId) ?? 0, d + 1))
-      const waitingFor = (inboundCount.get(targetId) ?? 0) - 1
-      inboundCount.set(targetId, waitingFor)
-      if (waitingFor === 0) queue.push(targetId)
-    }
-  }
-
-  // Defensive: a node unreached by the pass above (one in a circle that no
-  // loop rule explains) still gets a position rather than being dropped.
-  for (const n of nodes) if (!depth.has(n.id)) depth.set(n.id, 0)
+  const depth = columnsOf(nodes.map((n) => n.id), edges.map((e) => [e.sourceNodeId, e.targetNodeId]))
 
   const byDepth = new Map<number, string[]>()
   for (const n of nodes) {

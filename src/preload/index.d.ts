@@ -1,5 +1,6 @@
+import type { ProjectFacts, ProjectSetup } from '@shared/starter-pipelines'
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { Project, Task, TaskImage, Run, RunFile, RunWithTitle, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, Quest, Boss, MasteryChallenge, StoredRecommendation, GithubStatus, GithubProjectSetup, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, PostPullRequestReviewCommentParams, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride, CourseImportResult, CourseExportResult, CourseSummary, LessonGraph, LessonGraphNode, LessonGraphEdge, TutorRule, TutorRuleInput, TutorFileWriteCheckResult, LessonBlock, LessonBlockInput, LessonActivityEntry, TutorWriteAttempt, TutorActionOutcome, CodeTaskStageInput, CodeTaskStageSummary, CodeTaskCheckRunResult, CodeTaskPublishGateResult, CourseSandboxMode, CourseTrackDefinition, GenerateLessonContentResult, GradeOpenEndedQuizResponseResult, LearnerCourseSummary, PlayerSidebar, EnrollmentState } from '../shared/ipc-types'
+import type { Project, Task, TaskChanges, TaskImage, Run, RunFile, RunWithTitle, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, TechDebt, RunExercise, ExerciseResult, StoredRecommendation, GithubStatus, GithubProjectSetup, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueFilter, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, PostReviewCommentParams, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LibraryItemInProject, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, AutomaticStart, AutomaticStartRef, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride, CourseImportResult, CourseExportResult, CourseSummary, LessonGraph, LessonGraphNode, LessonGraphEdge, TutorRule, TutorRuleInput, TutorFileWriteCheckResult, LessonBlock, LessonBlockInput, LessonActivityEntry, TutorWriteAttempt, TutorActionOutcome, CodeTaskStageInput, CodeTaskStageSummary, CodeTaskCheckRunResult, CodeTaskFiles, CourseSandboxMode, CourseTrackDefinition, GenerateLessonContentResult, GradeOpenEndedQuizResponseResult, LearnerCourseSummary, PlayerSidebar, EnrollmentState } from '../shared/ipc-types'
 import type { PipelineAST, PipelineConflict, Rule, RuleDraft, SaveSourceResult } from '../shared/pipeline-types'
 
 declare global {
@@ -12,10 +13,8 @@ declare global {
         openDialog: () => Promise<Project | null>
         clone: (repoUrl: string) => Promise<Project>
         createNew: (name: string) => Promise<Project>
-        createYaml: (
-          projectPath: string,
-          config: { name: string; maxWorktrees: number; outputMode: 'pr' | 'branch' | 'local' }
-        ) => Promise<void>
+        getFacts: (projectPath: string) => Promise<ProjectFacts>
+        createYaml: (projectPath: string, config: ProjectSetup) => Promise<void>
       }
       tasks: {
         create: (
@@ -29,6 +28,9 @@ declare global {
           }
         ) => Promise<Task>
         list: (projectId: string) => Promise<Task[]>
+        update: (projectPath: string, taskId: string, changes: TaskChanges) => Promise<Task>
+        /** Only one that never ran. */
+        delete: (projectPath: string, taskId: string) => Promise<void>
         getImages: (taskId: string) => Promise<TaskImage[]>
       }
       runs: {
@@ -51,6 +53,14 @@ declare global {
         setLimit: (projectPath: string, limit: number) => Promise<void>
         listMerged: (projectPath: string) => Promise<MergedRunSummary[]>
         flagHeldAfterMerge: (projectPath: string, runId: string, rationale?: string) => Promise<HeldAfterMergeFlag>
+      }
+      starts: {
+        /** The project's automatic starts that are turned on, on this computer. */
+        list: (projectId: string) => Promise<AutomaticStart[]>
+        setOn: (start: AutomaticStartRef, on: boolean) => Promise<void>
+        /** Runs or skips what was missed, and clears a problem. */
+        answer: (start: AutomaticStartRef, run: boolean) => Promise<void>
+        renamePipeline: (projectId: string, from: string, to: string) => Promise<void>
       }
       heldAfterMerge: {
         listPending: (projectPath: string) => Promise<PendingMergeAttributionSuggestion[]>
@@ -121,24 +131,12 @@ declare global {
         getSummary: (runId: string, projectPath: string, projectId: string, pipelineName: string) => Promise<WaveSummary>
         getStepRunCounts: (taskId: string, stepName: string, projectPath: string) => Promise<StepRunCount[]>
       }
-      quests: {
-        create: (projectPath: string, projectId: string, input: Omit<Quest, 'id' | 'createdAt' | 'completedAt' | 'status'>) => Promise<Quest>
-        list: (projectPath: string, projectId: string) => Promise<Quest[]>
-        update: (projectPath: string, questId: string, fields: Partial<Pick<Quest, 'title' | 'description' | 'source' | 'criteria' | 'xpReward' | 'status'>>) => Promise<Quest>
-        delete: (projectPath: string, questId: string) => Promise<void>
-        linkRun: (projectPath: string, questId: string, runId: string) => Promise<void>
-        unlinkRun: (projectPath: string, questId: string, runId: string) => Promise<void>
-      }
-      bosses: {
-        list: (projectPath: string) => Promise<Boss[]>
-      }
-      mastery: {
-        getChallenge: (runId: string) => Promise<MasteryChallenge | null>
-        list: () => Promise<MasteryChallenge[]>
-        submitSolution: (challengeId: string, userCode: string) => Promise<{ passed: boolean; feedback: string }>
-        dismiss: (challengeId: string) => Promise<void>
+      exercises: {
+        /** The exercise of a run. A model writes it the first time. */
+        open: (projectPath: string, projectId: string, runId: string) => Promise<RunExercise>
+        list: () => Promise<RunExercise[]>
+        submit: (exerciseId: string, code: string) => Promise<ExerciseResult>
         getXp: () => Promise<number>
-        onChallengeReady: (callback: (data: { challengeId: string }) => void) => () => void
       }
       recommendations: {
         list: (projectPath: string, projectId: string, stepName?: string) => Promise<StoredRecommendation[]>
@@ -164,13 +162,15 @@ declare global {
         getProjectSetup: (projectPath: string) => Promise<GithubProjectSetup>
         connectRepo: (projectPath: string, repo: string, openPullRequests: boolean) => Promise<void>
         createRepo: (projectPath: string, name: string, isPrivate: boolean, openPullRequests: boolean) => Promise<void>
-        listIssues: (projectPath: string) => Promise<GithubIssueSummary[]>
+        listIssues: (projectPath: string, filter?: GithubIssueFilter) => Promise<GithubIssueSummary[]>
+        listLabels: (projectPath: string) => Promise<string[]>
         listPullRequests: (projectPath: string) => Promise<GithubPullRequestSummary[]>
         getPullRequestDiff: (projectPath: string, prNumber: number) => Promise<GithubPullRequestFile[]>
+        listReviewComments: (projectPath: string, prNumber: number) => Promise<GithubReviewComment[]>
         postReviewComment: (
           projectPath: string,
           prNumber: number,
-          comment: PostPullRequestReviewCommentParams
+          comment: PostReviewCommentParams
         ) => Promise<GithubReviewComment>
         submitReview: (
           projectPath: string,
@@ -201,6 +201,8 @@ declare global {
         ) => Promise<CheckPrComprehensionAnswerResult>
       }
       techDebt: {
+        get: (projectPath: string) => Promise<TechDebt>
+        check: (projectPath: string) => Promise<TechDebt>
         getTooling: (projectPath: string) => Promise<ToolingConfig>
         saveTooling: (projectPath: string, config: ToolingConfig) => Promise<void>
       }
@@ -220,6 +222,11 @@ declare global {
         listItems: (kind?: LibraryItemKind) => Promise<LibraryItem[]>
         getItem: (id: string) => Promise<LibraryItem | null>
         createItem: (input: CreateLibraryItemInput) => Promise<LibraryItem>
+        /** `version` is the one that was changed. A newer one in the library is never overwritten. */
+        updateItem: (id: string, content: string, version: number) => Promise<LibraryItem>
+        listProjects: (itemId: string) => Promise<LibraryItemInProject[]>
+        /** `copy` and `version` are what the person saw. Anything else refuses. */
+        takeNewVersion: (projectPath: string, copy: LocalLibraryCopy, version: number) => Promise<LocalLibraryCopy>
         listLocalCopies: (projectPath: string, kind?: LibraryItemKind) => Promise<LocalLibraryCopy[]>
         getLocalCopy: (projectPath: string, copyId: string) => Promise<LocalLibraryCopy | null>
         copyItemIntoProject: (projectPath: string, itemId: string) => Promise<LocalLibraryCopy>
@@ -277,6 +284,10 @@ declare global {
       }
       // Milestone 6 Phase 2 — courses (M6-04/M6-05/M6-06/M6-07).
       courses: {
+        create: (title: string) => Promise<string>
+        copy: (courseId: string) => Promise<string>
+        update: (courseId: string, details: { title: string; description: string }) => Promise<void>
+        delete: (courseId: string) => Promise<void>
         export: (courseId: string, filePath: string) => Promise<CourseExportResult>
         import: (filePath: string) => Promise<CourseImportResult>
         get: (courseId: string) => Promise<CourseSummary | null>
@@ -327,13 +338,13 @@ declare global {
       codeTask: {
         listStages: (lessonId: string) => Promise<CodeTaskStageSummary[]>
         saveStages: (lessonId: string, stages: CodeTaskStageInput[]) => Promise<CodeTaskStageSummary[]>
-        startingFiles: (stageId: string) => Promise<Array<{ path: string; content: string }>>
         dryRunStage: (stageId: string) => Promise<CodeTaskCheckRunResult>
         submitStage: (
           stageId: string,
           learnerFiles?: Array<{ path: string; content: string }>
         ) => Promise<CodeTaskCheckRunResult>
-        checkPublishGate: (lessonId: string) => Promise<CodeTaskPublishGateResult>
+        getFiles: (stageId: string) => Promise<CodeTaskFiles>
+        saveFiles: (stageId: string, files: CodeTaskFiles) => Promise<void>
       }
     }
   }

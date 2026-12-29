@@ -8,6 +8,7 @@ import { StepPanel } from './StepPanel'
 import { StepTypePicker } from './StepTypePicker'
 import { GraphCanvas, type StepRunState } from './graph/GraphCanvas'
 import { EntryPointPanel } from './graph/EntryPointPanel'
+import { useAutomaticStarts } from '../../lib/use-automatic-starts'
 import { useFollowedRun, type FollowedRun } from '../../lib/use-followed-run'
 import { usePipelineStore } from '../../stores/pipelineStore'
 import { useAppStore } from '../../stores/appStore'
@@ -82,6 +83,7 @@ export function PipelineBuilder({ projectId, projectPath, focusStep, openPipelin
     activePipeline,
     openPipeline === activePipeline ? openRun : undefined
   )
+  const { starts, setOn, answer } = useAutomaticStarts(projectId, activePipeline)
   const runStates = useMemo(() => (followed != null ? stepStates(followed) : undefined), [followed])
 
   useEffect(() => {
@@ -193,7 +195,11 @@ export function PipelineBuilder({ projectId, projectPath, focusStep, openPipelin
           activePipeline={activePipeline}
           onSelect={setActivePipeline}
           onAdd={addPipeline}
-          onRename={renamePipeline}
+          onRename={(from, to) => {
+            renamePipeline(from, to)
+            // A start that a person turned on stays on.
+            void window.shopfloor.starts.renamePipeline(projectId, from, to)
+          }}
           onDelete={(name) => {
             const removed = ast?.pipelines[name]
             const project = projectPath
@@ -329,6 +335,10 @@ export function PipelineBuilder({ projectId, projectPath, focusStep, openPipelin
               <EntryPointPanel
                 entryPoints={entryPoints}
                 nodes={nodes}
+                otherPipelines={pipelineNames.filter((name) => name !== activePipeline)}
+                starts={starts}
+                onSetOn={setOn}
+                onAnswer={answer}
                 onChange={(next) => setEntryPoints(activePipeline, next)}
               />
             )}

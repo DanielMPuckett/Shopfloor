@@ -1,315 +1,206 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
-import { CheckCircle2, Circle, Lock, GraduationCap, ChevronLeft, ChevronRight, PartyPopper } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Lock, Pencil } from 'lucide-react'
 import type { CourseSummary, LessonBlock, PlayerSidebar, SidebarLessonEntry } from '@shared/ipc-types'
-import { LessonCodeTaskPanel } from './LessonCodeTaskPanel'
 import { Button } from '@components/ui/Button'
 import { Dialog, DialogContent } from '@components/ui/Dialog'
+import { StateLabel, WORK_STATE } from '@components/ui/StateLabel'
+import { toast } from '@components/ui/Toast'
+import { errorReason } from '@renderer/lib/error-reason'
+import { cn } from '@renderer/lib/utils'
+import { LessonCodeTask } from './LessonCodeTask'
 import { LessonQuiz } from './LessonQuiz'
 import { RealProjectPicker } from './RealProjectPicker'
 
-// ---------------------------------------------------------------------------
-// M6-14 — the real course player, replacing CoursePlayer.stories.tsx's
-// mocked shell. The sidebar renders `course-player-service.ts`'s already-
-// flattened `PlayerSidebar` directly (no flattening logic here — per the
-// handoff, that belongs in the tested main-process module, not ad hoc in
-// this component). A track-choice point (grill decision #21) is a blocking,
-// explicit modal, never silent auto-assignment. The one-time real-project
-// picker (M6-14's own gap-close) blocks the body until resolved for a
-// 'real-project' course with no project linked yet.
-// ---------------------------------------------------------------------------
-
-const STATUS_ICON: Record<SidebarLessonEntry['status'], React.ReactNode> = {
-  done: <CheckCircle2 size={14} color="var(--color-success)" />,
-  current: <Circle size={14} color="var(--color-accent)" fill="var(--color-accent)" />,
-  available: <Circle size={14} color="var(--color-text-faint)" />,
-  locked: <Lock size={12} color="var(--color-text-faint)" />
+const LAMP: Record<Exclude<SidebarLessonEntry['status'], 'locked'>, { color: string; label: string }> = {
+  done: { color: WORK_STATE.done.lamp, label: 'Done' },
+  current: { color: WORK_STATE['needs-you'].lamp, label: 'Next' },
+  available: { color: WORK_STATE.waiting.lamp, label: 'Open' }
 }
 
-const STATUS_NAME: Record<SidebarLessonEntry['status'], string> = {
-  done: 'Done',
-  current: 'Current',
-  available: 'Available',
-  locked: 'Locked'
-}
-
-function Sidebar({
-  lessons,
-  selectedId,
-  onSelect
-}: {
-  lessons: SidebarLessonEntry[]
-  selectedId: string | null
-  onSelect: (id: string) => void
-}): React.JSX.Element {
+function LessonList({ lessons, openId, onOpen }: { lessons: SidebarLessonEntry[]; openId: string | null; onOpen: (id: string) => void }): React.JSX.Element {
   return (
-    <div
-      className="w-64 shrink-0 p-3 overflow-y-auto"
-      style={{ borderRight: '1px solid var(--color-border)', backgroundColor: 'var(--color-bg-subtle)' }}
-    >
-      {lessons.map((l) => {
-        const locked = l.status === 'locked'
-        return (
-          <button
-            type="button"
-            key={l.id}
-            disabled={locked}
-            aria-current={l.id === selectedId ? 'true' : undefined}
-            onClick={() => onSelect(l.id)}
-            className="flex w-full items-center text-left gap-2 px-2 py-2 rounded-md text-sm"
-            style={{
-              backgroundColor: l.id === selectedId ? 'var(--color-accent-subtle)' : 'transparent',
-              color: locked ? 'var(--color-text-faint)' : 'var(--color-text)',
-              cursor: locked ? 'default' : 'pointer'
-            }}
-          >
-            <span role="img" aria-label={STATUS_NAME[l.status]} className="flex w-4 shrink-0 justify-center">
-              {STATUS_ICON[l.status]}
-            </span>
-            <span className="truncate">{l.title}</span>
-            {l.trackName != null && (
-              <span
-                className="ml-auto text-2xs rounded-full px-1.5 py-0.5 shrink-0"
-                style={{ backgroundColor: l.trackColor ?? 'var(--color-bg-raised)', color: l.trackColor != null ? 'var(--color-floor)' : 'var(--color-text)' }}
-              >
-                {l.trackName}
-              </span>
-            )}
-          </button>
-        )
-      })}
-    </div>
+    <nav aria-label="Lessons" className="w-64 shrink-0 overflow-y-auto border-r border-border py-2">
+      {lessons.map((l) => (
+        <button
+          key={l.id}
+          type="button"
+          disabled={l.status === 'locked'}
+          aria-current={l.id === openId ? 'true' : undefined}
+          onClick={() => onOpen(l.id)}
+          className={cn('flex w-full items-center gap-2 px-4 py-1.5 text-left text-sm text-text disabled:text-text-faint', l.id === openId && 'bg-bg-raised')}
+        >
+          {l.status === 'locked' ? (
+            <Lock size={10} aria-label="Locked" className="shrink-0" />
+          ) : (
+            <span role="img" aria-label={LAMP[l.status].label} className="size-2 shrink-0 rounded-full" style={{ background: LAMP[l.status].color }} />
+          )}
+          <span className="min-w-0 flex-1 truncate">{l.title}</span>
+          {l.trackName != null && <span className="shrink-0 text-xs text-text-muted">{l.trackName}</span>}
+        </button>
+      ))}
+    </nav>
   )
 }
 
-function TrackChoiceModal({
-  tracks,
-  onChoose,
-  onLeave
-}: {
-  tracks: Array<{ name: string; color: string | null }>
-  onChoose: (trackName: string) => void
-  onLeave: () => void
-}): React.JSX.Element {
+/** A block the learner has to pass before the lesson is finished. */
+const isTask = (b: LessonBlock): boolean => b.kind === 'code-task' || (b.kind === 'quiz' && (b.questions ?? []).length > 0)
+
+function Lesson({ lesson, ownProject, onFinish }: { lesson: SidebarLessonEntry; ownProject: boolean; onFinish: () => void }): React.JSX.Element {
+  const [blocks, setBlocks] = React.useState<LessonBlock[] | null>(null)
+  const [error, setError] = React.useState<string | null>(null)
+  const passed = React.useRef(new Set<string>())
+
+  React.useEffect(() => {
+    let showing = true
+    window.shopfloor.lessonContent
+      .listBlocks(lesson.id)
+      .then((b) => showing && setBlocks(b))
+      .catch((err: unknown) => showing && setError(errorReason(err, 'The lesson could not be read.')))
+    return () => {
+      showing = false
+    }
+  }, [lesson.id])
+
+  function pass(block: LessonBlock): void {
+    passed.current.add(block.id)
+    if ((blocks ?? []).filter(isTask).every((b) => passed.current.has(b.id))) onFinish()
+  }
+
   return (
-    <Dialog open onOpenChange={(open) => !open && onLeave()}>
-      <DialogContent
-        size="sm"
-        title="Choose your path"
-        description="This course splits here."
-        onPointerDownOutside={(e) => e.preventDefault()}
-      >
-        <div className="flex flex-col gap-2">
-          {tracks.map((t) => (
-            <Button key={t.name} variant="outline" onClick={() => onChoose(t.name)}>
-              {t.name}
-            </Button>
-          ))}
-          <Button variant="ghost" onClick={onLeave}>
-            Back to courses
-          </Button>
+    <article className="max-w-3xl">
+      <h2 className="mb-4 text-lg font-semibold text-text">{lesson.title}</h2>
+      {error != null && <p role="alert" className="text-sm text-error">{error}</p>}
+      {blocks != null && (
+        <div className="flex flex-col gap-6">
+          {blocks.map((block) => {
+            if (block.kind === 'text') return <p key={block.id} className="whitespace-pre-wrap text-sm leading-relaxed text-text">{block.textBody}</p>
+            if (!isTask(block)) return null
+            if (block.kind === 'quiz') return <LessonQuiz key={block.id} questions={block.questions ?? []} onPassed={() => pass(block)} />
+            return (
+              <LessonCodeTask key={block.id} lessonId={block.codeTaskLessonId ?? lesson.id} ownProject={ownProject} onPassed={() => pass(block)} />
+            )
+          })}
+          {lesson.status === 'done' ? (
+            <div role="status" className="text-sm"><StateLabel state="done">Lesson finished</StateLabel></div>
+          ) : (
+            !blocks.some(isTask) && <Button className="self-start" onClick={onFinish}>Finish lesson</Button>
+          )}
         </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function LessonBodyBlocks({
-  blocks,
-  isRealProjectCourse,
-  onLessonComplete
-}: {
-  blocks: LessonBlock[]
-  isRealProjectCourse: boolean
-  onLessonComplete: () => void
-}): React.JSX.Element {
-  return (
-    <div className="flex flex-col gap-4">
-      {blocks.map((block) => {
-        if (block.kind === 'text') {
-          return (
-            <p
-              key={block.id}
-              className="text-sm leading-relaxed whitespace-pre-wrap"
-              style={{ color: 'var(--color-text-muted)' }}
-            >
-              {block.textBody}
-            </p>
-          )
-        }
-        if (block.kind === 'code-task') {
-          return (
-            <LessonCodeTaskPanel
-              key={block.id}
-              codeTaskLessonId={block.codeTaskLessonId ?? block.id}
-              isRealProjectCourse={isRealProjectCourse}
-              onAllStagesPassed={onLessonComplete}
-            />
-          )
-        }
-        return <LessonQuiz key={block.id} questions={block.questions ?? []} onPassed={onLessonComplete} />
-      })}
-    </div>
+      )}
+    </article>
   )
 }
 
 export function CoursePlayer({ courseId }: { courseId: string }): React.JSX.Element {
   const navigate = useNavigate()
-  const [course, setCourse] = useState<CourseSummary | null>(null)
-  const [sidebar, setSidebar] = useState<PlayerSidebar | null>(null)
-  const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null)
-  const [blocks, setBlocks] = useState<LessonBlock[]>([])
-  const [needsRealProjectChoice, setNeedsRealProjectChoice] = useState(false)
+  const [course, setCourse] = React.useState<CourseSummary | null>(null)
+  const [sidebar, setSidebar] = React.useState<PlayerSidebar | null>(null)
+  const [openId, setOpenId] = React.useState<string | null>(null)
+  const [choosingProject, setChoosingProject] = React.useState(false)
+  const [error, setError] = React.useState<string | null>(null)
 
-  const reloadSidebar = useCallback(() => {
-    void window.shopfloor.courses.getSidebar(courseId).then((s) => {
-      setSidebar(s)
-      setSelectedLessonId((prev) => {
-        if (prev != null && s.lessons.some((l) => l.id === prev && l.status !== 'locked')) return prev
-        return s.lessons.find((l) => l.status === 'current')?.id ?? s.lessons.find((l) => l.status !== 'locked')?.id ?? null
-      })
-    })
+  const loadLessons = React.useCallback(async (): Promise<void> => {
+    const next = await window.shopfloor.courses.getSidebar(courseId)
+    const open = next.lessons.filter((l) => l.status !== 'locked')
+    setSidebar(next)
+    setOpenId((now) => open.find((l) => l.id === now)?.id ?? open.find((l) => l.status === 'current')?.id ?? open.at(0)?.id ?? null)
   }, [courseId])
 
-  useEffect(() => {
-    void window.shopfloor.courses.get(courseId).then(setCourse)
-    void window.shopfloor.courses.getEnrollment(courseId).then((e) => {
-      void window.shopfloor.courses.get(courseId).then((c) => {
-        if (c?.sandboxMode === 'real-project' && e.realProjectId == null) {
-          setNeedsRealProjectChoice(true)
-        }
-      })
-    })
-    reloadSidebar()
-  }, [courseId, reloadSidebar])
-
-  useEffect(() => {
-    if (selectedLessonId == null) {
-      setBlocks([])
-      return
-    }
-    void window.shopfloor.lessonContent.listBlocks(selectedLessonId).then(setBlocks)
-  }, [selectedLessonId])
-
-  const selectedLesson = useMemo(
-    () => sidebar?.lessons.find((l) => l.id === selectedLessonId) ?? null,
-    [sidebar, selectedLessonId]
-  )
-
-  const visibleLessons = useMemo(() => sidebar?.lessons.filter((l) => l.status !== 'locked') ?? [], [sidebar])
-  const selectedPos = visibleLessons.findIndex((l) => l.id === selectedLessonId)
-
-  function handleCompleteLesson(): void {
-    if (selectedLessonId == null) return
-    void window.shopfloor.courses.completeLesson(courseId, selectedLessonId).then(reloadSidebar)
-  }
-
-  const canFinishByReading = selectedLesson?.completionKind === 'view' && selectedLesson.status !== 'done'
-
-  // Reading a lesson finishes it, so moving on is what marks it.
-  async function handleNext(): Promise<void> {
-    if (!canFinishByReading || selectedLessonId == null) {
-      setSelectedLessonId(visibleLessons[selectedPos + 1]?.id ?? null)
-      return
-    }
-    await window.shopfloor.courses.completeLesson(courseId, selectedLessonId)
-    const next = await window.shopfloor.courses.getSidebar(courseId)
-    setSidebar(next)
-    const after = next.lessons.slice(next.lessons.findIndex((l) => l.id === selectedLessonId) + 1)
-    setSelectedLessonId(after.find((l) => l.status !== 'locked')?.id ?? selectedLessonId)
-  }
-
-  function handleChooseTrack(trackName: string): void {
-    void window.shopfloor.courses.chooseTrack(courseId, trackName).then(reloadSidebar)
-  }
-
-  function handleChooseRealProject(projectId: string): void {
-    void window.shopfloor.courses.setRealProject(courseId, projectId).then(() => setNeedsRealProjectChoice(false))
-  }
+  React.useEffect(() => {
+    void (async () => {
+      try {
+        const found = await window.shopfloor.courses.get(courseId)
+        if (found == null) throw new Error('This course no longer exists.')
+        const { realProjectId } = await window.shopfloor.courses.getEnrollment(courseId)
+        await loadLessons()
+        setChoosingProject(found.sandboxMode === 'real-project' && realProjectId == null)
+        setCourse(found)
+      } catch (err) {
+        setError(errorReason(err, 'The course could not be read.'))
+      }
+    })()
+  }, [courseId, loadLessons])
 
   if (sidebar == null || course == null) {
     return (
-      <div className="flex flex-1 items-center justify-center">
-        <span className="text-sm" style={{ color: 'var(--color-text-faint)' }}>
-          Loading course…
-        </span>
+      <div className="flex flex-col items-start gap-3 p-6 text-sm">
+        {error == null ? <p className="text-text-muted">Loading…</p> : <p role="alert" className="text-error">{error}</p>}
+        <Button variant="outline" size="sm" onClick={() => navigate('/learn')}>All courses</Button>
       </div>
     )
   }
 
-  if (needsRealProjectChoice) {
-    return <RealProjectPicker onChoose={handleChooseRealProject} onBack={() => navigate('/learn')} />
+  async function save(call: Promise<void>): Promise<void> {
+    try {
+      await call
+      await loadLessons()
+    } catch (err) {
+      toast.error(errorReason(err, 'It could not be saved.'))
+    }
   }
 
+  if (choosingProject) {
+    return (
+      <RealProjectPicker
+        onChoose={(id) => void save(window.shopfloor.courses.setRealProject(courseId, id)).then(() => setChoosingProject(false))}
+        onBack={() => navigate('/learn')}
+      />
+    )
+  }
+
+  const open = sidebar.lessons.filter((l) => l.status !== 'locked')
+  const at = open.findIndex((l) => l.id === openId)
+  const lesson = open.at(at)
+
   return (
-    <div className="h-full flex flex-col" style={{ backgroundColor: 'var(--color-bg)' }}>
-      <div className="flex items-center justify-between px-5 py-3" style={{ borderBottom: '1px solid var(--color-border)' }}>
-        <div>
-          <button onClick={() => navigate('/learn')} className="text-xs mb-0.5" style={{ color: 'var(--color-text-muted)' }}>
-            ← All courses
-          </button>
-          <div className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>
-            {sidebar.courseTitle}
-          </div>
-        </div>
-        <div className="flex items-center gap-1 text-xs" style={{ color: 'var(--color-text-muted)' }}>
-          <GraduationCap size={14} /> {sidebar.completedLessons} of {sidebar.totalLessons} lessons complete
-        </div>
-      </div>
-
-      <div className="flex flex-1 min-h-0">
-        <Sidebar lessons={sidebar.lessons} selectedId={selectedLessonId} onSelect={setSelectedLessonId} />
-
-        <div className="flex-1 p-6 max-w-[72ch] overflow-y-auto">
-          {sidebar.courseComplete ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-center">
-              <PartyPopper size={36} color="var(--color-success)" />
-              <div className="mt-3 text-base font-medium" style={{ color: 'var(--color-text)' }}>
-                Course complete
-              </div>
-              <div className="text-sm mt-1" style={{ color: 'var(--color-text-muted)' }}>
-                You finished all {sidebar.totalLessons} lessons. Nice work.
-              </div>
-            </div>
-          ) : selectedLesson == null ? (
-            <div className="text-sm" style={{ color: 'var(--color-text-faint)' }}>
-              Select a lesson from the sidebar.
-            </div>
+    <div className="flex h-full flex-col">
+      <header className="flex items-center gap-3 border-b border-border px-4 py-2">
+        <Button variant="ghost" size="icon" aria-label="All courses" onClick={() => navigate('/learn')}>
+          <ArrowLeft size={16} />
+        </Button>
+        <h1 className="min-w-0 flex-1 truncate text-base font-semibold text-text">{sidebar.courseTitle}</h1>
+        <span role="status" className="text-sm text-text-muted">
+          {sidebar.courseComplete ? <StateLabel state="done">Course finished</StateLabel> : `${sidebar.completedLessons} of ${sidebar.totalLessons} ${sidebar.totalLessons === 1 ? 'lesson' : 'lessons'}`}
+        </span>
+        {course.source !== 'set' && (
+          <Button variant="outline" size="sm" leftIcon={<Pencil size={14} />} onClick={() => navigate(`/learn/${courseId}/edit`)}>Edit</Button>
+        )}
+      </header>
+      <div className="flex min-h-0 flex-1">
+        <LessonList lessons={sidebar.lessons} openId={openId} onOpen={setOpenId} />
+        <div className="min-w-0 flex-1 overflow-y-auto p-6">
+          {lesson == null ? (
+            <p className="text-sm text-text-muted">This course has no lessons yet.</p>
           ) : (
-            <>
-              <h2 className="text-base font-semibold mb-3" style={{ color: 'var(--color-text)' }}>
-                {selectedLesson.title}
-              </h2>
-              <LessonBodyBlocks
-                blocks={blocks}
-                isRealProjectCourse={course.sandboxMode === 'real-project'}
-                onLessonComplete={handleCompleteLesson}
-              />
-            </>
+            <Lesson
+              key={lesson.id}
+              lesson={lesson}
+              ownProject={course.sandboxMode === 'real-project'}
+              onFinish={() => void save(window.shopfloor.courses.completeLesson(courseId, lesson.id))}
+            />
           )}
         </div>
       </div>
-
-      <div className="flex items-center justify-between px-5 py-3" style={{ borderTop: '1px solid var(--color-border)' }}>
-        <button
-          disabled={selectedPos <= 0}
-          onClick={() => setSelectedLessonId(visibleLessons[selectedPos - 1]?.id ?? null)}
-          className="inline-flex items-center gap-1 text-sm disabled:opacity-40"
-          style={{ color: 'var(--color-text-muted)' }}
-        >
-          <ChevronLeft size={14} /> Previous
-        </button>
-        <button
-          disabled={!canFinishByReading && (selectedPos < 0 || selectedPos >= visibleLessons.length - 1)}
-          onClick={() => void handleNext()}
-          className="inline-flex items-center gap-1 text-sm rounded-md px-3 py-1.5 disabled:opacity-40"
-          style={{ backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)' }}
-        >
-          {canFinishByReading && sidebar.lessons.at(-1)?.id === selectedLessonId ? 'Finish' : 'Next'} <ChevronRight size={14} />
-        </button>
-      </div>
-
-      {sidebar.trackChoice != null && <TrackChoiceModal tracks={sidebar.trackChoice.tracks} onChoose={handleChooseTrack} onLeave={() => navigate('/learn')} />}
+      <footer className="flex justify-between border-t border-border px-4 py-2">
+        <Button variant="ghost" size="sm" leftIcon={<ChevronLeft size={14} />} disabled={at <= 0} onClick={() => setOpenId(open[at - 1].id)}>
+          Previous
+        </Button>
+        <Button variant="secondary" size="sm" rightIcon={<ChevronRight size={14} />} disabled={at === -1 || at >= open.length - 1} onClick={() => setOpenId(open[at + 1].id)}>
+          Next
+        </Button>
+      </footer>
+      {sidebar.trackChoice != null && (
+        <Dialog open onOpenChange={() => navigate('/learn')}>
+          <DialogContent size="sm" title="Choose your track" onPointerDownOutside={(e) => e.preventDefault()}>
+            <div className="flex flex-col gap-2">
+              {sidebar.trackChoice.tracks.map(({ name }) => (
+                <Button key={name} variant="outline" onClick={() => void save(window.shopfloor.courses.chooseTrack(courseId, name))}>{name}</Button>
+              ))}
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   )
 }

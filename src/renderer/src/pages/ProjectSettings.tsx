@@ -1,20 +1,23 @@
 import * as React from 'react'
-import { useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { useAppStore } from '@stores/appStore'
 import type { ToolingConfig, DimensionGrade } from '@shared/ipc-types'
+import { errorReason } from '@renderer/lib/error-reason'
 import { Button } from '@components/ui/Button'
+import { toast } from '@components/ui/Toast'
 
-function SelfImprovementSection({ projectPath }: { projectPath: string }): React.JSX.Element {
+function SelfImprovementSection({ projectPath, onOpenHistory }: { projectPath: string; onOpenHistory: () => void }): React.JSX.Element {
   const [grades, setGrades] = React.useState<DimensionGrade[] | null>(null)
   const [loading, setLoading] = React.useState(true)
   const [grading, setGrading] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
 
   React.useEffect(() => {
-    void window.shopfloor.grading.getLatest(projectPath).then((result) => {
-      setGrades(result?.grades ?? null)
-      setLoading(false)
-    })
+    window.shopfloor.grading
+      .getLatest(projectPath)
+      .then((result) => setGrades(result?.grades ?? null))
+      .catch((err: unknown) => setError(errorReason(err, 'The grades could not be read')))
+      .finally(() => setLoading(false))
   }, [projectPath])
 
   async function handleRunNow(): Promise<void> {
@@ -24,7 +27,7 @@ function SelfImprovementSection({ projectPath }: { projectPath: string }): React
       const result = await window.shopfloor.grading.runNow(projectPath)
       setGrades(result)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Grading failed')
+      setError(errorReason(err, 'Grading failed'))
     } finally {
       setGrading(false)
     }
@@ -37,15 +40,18 @@ function SelfImprovementSection({ projectPath }: { projectPath: string }): React
         Grades the latest run against the qualities listed under{' '}
         <code className="font-mono text-xs">improvement_loop.dimensions</code> in shopfloor.yaml.
       </p>
-      <div className="pt-1 mb-4">
+      <div className="mb-4 flex gap-2 pt-1">
         <Button size="sm" loading={grading} onClick={() => { void handleRunNow() }}>
           Run improvement now
         </Button>
+        <Button variant="outline" size="sm" onClick={onOpenHistory}>
+          Grade history
+        </Button>
       </div>
-      {error != null && <p className="text-sm" style={{ color: 'var(--color-error)' }}>{error}</p>}
+      {error != null && <p role="alert" className="mb-2 text-sm" style={{ color: 'var(--color-error)' }}>{error}</p>}
       {loading ? (
         <p className="text-sm text-text-muted">Loading grades…</p>
-      ) : grades == null || grades.length === 0 ? (
+      ) : grades == null || grades.length === 0 ? error == null && (
         <p className="text-sm text-text-muted">No grades yet for this project.</p>
       ) : (
         <div className="flex flex-col gap-2">
@@ -66,14 +72,16 @@ function SelfImprovementSection({ projectPath }: { projectPath: string }): React
 
 function TechDebtToolingSection({ projectPath }: { projectPath: string }): React.JSX.Element {
   const [config, setConfig] = React.useState<ToolingConfig | null>(null)
+  const [error, setError] = React.useState<string | null>(null)
   const [loading, setLoading] = React.useState(true)
   const [saving, setSaving] = React.useState(false)
 
   React.useEffect(() => {
-    void window.shopfloor.techDebt.getTooling(projectPath).then((c) => {
-      setConfig(c)
-      setLoading(false)
-    })
+    window.shopfloor.techDebt
+      .getTooling(projectPath)
+      .then(setConfig)
+      .catch((err: unknown) => setError(errorReason(err, 'The tools could not be read')))
+      .finally(() => setLoading(false))
   }, [projectPath])
 
   function updateCommand(index: number, command: string): void {
@@ -88,8 +96,12 @@ function TechDebtToolingSection({ projectPath }: { projectPath: string }): React
   async function handleSave(): Promise<void> {
     if (config == null) return
     setSaving(true)
+    setError(null)
     try {
       await window.shopfloor.techDebt.saveTooling(projectPath, config)
+      toast.success('Saved')
+    } catch (err) {
+      setError(errorReason(err, 'The tools could not be saved'))
     } finally {
       setSaving(false)
     }
@@ -101,11 +113,9 @@ function TechDebtToolingSection({ projectPath }: { projectPath: string }): React
 
   return (
     <div className="max-w-lg">
-      <h2 className="text-sm font-semibold text-text mb-1">Tech-Debt Tooling</h2>
-      <p className="text-xs text-text-muted mb-4">
-        The check command for each language found in this project.
-      </p>
-      {config == null || config.tools.length === 0 ? (
+      <h2 className="text-sm font-semibold text-text mb-4">Tech debt checks</h2>
+      {error != null && <p role="alert" className="mb-2 text-sm text-error">{error}</p>}
+      {config == null ? null : config.tools.length === 0 ? (
         <p className="text-sm text-text-muted">No supported languages detected in this project.</p>
       ) : (
         <div className="flex flex-col gap-3">
@@ -116,6 +126,7 @@ function TechDebtToolingSection({ projectPath }: { projectPath: string }): React
               </span>
               <input
                 type="text"
+                aria-label={`Command for ${tool.language}`}
                 value={tool.command}
                 onChange={(e) => updateCommand(i, e.target.value)}
                 className="flex-1 px-3 py-1.5 text-sm bg-bg-subtle border border-border rounded-md outline-none focus:ring-1 focus:ring-running"
@@ -135,28 +146,36 @@ function TechDebtToolingSection({ projectPath }: { projectPath: string }): React
 
 function RunLimitSection({ projectPath }: { projectPath: string }): React.JSX.Element {
   const [limit, setLimit] = React.useState<number | null>(null)
-  const [loading, setLoading] = React.useState(true)
+  const [error, setError] = React.useState<string | null>(null)
   const [saving, setSaving] = React.useState(false)
 
   React.useEffect(() => {
-    void window.shopfloor.runs.getLimit(projectPath).then((l) => {
-      setLimit(l)
-      setLoading(false)
-    })
+    window.shopfloor.runs
+      .getLimit(projectPath)
+      .then(setLimit)
+      .catch((err: unknown) => setError(errorReason(err, 'The run limit could not be read')))
   }, [projectPath])
 
   async function handleSave(): Promise<void> {
     if (limit == null) return
     setSaving(true)
+    setError(null)
     try {
       await window.shopfloor.runs.setLimit(projectPath, limit)
+      toast.success('Saved')
+    } catch (err) {
+      setError(errorReason(err, 'The run limit could not be saved'))
     } finally {
       setSaving(false)
     }
   }
 
-  if (loading || limit == null) {
-    return <p className="text-sm text-text-muted">Loading run limit…</p>
+  if (limit == null) {
+    return error != null ? (
+      <p role="alert" className="mt-8 text-sm text-error">{error}</p>
+    ) : (
+      <p className="mt-8 text-sm text-text-muted">Loading run limit…</p>
+    )
   }
 
   return (
@@ -179,11 +198,13 @@ function RunLimitSection({ projectPath }: { projectPath: string }): React.JSX.El
           Save
         </Button>
       </div>
+      {error != null && <p role="alert" className="mt-2 text-sm text-error">{error}</p>}
     </div>
   )
 }
 
 export function ProjectSettings(): React.JSX.Element {
+  const navigate = useNavigate()
   const { id } = useParams<{ id: string }>()
   const projects = useAppStore((s) => s.projects)
   const project = projects.find((p) => p.id === id)
@@ -210,7 +231,7 @@ export function ProjectSettings(): React.JSX.Element {
       <main className="flex-1 overflow-y-auto p-6">
         <TechDebtToolingSection projectPath={project.path} />
         <RunLimitSection projectPath={project.path} />
-        <SelfImprovementSection projectPath={project.path} />
+        <SelfImprovementSection projectPath={project.path} onOpenHistory={() => navigate(`/projects/${project.id}/improvement`)} />
       </main>
     </div>
   )

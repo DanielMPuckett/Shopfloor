@@ -1,6 +1,5 @@
 import { Input } from '@components/ui/Input'
 import { Textarea } from '@components/ui/Textarea'
-import { NativeSelect } from '@components/ui/NativeSelect'
 import * as React from 'react'
 import { Paperclip, X } from 'lucide-react'
 import { Button } from '@components/ui/Button'
@@ -76,16 +75,6 @@ export function TaskSubmitForm({
   )
   const [imageError, setImageError] = React.useState<string | null>(null)
   const [isDragOver, setIsDragOver] = React.useState(false)
-  const [activeQuests, setActiveQuests] = React.useState<Array<{ id: string; title: string }>>([])
-  const [selectedQuestId, setSelectedQuestId] = React.useState<string>('')
-
-  React.useEffect(() => {
-    if (projectPath == null) return
-    window.shopfloor.quests.list(projectPath, projectId).then((quests) => {
-      setActiveQuests(quests.filter((q) => q.status === 'active').map((q) => ({ id: q.id, title: q.title })))
-    }).catch(() => {})
-  }, [projectPath, projectId])
-
   const fileInputRef = React.useRef<HTMLInputElement>(null)
 
   // Revoke object URLs when images are removed to avoid memory leaks
@@ -152,14 +141,10 @@ export function TaskSubmitForm({
         sourceIssueNumber: sourceIssue?.number,
         sourceIssueUrl: sourceIssue?.url
       })
-      const { runId } = await window.shopfloor.runs.submit(task.id, pipeline.name)
+      await window.shopfloor.runs.submit(task.id, pipeline.name)
       pipeline.remember()
-      if (selectedQuestId !== '' && projectPath != null) {
-        await window.shopfloor.quests.linkRun(projectPath, selectedQuestId, runId)
-      }
       setTitle('')
       setDescription('')
-      setSelectedQuestId('')
       setSourceIssue(null)
       revokePreviewUrls(images)
       setImages([])
@@ -300,29 +285,6 @@ export function TaskSubmitForm({
       </div>
 
       <PipelineSelect choice={pipeline} disabled={loading} />
-
-      {/* Link to quest — only shown when there are active quests */}
-      {activeQuests.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-          <label
-            htmlFor="task-quest-link"
-            style={{ fontSize: 'var(--text-xs)', fontWeight: 500, color: 'var(--color-text-muted)' }}
-          >
-            Board item (optional)
-          </label>
-          <NativeSelect
-            id="task-quest-link"
-            value={selectedQuestId}
-            onChange={(e): void => setSelectedQuestId(e.target.value)}
-            disabled={loading}
-          >
-            <option value="">— none —</option>
-            {activeQuests.map((q) => (
-              <option key={q.id} value={q.id}>{q.title}</option>
-            ))}
-          </NativeSelect>
-        </div>
-      )}
 
       {/* Image thumbnails */}
       {images.length > 0 && (

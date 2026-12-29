@@ -4,6 +4,7 @@ import { readFile, mkdir } from 'fs/promises'
 import { join, basename } from 'path'
 import type Database from 'better-sqlite3'
 import type { BrowserWindow } from 'electron'
+import { sendToWindow } from '../send-to-window'
 import type {
   ShopfloorConfig,
   Pipeline,
@@ -41,6 +42,7 @@ import { describeRule } from '@shared/pipeline-rules'
 import { missingProviderMessage } from '../providers/missing-provider'
 import { providerRegistry } from '../providers/registry'
 import { hasChanges, saveUnfinishedWork, writeBranchOutput } from '../output/branch-output'
+import { findNestedWork } from '../output/nested-repos'
 import { GithubOutputError } from '../integrations/github'
 import {
   startWaveStep,
@@ -52,15 +54,10 @@ import {
   getWaveSteps
 } from '../game/wave-service'
 import { recordGradeBranchRoute } from '../game/rework-signals'
-import { checkAndAutoClearQuestsForRun } from '../game/quest-service'
-import { generateChallenge } from '../game/critic-agent'
 import { getRecommendations, insertRecommendationIfNew } from '../game/recommendation-engine'
 import { buildTranscript, gradeRun, saveGradeResults } from '../game/grading-engine'
-import { syncBossesForProject } from '../game/boss-fight-service'
-import { recordMergeAttributionSuggestions, bossToBlameableFinding } from '../game/held-after-merge'
-import { runStaticAnalysis } from '../game/tech-debt/static-analysis'
-import { detectLanguages } from '../game/tech-debt/language-detector'
-import { resolveTooling, loadToolingConfig, saveToolingConfig } from '../game/tech-debt/tooling-resolver'
+import { recordMergeAttributionSuggestions } from '../game/held-after-merge'
+import { checkTechDebt } from '../tech-debt/tech-debt'
 import { getTaskImages } from '../tasks/task-images'
 import { saveStepOutputImages } from '../game/step-output-images'
 import {
@@ -307,7 +304,7 @@ async function pauseForStopGate(
   extraPayload: Record<string, unknown> = {}
 ): Promise<{ decision: GateDecision } & GateResolutionExtra> {
   const { db, win, runId } = ctx
-  win.webContents.send(IPC_CHANNELS.RUN_GATE_PENDING, { runId, stepName, kind, ...extraPayload })
+  sendToWindow(win, IPC_CHANNELS.RUN_GATE_PENDING, { runId, stepName, kind, ...extraPayload })
   recordPauseStart(db, runId, stepName, kind, extraPayload)
   const { signal } = ctx
   return new Promise((resolve, reject) => {
@@ -351,7 +348,7 @@ function emitRuleWarning(ctx: PipelineContext, node: GraphNode, message: string)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     )
     .run(id, ctx.projectId, ctx.runId, dimension, 'recommended', message, now)
-  ctx.win.webContents.send(IPC_CHANNELS.IMPROVEMENT_NOTIFICATION_CREATED, {
+  sendToWindow(ctx.win, IPC_CHANNELS.IMPROVEMENT_NOTIFICATION_CREATED, {
     id,
     runId: ctx.runId,
     dimension,
@@ -533,6 +530,9 @@ export interface PipelineContext {
   // Items the run starts with, given to its first node(s): what a handoff
   // passed on.
   inputItems?: PortItem[]
+  /** See `StoredLaunchParams`. */
+  startChain?: string[]
+  uncommitted?: boolean
   // M5-07: execution-time-only model override for this one run — applied to
   // every `invoke-model` step (including ones reached via `if-grade-below`
   // branch sub-pipelines and `per-item` sub-pipelines, since those recurse
@@ -551,10 +551,9 @@ export interface PipelineContext {
   // `tasks.is_evaluation`, which only governs Hub/Board visibility of the
   // synthetic task row. `executePipeline` reads this flag to gate
   // every *external-world*, persistent post-run side effect that isn't the
-  // run's own transcript/metrics (branch/PR push, quest XP, mastery
-  // challenge, recommendations, the automatic trigger orchestrator) — an
-  // evaluation run must never push a real branch/PR, grant real quest/
-  // mastery rewards, or rewrite a real skill file, purely for a disposable
+  // run's own transcript/metrics (branch/PR push, recommendations, the
+  // automatic trigger orchestrator) — an evaluation run must never push a
+  // real branch/PR or rewrite a real skill file, purely for a disposable
   // quality/cost comparison. Grading and usage/metrics capture (what the
   // comparison view actually needs) are untouched by this flag. Omitted
   // (undefined/false) for every existing caller, so default behavior for
@@ -562,7 +561,60 @@ export interface PipelineContext {
   isEvaluation?: boolean
   /** Aborted when the person stops the run. Set by `executePipeline`. */
   signal?: AbortSignal
+  /** The work of per-item steps that is still going. Set by `executePipeline`. */
+  itemRuns?: Set<ItemRun>
 }
+
+interface ItemRun {
+  /** The per-item step, and which of its items this is. */
+  stepName: string
+  item: string
+  /** Settles when the work ends, however it ends. Never rejects. */
+  ended: Promise<void>
+}
+
+function trackItemRun(ctx: PipelineContext, stepName: string, item: string, work: Promise<unknown>): void {
+  const entry: ItemRun = {
+    stepName,
+    item,
+    ended: work.then(
+      () => undefined,
+      () => undefined
+    )
+  }
+  ctx.itemRuns?.add(entry)
+  void entry.ended.then(() => ctx.itemRuns?.delete(entry))
+}
+
+/** A short name for an item in a message: a name it has, or else its place in the list. */
+function nameOfItem(value: unknown, index: number): string {
+  const named = value != null && typeof value === 'object' ? value : {}
+  const name = typeof value === 'string' ? value : 'name' in named ? named.name : 'title' in named ? named.title : null
+  const line = typeof name === 'string' ? name.trim().split('\n')[0] : ''
+  return line === '' ? `item ${index + 1}` : line.length > 60 ? `${line.slice(0, 60)}…` : line
+}
+
+/**
+ * Steps that don't wait for their items can leave some going when the last step
+ * ends. They work in the run's folder, so the run isn't over before they are.
+ */
+async function waitForItemRuns(ctx: PipelineContext, itemRuns: Set<ItemRun>): Promise<void> {
+  const byStep = new Map<string, string[]>()
+  for (const { stepName, item } of itemRuns) byStep.set(stepName, [...(byStep.get(stepName) ?? []), item])
+  for (const [stepName, items] of byStep) {
+    const text = `Every other step is done. "${stepName}" is still working on: ${items.join(', ')}`
+    sendToWindow(
+      ctx.win,
+      IPC_CHANNELS.RUN_MESSAGE,
+      insertMessage(ctx.db, ctx.projectPath, ctx.runId, stepName, 'system', 'info', text)
+    )
+  }
+  // An item can start more of them itself.
+  while (itemRuns.size > 0) await Promise.all([...itemRuns].map((run) => run.ended))
+}
+
+/** How long stopped work gets to end before what it made so far is saved. */
+const STOP_GRACE_MS = 10_000
 
 // Backward-compatible alias kept for any existing callers
 export type RunContext = PipelineContext
@@ -602,6 +654,8 @@ function insertMessage(
 interface CommandOutput {
   stdout: string
   log: string
+  /** Null until it ends, and when it was ended before it could exit. */
+  exitCode: number | null
 }
 
 function captureOutput(child: ChildProcess, output: CommandOutput): void {
@@ -618,7 +672,8 @@ function captureOutput(child: ChildProcess, output: CommandOutput): void {
 class CommandFailure extends Error {
   constructor(
     cause: Error,
-    readonly output: StepOutput
+    readonly output: StepOutput,
+    readonly exitCode: number | null
   ) {
     super(cause.message, { cause })
   }
@@ -635,9 +690,9 @@ async function runCommandWithItems(
   inputs: StepInputs,
   onItemsError: (message: string) => void,
   run: (itemEnv: Record<string, string>, output: CommandOutput) => Promise<void>
-): Promise<StepOutput> {
+): Promise<{ output: StepOutput; exitCode: number | null }> {
   const files = await createItemFiles(node, inputs)
-  const output: CommandOutput = { stdout: '', log: '' }
+  const output: CommandOutput = { stdout: '', log: '', exitCode: null }
   try {
     try {
       await run(files.env, output)
@@ -646,16 +701,20 @@ async function runCommandWithItems(
       // The command's own failure matters more than a file it left half done.
       const ports = await files.read().catch(() => undefined)
       const text = `${error.message}\n${output.log}`.trim()
-      throw new CommandFailure(error, ports != null ? { kind: 'ports', ports, failure: text } : { kind: 'text', text })
+      throw new CommandFailure(
+        error,
+        ports != null ? { kind: 'ports', ports, failure: text } : { kind: 'text', text },
+        output.exitCode
+      )
     }
     const text: StepOutput = { kind: 'text', text: output.stdout.trim() || output.log.trim() }
     try {
       const ports = await files.read()
-      return ports != null ? { kind: 'ports', ports } : text
+      return { output: ports != null ? { kind: 'ports', ports } : text, exitCode: output.exitCode }
     } catch (err) {
       if ((node.step as { continue_on_error?: boolean }).continue_on_error !== true) throw err
       onItemsError((err as Error).message)
-      return text
+      return { output: text, exitCode: output.exitCode }
     }
   } finally {
     await files.remove()
@@ -671,10 +730,18 @@ function runCommand(
   ctx: PipelineContext,
   step: CustomStep | RunShellStep | RunTestsStep,
   command: string,
-  options: { cwd: string; env: NodeJS.ProcessEnv; printed: CommandOutput; label: string; timeoutSeconds?: number }
+  options: {
+    cwd: string
+    env: NodeJS.ProcessEnv
+    printed: CommandOutput
+    label: string
+    /** The exit codes that mean it went well. */
+    goodCodes: number[]
+    timeoutSeconds?: number
+  }
 ): Promise<void> {
   const { db, win, runId, projectPath, signal } = ctx
-  const { cwd, env, printed, label, timeoutSeconds } = options
+  const { cwd, env, printed, label, goodCodes, timeoutSeconds } = options
   return new Promise((resolve, reject) => {
     const child = spawnTree(command, [], { shell: true, cwd, env })
     killTreeOnAbort(child, signal)
@@ -692,8 +759,7 @@ function runCommand(
     const showLines = (input: NodeJS.ReadableStream | null, type: 'shell-stdout' | 'shell-stderr'): void => {
       if (input == null) return
       createInterface({ input }).on('line', (line) => {
-        win.webContents.send(
-          IPC_CHANNELS.RUN_MESSAGE,
+        sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE,
           insertMessage(db, projectPath, runId, step.name, 'tool', type, line)
         )
       })
@@ -703,9 +769,10 @@ function runCommand(
 
     child.on('close', (code) => {
       clearTimeout(timer)
+      if (!timedOut) printed.exitCode = code
       if (signal?.aborted === true) reject(signal.reason)
       else if (timedOut) reject(new Error(`${label} "${step.name}" timed out after ${timeoutSeconds}s`))
-      else if (code !== 0 && !step.continue_on_error) {
+      else if ((code == null || !goodCodes.includes(code)) && !step.continue_on_error) {
         reject(new Error(`${label} "${command}" exited with code ${code}`))
       } else resolve()
     })
@@ -715,6 +782,14 @@ function runCommand(
       else reject(err)
     })
   })
+}
+
+/** The exit codes that a command's rules ask for. Without such a rule, only 0 means it went well. */
+function goodExitCodes(node: GraphNode): number[] {
+  const codes = node.rules.flatMap((r) =>
+    r.condition?.source === 'exit-code' && r.governanceScope !== 'human' ? [r.condition.expectedExitCode ?? 0] : []
+  )
+  return codes.length > 0 ? codes : [0]
 }
 
 /** The step with its rules' own words added to its instructions, so that the agent knows them beforehand. */
@@ -743,8 +818,7 @@ async function gradeForRules(node: GraphNode, rules: Rule[], ctx: PipelineContex
   const missing = dimensions.filter((d) => !grades.some((g) => g.dimension === d))
   if (missing.length > 0) throw new Error(`"${node.name}" could not be graded on ${missing.join(', ')}.`)
   const text = `Graded ${grades.map((g) => `${g.dimension}: ${g.grade}`).join(', ')}`
-  win.webContents.send(
-    IPC_CHANNELS.RUN_MESSAGE,
+  sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE,
     insertMessage(db, projectPath, runId, node.step.name, 'system', 'info', text)
   )
   return { kind: 'grade', grades, producedBy: 'agent' }
@@ -752,7 +826,9 @@ async function gradeForRules(node: GraphNode, rules: Rule[], ctx: PipelineContex
 
 /** Whether what was recorded breaks a rule. A step that failed can't have earned its grade. */
 function breaksRule(rule: Rule, recorded: RecordedResult): boolean {
-  if (rule.kind === 'fallback' && rule.condition?.source !== 'grade') return isRecordedFailure(recorded)
+  if (rule.kind === 'fallback' && (rule.condition == null || rule.condition.source === 'check')) {
+    return isRecordedFailure(recorded)
+  }
   if (rule.condition == null) return false
   return evaluateCondition(rule.condition, recorded) || (rule.condition.source === 'grade' && isRecordedFailure(recorded))
 }
@@ -764,12 +840,18 @@ async function executeStep(
   providerContext: ProviderRunContext,
   waveStepId: string,
   inputs: StepInputs
-): Promise<{ inputTokens: number | null; outputTokens: number | null; checkPassed?: boolean; output: StepOutput }> {
+): Promise<{
+  inputTokens: number | null
+  outputTokens: number | null
+  checkPassed?: boolean
+  exitCode?: number | null
+  output: StepOutput
+}> {
   const { db, win, runId, projectPath } = ctx
   const step: PipelineStep = node.step
   const reportItemsError = (message: string): void => {
     const msg = insertMessage(db, projectPath, runId, step.name, 'system', 'error', message)
-    win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
+    sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE, msg)
   }
 
   if (step.type === 'invoke-model') {
@@ -793,8 +875,7 @@ async function executeStep(
     const provider = providerRegistry.get(providerName)
     if (!provider) throw new Error(missingProviderMessage(providerName))
     if (libraryItems.length > 0) {
-      win.webContents.send(
-        IPC_CHANNELS.RUN_MESSAGE,
+      sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE,
         insertMessage(db, projectPath, runId, step.name, 'system', 'info', describeLibraryItems(libraryItems))
       )
     }
@@ -837,7 +918,7 @@ async function executeStep(
         const role: AgentMessage['role'] =
           agentMsg.type === 'error' ? 'system' : agentMsg.type === 'tool-result' ? 'tool' : 'assistant'
         const msg = insertMessage(db, projectPath, runId, step.name, role, dbType, agentMsg.content, agentMsg.images)
-        win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
+        sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE, msg)
       }
     } catch (err) {
       if (!step.continue_on_error || ctx.signal?.aborted === true) throw err
@@ -850,7 +931,7 @@ async function executeStep(
         'error',
         (err as Error).message
       )
-      win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
+      sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE, msg)
       if (rawOutput === '') rawOutput = (err as Error).message
     }
 
@@ -881,7 +962,7 @@ async function executeStep(
       'info',
       `Human gate ${decision === 'approve' ? 'approved' : 'rejected'}`
     )
-    win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
+    sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE, msg)
 
     if (decision === 'reject' && !step.continue_on_error) {
       throw new Error(`Human gate "${step.name}" was rejected`)
@@ -941,7 +1022,7 @@ async function executeStep(
       await mkdir(join(worktreePath, '.shopfloor-step-outputs'), { recursive: true })
     }
 
-    const output = await runCommandWithItems(
+    const { output, exitCode } = await runCommandWithItems(
       node,
       inputs,
       reportItemsError,
@@ -951,6 +1032,7 @@ async function executeStep(
           env: { ...env, ...itemEnv },
           printed,
           label: 'Custom step',
+          goodCodes: goodExitCodes(node),
           timeoutSeconds: customStep.timeout
         })
     )
@@ -965,7 +1047,7 @@ async function executeStep(
       }
     }
 
-    return { inputTokens: null, outputTokens: null, output }
+    return { inputTokens: null, outputTokens: null, exitCode, output }
   } else if (step.type === 'run-shell' || step.type === 'run-tests') {
     const command: string =
       step.type === 'run-tests' ? ((step as RunTestsStep).command ?? 'pnpm test') : (step as RunShellStep).command
@@ -979,7 +1061,7 @@ async function executeStep(
       }
     }
 
-    const output = await runCommandWithItems(
+    const { output, exitCode } = await runCommandWithItems(
       node,
       inputs,
       reportItemsError,
@@ -988,11 +1070,12 @@ async function executeStep(
           cwd: worktreePath,
           env: { ...process.env, ...itemEnv },
           printed,
-          label: 'Command'
+          label: 'Command',
+          goodCodes: goodExitCodes(node)
         })
     )
 
-    return { inputTokens: null, outputTokens: null, output }
+    return { inputTokens: null, outputTokens: null, exitCode, output }
   } else if (step.type === 'handoff') {
     const handoffStep = step as HandoffStep
     if (handoffStep.humanStop === true) {
@@ -1043,6 +1126,8 @@ async function executeStep(
     } else {
       runs = inputs.items.map((item) => runFor([item]))
     }
+    const values: unknown[] = plannerOutput?.tasks ?? inputs.items.map((item) => item.value)
+    runs.forEach((run, i) => trackItemRun(ctx, step.name, nameOfItem(values[i], i), run))
 
     if (perItemStep.waitForAll) {
       // Join semantics (M2-08 AC): this node's own output never fires until
@@ -1103,7 +1188,7 @@ async function executeStep(
       'info',
       `Skipping unknown step type: ${step.type}`
     )
-    win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
+    sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE, msg)
     return { inputTokens: null, outputTokens: null, output: passOn(inputs, `"${step.name}" was skipped`) }
   }
 }
@@ -1166,7 +1251,8 @@ async function startHandoffRun(ctx: PipelineContext, step: HandoffStep, inputIte
     config: targetConfig,
     pipelineName: step.targetPipelineName,
     entryPointId: step.targetEntryPointId,
-    inputItems
+    inputItems,
+    startChain: ctx.startChain
   })
 }
 
@@ -1194,10 +1280,10 @@ async function runNode(
   const { db, win, runId } = ctx
   const step = node.step
   const waveStepId = startWaveStep(db, runId, step.name, step.type)
-  win.webContents.send(IPC_CHANNELS.RUN_STEP_STARTED, { runId, stepName: step.name, stepType: step.type })
+  sendToWindow(win, IPC_CHANNELS.RUN_STEP_STARTED, { runId, stepName: step.name, stepType: step.type })
 
   try {
-    const { inputTokens, outputTokens, checkPassed, output } = await executeStep(
+    const { inputTokens, outputTokens, checkPassed, exitCode, output } = await executeStep(
       node,
       ctx,
       worktreePath,
@@ -1206,7 +1292,7 @@ async function runNode(
       inputs
     )
     completeWaveStep(db, waveStepId, true, inputTokens, outputTokens)
-    win.webContents.send(IPC_CHANNELS.RUN_STEP_COMPLETED, {
+    sendToWindow(win, IPC_CHANNELS.RUN_STEP_COMPLETED, {
       runId,
       stepName: step.name,
       success: true,
@@ -1225,7 +1311,8 @@ async function runNode(
     // — the only path that ever records 'human' is manual-takeover's
     // 'human-resolved' resolution in runGraph below, which skips calling
     // runNode entirely.
-    return { recorded: { kind: 'check', passed: checkPassed !== false, producedBy: 'agent' }, error: null, output }
+    const recorded: RecordedResult = { kind: 'check', passed: checkPassed !== false, exitCode, producedBy: 'agent' }
+    return { recorded, error: null, output }
   } catch (err) {
     if (takeover.aborted) {
       // Not a failure: the person carries on from here.
@@ -1233,7 +1320,7 @@ async function runNode(
       throw err
     }
     completeWaveStep(db, waveStepId, false, null, null)
-    win.webContents.send(IPC_CHANNELS.RUN_STEP_COMPLETED, {
+    sendToWindow(win, IPC_CHANNELS.RUN_STEP_COMPLETED, {
       runId,
       stepName: step.name,
       success: false
@@ -1249,7 +1336,8 @@ async function runNode(
     const error = err instanceof Error ? err : new Error(String(err))
     if (!hasRecoveryRule) throw error
     const output: StepOutput = err instanceof CommandFailure ? err.output : { kind: 'text', text: error.message }
-    return { recorded: { kind: 'failure', producedBy: 'agent' }, error, output }
+    const exitCode = err instanceof CommandFailure ? err.exitCode : null
+    return { recorded: { kind: 'failure', exitCode, producedBy: 'agent' }, error, output }
   }
 }
 
@@ -1493,7 +1581,7 @@ async function runGraph(
           producedBy: 'human'
         }
         recordPersonStep(ctx.db, runId, node.step.name, node.step.type, humanProducedResult.passed, takenOverAt)
-        ctx.win.webContents.send(IPC_CHANNELS.RUN_STEP_COMPLETED, {
+        sendToWindow(ctx.win, IPC_CHANNELS.RUN_STEP_COMPLETED, {
           runId,
           stepName: node.step.name,
           success: humanProducedResult.passed,
@@ -1556,6 +1644,10 @@ async function runGraph(
         continue
       }
       ;({ recorded, error, output } = result)
+      // As with a grade that can't be had, the rule must not count as met.
+      if (recorded.exitCode === undefined && node.rules.some((r) => r.condition?.source === 'exit-code')) {
+        throw new Error(`"${node.name}" has a rule about an exit code, but it doesn't run a command.`)
+      }
     }
 
     // M3-03b: `governanceScope` wiring — a rule scoped to 'agent' only
@@ -1610,7 +1702,7 @@ async function runGraph(
     if (error == null && !isRecordedFailure(recorded)) {
       const graded = await gradeForRules(node, scopedRules, ctx)
       ctx.signal?.throwIfAborted()
-      if (graded != null) recorded = { ...graded, producedBy }
+      if (graded != null) recorded = { ...graded, exitCode: recorded.exitCode, producedBy }
     }
 
     // Trying again comes first. The other rules decide once the tries are used up.
@@ -1736,9 +1828,18 @@ export function stopRun(db: Database.Database, runId: string): boolean {
   return true
 }
 
+/** Says where to find work that a run left in Git repositories inside the project, or null if it left none. */
+async function describeNestedWork({ path, baseCommit }: { path: string; baseCommit: string }): Promise<string | null> {
+  const repos = await findNestedWork(path, baseCommit).catch(() => [])
+  if (repos.length === 0) return null
+  const folders = repos.map((repo) => join(path, repo)).join(', ')
+  return `This run left work in ${repos.length === 1 ? 'a Git repository' : 'Git repositories'} inside the project, which its branch can't hold. It was kept in ${folders}.`
+}
+
 export async function executePipeline(params: PipelineContext): Promise<void> {
   const controller = new AbortController()
-  const ctx: PipelineContext = { ...params, signal: controller.signal }
+  const itemRuns = new Set<ItemRun>()
+  const ctx: PipelineContext = { ...params, signal: controller.signal, itemRuns }
   const { db, win, runId, pipelineName, config } = ctx
   activeRuns.set(runId, controller)
 
@@ -1773,7 +1874,8 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
       projectPath: ctx.projectPath,
       projectId: ctx.projectId,
       runId: ctx.runId,
-      config: ctx.config
+      config: ctx.config,
+      uncommitted: ctx.uncommitted
     })
 
     // 4. Build provider-level RunContext from worktree session
@@ -1814,12 +1916,14 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
 
     // 5. Execute each step sequentially
     await runGraph(pipeline, ctx, handle.path, providerContext)
+    await waitForItemRuns(ctx, itemRuns)
     controller.signal.throwIfAborted()
     activeRuns.delete(runId)
 
     // A run that did nothing must not look like finished work. If git can't
     // tell, the work is saved as usual below, which reports what is wrong.
-    const noChanges = !(await hasChanges(handle.path, handle.baseCommit).catch(() => true))
+    const nested = ctx.isEvaluation ? null : await describeNestedWork(handle)
+    const noChanges = nested == null && !(await hasChanges(handle.path, handle.baseCommit).catch(() => true))
 
     // 6. Mark success
     db.prepare(`UPDATE runs SET status = 'success', completed_at = ?, no_changes = ? WHERE id = ?`).run(
@@ -1834,15 +1938,12 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
 
     // M5-09 (changes-requested fix): every side effect below this point is
     // external-world/persistent and beyond the run's own transcript/metrics
-    // (real quest XP, a real mastery challenge, a real skill rewrite via the
-    // automatic trigger orchestrator, a real branch push/PR) — none of it
+    // (a real skill rewrite via the automatic trigger orchestrator, a real
+    // branch push/PR) — none of it
     // must fire for a throwaway evaluation run (`ctx.isEvaluation`). Grading
     // and usage/metrics capture (what the comparison view needs) already
     // happened in `runGraph` above and are untouched by this gate.
     if (!ctx.isEvaluation) {
-      // Auto-clear any quests whose linked runs all did their work
-      checkAndAutoClearQuestsForRun(db, runId)
-
       // Evaluate the automatic trigger orchestrator (non-fatal)
       try {
         await maybeRunAutomaticGrading(ctx)
@@ -1858,49 +1959,20 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
           const recs = getRecommendations(recentSteps, pipeline)
           const added = recs.filter((rec) => insertRecommendationIfNew(db, ctx.projectId, rec))
           if (added.length > 0) {
-            win.webContents.send(IPC_CHANNELS.RECOMMENDATIONS_READY, { projectId: ctx.projectId })
+            sendToWindow(win, IPC_CHANNELS.RECOMMENDATIONS_READY, { projectId: ctx.projectId })
           }
         }
       } catch {
         // Non-fatal
       }
 
-      // M5-12: boss-fight static-analysis scan — fires exactly once per run
-      // (here, in the post-run block, after `runGraph` has fully completed;
-      // never inside the step-execution loop). Immediately feeds any
-      // newly-spawned bosses into M5-02's automatic git-blame merge-
-      // attribution path (`recordMergeAttributionSuggestions`), so a finding
-      // that blames back to a line last touched by a known merged run
-      // produces a real *suggested* (pending, never auto-applied)
-      // attribution via this live completion path. Non-fatal — a lint/
-      // tooling failure must never fail an otherwise-successful run.
+      // Check the project's code (non-fatal). A new problem on a line that an
+      // earlier, merged run wrote is suggested as that run's.
       try {
-        let toolingConfig = loadToolingConfig(db)
-        if (toolingConfig == null) {
-          toolingConfig = resolveTooling(detectLanguages(ctx.projectPath))
-          saveToolingConfig(db, toolingConfig)
-        }
-        const findings = await runStaticAnalysis(ctx.projectPath, toolingConfig)
-        const { spawned } = syncBossesForProject(db, ctx.globalDb, ctx.projectId, findings)
-        if (spawned.length > 0) {
-          await recordMergeAttributionSuggestions(db, ctx.projectPath, spawned.map(bossToBlameableFinding))
-        }
+        const added = await checkTechDebt(db, ctx.projectPath)
+        await recordMergeAttributionSuggestions(db, ctx.projectPath, added)
       } catch {
         // Non-fatal
-      }
-
-      // Generate mastery challenge from the run's git diff (non-fatal, fire-and-forget)
-      const criticModel = ctx.config.pipelines[ctx.pipelineName]?.steps.find(
-        (s) => s.type === 'invoke-model'
-      ) as { model?: string } | undefined
-      if (!noChanges) {
-        void generateChallenge(ctx.projectPath, ctx.globalDb, ctx.projectId, runId, criticModel?.model).then(
-          (challengeId) => {
-            if (challengeId != null) {
-              win.webContents.send(IPC_CHANNELS.MASTERY_CHALLENGE_READY, { challengeId })
-            }
-          }
-        )
       }
     }
 
@@ -1922,7 +1994,11 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
           runId,
           worktreePath: handle.path,
           branchName: handle.branch,
-          config,
+          // What a person has not committed yet must not leave their computer.
+          config:
+            ctx.uncommitted === true
+              ? { ...config, project: { ...config.project, output: { ...config.project.output, mode: 'local' } } }
+              : config,
           taskTitle,
           sourceIssueNumber: taskRow?.source_issue_number ?? null
         })
@@ -1933,6 +2009,7 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
         if (err instanceof GithubOutputError) {
           // Only thrown once the branch has been pushed, so nothing is lost.
           outputError = { message: err.message, reason: err.reason }
+          db.prepare('UPDATE runs SET error = ? WHERE id = ?').run(`No pull request was made. ${err.message}`, runId)
         } else {
           // Still non-fatal to the run, but its work may not be committed
           // (e.g. git has no user name, or a commit hook refused).
@@ -1945,7 +2022,16 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
       }
     }
 
-    win.webContents.send(IPC_CHANNELS.RUN_COMPLETED, { runId, branchUrl, prUrl, outputError, noChanges })
+    // The branch can't hold this work, so the folder stays.
+    if (nested != null) {
+      if (keep !== 'worktree') {
+        keep = 'worktree'
+        db.prepare('UPDATE runs SET error = ? WHERE id = ?').run(nested, runId)
+      }
+      outputError ??= { message: nested, reason: 'nested_repository' }
+    }
+
+    sendToWindow(win, IPC_CHANNELS.RUN_COMPLETED, { runId, branchUrl, prUrl, outputError, noChanges })
 
     // 8. Cleanup worktree. The run has already succeeded and handed its slot to
     // the next queued run, so a failure here must not reach the catch below:
@@ -1963,6 +2049,12 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
     // Ends whatever else the run started, such as other per-item runs, before
     // its work is saved.
     controller.abort(err)
+    if (itemRuns.size > 0) {
+      let timer: NodeJS.Timeout | undefined
+      const tooLong = new Promise<void>((resolve) => (timer = setTimeout(resolve, STOP_GRACE_MS)))
+      await Promise.race([Promise.all([...itemRuns].map((run) => run.ended)), tooLong])
+      clearTimeout(timer)
+    }
 
     let keep: 'branch' | 'worktree' | undefined
     if (handle != null && !ctx.isEvaluation) {
@@ -1970,6 +2062,11 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
       try {
         const saved = await saveUnfinishedWork({ db, runId, worktreePath, branchName, baseCommit, taskTitle })
         if (saved) keep = 'branch'
+        const nested = await describeNestedWork(handle)
+        if (nested != null) {
+          keep = 'worktree'
+          error = `${error} ${nested}`
+        }
       } catch {
         // E.g. git has no user name. The files are still there.
         keep = 'worktree'
@@ -1980,7 +2077,7 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
     db.prepare(
       `UPDATE runs SET status = 'failed', error = ?, completed_at = ?, stopped = ? WHERE id = ?`
     ).run(error, Date.now(), stopped ? 1 : 0, runId)
-    win.webContents.send(IPC_CHANNELS.RUN_FAILED, { runId, error, stopped })
+    sendToWindow(win, IPC_CHANNELS.RUN_FAILED, { runId, error, stopped })
 
     // M3-02: this run just freed a concurrency slot too — a failed run must
     // free its slot exactly like a successful one.
@@ -2006,6 +2103,9 @@ export interface SubmitRunParams {
   entryPointId?: string
   // See `PipelineContext.inputItems`. Stored on the run row like `modelOverride`.
   inputItems?: PortItem[]
+  /** See `StoredLaunchParams`. */
+  startChain?: string[]
+  uncommitted?: boolean
   // M5-07: see `PipelineContext.modelOverride` — threaded straight through
   // into the `PipelineContext` built for this run (both the immediate-start
   // path and the queued/deferred-start path below). Stored on the run row
@@ -2016,6 +2116,8 @@ export interface SubmitRunParams {
   // threaded the same way as `modelOverride` above, through both the
   // immediate-start and queued/deferred-start paths.
   isEvaluation?: boolean
+  /** What started the run, in words, when no person did. */
+  startedBy?: string
 }
 
 // M3-02: a queued run's full launch params, kept in-process until a freed
@@ -2072,6 +2174,8 @@ function startNextQueuedRunForProject(ctx: Pick<PipelineContext, 'db' | 'project
     pipelineName: launchParams.pipelineName,
     entryPointId: launchParams.entryPointId,
     inputItems: launchParams.inputItems,
+    startChain: launchParams.startChain,
+    uncommitted: launchParams.uncommitted,
     modelOverride: launchParams.modelOverride,
     isEvaluation: launchParams.isEvaluation
   })
@@ -2094,7 +2198,9 @@ export async function submitRun(params: SubmitRunParams): Promise<{ runId: strin
   const stored: StoredLaunchParams = {
     entryPointId: params.entryPointId,
     modelOverride: params.modelOverride,
-    inputItems: params.inputItems
+    inputItems: params.inputItems,
+    startChain: params.startChain,
+    uncommitted: params.uncommitted
   }
   const launchParamsJson = JSON.stringify(stored)
 
@@ -2102,15 +2208,15 @@ export async function submitRun(params: SubmitRunParams): Promise<{ runId: strin
   const activeCount = countActiveRunsForProject(params.db, params.projectId)
   if (activeCount >= limit) {
     params.db
-      .prepare("INSERT INTO runs (id, task_id, status, pipeline_name, launch_params) VALUES (?, ?, 'queued', ?, ?)")
-      .run(runId, params.taskId, params.pipelineName, launchParamsJson)
+      .prepare("INSERT INTO runs (id, task_id, status, pipeline_name, launch_params, started_by) VALUES (?, ?, 'queued', ?, ?, ?)")
+      .run(runId, params.taskId, params.pipelineName, launchParamsJson, params.startedBy ?? null)
     queuedRunLaunchParams.set(runId, params)
     return { runId }
   }
 
   params.db
-    .prepare("INSERT INTO runs (id, task_id, status, pipeline_name, launch_params) VALUES (?, ?, 'pending', ?, ?)")
-    .run(runId, params.taskId, params.pipelineName, launchParamsJson)
+    .prepare("INSERT INTO runs (id, task_id, status, pipeline_name, launch_params, started_by) VALUES (?, ?, 'pending', ?, ?, ?)")
+    .run(runId, params.taskId, params.pipelineName, launchParamsJson, params.startedBy ?? null)
   void executePipeline({
     db: params.db,
     globalDb: params.globalDb,
@@ -2123,6 +2229,8 @@ export async function submitRun(params: SubmitRunParams): Promise<{ runId: strin
     pipelineName: params.pipelineName,
     entryPointId: params.entryPointId,
     inputItems: params.inputItems,
+    startChain: params.startChain,
+    uncommitted: params.uncommitted,
     modelOverride: params.modelOverride,
     isEvaluation: params.isEvaluation
   })

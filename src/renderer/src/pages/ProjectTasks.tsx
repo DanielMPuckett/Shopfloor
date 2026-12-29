@@ -321,11 +321,26 @@ export function ProjectTasks(): React.JSX.Element {
           {selectedRun != null && ['success', 'failed'].includes(selectedRun.status) && (
             <RunAgainBar
               key={`again-${selectedRun.id}`}
-              run={selectedRun}
+              taskId={selectedRun.taskId}
+              lastPipeline={selectedRun.pipelineName}
               projectId={projectId}
               projectPath={project.path}
               onStarted={() => handleRunAgain(selectedRun.taskId)}
             />
+          )}
+          {selectedTaskId != null && tasks.some((t) => t.id === selectedTaskId && !t.started) && (
+            <RunAgainBar
+              key={`start-${selectedTaskId}`}
+              taskId={selectedTaskId}
+              projectId={projectId}
+              projectPath={project.path}
+              onStarted={() => handleRunAgain(selectedTaskId)}
+            />
+          )}
+          {selectedRun?.startedBy != null && (
+            <p data-testid="run-started-by" className="border-b border-border px-4 py-2 text-xs text-text-muted">
+              Started by {selectedRun.startedBy}.
+            </p>
           )}
           {selectedRun?.noChanges === true && (
             <p
@@ -356,6 +371,7 @@ export function ProjectTasks(): React.JSX.Element {
               key={`branch-${selectedRun.id}`}
               run={selectedRun}
               projectPath={project.path}
+              projectId={projectId}
               onDeleted={() => setRuns((prev) => ({ ...prev, [selectedRun.taskId]: { ...selectedRun, branchName: null } }))}
             />
           )}

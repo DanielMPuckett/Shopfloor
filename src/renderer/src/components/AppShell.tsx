@@ -1,12 +1,9 @@
 import * as React from 'react'
 import { Outlet, useNavigate, useParams } from 'react-router-dom'
-import { Button } from './ui/Button'
-import { Dialog, DialogContent } from './ui/Dialog'
 import { TopBar } from './TopBar'
 import { ProjectBar } from './ProjectBar'
 import { CommandPalette } from './CommandPalette'
 import { useAppStore } from '@stores/appStore'
-import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 import { useHubStore } from '@stores/hubStore'
 import type { Project, Task } from '@shared/ipc-types'
 
@@ -16,34 +13,6 @@ import type { Project, Task } from '@shared/ipc-types'
  *  developer is on an unrelated page. 30s: frequent enough to feel live for
  *  a count badge, far cheaper than ProjectTasks.tsx's 2s run-status poll. */
 const HUB_POLL_INTERVAL_MS = 30000
-
-function LeaveChallengeConfirm(): React.JSX.Element | null {
-  const pending = useChallengeGuardStore((s) => s.pendingAction)
-  const confirmLeave = useChallengeGuardStore((s) => s.confirmLeave)
-  const cancelLeave = useChallengeGuardStore((s) => s.cancelLeave)
-
-  if (pending === null) return null
-
-  return (
-    <Dialog open onOpenChange={(open) => !open && cancelLeave()}>
-      <DialogContent
-        size="sm"
-        title="Leave without finishing?"
-        description="Your challenge progress will be lost. Dismiss the challenge instead to keep it for later."
-        footer={
-          <>
-            <Button variant="ghost" size="sm" onClick={cancelLeave}>
-              Stay
-            </Button>
-            <Button variant="destructive" size="sm" onClick={confirmLeave}>
-              Leave anyway
-            </Button>
-          </>
-        }
-      />
-    </Dialog>
-  )
-}
 
 export function AppShell(): React.JSX.Element {
   const navigate = useNavigate()
@@ -102,10 +71,8 @@ export function AppShell(): React.JSX.Element {
     setTheme(next)
   }
 
-  const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
-
   function handleCommandPaletteSelect(project: Project): void {
-    guardNavigate(() => navigate(`/projects/${project.id}/tasks`))
+    navigate(`/projects/${project.id}/tasks`)
   }
 
   const openProject = projects.find((p) => p.id === activeProjectId)
@@ -114,17 +81,23 @@ export function AppShell(): React.JSX.Element {
     ['All boards', '/board'],
     ['Learn', '/learn'],
     ['Library', '/library'],
+    ['Exercises', '/exercises'],
     ['Settings', '/settings'],
     ['Add project', '/empty'],
     ['New task', '/hub'],
     ...(openProject == null
       ? []
-      : ['Tasks', 'Quests', 'Pipeline', 'Review', 'Code', 'Metrics', 'Evaluation'].map(
-          (screen): [string, string] => [
-            `${openProject.name}: ${screen === 'Quests' ? 'Board' : screen === 'Pipeline' ? 'Pipelines' : screen === 'Evaluation' ? 'Evaluate' : screen}`,
-            `/projects/${openProject.id}/${screen.toLowerCase()}`
-          ]
-        ))
+      : [
+          ['Tasks', 'tasks'],
+          ['Board', 'board'],
+          ['Pipelines', 'pipeline'],
+          ['Review', 'review'],
+          ['Code', 'code'],
+          ['Metrics', 'metrics'],
+          ['Evaluate', 'evaluation'],
+          ['Tech debt', 'tech-debt'],
+          ['Project settings', 'settings']
+        ].map(([name, path]): [string, string] => [`${openProject.name}: ${name}`, `/projects/${openProject.id}/${path}`]))
   ]
   // Read when the palette opens, so it lists the open project's tasks as they are now.
   const [tasks, setTasks] = React.useState<Task[]>([])
@@ -143,17 +116,18 @@ export function AppShell(): React.JSX.Element {
     ...screens,
     ...tasks.map((t): [string, string] => [`Task: ${t.title}`, `/projects/${t.projectId}/tasks?taskId=${t.id}`])
   ].map(([label, path]) => ({
-    id: path,
+    // Two entries can lead to the same page.
+    id: `${label} ${path}`,
     label,
-    run: () => guardNavigate(() => navigate(path))
+    run: () => navigate(path)
   }))
 
   function handleAddProject(): void {
-    guardNavigate(() => navigate('/empty'))
+    navigate('/empty')
   }
 
   function handleSettingsClick(): void {
-    guardNavigate(() => navigate('/settings'))
+    navigate('/settings')
   }
 
   return (
@@ -177,7 +151,6 @@ export function AppShell(): React.JSX.Element {
         onClose={() => setCommandPaletteOpen(false)}
         onProjectSelect={handleCommandPaletteSelect}
       />
-      <LeaveChallengeConfirm />
     </div>
   )
 }

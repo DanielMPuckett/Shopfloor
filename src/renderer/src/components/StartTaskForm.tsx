@@ -6,7 +6,6 @@ import { PipelineSelect } from '@components/PipelineSelect'
 import { usePipelineChoice } from '@renderer/lib/use-pipeline-choice'
 import { Textarea } from '@components/ui/Textarea'
 import { titleFromDescription } from '@renderer/lib/task-title'
-import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 import { useHubStore } from '@stores/hubStore'
 import type { Project } from '@shared/ipc-types'
 
@@ -19,7 +18,6 @@ function reasonOf(err: unknown): string {
 /** The Hub's task box: describe the work, pick the project, and a run starts there. */
 export function StartTaskForm({ projects }: { projects: Project[] }): React.JSX.Element {
   const navigate = useNavigate()
-  const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
   const pickedProjectId = useHubStore((s) => s.taskProjectId)
   const setPickedProjectId = useHubStore((s) => s.setTaskProjectId)
   const project = projects.find((p) => p.id === pickedProjectId) ?? projects[0]
@@ -50,7 +48,7 @@ export function StartTaskForm({ projects }: { projects: Project[] }): React.JSX.
       }
       await window.shopfloor.runs.submit(taskId, pipeline.name)
       pipeline.remember()
-      guardNavigate(() => navigate(`/projects/${project.id}/tasks?taskId=${taskId}`))
+      navigate(`/projects/${project.id}/tasks?taskId=${taskId}`)
     } catch (err) {
       setError(reasonOf(err))
       setStarting(false)

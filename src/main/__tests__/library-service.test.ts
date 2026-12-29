@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import { describe, it, expect, vi } from 'vitest'
 import { getDatabase } from '../db/database'
 import {
@@ -9,7 +12,10 @@ import {
   listLocalCopies,
   listLocalCopiesForOrigin,
   updateLocalCopy,
-  publishLocalCopyBack
+  publishLocalCopyBack,
+  updateLibraryItem,
+  takeNewVersion,
+  listProjectsWithItem
 } from '../library/library-service'
 
 vi.mock('electron', () => ({
@@ -199,5 +205,55 @@ describe('listLocalCopies / listLocalCopiesForOrigin', () => {
 
     globalDb.close()
     projectDb.close()
+  })
+})
+
+describe('new versions in the library', () => {
+  it('a change makes a new version, and leaves the copies alone', () => {
+    const { globalDb, projectDb } = makeDbs()
+    const item = createLibraryItem(globalDb, { kind: 'skill', name: 's', content: 'one' })
+    const copy = copyLibraryItemIntoProject(globalDb, projectDb, item.id)
+    expect(updateLibraryItem(globalDb, item.id, 'one', 1).version).toBe(1)
+    expect(updateLibraryItem(globalDb, item.id, 'two', 1)).toMatchObject({ content: 'two', version: 2 })
+    expect(getLibraryItem(globalDb, item.id)).toMatchObject({ content: 'two', version: 2 })
+    expect(getLocalCopy(projectDb, copy.id)).toEqual(copy)
+    // Someone who still has version 1 open doesn't undo version 2
+    expect(() => updateLibraryItem(globalDb, item.id, 'three', 1)).toThrow(/version 2/)
+    expect(getLibraryItem(globalDb, item.id)?.content).toBe('two')
+  })
+
+  it('a project takes the version that the person looked at, and only that one', () => {
+    const { globalDb, projectDb } = makeDbs()
+    const item = createLibraryItem(globalDb, { kind: 'skill', name: 's', content: 'one' })
+    const copy = copyLibraryItemIntoProject(globalDb, projectDb, item.id)
+    updateLibraryItem(globalDb, item.id, 'two', 1)
+    const changed = updateLocalCopy(projectDb, copy.id, 'mine')
+    expect(() => takeNewVersion(globalDb, projectDb, copy, 2)).toThrow(/Look at the changes again/)
+    expect(() => takeNewVersion(globalDb, projectDb, changed, 1)).toThrow(/Look at the changes again/)
+    expect(getLocalCopy(projectDb, copy.id)?.content).toBe('mine')
+    expect(takeNewVersion(globalDb, projectDb, changed, 2)).toMatchObject({ content: 'two', originVersion: 2, isDirty: false })
+    expect(getLocalCopy(projectDb, copy.id)).toMatchObject({ id: copy.id, content: 'two', originVersion: 2, isDirty: false })
+  })
+
+  it('lists every project with its copy, also when one of them cannot be read', () => {
+    const { globalDb, projectDb } = makeDbs()
+    const folders = ['has it', 'does not', 'broken'].map(() => mkdtempSync(join(tmpdir(), 'shopfloor-library-')))
+    const dbs = [projectDb, makeDbs().projectDb]
+    const item = createLibraryItem(globalDb, { kind: 'skill', name: 's', content: 'one' })
+    const copy = copyLibraryItemIntoProject(globalDb, projectDb, item.id)
+    const gone = join(folders[0], 'gone')
+    const listed = listProjectsWithItem(
+      [...folders, gone].map((path, i) => ({ id: `${i}`, name: `p${i}`, path })),
+      item.id,
+      (path) => {
+        const db = dbs.at(folders.indexOf(path))
+        if (path === folders[2] || db == null) throw new Error('not a database')
+        return db
+      }
+    )
+    expect(listed.map((p) => p.copy)).toEqual([copy, null, null, null])
+    expect(listed.map((p) => p.problem)).toEqual([undefined, undefined, 'not a database', expect.stringMatching(/not there/)])
+    expect(existsSync(gone)).toBe(false)
+    for (const folder of folders) rmSync(folder, { recursive: true })
   })
 })

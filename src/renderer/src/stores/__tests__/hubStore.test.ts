@@ -20,6 +20,7 @@ function installShopfloorMock(overrides: {
         listFiles: vi.fn(async () => []),
         getActivePauses: vi.fn(async (projectId: string) => overrides.pausesByProject[projectId] ?? [])
       },
+      starts: { list: vi.fn(async () => []) },
       github: {
         listPullRequests: vi.fn(async () => []),
         getPullRequestChecksSummary: vi.fn(async () => ({ hasFailure: false }))
@@ -39,6 +40,9 @@ function makeTask(id: string, projectId: string, title: string, status: Task['st
     title,
     description: '',
     status,
+    stage: 'running',
+    started: true,
+    noChanges: false,
     createdAt: Date.now(),
     updatedAt: Date.now(),
     sourceIssueNumber: null,
@@ -55,7 +59,7 @@ function makeRun(id: string, taskId: string, status: Run['status']): Run {
     branchUrl: null,
     startedAt: Date.now(),
     completedAt: null,
-    error: null, noChanges: false, pipelineName: 'default',
+    error: null, noChanges: false, pipelineName: 'default', startedBy: null,
     stopped: false
   }
 }

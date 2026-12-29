@@ -20,6 +20,7 @@ import {
   listOpenIssues,
   listOpenPullRequests,
   getPullRequestDiff,
+  listPullRequestReviewComments,
   postPullRequestReviewComment,
   submitPullRequestReview,
   mergePullRequest,
@@ -221,8 +222,24 @@ describe('github integration', () => {
 
       const issues = await listOpenIssues('owner/repo')
       expect(issues).toEqual([
-        { number: 1, title: 'Bug report', body: 'Steps to reproduce', url: 'https://github.com/o/r/issues/1' }
+        { number: 1, title: 'Bug report', body: 'Steps to reproduce', url: 'https://github.com/o/r/issues/1', labels: [] }
       ])
+    })
+
+    it('searches by text and label', async () => {
+      saveGithubToken('gho_abc123')
+      const found = { number: 3, title: 'Crash', body: null, html_url: 'u', labels: [{ name: 'bug' }] }
+      const fetchMock = vi.fn().mockImplementation(async (url: string) => ({ ok: true, json: async () => (url.includes('/search/') ? { items: [found] } : [found]) }))
+      vi.stubGlobal('fetch', fetchMock)
+      const asked = (): URL => new URL(fetchMock.mock.lastCall?.[0] as string)
+
+      expect(await listOpenIssues('o/r', { text: ' crash repo:else ', label: 'good first' })).toEqual([{ number: 3, title: 'Crash', body: '', url: 'u', labels: ['bug'] }])
+      expect(asked().pathname).toBe('/search/issues')
+      expect(asked().searchParams.get('q')).toBe('repo:o/r is:issue is:open label:"good first" crash repo else')
+
+      expect(await listOpenIssues('o/r', { text: ' ', label: 'bug' })).toHaveLength(1)
+      expect(asked().pathname).toBe('/repos/o/r/issues')
+      expect(Object.fromEntries(asked().searchParams)).toEqual({ per_page: '50', state: 'open', labels: 'bug' })
     })
   })
 
@@ -321,7 +338,7 @@ describe('github integration', () => {
         { filename: 'assets/logo.png', status: 'modified', additions: 0, deletions: 0, changes: 0, patch: null }
       ])
       const [url] = fetchMock.mock.calls[0]
-      expect(url).toBe('https://api.github.com/repos/owner/repo/pulls/5/files?per_page=100')
+      expect(url).toBe('https://api.github.com/repos/owner/repo/pulls/5/files?per_page=100&page=1')
     })
 
     it('throws a not_found GithubOutputError on a 404 response', async () => {
@@ -338,80 +355,61 @@ describe('github integration', () => {
     })
   })
 
-  // ---- postPullRequestReviewComment ---------------------------------------------
+  // ---- comments on lines ------------------------------------------------------
 
-  describe('postPullRequestReviewComment', () => {
-    it('throws a not_connected GithubOutputError when no token is stored', async () => {
-      await expect(
-        postPullRequestReviewComment('owner/repo', 5, { path: 'src/foo.ts', line: 10, body: 'nit' })
-      ).rejects.toThrow(GithubOutputError)
+  describe('comments on the lines of a pull request', () => {
+    const answer = {
+      id: 99, path: 'src/foo.ts', line: 10, start_line: 8, side: 'RIGHT', body: 'nit', user: { login: 'dana' },
+      created_at: '2026-01-02T03:04:05Z', html_url: 'https://github.com/o/r/pull/5#discussion_r99'
+    }
+    const comment = {
+      id: 99, replyTo: null, path: 'src/foo.ts', line: 10, startLine: 8, side: 'RIGHT', body: 'nit', author: 'dana',
+      createdAt: Date.UTC(2026, 0, 2, 3, 4, 5), url: 'https://github.com/o/r/pull/5#discussion_r99'
+    }
+    const place = { path: 'src/foo.ts', line: 10, side: 'RIGHT' as const, start: { line: 8, side: 'LEFT' as const }, commitSha: 'seen' }
+    const sent = (fetchMock: ReturnType<typeof vi.fn>): [string, unknown] => {
+      const [url, options] = fetchMock.mock.calls[0] as [string, { body: string }]
+      return [url, JSON.parse(options.body)]
+    }
+
+    it('need an account', async () => {
+      await expect(postPullRequestReviewComment('owner/repo', 5, { place, body: 'nit' })).rejects.toThrow('not connected')
+      await expect(listPullRequestReviewComments('owner/repo', 5)).rejects.toThrow('not connected')
     })
 
-    it('resolves the head SHA from the PR before posting the comment', async () => {
+    it('go on the lines of the version that was read', async () => {
       saveGithubToken('gho_abc123')
-      const fetchMock = vi.fn().mockImplementation((url: string) => {
-        if (url === 'https://api.github.com/repos/owner/repo/pulls/5') {
-          return Promise.resolve({ ok: true, json: async () => ({ head: { sha: 'headsha123' } }) })
-        }
-        return Promise.resolve({
-          ok: true,
-          json: async () => ({
-            id: 99,
-            html_url: 'https://github.com/o/r/pull/5#discussion_r99',
-            path: 'src/foo.ts',
-            line: 10,
-            body: 'nit'
-          })
-        })
-      })
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => answer })
       vi.stubGlobal('fetch', fetchMock)
-
-      const comment = await postPullRequestReviewComment('owner/repo', 5, {
-        path: 'src/foo.ts',
-        line: 10,
-        body: 'nit'
-      })
-
-      expect(comment).toEqual({
-        id: 99,
-        url: 'https://github.com/o/r/pull/5#discussion_r99',
-        path: 'src/foo.ts',
-        line: 10,
-        body: 'nit'
-      })
-
-      const [, options] = fetchMock.mock.calls[1]
-      expect(JSON.parse(options.body)).toEqual({
-        body: 'nit',
-        commit_id: 'headsha123',
-        path: 'src/foo.ts',
-        line: 10,
-        side: 'RIGHT'
-      })
+      expect(await postPullRequestReviewComment('owner/repo', 5, { place, body: 'nit' })).toEqual(comment)
+      expect(sent(fetchMock)).toEqual([
+        'https://api.github.com/repos/owner/repo/pulls/5/comments',
+        { body: 'nit', commit_id: 'seen', path: 'src/foo.ts', line: 10, side: 'RIGHT', start_line: 8, start_side: 'LEFT' }
+      ])
     })
 
-    it('throws a not_found GithubOutputError when the PR lookup itself 404s', async () => {
+    it('can be a reply', async () => {
       saveGithubToken('gho_abc123')
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404, text: async () => '' }))
-
-      await expect(
-        postPullRequestReviewComment('owner/repo', 999, { path: 'a', line: 1, body: 'x' })
-      ).rejects.toThrow(GithubOutputError)
-    })
-
-    it('throws an api_error GithubOutputError when the comment POST fails', async () => {
-      saveGithubToken('gho_abc123')
-      const fetchMock = vi.fn().mockImplementation((url: string) => {
-        if (url === 'https://api.github.com/repos/owner/repo/pulls/5') {
-          return Promise.resolve({ ok: true, json: async () => ({ head: { sha: 'headsha123' } }) })
-        }
-        return Promise.resolve({ ok: false, status: 422, text: async () => 'Validation failed' })
-      })
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ...answer, id: 100, in_reply_to_id: 99 }) })
       vi.stubGlobal('fetch', fetchMock)
+      expect(await postPullRequestReviewComment('owner/repo', 5, { place: { replyTo: 99 }, body: 'done' })).toMatchObject({ id: 100, replyTo: 99 })
+      expect(sent(fetchMock)).toEqual(['https://api.github.com/repos/owner/repo/pulls/5/comments/99/replies', { body: 'done' }])
+    })
 
-      await expect(
-        postPullRequestReviewComment('owner/repo', 5, { path: 'src/foo.ts', line: 10, body: 'nit' })
-      ).rejects.toThrow(GithubOutputError)
+    it('say why GitHub refused', async () => {
+      saveGithubToken('gho_abc123')
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 422, text: async () => '{"message":"Validation Failed","errors":[{"message":"line must be part of the diff"}]}' }))
+      await expect(postPullRequestReviewComment('owner/repo', 5, { place, body: 'nit' })).rejects.toThrow('422 Validation Failed line must be part of the diff')
+    })
+
+    it('are read page by page', async () => {
+      saveGithubToken('gho_abc123')
+      const pages = [Array.from({ length: 100 }, (_, id) => ({ ...answer, id })), [{ ...answer, line: null }]]
+      const fetchMock = vi.fn().mockImplementation(async (url: string) => ({ ok: true, json: async () => pages[Number(new URL(url).searchParams.get('page')) - 1] }))
+      vi.stubGlobal('fetch', fetchMock)
+      const comments = await listPullRequestReviewComments('owner/repo', 5)
+      expect(comments).toHaveLength(101)
+      expect(comments[100]).toEqual({ ...comment, line: null })
     })
   })
 

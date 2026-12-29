@@ -22,7 +22,8 @@
     },
     "files": [
       "out/**/*",
-      "package.json"
+      "package.json",
+      "!**/node_modules/@tesseract.js-data/eng/4.0.0/**"
     ],
     "asarUnpack": [
       "**/*.node",
@@ -108,8 +109,6 @@
     "@anthropic-ai/claude-agent-sdk": "^0.3.357",
     "@anthropic-ai/sdk": "^1.12.0",
     "@dnd-kit/core": "^6.3.1",
-    "@dnd-kit/sortable": "^10.0.0",
-    "@dnd-kit/utilities": "^3.2.2",
     "@fontsource/barlow-semi-condensed": "^6.0.1",
     "@fontsource/big-shoulders-stencil-display": "^6.0.1",
     "@fontsource/geist-mono": "^5.1.0",
@@ -122,6 +121,7 @@
     "@radix-ui/react-separator": "^1.1.1",
     "@radix-ui/react-slot": "^1.1.1",
     "@radix-ui/react-tooltip": "^1.1.6",
+    "@tesseract.js-data/eng": "1.0.0",
     "better-sqlite3": "^11.10.0",
     "chokidar": "^6.0.0",
     "class-variance-authority": "^0.7.1",
@@ -131,6 +131,7 @@
     "electron-store": "^12.0.0",
     "electron-updater": "^6.8.11",
     "lucide-react": "^0.469.0",
+    "monaco-editor": "^0.57.0",
     "node-pty": "^1.1.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -165,6 +166,9 @@
     "@storybook/addon-themes": "10.6.11",
     "@storybook/react-vite": "10.6.11",
     "@tailwindcss/vite": "^4.0.0",
+    "@testing-library/dom": "^10.4.0",
+    "@testing-library/react": "^16.3.0",
+    "@testing-library/user-event": "^14.6.0",
     "@types/better-sqlite3": "^7.6.12",
     "@types/cross-spawn": "^6.0.6",
     "@types/node": "^22.10.1",
@@ -183,6 +187,7 @@
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-storybook": "10.6.11",
+    "happy-dom": "^20.14.0",
     "playwright": "^1.49.0",
     "prettier": "^3.4.2",
     "storybook": "10.6.11",

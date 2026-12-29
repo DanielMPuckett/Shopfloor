@@ -1,6 +1,7 @@
 import type { BrowserWindow } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { IPC_CHANNELS } from '@shared/ipc-types'
+import { sendToWindow } from './send-to-window'
 
 export interface UpdateCheckResult {
   available: boolean
@@ -49,6 +50,6 @@ export function quitAndInstall(): void {
 export function configureAutoUpdater(win: BrowserWindow): void {
   autoUpdater.autoDownload = false
   autoUpdater.on('update-downloaded', () => {
-    win.webContents.send(IPC_CHANNELS.UPDATE_DOWNLOADED)
+    sendToWindow(win, IPC_CHANNELS.UPDATE_DOWNLOADED)
   })
 }

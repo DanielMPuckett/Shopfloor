@@ -1,5 +1,5 @@
 ﻿import * as React from 'react'
-import { Slot } from '@radix-ui/react-slot'
+import { Slot, Slottable } from '@radix-ui/react-slot'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { Loader2 } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
@@ -75,7 +75,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         ) : (
           leftIcon != null && <span className="shrink-0">{leftIcon}</span>
         )}
-        {children}
+        <Slottable>{children}</Slottable>
         {!loading && rightIcon != null && <span className="shrink-0">{rightIcon}</span>}
       </Comp>
     )

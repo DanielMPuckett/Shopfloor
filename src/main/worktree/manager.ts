@@ -1,9 +1,12 @@
 import { execFile } from 'child_process'
+import { copyFile, mkdtemp, rm } from 'fs/promises'
+import { tmpdir } from 'os'
 import { promisify } from 'util'
-import { join } from 'path'
+import { join, resolve } from 'path'
 import type Database from 'better-sqlite3'
 import type { WorktreeSession } from '../../shared/ipc-types'
 import type { ShopfloorConfig } from '../../shared/pipeline-types'
+import { git } from '../git'
 import { assignPorts } from './port-assigner'
 import { dbPathForWorktree, DB_PATH_ENV_VAR } from './env-conventions'
 import { stopDevServer } from './dev-server'
@@ -20,6 +23,8 @@ export interface WorktreeOptions {
   projectId: string
   runId: string
   config: ShopfloorConfig
+  /** Starts from the project's files as they are, not from the last commit. */
+  uncommitted?: boolean
 }
 
 export interface WorktreeHandle {
@@ -70,6 +75,39 @@ function rowToSession(row: WorktreeSessionRow): WorktreeSession {
 // createWorktree
 // ---------------------------------------------------------------------------
 
+/**
+ * A commit with the project's files as they are now, on no branch. The
+ * project's own staging area and history stay as they were.
+ */
+async function commitOfFiles(projectPath: string): Promise<string> {
+  const folder = await mkdtemp(join(tmpdir(), 'shopfloor-index-'))
+  try {
+    const index = join(folder, 'index')
+    const env = {
+      ...process.env,
+      GIT_INDEX_FILE: index,
+      // The commit is Shopfloor's, and must not need a name in git's settings.
+      GIT_AUTHOR_NAME: 'Shopfloor',
+      GIT_AUTHOR_EMAIL: 'shopfloor@localhost',
+      GIT_COMMITTER_NAME: 'Shopfloor',
+      GIT_COMMITTER_EMAIL: 'shopfloor@localhost'
+    }
+    const gitWithIndex = async (...args: string[]): Promise<string> =>
+      (await execFileAsync('git', ['-C', projectPath, ...args], { env, maxBuffer: 64 * 1024 * 1024 })).stdout.trim()
+    // With a copy of the project's index, git only reads the files that changed.
+    const own = await git(projectPath, 'rev-parse', '--git-path', 'index')
+    await copyFile(resolve(projectPath, own.trim()), index).catch(() => gitWithIndex('read-tree', 'HEAD'))
+    await gitWithIndex('add', '-A')
+    // Shopfloor's own folder, where git doesn't ignore it. Leaving it out of `add` fails where git does.
+    await gitWithIndex('reset', '-q', '--', '.shopfloor')
+    const tree = await gitWithIndex('write-tree')
+    if (tree === (await gitWithIndex('rev-parse', 'HEAD^{tree}'))) return await gitWithIndex('rev-parse', 'HEAD')
+    return await gitWithIndex('commit-tree', tree, '-p', 'HEAD', '-m', 'Files that were not committed yet')
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+}
+
 export async function createWorktree(opts: WorktreeOptions): Promise<WorktreeHandle> {
   const { db, projectPath, projectId, runId, config } = opts
 
@@ -78,9 +116,10 @@ export async function createWorktree(opts: WorktreeOptions): Promise<WorktreeHan
   const worktreePath = join(projectPath, '.shopfloor', 'worktrees', runId)
 
   // 2. Create the git worktree
-  await execFileAsync('git', ['-C', projectPath, 'worktree', 'add', worktreePath, '-b', branchName])
+  const start = opts.uncommitted === true ? [await commitOfFiles(projectPath)] : []
+  await git(projectPath, 'worktree', 'add', worktreePath, '-b', branchName, ...start)
 
-  const { stdout: baseCommit } = await execFileAsync('git', ['-C', worktreePath, 'rev-parse', 'HEAD'])
+  const baseCommit = await git(worktreePath, 'rev-parse', 'HEAD')
 
   // 3. Count existing active sessions to pick a sessionIndex for port assignment
   const activeCount = (
@@ -165,17 +204,10 @@ export async function createWorktree(opts: WorktreeOptions): Promise<WorktreeHan
     }
 
     if (keep !== 'worktree') {
-      await execFileAsync('git', [
-        '-C',
-        projectPath,
-        'worktree',
-        'remove',
-        '--force',
-        worktreePath
-      ])
+      await git(projectPath, 'worktree', 'remove', '--force', worktreePath)
     }
     if (keep == null) {
-      await execFileAsync('git', ['-C', projectPath, 'branch', '-D', branchName])
+      await git(projectPath, 'branch', '-D', branchName)
     }
 
     db.prepare(
@@ -247,13 +279,7 @@ export async function cleanupOrphanedSessions(
   projectPath: string
 ): Promise<void> {
   // Get the worktree list from git
-  const { stdout } = await execFileAsync('git', [
-    '-C',
-    projectPath,
-    'worktree',
-    'list',
-    '--porcelain'
-  ])
+  const stdout = await git(projectPath, 'worktree', 'list', '--porcelain')
 
   // Each worktree block starts with "worktree <path>"
   const existingPaths = new Set<string>()

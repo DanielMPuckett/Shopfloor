@@ -158,11 +158,15 @@ export function validateGraphRules(nodes: GraphNode[]): string[] {
 // manual-takeover, a judgment-call override) keeps meaning exactly what it
 // always has without being touched, and only the new human-resolved path
 // sets it to 'human' explicitly.
-export type RecordedResult =
-  | { kind: 'grade'; grades: Array<{ dimension: string; grade: string }>; producedBy?: 'agent' | 'human' }
-  | { kind: 'exit-code'; code: number; producedBy?: 'agent' | 'human' }
-  | { kind: 'check'; passed: boolean; producedBy?: 'agent' | 'human' }
-  | { kind: 'failure'; producedBy?: 'agent' | 'human' }
+export type RecordedResult = (
+  | { kind: 'grade'; grades: Array<{ dimension: string; grade: string }> }
+  | { kind: 'check'; passed: boolean }
+  | { kind: 'failure' }
+) & {
+  producedBy?: 'agent' | 'human'
+  /** How the step's command ended. Null when it never got to exit, undefined when the step runs no command. */
+  exitCode?: number | null
+}
 
 /**
  * Letter-grade comparison shared with the existing grading engine's
@@ -182,7 +186,10 @@ export function isGradeBelowThreshold(grade: string, threshold: string): boolean
   return gradeRank(grade) > gradeRank(threshold)
 }
 
-/** Evaluates a branch/loop condition against a recorded result. Pure. */
+/**
+ * Whether a recorded result is what a condition watches for: a grade below the
+ * threshold, another exit code than the expected one, or a failed check. Pure.
+ */
 export function evaluateCondition(condition: RuleCondition, result: RecordedResult): boolean {
   if (condition.source === 'grade') {
     if (result.kind !== 'grade') return false
@@ -190,7 +197,8 @@ export function evaluateCondition(condition: RuleCondition, result: RecordedResu
     return match != null && condition.threshold != null && isGradeBelowThreshold(match.grade, condition.threshold)
   }
   if (condition.source === 'exit-code') {
-    return result.kind === 'exit-code' && result.code === (condition.expectedExitCode ?? 0)
+    if (result.exitCode === undefined) return isRecordedFailure(result)
+    return result.exitCode !== (condition.expectedExitCode ?? 0)
   }
   if (condition.source === 'check') {
     // A recorded run failure (the node's own execution threw) counts as a
@@ -715,6 +723,13 @@ export function decodeEntryPoint(raw: unknown): EntryPoint {
     kind: (optStr(obj, 'kind') ?? 'manual') as EntryPointKind,
     targetNodeId: str(obj, 'targetNodeId'),
     ...(optStr(obj, 'targetPortId') != null ? { targetPortId: optStr(obj, 'targetPortId') } : {}),
-    ...(defaultInputItems != null ? { defaultInputItems } : {})
+    ...(defaultInputItems != null ? { defaultInputItems } : {}),
+    ...(optStr(obj, 'task') != null ? { task: optStr(obj, 'task') } : {}),
+    ...(optStr(obj, 'schedule') != null ? { schedule: optStr(obj, 'schedule') } : {}),
+    ...(optStr(obj, 'timeZone') != null ? { timeZone: optStr(obj, 'timeZone') } : {}),
+    ...(optStr(obj, 'event') != null ? { event: optStr(obj, 'event') as EntryPoint['event'] } : {}),
+    ...(optStr(obj, 'files') != null ? { files: optStr(obj, 'files') } : {}),
+    ...(optStr(obj, 'pipeline') != null ? { pipeline: optStr(obj, 'pipeline') } : {}),
+    ...(optStr(obj, 'result') != null ? { result: optStr(obj, 'result') as EntryPoint['result'] } : {})
   }
 }
