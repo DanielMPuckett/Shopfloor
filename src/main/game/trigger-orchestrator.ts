@@ -1,6 +1,7 @@
 import { join } from 'path'
 import type Database from 'better-sqlite3'
 import { CronExpressionParser } from 'cron-parser'
+import { sendToWindow } from '../send-to-window'
 import type { ShopfloorConfig, ImprovementDimension } from '../../shared/pipeline-types'
 import { IPC_CHANNELS } from '../../shared/ipc-types'
 import { providerRegistry } from '../providers/registry'
@@ -187,7 +188,7 @@ async function rewriteSkill(ctx: TriggerActionContext, grade: DimensionGrade): P
 
   // Same IPC-push pattern `notifyUser` below already uses: a new pending
   // item the developer needs to act on, surfaced live if the window's open.
-  ctx.win.webContents.send(IPC_CHANNELS.REWRITE_SKILL_PROPOSAL_CREATED, proposal)
+  sendToWindow(ctx.win, IPC_CHANNELS.REWRITE_SKILL_PROPOSAL_CREATED, proposal)
 }
 
 async function retryTask(ctx: TriggerActionContext): Promise<void> {
@@ -204,7 +205,7 @@ function createNotification(ctx: TriggerActionContext, grade: DimensionGrade, su
     )
     .run(id, ctx.projectId, ctx.runId, grade.dimension, grade.grade, suggestedAction, now)
 
-  ctx.win.webContents.send(IPC_CHANNELS.IMPROVEMENT_NOTIFICATION_CREATED, {
+  sendToWindow(ctx.win, IPC_CHANNELS.IMPROVEMENT_NOTIFICATION_CREATED, {
     id,
     runId: ctx.runId,
     dimension: grade.dimension,
