@@ -371,7 +371,8 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.TECH_DEBT_SAVE_TOOLING, { projectPath, config }) as Promise<void>
   },
   app: {
-    getVersion: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_VERSION) as Promise<string>
+    getVersion: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_VERSION) as Promise<string>,
+    getSystem: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_SYSTEM) as Promise<string>
   },
   rules: {
     draftFromText: (nodeId: string, sentence: string) =>

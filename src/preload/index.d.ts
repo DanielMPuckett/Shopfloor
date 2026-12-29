@@ -222,6 +222,7 @@ declare global {
       }
       app: {
         getVersion: () => Promise<string>
+        getSystem: () => Promise<string>
       }
       rules: {
         draftFromText: (nodeId: string, sentence: string) => Promise<RuleDraft>

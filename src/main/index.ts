@@ -1,9 +1,10 @@
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { initHandlers } from './ipc/handlers'
 import { recoverRunsAfterRestart } from './pipeline/run-recovery'
 import { configureAutoUpdater } from './updater'
+import { openLink } from './open-link'
 import { providerRegistry } from './providers/registry'
 import { closeAllSessions } from './terminal/interactive-session'
 import { flushAstServices } from './yaml/ast-service'
@@ -39,7 +40,7 @@ function createWindow(): BrowserWindow {
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
-    void shell.openExternal(details.url)
+    openLink(details.url)
     return { action: 'deny' }
   })
 

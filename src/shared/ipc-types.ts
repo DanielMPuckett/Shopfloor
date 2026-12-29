@@ -504,6 +504,7 @@ export const IPC_CHANNELS = {
   TECH_DEBT_GET_TOOLING: 'tech-debt:get-tooling',
   TECH_DEBT_SAVE_TOOLING: 'tech-debt:save-tooling',
   APP_GET_VERSION: 'app:get-version',
+  APP_GET_SYSTEM: 'app:get-system',
   UPDATE_CHECK: 'update:check',
   UPDATE_DOWNLOAD: 'update:download',
   UPDATE_INSTALL: 'update:install',

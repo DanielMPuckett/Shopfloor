@@ -1,10 +1,9 @@
 import * as React from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Server, Info, Sparkles } from 'lucide-react'
 import { savedMotion, setMotion, type Motion } from '@renderer/lib/motion'
-import { LicensesDialog } from '@components/settings/LicensesDialog'
+import { AboutSection } from '@components/settings/AboutSection'
 import { ProviderSettings } from '@components/settings/ProviderSettings'
-import { Button } from '@components/ui/Button'
-import type { UpdateCheckResult } from '@shared/ipc-types'
 
 type SettingsSection = 'providers' | 'appearance' | 'about'
 
@@ -51,115 +50,9 @@ function AppearanceSection(): React.JSX.Element {
   )
 }
 
-type UpdateState = 'idle' | 'checking' | 'up-to-date' | 'available' | 'downloading' | 'ready' | 'error'
-
-function AboutSection(): React.JSX.Element {
-  const [version, setVersion] = React.useState<string | null>(null)
-  const [updateState, setUpdateState] = React.useState<UpdateState>('idle')
-  const [updateResult, setUpdateResult] = React.useState<UpdateCheckResult | null>(null)
-  const [updateError, setUpdateError] = React.useState<string | null>(null)
-  const [showLicenses, setShowLicenses] = React.useState(false)
-
-  React.useEffect(() => {
-    void window.shopfloor.app.getVersion().then(setVersion)
-  }, [])
-
-  React.useEffect(() => {
-    return window.shopfloor.updater.onDownloaded(() => setUpdateState('ready'))
-  }, [])
-
-  async function handleCheckForUpdates(): Promise<void> {
-    setUpdateState('checking')
-    setUpdateError(null)
-    try {
-      const result = await window.shopfloor.updater.check()
-      setUpdateResult(result)
-      setUpdateState(result.available ? 'available' : 'up-to-date')
-    } catch (err) {
-      setUpdateError(err instanceof Error ? err.message : 'Failed to check for updates')
-      setUpdateState('error')
-    }
-  }
-
-  async function handleDownload(): Promise<void> {
-    setUpdateState('downloading')
-    setUpdateError(null)
-    try {
-      await window.shopfloor.updater.download()
-    } catch (err) {
-      setUpdateError(err instanceof Error ? err.message : 'Failed to download update')
-      setUpdateState('error')
-    }
-  }
-
-  return (
-    <div className="flex-1 flex flex-col">
-      <div className="p-6 border-b" style={{ borderColor: 'var(--color-border)' }}>
-        <h2 className="text-sm font-semibold text-text">About</h2>
-        <p className="text-xs mt-1" style={{ color: 'var(--color-text-muted)' }}>
-          The version, updates and licenses.
-        </p>
-      </div>
-      <div className="flex-1 flex flex-col items-center justify-center gap-3">
-        <p className="text-sm" style={{ color: 'var(--color-text-faint)' }}>
-          Shopfloor {version ?? '…'}
-        </p>
-
-        {updateState === 'idle' && (
-          <Button variant="secondary" size="sm" onClick={(): void => void handleCheckForUpdates()}>
-            Check for Updates
-          </Button>
-        )}
-
-        {updateState === 'checking' && (
-          <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>Checking for updates…</p>
-        )}
-
-        {updateState === 'up-to-date' && (
-          <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>You&apos;re up to date.</p>
-        )}
-
-        {updateState === 'available' && updateResult != null && (
-          <div className="flex flex-col items-center gap-2">
-            <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
-              Version {updateResult.latestVersion} is available.
-            </p>
-            <Button variant="secondary" size="sm" onClick={(): void => void handleDownload()}>
-              Download &amp; Install
-            </Button>
-          </div>
-        )}
-
-        {updateState === 'downloading' && (
-          <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>Downloading update…</p>
-        )}
-
-        {updateState === 'ready' && (
-          <div className="flex flex-col items-center gap-2">
-            <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>Update downloaded.</p>
-            <Button variant="secondary" size="sm" onClick={(): void => void window.shopfloor.updater.install()}>
-              Restart to Update
-            </Button>
-          </div>
-        )}
-
-        {updateState === 'error' && updateError != null && (
-          <p role="alert" className="text-xs" style={{ color: 'var(--color-error)' }}>
-            {updateError}
-          </p>
-        )}
-
-        <Button variant="ghost" size="sm" onClick={() => setShowLicenses(true)}>
-          Licenses
-        </Button>
-        {showLicenses && <LicensesDialog onClose={() => setShowLicenses(false)} />}
-      </div>
-    </div>
-  )
-}
-
 export function Settings(): React.JSX.Element {
-  const [section, setSection] = React.useState<SettingsSection>('providers')
+  const [search, setSearch] = useSearchParams()
+  const section = NAV.find((n) => n.id === search.get('section'))?.id ?? 'providers'
 
   return (
     <div className="flex flex-col h-full">
@@ -194,7 +87,7 @@ export function Settings(): React.JSX.Element {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setSection(item.id)}
+                onClick={() => setSearch({ section: item.id }, { replace: true })}
                 className="flex items-center gap-2.5 w-full text-left transition-colors"
                 style={{
                   padding: '8px 16px 8px 20px',

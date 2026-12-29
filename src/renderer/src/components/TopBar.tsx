@@ -5,6 +5,7 @@ import * as RadixDropdown from '@radix-ui/react-dropdown-menu'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ChevronDown, Settings, Plus, Library as LibraryIcon, Moon, Sun, Monitor, Dumbbell } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
+import { Badge } from './ui/Badge'
 import { AVAILABLE_THEMES, type PersistedTheme } from '@stores/appStore'
 
 // ---------------------------------------------------------------------------
@@ -190,6 +191,9 @@ export function TopBar({
           className="mr-3 shrink-0 self-center font-brand text-xl font-extrabold leading-none text-warning"
         >
           Shopfloor
+        </button>
+        <button onClick={go('/settings?section=about')} aria-label="This is a preview. See what works" className="mr-3 shrink-0 self-center">
+          <Badge size="sm" variant="outline">Preview</Badge>
         </button>
         <BarLink label="Hub" active={location.pathname.startsWith('/hub')} badgeCount={hubCount} onClick={go('/hub')} />
         <BarLink label="All boards" active={location.pathname.startsWith('/board')} onClick={go('/board')} />

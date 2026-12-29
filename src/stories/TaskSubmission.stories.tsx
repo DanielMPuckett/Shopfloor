@@ -362,7 +362,8 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           saveTooling: async () => undefined
         },
         app: {
-          getVersion: async () => '0.1.0'
+          getVersion: async () => '0.1.0',
+          getSystem: async () => 'Ubuntu 24.04, x64'
         },
         library: {
           listItems: async () => [],
