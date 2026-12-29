@@ -72,9 +72,9 @@ async function fakeGithub(url: string, init?: RequestInit): Promise<Response> {
   return json(git(dir, 'branch', '--format=%(refname:short)').split('\n').filter(Boolean))
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   store.clear()
-  saveGithubToken('token')
+  await saveGithubToken('token')
   requests = []
   login = null
   root = mkdtempSync(join(tmpdir(), 'shopfloor-github-'))
@@ -252,17 +252,17 @@ describe('the account', () => {
     login = json({}, 401)
     await expect(connectWithToken('bad')).rejects.toThrow("doesn't accept")
     await expect(connectWithToken('two\nlines')).rejects.toThrow("doesn't accept")
-    expect(isGithubConnected()).toBe(false)
+    expect(await isGithubConnected()).toBe(false)
     login = null
     await connectWithToken(' good ')
-    expect(isGithubConnected()).toBe(true)
+    expect(await isGithubConnected()).toBe(true)
   })
 
-  it('gives git the token for github.com only, after settings already in the environment', () => {
+  it('gives git the token for github.com only, after settings already in the environment', async () => {
     vi.stubEnv('GIT_CONFIG_COUNT', '1')
     vi.stubEnv('GIT_CONFIG_KEY_0', 'a.b')
     vi.stubEnv('GIT_CONFIG_VALUE_0', 'c')
-    const env = { ...githubGitEnv() }
+    const env = { ...(await githubGitEnv()) }
     const read = (url: string): string => {
       try {
         return execFileSync('git', ['config', '--get-urlmatch', 'http.extraheader', url], { env, encoding: 'utf8' }).trim()

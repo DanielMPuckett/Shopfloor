@@ -1,70 +1,56 @@
-import React, { useEffect, useState } from 'react'
-import { FolderOpen } from 'lucide-react'
-import { Button } from '@components/ui/Button'
+import * as React from 'react'
+import { FolderOpen, Plus } from 'lucide-react'
 import type { Project } from '@shared/ipc-types'
+import { Button } from '@components/ui/Button'
+import { errorReason } from '@renderer/lib/error-reason'
+import { useAppStore } from '@stores/appStore'
 
-// ---------------------------------------------------------------------------
-// M6-14 — closes the real-project↔course link gap M6-10 explicitly flagged:
-// a one-time "choose your project" picker, shown only the first time a
-// `sandbox_mode = 'real-project'` course is opened and no project is linked
-// yet. Reuses `projects:list` — the SAME registered-project list
-// `EmptyState.tsx`'s own picker already reads — rather than building a new
-// project-selection surface, per the handoff's explicit instruction.
-// ---------------------------------------------------------------------------
+/** Asks once which project the tasks of a course are about. Takes the place of the first task. */
+export function RealProjectPicker({ onChoose }: { onChoose: (projectId: string) => void }): React.JSX.Element {
+  const setAllProjects = useAppStore((s) => s.setProjects)
+  const [projects, setProjects] = React.useState<Project[]>([])
+  const [making, setMaking] = React.useState(false)
+  const [error, setError] = React.useState<string | null>(null)
 
-export interface RealProjectPickerProps {
-  onChoose: (projectId: string) => void
-  /** The picker covers the top bar, so it needs its own way out. */
-  onBack: () => void
-}
-
-export function RealProjectPicker({ onChoose, onBack }: RealProjectPickerProps): React.JSX.Element {
-  const [projects, setProjects] = useState<Project[]>([])
-
-  useEffect(() => {
-    void window.shopfloor.projects.list().then(setProjects)
+  React.useEffect(() => {
+    window.shopfloor.projects
+      .list()
+      .then(setProjects)
+      .catch((err: unknown) => setError(errorReason(err, 'Your projects could not be read.')))
   }, [])
 
+  async function makePractice(): Promise<void> {
+    setMaking(true)
+    setError(null)
+    try {
+      const { id } = await window.shopfloor.projects.createPractice()
+      setAllProjects(await window.shopfloor.projects.list())
+      onChoose(id)
+    } catch (err) {
+      setError(errorReason(err, 'The practice project could not be made.'))
+      setMaking(false)
+    }
+  }
+
   return (
-    <div
-      className="fixed inset-0 flex items-center justify-center z-50"
-      style={{ backgroundColor: 'var(--color-scrim)' }}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Choose a project"
-    >
-      <div
-        className="rounded-lg w-full max-w-sm p-5"
-        style={{ backgroundColor: 'var(--color-bg)', border: '1px solid var(--color-border)' }}
-      >
-        <div className="text-sm font-semibold mb-1.5" style={{ color: 'var(--color-text)' }}>
-          This course applies techniques to your own project
-        </div>
-        <div className="text-sm leading-relaxed mb-3" style={{ color: 'var(--color-text-muted)' }}>
-          Choose which registered project its code tasks should run against.
-        </div>
-        {projects.length === 0 ? (
-          <div className="text-xs" style={{ color: 'var(--color-text-faint)' }}>
-            No projects are registered yet — register one from the Hub first.
-          </div>
-        ) : (
-          <ul className="space-y-1">
+    <section aria-label="Choose a project" className="flex flex-col items-start gap-3 border-t border-border pt-4 text-sm text-text">
+      <p>You do this task in a project. A practice project is a new folder in your documents, so nothing of yours is changed.</p>
+      <Button size="sm" leftIcon={<Plus size={14} />} loading={making} disabled={making} onClick={() => void makePractice()}>
+        Make a practice project
+      </Button>
+      {error != null && <p role="alert" className="text-error">{error}</p>}
+      {projects.length > 0 && (
+        <>
+          <p className="text-text-muted">Or use one of yours:</p>
+          <ul className="flex flex-wrap gap-2">
             {projects.map((p) => (
               <li key={p.id}>
-                <button
-                  onClick={() => onChoose(p.id)}
-                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm"
-                  style={{ backgroundColor: 'var(--color-bg-subtle)', color: 'var(--color-text)' }}
-                >
-                  <FolderOpen size={14} />
-                  {p.name}
-                </button>
+                <Button size="sm" variant="outline" leftIcon={<FolderOpen size={14} />} disabled={making} onClick={() => onChoose(p.id)}>{p.name}</Button>
               </li>
             ))}
           </ul>
-        )}
-        <Button variant="secondary" size="sm" className="mt-4" onClick={onBack}>All courses</Button>
-      </div>
-    </div>
+        </>
+      )}
+    </section>
   )
 }

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
+import { parse } from 'yaml'
 
 // ---------------------------------------------------------------------------
 // Mock electron — app.getPath('documents') resolves to a scratch dir we fully
@@ -226,5 +227,25 @@ describe('newProjectYaml', () => {
     expect(errors).toEqual([])
     expect(config?.project).toEqual({ name: 'shop: "front" #2', max_worktrees: 2, output: { mode: 'pr' } })
     expect(yaml).not.toContain('gates')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// scaffoldPracticeProject
+// ---------------------------------------------------------------------------
+
+describe('scaffoldPracticeProject', () => {
+  it('makes a project with a pipeline that needs no AI, and never uses a folder that is there', async () => {
+    const { scaffoldPracticeProject } = await import('../projects/project-creation')
+
+    const first = scaffoldPracticeProject()
+    const second = scaffoldPracticeProject()
+
+    expect(first.path).toBe(join(scratchRoot, 'Shopfloor', 'practice'))
+    expect(second.name).toBe('practice-2')
+    expect(readFileSync(join(first.path, 'about-me.txt'), 'utf8')).toContain('My name is')
+    const config = parse(readFileSync(join(first.path, 'shopfloor.yaml'), 'utf8')) as { pipelines: Record<string, unknown> }
+    expect(JSON.stringify(config.pipelines['default'])).toContain('echo Hello from Shopfloor > greeting.txt')
+    expect(JSON.stringify(config)).not.toContain('invoke-model')
   })
 })
