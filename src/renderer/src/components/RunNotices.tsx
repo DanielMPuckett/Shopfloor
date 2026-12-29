@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { Button } from '@components/ui/Button'
 import { toast } from '@components/ui/Toast'
+import { errorReason } from '@renderer/lib/error-reason'
 import { useNavigate } from 'react-router-dom'
 import type { Run, RunFile } from '@shared/ipc-types'
 
@@ -26,7 +27,7 @@ function useAction(): [string | null, (name: string, action: () => Promise<unkno
   const start = (name: string, action: () => Promise<unknown>): void => {
     setRunning(name)
     action()
-      .catch((err: unknown) => toast.error(`${name} failed`, { description: err instanceof Error ? err.message : String(err) }))
+      .catch((err: unknown) => toast.error(`${name} failed`, { description: errorReason(err, String(err)) }))
       .finally(() => setRunning(null))
   }
   return [running, start]
@@ -55,10 +56,12 @@ export function StopRunBar({ run, projectPath }: RunNoticeProps): React.JSX.Elem
   )
 }
 
+const ADD = 'Add to project'
 const MAX_FILES_SHOWN = 5
 
+const hasPullRequest = (run: Run): boolean => /\/pull\/\d+$/.test(run.branchUrl ?? '')
+
 function describeFiles(files: RunFile[]): string {
-  if (files.length === 0) return 'Your project already has this work.'
   const names = files
     .slice(0, MAX_FILES_SHOWN)
     .map((file) => `${file.path} (${file.empty ? 'added, but empty' : file.change})`)
@@ -71,13 +74,24 @@ export function RunBranchBar({
   run,
   projectPath,
   projectId,
-  onDeleted
-}: RunNoticeProps & { projectId: string; onDeleted: () => void }): React.JSX.Element {
+  onDeleted,
+  onAdded
+}: RunNoticeProps & { projectId: string; onDeleted: () => void; onAdded: () => void }): React.JSX.Element {
   const navigate = useNavigate()
   const [running, start] = useAction()
   const [confirming, setConfirming] = React.useState(false)
   const [files, setFiles] = React.useState<RunFile[] | null>(null)
   const unfinished = run.status === 'failed'
+  const inProject = files?.length === 0
+  // Work with a pull request gets into the project by merging that.
+  const canAdd = !unfinished && !hasPullRequest(run) && files != null && !inProject
+
+  async function add(): Promise<void> {
+    const branch = await window.shopfloor.runs.addToProject(run.id, projectPath)
+    setFiles([])
+    toast.success(`Added to ${branch} in your project`)
+    onAdded()
+  }
 
   React.useEffect(() => {
     let current = true
@@ -93,12 +107,23 @@ export function RunBranchBar({
   return (
     <div style={bar} data-testid="run-branch">
       <span style={{ overflowWrap: 'anywhere' }}>
-        {unfinished ? 'The unfinished work of this run' : 'This run\u2019s work'} is on the branch <code>{run.branchName}</code>, not in your
-        project folder.
-        {files != null && <span data-testid="run-files"> {describeFiles(files)}</span>}
+        {inProject ? (
+          <>Your project has this run&rsquo;s work. It is also on the branch <code>{run.branchName}</code>.</>
+        ) : (
+          <>
+            {unfinished ? 'The unfinished work of this run' : 'This run\u2019s work'} is on the branch <code>{run.branchName}</code>, not in
+            your project folder.
+            {files != null && <span data-testid="run-files"> {describeFiles(files)}</span>}
+          </>
+        )}
       </span>
       {!confirming && (
         <span style={{ display: 'flex', gap: '0.5rem', flexShrink: 0 }}>
+          {canAdd && (
+            <Button size="sm" loading={running === ADD} disabled={running != null} onClick={() => start(ADD, add)}>
+              {ADD}
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -111,7 +136,7 @@ export function RunBranchBar({
           {run.branchUrl != null && (
             <Button variant="outline" size="sm" asChild>
               <a href={run.branchUrl} target="_blank" rel="noreferrer">
-                {/\/pull\/\d+$/.test(run.branchUrl) ? 'Open pull request' : 'Open branch'}
+                {hasPullRequest(run) ? 'Open pull request' : 'Open branch'}
               </a>
             </Button>
           )}

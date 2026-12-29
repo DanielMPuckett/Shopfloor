@@ -207,6 +207,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           listFiles: () => Promise.resolve([{ path: 'hello.txt', change: 'added', empty: false }]),
           openWork: () => Promise.resolve(),
           deleteWork: () => Promise.resolve(),
+          addToProject: () => Promise.resolve('main'),
       resolveGate: async () => true,
           getLatest: async () => null,
           manualTakeover: async () => undefined,
