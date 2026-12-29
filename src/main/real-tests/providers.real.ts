@@ -80,7 +80,6 @@ const configFor = (model: string): ShopfloorConfig => ({
         // Shows that the agent's answer reaches the next step.
         { type: 'run-shell', name: 'receive', command: `node -e "${COPY_INPUT}"` }
       ] } },
-  gates: {},
   environment: { ports: [] },
   improvement_loop: { dimensions: [], triggers: { manual: true } }
 })

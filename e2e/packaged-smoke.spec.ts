@@ -69,6 +69,39 @@ test.describe('Packaged build smoke test', () => {
     }
   })
 
+  test('the code editor opens a file and requests nothing from the internet', async ({ page, electronApp }) => {
+    const { projectDir, cleanup } = await createTempProject()
+    writeFileSync(path.join(projectDir, 'notes.json'), '{ "a": 1 }\n')
+    try {
+      const requests: string[] = []
+      const failures: string[] = []
+      page.on('request', (request) => {
+        if (/^(https?|wss?):/.test(request.url())) requests.push(request.url())
+      })
+      // The editor says so here when its background workers don't start.
+      page.on('console', (message) => {
+        if (/worker/i.test(message.text())) failures.push(message.text())
+      })
+      page.on('pageerror', (error) => failures.push(error.message))
+      await page.evaluate(async (dir) => {
+        const project = await window.shopfloor.projects.register(dir)
+        window.dispatchEvent(new CustomEvent('shopfloor:refresh-projects'))
+        window.location.hash = `#/projects/${project.id}/code`
+      }, projectDir)
+      await page.getByText('notes.json', { exact: true }).click()
+      await expect(page.locator('.monaco-editor').first()).toContainText('"a": 1')
+      await page.getByRole('button', { name: 'Diff' }).click()
+      await expect(page.locator('.monaco-diff-editor').first()).toContainText('"a": 1')
+      // One for JSON, and the editor's own.
+      await expect.poll(() => page.workers().length).toBeGreaterThan(1)
+      expect(failures).toEqual([])
+      expect(requests).toEqual([])
+    } finally {
+      await electronApp.close()
+      await cleanup()
+    }
+  })
+
   // Claude is a program of its own inside the installed app, and once could not
   // be started there at all. Only its model is a stand-in here.
   test('Claude starts and changes a file', async ({ page, electronApp, claudeModel }) => {

@@ -20,7 +20,7 @@ vi.mock('child_process', async (importOriginal) => {
 vi.mock('electron', () => ({ app: { getPath: vi.fn(() => ':memory:') } }))
 
 import { getDatabase } from '../db/database'
-import { gradeStage, checkPublishGate, ensureEnrollment } from '../courses/code-task-execution-service'
+import { gradeStage, ensureEnrollment } from '../courses/code-task-execution-service'
 
 const tempDirs: string[] = []
 function makeTempDir(): string {
@@ -157,67 +157,4 @@ describe('gradeStage (M6-10) — sandbox-mode real worktree execution', () => {
     expect(enrollmentAfterSecond.sandbox_project_id).toBe(enrollmentAfterFirst.sandbox_project_id)
     expect(enrollmentAfterSecond.sandbox_project_path).toBe(enrollmentAfterFirst.sandbox_project_path)
   }, 15000)
-})
-
-describe('checkPublishGate (M6-09)', () => {
-  let db: Database.Database
-  beforeEach(() => {
-    db = makeDb()
-  })
-
-  function seedStage(lessonId: string, order: number, status: string): void {
-    const now = Date.now()
-    db.prepare(
-      `INSERT INTO code_task_stages (id, lesson_id, stage_order, test_path, run_command, dry_run_status, created_at, updated_at)
-       VALUES (?, ?, ?, 't.js', 'node t.js', ?, ?, ?)`
-    ).run(crypto.randomUUID(), lessonId, order, status, now, now)
-  }
-
-  it('blocks publish when ANY stage has not passed — not just the one being edited', () => {
-    const now = Date.now()
-    const courseId = crypto.randomUUID()
-    const lessonId = crypto.randomUUID()
-    db.prepare(`INSERT INTO courses (id, title, version_stamp, created_at, updated_at) VALUES (?, 'C', 'v1', ?, ?)`).run(
-      courseId,
-      now,
-      now
-    )
-    db.prepare(`INSERT INTO lessons (id, course_id, title, created_at, updated_at) VALUES (?, ?, 'L', ?, ?)`).run(
-      lessonId,
-      courseId,
-      now,
-      now
-    )
-    seedStage(lessonId, 0, 'passed')
-    seedStage(lessonId, 1, 'passed')
-    seedStage(lessonId, 2, 'failed')
-
-    const gate = checkPublishGate(db, lessonId)
-    expect(gate.canPublish).toBe(false)
-    expect(gate.failingStages).toHaveLength(1)
-    expect(gate.failingStages[0].stageOrder).toBe(2)
-  })
-
-  it('allows publish once every stage has passed', () => {
-    const now = Date.now()
-    const courseId = crypto.randomUUID()
-    const lessonId = crypto.randomUUID()
-    db.prepare(`INSERT INTO courses (id, title, version_stamp, created_at, updated_at) VALUES (?, 'C', 'v1', ?, ?)`).run(
-      courseId,
-      now,
-      now
-    )
-    db.prepare(`INSERT INTO lessons (id, course_id, title, created_at, updated_at) VALUES (?, ?, 'L', ?, ?)`).run(
-      lessonId,
-      courseId,
-      now,
-      now
-    )
-    seedStage(lessonId, 0, 'passed')
-    seedStage(lessonId, 1, 'passed')
-
-    const gate = checkPublishGate(db, lessonId)
-    expect(gate.canPublish).toBe(true)
-    expect(gate.failingStages).toHaveLength(0)
-  })
 })

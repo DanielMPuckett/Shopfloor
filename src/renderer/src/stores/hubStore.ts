@@ -1,5 +1,7 @@
 import { create } from 'zustand'
-import type { Project, Task } from '@shared/ipc-types'
+import type { AutomaticStartRef, Project, Task } from '@shared/ipc-types'
+import { relativeTime } from '@renderer/lib/relative-time'
+import { isUnfinished } from '@renderer/lib/task-status'
 
 // ---------------------------------------------------------------------------
 // hubStore — M3-07. Aggregates the cross-project "needs you" list the Hub
@@ -35,7 +37,7 @@ import type { Project, Task } from '@shared/ipc-types'
 //      matching active pauses' `runId` against each task's own run.
 // ---------------------------------------------------------------------------
 
-export type AttentionItemKind = 'queued-run' | 'open-pr' | 'failing-ci' | 'paused-run'
+export type AttentionItemKind = 'queued-run' | 'open-pr' | 'failing-ci' | 'paused-run' | 'missed-start' | 'failed-start'
 
 export interface AttentionItem {
   /** Stable, unique across the whole merged list. */
@@ -45,8 +47,10 @@ export interface AttentionItem {
   kind: AttentionItemKind
   title: string
   detail: string
-  /** Route to navigate to via guardNavigate. */
+  /** The page that answers it. */
   to: string
+  /** For a missed start, which can be answered on the spot. */
+  start?: AutomaticStartRef
 }
 
 /** What a project is doing, for the Hub's project list. */
@@ -79,9 +83,11 @@ interface HubState {
  *  human resolves the gate, so it's the most actionable item in the list. */
 const KIND_PRIORITY: Record<AttentionItemKind, number> = {
   'paused-run': 0,
-  'failing-ci': 1,
-  'open-pr': 2,
-  'queued-run': 3
+  'failed-start': 1,
+  'missed-start': 2,
+  'failing-ci': 3,
+  'open-pr': 4,
+  'queued-run': 5
 }
 
 interface ProjectAttentionResult {
@@ -99,15 +105,13 @@ async function loadQueuedRunItems(
 ): Promise<{ items: AttentionItem[]; runningRunIds: string[]; lastActiveAt: number | null; failed: boolean }> {
   try {
     const tasks = await window.shopfloor.tasks.list(project.id)
-    const candidates = tasks.filter((t) => t.status === 'pending' || t.status === 'running')
+    const candidates = tasks.filter(isUnfinished)
     const runResults = await Promise.allSettled(candidates.map((t) => window.shopfloor.runs.get(t.id)))
 
     const items: AttentionItem[] = []
     const runningRunIds: string[] = []
-    const times = tasks.map((t) => t.updatedAt)
     runResults.forEach((result, i) => {
       if (result.status !== 'fulfilled' || result.value == null) return
-      times.push(result.value.startedAt ?? 0, result.value.completedAt ?? 0)
       if (result.value.status === 'running') runningRunIds.push(result.value.id)
       if (result.value.status !== 'queued') return
       const task = candidates[i]
@@ -121,7 +125,7 @@ async function loadQueuedRunItems(
         to: `/projects/${project.id}/tasks?taskId=${task.id}`
       })
     })
-    return { items, runningRunIds, lastActiveAt: times.length > 0 ? Math.max(...times) : null, failed: false }
+    return { items, runningRunIds, lastActiveAt: tasks.length > 0 ? Math.max(...tasks.map((t) => t.updatedAt)) : null, failed: false }
   } catch {
     return { items: [], runningRunIds: [], lastActiveAt: null, failed: true }
   }
@@ -150,7 +154,7 @@ async function loadPausedRunItems(
     if (pauses.length === 0) return { items: [], pausedRunIds: [], failed: false }
 
     const tasks = await window.shopfloor.tasks.list(project.id)
-    const candidates = tasks.filter((t) => t.status === 'pending' || t.status === 'running')
+    const candidates = tasks.filter(isUnfinished)
     const runResults = await Promise.allSettled(candidates.map((t) => window.shopfloor.runs.get(t.id)))
 
     const taskByRunId = new Map<string, Task>()
@@ -224,14 +228,49 @@ async function loadGithubItems(project: Project): Promise<AttentionItem[]> {
   }
 }
 
+/** Automatic starts that passed while Shopfloor was closed, or that failed. */
+async function loadStartItems(project: Project): Promise<AttentionItem[]> {
+  try {
+    const starts = await window.shopfloor.starts.list(project.id)
+    return starts.flatMap(({ pipelineName, entryPointId, missedAt, missedCount, problem }): AttentionItem[] => {
+      const start = { projectId: project.id, pipelineName, entryPointId }
+      const common = {
+        projectId: project.id,
+        projectName: project.name,
+        title: pipelineName,
+        to: `/projects/${project.id}/pipeline?pipeline=${encodeURIComponent(pipelineName)}`
+      }
+      const id = `${project.id}:${pipelineName}:${entryPointId}`
+      return [
+        ...(problem != null
+          ? [{ ...common, id: `failed-start:${id}`, kind: 'failed-start' as const, detail: problem }]
+          : []),
+        ...(missedAt != null
+          ? [{
+              ...common,
+              id: `missed-start:${id}`,
+              kind: 'missed-start' as const,
+              detail: `Missed ${missedCount === 1 ? 'a scheduled start' : `${missedCount} scheduled starts`}, ${relativeTime(missedAt).toLowerCase()}`,
+              start
+            }]
+          : [])
+      ]
+    })
+  } catch {
+    // The tasks of the same project are read too, and their failure is shown.
+    return []
+  }
+}
+
 async function loadProjectAttention(project: Project): Promise<ProjectAttentionResult> {
-  const [queued, githubItems, paused] = await Promise.all([
+  const [queued, githubItems, paused, starts] = await Promise.all([
     loadQueuedRunItems(project),
     loadGithubItems(project),
-    loadPausedRunItems(project)
+    loadPausedRunItems(project),
+    loadStartItems(project)
   ])
   return {
-    items: [...queued.items, ...githubItems, ...paused.items],
+    items: [...queued.items, ...githubItems, ...paused.items, ...starts],
     activity: queued.failed ? undefined : {
       // A paused run keeps the status 'running', but it is waiting for the person.
       running: queued.runningRunIds.filter((id) => !paused.pausedRunIds.includes(id)).length,

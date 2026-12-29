@@ -196,6 +196,15 @@ describe('library:copy-item-into-project', () => {
     expect(globalItem.content).toBe('Be terse.')
   })
 
+  it('keeps the copy a project already has, with what was changed in it', async () => {
+    const item = (await invoke('library:create-item', { input: { kind: 'persona', name: 'r', content: 'a' } })) as LibraryItem
+    const params = { projectPath: PROJECT_PATH, itemId: item.id }
+    const copy = (await invoke('library:copy-item-into-project', params)) as LocalLibraryCopy
+    await invoke('library:update-local-copy', { projectPath: PROJECT_PATH, copyId: copy.id, content: 'mine' })
+    expect(await invoke('library:copy-item-into-project', params)).toMatchObject({ id: copy.id, content: 'mine' })
+    expect(await invoke('library:list-local-copies', { projectPath: PROJECT_PATH })).toHaveLength(1)
+  })
+
   it('throws a clear error when the origin item does not exist', async () => {
     await expect(
       invoke('library:copy-item-into-project', { projectPath: PROJECT_PATH, itemId: 'missing-id' })
