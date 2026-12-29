@@ -1,7 +1,6 @@
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import type Database from 'better-sqlite3'
-import type { Boss } from './boss-fight-service'
 
 const execFileAsync = promisify(execFile)
 
@@ -285,23 +284,14 @@ export async function findIntroducingCommitSha(projectPath: string, file: string
 export interface BlameableFinding {
   file: string
   line: number
-  findingKey: string
   rule: string
 }
 
 /**
- * For each newly-spawned finding, blames the flagged line back to its
+ * For each new finding, blames the flagged line back to its
  * introducing commit and checks that commit against `run_merges`. A match
  * creates a *suggested* (pending) attribution — never applied automatically
  * (AC #3) — for the developer to confirm or reject.
- *
- * Intended call site: right after `syncBossesForProject` (boss-fight-service.ts),
- * passed that call's `spawned` bosses. NOTE as of M5-02: nothing in
- * production calls `syncBossesForProject` yet either (confirmed by grep —
- * only `boss-fight-service.test.ts` calls it; `runStaticAnalysis` isn't
- * wired into the pipeline runner). This function is ready for whichever
- * ticket wires real static-analysis runs into the pipeline to call,
- * immediately after `syncBossesForProject`.
  */
 export async function recordMergeAttributionSuggestions(
   db: Database.Database,
@@ -323,11 +313,4 @@ export async function recordMergeAttributionSuggestions(
   const pending = getPendingSuggestions(db)
   const createdIds = new Set(created.map((f) => f.id))
   return pending.filter((f) => createdIds.has(f.id))
-}
-
-// Re-exported purely so callers that already import `Boss` from
-// boss-fight-service can pass its `spawned` array straight into
-// `recordMergeAttributionSuggestions` via this narrower shape.
-export function bossToBlameableFinding(boss: Boss): BlameableFinding {
-  return { file: boss.file, line: boss.sampleLine, findingKey: boss.findingKey, rule: boss.rule }
 }

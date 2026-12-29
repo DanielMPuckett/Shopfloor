@@ -423,13 +423,10 @@ export const IPC_CHANNELS = {
   WAVES_GET_STEPS: 'waves:get-steps',
   WAVES_GET_SUMMARY: 'waves:get-summary',
   WAVES_GET_STEP_RUN_COUNTS: 'waves:get-step-run-counts',
-  BOSSES_LIST: 'bosses:list',
-  MASTERY_CHALLENGE_READY: 'mastery:challenge-ready',
-  MASTERY_GET_CHALLENGE: 'mastery:get-challenge',
-  MASTERY_SUBMIT_SOLUTION: 'mastery:submit-solution',
-  MASTERY_DISMISS: 'mastery:dismiss',
-  MASTERY_GET_XP: 'mastery:get-xp',
-  MASTERY_LIST: 'mastery:list',
+  EXERCISES_OPEN: 'exercises:open',
+  EXERCISES_LIST: 'exercises:list',
+  EXERCISES_SUBMIT: 'exercises:submit',
+  EXERCISES_GET_XP: 'exercises:get-xp',
   RECOMMENDATIONS_READY: 'recommendations:ready',
   RECOMMENDATIONS_LIST: 'recommendations:list',
   RECOMMENDATIONS_DISMISS: 'recommendations:dismiss',
@@ -493,6 +490,8 @@ export const IPC_CHANNELS = {
   // the "which pipeline produced this run" proxy caveat — a known schema gap,
   // not a bug.
   METRICS_GET_PIPELINE: 'metrics:get-pipeline',
+  TECH_DEBT_GET: 'tech-debt:get',
+  TECH_DEBT_CHECK: 'tech-debt:check',
   TECH_DEBT_GET_TOOLING: 'tech-debt:get-tooling',
   TECH_DEBT_SAVE_TOOLING: 'tech-debt:save-tooling',
   APP_GET_VERSION: 'app:get-version',
@@ -732,21 +731,31 @@ export interface StepRunCount {
   status: WaveStep['status']
 }
 
-export type BossStatus = 'active' | 'defeated'
-
-export interface Boss {
-  id: string
-  findingKey: string
+/** One rule that a file breaks, in `count` places. `line` is the first of them. */
+export interface DebtProblem {
   file: string
   rule: string
   severity: 'error' | 'warning'
-  sampleLine: number
-  findingCount: number
-  maxHp: number
-  currentHp: number
-  status: BossStatus
-  createdAt: number
-  defeatedAt: number | null
+  line: number
+  count: number
+  message: string
+  since: number
+}
+
+/** The counts are only complete when no tool failed. */
+export interface DebtCheck {
+  at: number
+  errors: number
+  warnings: number
+  failures: Array<{ command: string; reason: string }>
+}
+
+export interface TechDebt {
+  /** False when the project has no code in a language that Shopfloor has a check for. */
+  canCheck: boolean
+  problems: DebtProblem[]
+  /** Oldest first. */
+  checks: DebtCheck[]
 }
 
 export interface WaveSummary {
@@ -757,19 +766,26 @@ export interface WaveSummary {
   previousWave: { totalInputTokens: number | null; totalOutputTokens: number | null } | null
 }
 
-export interface MasteryChallenge {
+/** An optional exercise about the code that a run changed. */
+export interface RunExercise {
   id: string
   runId: string
   projectId: string
-  challengeType: 'implement' | 'refactor' | 'extend'
   title: string
-  contextSnippet: string
-  skeletonCode: string
-  acceptanceTest: string | null
-  xpReward: number
+  /** The part of the run's change that it is about. */
+  change: string
+  startingCode: string
+  /** Whether code can check the answer. Otherwise the person compares it with the change. */
+  hasCheck: boolean
+  xp: number
   completed: boolean
-  dismissedAt: number | null
   createdAt: number
+}
+
+export interface ExerciseResult {
+  passed: boolean
+  /** What the check said, when it did not pass. */
+  output: string
 }
 
 export type SuggestionType = 'model_swap' | 'output_caching' | 'context_window'

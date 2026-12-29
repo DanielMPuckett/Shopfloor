@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import type { DetectedLanguage } from './language-detector'
+import { detectLanguages, type DetectedLanguage } from './language-detector'
 
 export interface ToolingChoice {
   language: DetectedLanguage
@@ -69,4 +69,13 @@ export function loadToolingConfig(db: Database.Database): ToolingConfig | null {
   } catch {
     return null
   }
+}
+
+/** The project's saved tools, or the ones for the languages in it. A project without code yet is looked at again. */
+export function projectTools(db: Database.Database, projectPath: string): ToolingConfig {
+  const saved = loadToolingConfig(db)
+  if (saved != null && saved.tools.length > 0) return saved
+  const detected = resolveTooling(detectLanguages(projectPath))
+  if (detected.tools.length > 0) saveToolingConfig(db, detected)
+  return detected
 }

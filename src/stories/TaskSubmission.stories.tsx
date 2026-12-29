@@ -291,16 +291,11 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           getSummary: async () => ({ runId: '', totalInputTokens: null, totalOutputTokens: null, steps: [], previousWave: null }),
           getStepRunCounts: async () => []
         },
-        bosses: {
-          list: async () => []
-        },
-        mastery: {
-          getChallenge: async () => null,
+        exercises: {
+          open: async () => { throw new Error('Not available in Storybook') },
           list: async () => [],
-          submitSolution: async () => ({ passed: false, feedback: '' }),
-          dismiss: async () => undefined,
-          getXp: async () => 0,
-          onChallengeReady: () => () => undefined
+          submit: async () => ({ passed: false, output: '' }),
+          getXp: async () => 0
         },
         recommendations: {
           list: async () => [],
@@ -362,6 +357,8 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           onDownloaded: () => () => undefined
         },
         techDebt: {
+          get: async () => ({ canCheck: false, problems: [], checks: [] }),
+          check: async () => ({ canCheck: false, problems: [], checks: [] }),
           getTooling: async () => ({ tools: [] }),
           saveTooling: async () => undefined
         },

@@ -113,11 +113,7 @@ function TechDebtToolingSection({ projectPath }: { projectPath: string }): React
 
   return (
     <div className="max-w-lg">
-      <h2 className="text-sm font-semibold text-text mb-1">Tech-Debt Tooling</h2>
-      <p className="text-xs text-text-muted mb-4">
-        Auto-detected static-analysis tooling for this project, by language. Edit the command
-        for any language if the default doesn&apos;t match your setup.
-      </p>
+      <h2 className="text-sm font-semibold text-text mb-4">Tech debt checks</h2>
       {error != null && <p role="alert" className="mb-2 text-sm text-error">{error}</p>}
       {config == null ? null : config.tools.length === 0 ? (
         <p className="text-sm text-text-muted">No supported languages detected in this project.</p>
