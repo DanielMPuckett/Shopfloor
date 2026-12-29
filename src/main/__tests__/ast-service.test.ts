@@ -123,11 +123,16 @@ mcp_servers:
     expect(read()).toContain('# Project config')
     expect(read()).toContain('name: renamed')
     expect(read()).toMatch(/mcp_servers:\n {2}web:\n {4}command: npx/)
-    expect(events.at(-1)).toMatchObject({ type: 'updated', ast: { mcpServers: { web: { command: 'npx' } } } })
-
     expect(svc.setToolServer('web', null)).toEqual({})
     expect(read()).not.toContain('mcp_servers')
     expect(read()).toContain('name: renamed')
+    // The page may have a newer edit by now, which these pipelines would undo.
+    expect(events).toEqual([])
+
+    writeFileSync(join(tmpDir, 'shopfloor.yaml'), read().replace('renamed', 'elsewhere'), 'utf8')
+    svc.setToolServer('web', { command: 'npx' })
+    expect(events[0]).toMatchObject({ type: 'updated', ast: { mcpServers: { web: { command: 'npx' } } } })
+    expect(read()).toContain('name: elsewhere')
   })
 
   it('preserves mcp_servers untouched when the pipeline builder saves a step change', async () => {
