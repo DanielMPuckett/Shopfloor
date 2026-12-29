@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InvokeModelStep, McpServerDefinition, PipelineStep } from '@shared/pipeline-types'
 import { renderPage, stubApi } from '@renderer/testing/render-page'
+import { usePipelineStore } from '@renderer/stores/pipelineStore'
 import { ToolServersSection } from '../ToolServers'
 import { StepFields } from '../pipeline/StepFields'
 import { ToastProvider } from '../ui/Toast'
@@ -86,6 +87,7 @@ describe('The tools of a step', () => {
   })
 
   it('get a new server as soon as it is saved', async () => {
+    usePipelineStore.setState({ ast: { projectName: 'demo', activePipeline: 'default', pipelines: {} } })
     const onChange = open()
     await click('Add tool')
     await click('New tool server…', 'menuitem')
@@ -94,5 +96,6 @@ describe('The tools of a step', () => {
     await userEvent.type(dialog.getByRole('textbox', { name: 'Command' }), 'npx web')
     await userEvent.click(dialog.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ mcp_servers: ['web'] })))
+    expect(usePipelineStore.getState().ast?.mcpServers).toEqual(stored)
   })
 })

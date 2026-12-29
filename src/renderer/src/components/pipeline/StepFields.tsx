@@ -5,6 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { StateLabel } from '@components/ui/StateLabel'
 import { ToolServerDialog } from '@components/ToolServers'
 import { TERMINAL_SERVER } from '@shared/tool-servers'
+import { usePipelineStore } from '@renderer/stores/pipelineStore'
 import { supportsVision } from '@shared/vision'
 import { FieldRow } from './FieldRow'
 import { LibraryItemsField } from './LibraryItemsField'
@@ -100,6 +101,7 @@ function ToolsField({
   onChange: (names: string[]) => void
 }): React.JSX.Element {
   const [adding, setAdding] = React.useState(false)
+  const setToolServers = usePipelineStore((state) => state.setToolServers)
   const known = [...Object.keys(configured), TERMINAL_SERVER]
   const addable = known.filter((name) => !attached.includes(name))
 
@@ -144,8 +146,9 @@ function ToolsField({
           projectPath={projectPath}
           servers={configured}
           onClose={() => setAdding(false)}
-          onSaved={(name) => {
+          onSaved={(name, servers) => {
             setAdding(false)
+            setToolServers(servers)
             onChange([...attached, name])
           }}
         />
