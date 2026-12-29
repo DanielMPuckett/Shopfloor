@@ -1,10 +1,8 @@
-import type { TaskItem } from '../../../shared/item-types'
 import type { ToolMeasure } from '../../../shared/tools'
 import { ToolInputError, type RunToolAction } from '../actions'
 
 /** Whether tasks say enough to start on them. */
-export const checkReady: RunToolAction = ({ items }) => {
-  const tasks = items.filter((item) => item.type === 'task').map((item) => item.value as TaskItem)
+export const checkReady: RunToolAction = ({ tasks }) => {
   if (tasks.length === 0) throw new ToolInputError('It needs a task, and received none.')
 
   const measures: ToolMeasure[] = tasks.map((task) => {
@@ -18,7 +16,6 @@ export const checkReady: RunToolAction = ({ items }) => {
   return {
     passed: unready === 0,
     summary: unready === 0 ? `Ready to start: ${tasks.length}` : `Not ready: ${unready} of ${tasks.length}`,
-    measures,
-    items: tasks.map((value) => ({ type: 'task', value }))
+    measures
   }
 }

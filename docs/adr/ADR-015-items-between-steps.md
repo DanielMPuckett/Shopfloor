@@ -44,6 +44,11 @@ An agent is shown at most 16,000 characters of input. The longest items are cut 
 when there are too many items the last ones are left out; the prompt says so either way. That leaves
 a model with a small context, such as a local one, room to work.
 
+**The task:** the first steps of a run get its task as an item, after whatever else the run starts with.
+An agent isn't shown it, because every prompt already begins with the task, but it is shown what is
+attached. When a step returns the task with more attached, Shopfloor keeps that with the task. Nothing is
+taken off by leaving it out. A handoff's new task gets the old one's items.
+
 **Formats:** Shopfloor's own types have a version and a format (`src/shared/item-types.ts`), checked when
 a command returns an item and when a run starts with one. A step whose ports can only hold such types
 fails when all it returns is text. A type a developer names is not checked.

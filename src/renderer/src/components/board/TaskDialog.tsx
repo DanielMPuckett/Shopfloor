@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { AttachedItems } from '@components/items/AttachedItems'
 import { PipelineSelect } from '@components/PipelineSelect'
 import { Button } from '@components/ui/Button'
 import { Dialog, DialogContent } from '@components/ui/Dialog'
@@ -59,6 +60,7 @@ export function TaskDialog({ item: { task, project }, onChanged, onClose }: Task
         <div className="flex flex-col gap-4">
           <Input label="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
           <Textarea label="Description" className="min-h-[140px]" value={description} onChange={(e) => setDescription(e.target.value)} />
+          <AttachedItems items={task.items} />
           {error != null && <p role="alert" className="text-sm text-error [overflow-wrap:anywhere]">{error}</p>}
         </div>
       </DialogContent>

@@ -30,5 +30,5 @@ export const EveryType: Story = {
   )
 }
 export const WhereItCameFrom: Story = {
-  render: () => <ItemOriginLine origin={{ tool: 'Packet analyzer', madeBy: 'you', at: '10:42' }} onOpenTool={() => {}} />
+  render: () => <ItemOriginLine origin={{ tool: 'Packet analyzer', madeBy: 'you', at: '5 min ago' }} onOpenTool={() => {}} />
 }

@@ -5,6 +5,7 @@ import type { Task, Run } from '@shared/ipc-types'
 import { TaskList } from '@components/TaskList'
 import { TaskSubmitForm } from '@components/TaskSubmitForm'
 import { GithubIssuePicker } from '@components/GithubIssuePicker'
+import { AttachedItems } from '@components/items/AttachedItems'
 import { MissionHUD } from '@components/MissionHUD'
 import { RunBranchBar, StopRunBar } from '@components/RunNotices'
 import { shortPath } from '@renderer/lib/utils'
@@ -339,6 +340,7 @@ export function ProjectTasks(): React.JSX.Element {
             />
           )}
           {selectedTaskId != null && <TaskImages key={selectedTaskId} taskId={selectedTaskId} />}
+          <AttachedItems className="border-b border-border px-4 py-2.5" items={tasks.find((t) => t.id === selectedTaskId)?.items} />
           {selectedRun?.startedBy != null && (
             <p data-testid="run-started-by" className="border-b border-border px-4 py-2 text-xs text-text-muted">
               Started by {selectedRun.startedBy}.

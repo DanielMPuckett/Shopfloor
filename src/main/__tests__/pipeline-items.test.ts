@@ -9,6 +9,9 @@ import { IPC_CHANNELS } from '../../shared/ipc-types'
 import { getDatabase } from '../db/database'
 import { getWaveSteps } from '../game/wave-service'
 import { executePipeline, requestManualTakeover, resolveGate, type PipelineContext } from '../pipeline/runner'
+import type { TaskAttachment } from '../../shared/item-types'
+import { taskAsItem } from '../tasks/task-items'
+import { listTasks } from '../tasks/task-status'
 import { describeInputs, parseReturnedItems, type StepInputs } from '../pipeline/step-items'
 
 // ---------------------------------------------------------------------------
@@ -78,8 +81,19 @@ function node(id: string, step: GraphNode['step'], extra: Partial<GraphNode> = {
   return { id, name: id, step, inputPorts: [port('in')], outputPorts: [port('out')], rules: [], ...extra }
 }
 
-/** What a script received, one entry for each time it ran. */
+/** What a script received, one entry for each time it ran. Leaves out the run's own task, which every first step gets. */
 function received(id: string): Ports[] {
+  return receivedAll(id).map((ports) =>
+    Object.fromEntries(
+      Object.entries(ports).flatMap(([name, items]) => {
+        const others = items.filter((item) => (item.value as { id?: string } | null)?.id == null)
+        return others.length > 0 || items.length === 0 ? [[name, others]] : []
+      })
+    )
+  )
+}
+
+function receivedAll(id: string): Ports[] {
   const file = join(dir, `${id}.log`)
   if (!existsSync(file)) return []
   return readFileSync(file, 'utf8')
@@ -237,6 +251,55 @@ describe('items passed along an edge', () => {
     const result = await run(graph([script('first', "give({ nope: [{ value: 1 }] })")]))
     expect(result.status).toBe('failed')
     expect(result.error).toContain('no output port "nope". Its output ports: out')
+  })
+})
+
+describe('the run’s own task', () => {
+  const own = { type: 'task', value: { id: 't', title: 't' } }
+  const from = { tool: 'Schematic editor', madeBy: 'you', at: '2026-12-29T20:00:00Z' }
+  const attached = (id: string, value = 'x'): TaskAttachment => ({ id, name: id, item: { type: 'text', value }, from })
+  const withItems = (...attachments: TaskAttachment[]): PortItem => ({ type: 'task', value: { id: 't', title: 't', attachments } })
+
+  it('goes to the first steps, on a port that takes it, and not to later ones', async () => {
+    const nodes = [
+      script('any', 'give({ out: [] })'),
+      script('own', 'give({ out: [] })', { inputPorts: [port('text', 'text'), port('task', 'task')] }),
+      script('neither', 'give({ out: [] })', { inputPorts: [port('text', 'text')] }),
+      script('later', '')
+    ]
+    expect(await run(graph(nodes, ['any.out>later.in']))).toEqual(ok)
+    expect(receivedAll('any')).toEqual([{ in: [own] }])
+    expect(receivedAll('own')).toEqual([{ task: [own] }])
+    expect(receivedAll('neither')).toEqual([{}])
+    expect(receivedAll('later')).toEqual([{ in: [] }])
+  })
+
+  it('keeps what steps attach to it, and brings it to the next run', async () => {
+    const give = (...a: TaskAttachment[]): string => `give({ out: [${JSON.stringify(withItems(...a))}] })`
+    const nodes = [script('a', give(attached('one'), attached('two'))), script('b', give(attached('two', 'better')))]
+    expect(await run(graph(nodes, ['a.out>b.in']))).toEqual(ok)
+    // A step that leaves something out doesn't remove it
+    expect(taskAsItem(db, 't')).toEqual(withItems(attached('one'), attached('two', 'better')))
+    expect(listTasks(db, 'p')[0].items).toEqual([
+      { id: 'one', name: 'one', type: 'text', from },
+      { id: 'two', name: 'two', type: 'text', from }
+    ])
+    await run(graph([script('next', '')]))
+    expect(receivedAll('next')).toEqual([{ in: [withItems(attached('one'), attached('two', 'better'))] }])
+  })
+
+  it('keeps what a failed check attached', async () => {
+    await run(graph([script('a', `give({ out: [${JSON.stringify(withItems(attached('why')))}] }); process.exitCode = 1`, { rules: [loopRule('none')] })]))
+    expect(listTasks(db, 'p')[0].items).toHaveLength(1)
+  })
+
+  it('is not told twice to an agent, unless something is attached', () => {
+    const inputs = (...items: PortItem[]): StepInputs => ({ ports: { in: items }, items, feedback: [], received: true })
+    expect(describeInputs(inputs(own), 't').text).toBe('')
+    expect(describeInputs(inputs(own), 'other').text).toContain('"title": "t"')
+    const { text: shown } = describeInputs(inputs(withItems(attached('one', 'alone'), attached('two', 'only here')), text('alone')), 't')
+    expect(shown.match(/alone/g)).toHaveLength(1)
+    expect(shown).toContain('only here')
   })
 })
 
@@ -511,7 +574,7 @@ describe('how strict a rule is', () => {
 describe('items in a loop', () => {
   it('replace those of a side branch that joins the path again later', async () => {
     const nodes = [
-      script('make', "give({ out: [{ type: 'text', value: 'draft ' + (input.in ? 2 : 1) }] })"),
+      script('make', "give({ out: [{ type: 'text', value: 'draft ' + input.in.length }] })"),
       script('side', 'give({ out: input.in })'),
       script('away', ''),
       script('check', "give({ out: input.in }); process.exitCode = input.in[0].value === 'draft 1' ? 1 : 0", {
@@ -573,7 +636,7 @@ process.exitCode = n < 3 ? 1 : 0`,
   it('make a join inside the loop wait for new items from every branch', async () => {
     const pass = 'give({ out: input.in })'
     const nodes = [
-      script('make', "give({ out: [{ type: 'text', value: 'try ' + (input.in ? 2 : 1) }] })"),
+      script('make', "give({ out: [{ type: 'text', value: 'try ' + input.in.length }] })"),
       script('b1', pass),
       script('b2', pass),
       script('join', "give({ out: [{ value: 'again' }] }); process.exitCode = input.in[0].value === 'try 1' ? 1 : 0", {
@@ -643,7 +706,7 @@ describe('items at a per-item step', () => {
 
   it('can be missing: a step that starts the pipeline runs once, and again on a retry', async () => {
     const first = each({}, { rules: [loopRule('each.out>each.in')] })
-    const work = script('work', 'process.exitCode = input.in ? 0 : 1')
+    const work = script('work', 'process.exitCode = input.in.length > 1 ? 0 : 1')
     const pipelines = {
       default: graph([first, script('last', '')], ['each.out>each.in', 'each.out>last.in']),
       sub: graph([work])

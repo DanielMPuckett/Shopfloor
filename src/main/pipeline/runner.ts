@@ -76,7 +76,8 @@ import { createTerminalExecTool } from '../mcp/terminal-tool'
 import { getDatabase } from '../db/database'
 import { ensureProjectRow } from '../db/project-row'
 import { parseShopfloorYaml } from '../yaml/parser'
-import { itemProblem } from '../../shared/item-types'
+import { itemProblem, type TaskItem } from '../../shared/item-types'
+import { attachmentsOf, attachToTask, taskAsItem } from '../tasks/task-items'
 import type { ToolResult } from '../../shared/tools'
 import { withShopfloorCommand } from '../tools/shopfloor-command'
 import { recordRuleOverride } from './rule-override-service'
@@ -571,6 +572,8 @@ export interface PipelineContext {
   isEvaluation?: boolean
   /** Aborted when the person stops the run. Set by `executePipeline`. */
   signal?: AbortSignal
+  /** The run's own task, for its first steps. Set by `executePipeline`. */
+  taskItem?: PortItem
   /** The work of per-item steps that is still going. Set by `executePipeline`. */
   itemRuns?: Set<ItemRun>
 }
@@ -673,13 +676,18 @@ class CommandFailure extends Error {
  * finds problems exits with an error and reports what it found.
  */
 async function runCommandWithItems(
+  ctx: PipelineContext,
   node: GraphNode,
   inputs: StepInputs,
   onItemsError: (message: string) => void,
   onResult: (result: ToolResult) => void,
   run: (itemEnv: Record<string, string>, output: CommandOutput) => Promise<void>
 ): Promise<{ output: StepOutput; exitCode: number | null }> {
-  const files = await createItemFiles(node, inputs)
+  const files = await createItemFiles(node, inputs, {
+    task: taskAsItem(ctx.db, ctx.taskId),
+    runId: ctx.runId,
+    pipelineName: ctx.pipelineName
+  })
   const output: CommandOutput = { stdout: '', log: '', exitCode: null }
   try {
     try {
@@ -883,7 +891,7 @@ async function executeStep(
     // `plannerOutput: true` step's structured output is parsed from (M2-09).
     let rawOutput = ''
 
-    const { text: inputText, images: inputImages } = describeInputs(inputs)
+    const { text: inputText, images: inputImages } = describeInputs(inputs, ctx.taskId)
     const attachedServers = effectiveStep.mcp_servers ?? []
     const attachedTools = bindTools(toolsForServers(attachedServers), worktreePath, ctx.signal)
     let closeServers = async (): Promise<void> => undefined
@@ -1032,6 +1040,7 @@ async function executeStep(
     }
 
     const { output, exitCode } = await runCommandWithItems(
+      ctx,
       node,
       inputs,
       reportItemsError,
@@ -1072,6 +1081,7 @@ async function executeStep(
     }
 
     const { output, exitCode } = await runCommandWithItems(
+      ctx,
       node,
       inputs,
       reportItemsError,
@@ -1129,15 +1139,19 @@ async function executeStep(
     const runFor = (items: PortItem[]): Promise<PortItem[]> =>
       runSubPipeline(subPipeline, ctx, worktreePath, providerContext, [...items, ...inputs.feedback])
 
+    // The run's own task only comes along: it is an item to process when it came alone.
+    const others = inputs.items.filter((item) => item !== ctx.taskItem)
+    const items = others.length > 0 ? others : inputs.items
+
     let runs: Promise<PortItem[]>[]
     if (plannerOutput != null) {
       runs = dispatchPlannerOrderedRuns(plannerOutput.tasks, (task) => runFor([{ type: 'task', value: { ...task, title: task.name } }]))
     } else if (inputs.items.length === 0 && !inputs.received) {
       runs = [runFor([])]
     } else {
-      runs = inputs.items.map((item) => runFor([item]))
+      runs = items.map((item) => runFor([item]))
     }
-    const values: unknown[] = plannerOutput?.tasks ?? inputs.items.map((item) => item.value)
+    const values: unknown[] = plannerOutput?.tasks ?? items.map((item) => item.value)
     runs.forEach((run, i) => trackItemRun(ctx, step.name, nameOfItem(values[i], i), run))
 
     if (perItemStep.waitForAll) {
@@ -1252,6 +1266,10 @@ async function startHandoffRun(ctx: PipelineContext, step: HandoffStep, inputIte
     )
     .run(taskId, targetProjectId, `Handoff from "${ctx.pipelineName}" (run ${ctx.runId})`, now, now)
 
+  // The new run has a task of its own, which takes over what this one's carries.
+  const own = (item: PortItem): boolean => item.type === 'task' && (item.value as Partial<TaskItem> | null)?.id === ctx.taskId
+  attachToTask(targetDb, taskId, attachmentsOf(inputItems, ctx.taskId))
+
   await submitRun({
     db: targetDb,
     globalDb: ctx.globalDb,
@@ -1262,7 +1280,7 @@ async function startHandoffRun(ctx: PipelineContext, step: HandoffStep, inputIte
     config: targetConfig,
     pipelineName: step.targetPipelineName,
     entryPointId: step.targetEntryPointId,
-    inputItems,
+    inputItems: inputItems.filter((item) => !own(item)),
     startChain: ctx.startChain
   })
 }
@@ -1387,7 +1405,7 @@ function runSubPipeline(
   providerContext: ProviderRunContext,
   inputItems: PortItem[]
 ): Promise<PortItem[]> {
-  return runGraph(pipeline, { ...ctx, entryPointId: undefined, inputItems }, worktreePath, providerContext)
+  return runGraph(pipeline, { ...ctx, entryPointId: undefined, taskItem: undefined, inputItems }, worktreePath, providerContext)
 }
 
 /**
@@ -1522,6 +1540,16 @@ async function runGraph(
     queue.push(nodeId)
   }
 
+  /**
+   * Gives a first step the run's own task, on a port that takes one. It comes
+   * after what the run was started with, which is what the step is to work on.
+   */
+  function addTask(node: GraphNode): void {
+    if (ctx.taskItem == null) return
+    const port = node.inputPorts.find((p) => p.type === 'task') ?? node.inputPorts.find((p) => p.type === 'any' || p.allowsMixedTypes)
+    addSeedItem(node.id, port?.id, ctx.taskItem)
+  }
+
   // Seed (M1-08): when the run was started from a *named* entry point, only
   // that entry point's target node seeds the run, fed by its
   // `defaultInputItems` — this is how an `EntryPoint`'s `kind` actually
@@ -1540,6 +1568,7 @@ async function runGraph(
     }
     if (targetNode != null) {
       for (const item of startItems) addSeedItem(targetNode.id, portForItem(targetNode, item)?.id, item)
+      addTask(targetNode)
     }
     enqueueIfReady(entryPoint.targetNodeId)
   } else {
@@ -1548,6 +1577,7 @@ async function runGraph(
     for (const node of nodes) {
       if ((inboundOf.get(node.id) ?? []).length > 0) continue
       for (const item of startItems) addSeedItem(node.id, portForItem(node, item)?.id, item)
+      addTask(node)
       enqueueIfReady(node.id)
     }
   }
@@ -1660,6 +1690,7 @@ async function runGraph(
         continue
       }
       ;({ recorded, error, output } = result)
+      attachToTask(ctx.db, ctx.taskId, attachmentsOf(allItems(output, node), ctx.taskId))
       // As with a grade that can't be had, the rule must not count as met.
       if (recorded.exitCode === undefined && node.rules.some((r) => r.condition?.source === 'exit-code')) {
         throw new Error(`"${node.name}" has a rule about an exit code, but it doesn't run a command.`)
@@ -1931,7 +1962,8 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
     }
 
     // 5. Execute each step sequentially
-    await runGraph(pipeline, ctx, handle.path, providerContext)
+    const taskItem = taskAsItem(db, ctx.taskId) ?? undefined
+    await runGraph(pipeline, { ...ctx, taskItem }, handle.path, providerContext)
     await waitForItemRuns(ctx, itemRuns)
     controller.signal.throwIfAborted()
     activeRuns.delete(runId)

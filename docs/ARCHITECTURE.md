@@ -307,6 +307,8 @@ Both hold a JSON object with a list of items for each port:
 - `value` can be any JSON for a type you name yourself. Shopfloor's own types have a checked format
   ([the list](tools/how-tools-work.md#what-passes-between-tools)), and a wrong item fails the step.
   `version` says which version of the format the item has, and can be left out.
+- The first step also gets the run's task, as a `task` item. Items attached to it in a returned `task`
+  item with the same `id` are kept with the task on the Board.
 - A port that is left out returns nothing. An unknown port or a type that doesn't fit fails the step.
 - A command that writes no file returns what it printed, as one text item.
 - A command that fails can still return items. They go to the fallback or loop step, so a check can

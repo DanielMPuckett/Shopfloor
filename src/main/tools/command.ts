@@ -1,7 +1,8 @@
+import { randomUUID } from 'crypto'
 import { readFile, writeFile } from 'fs/promises'
 import { parseArgs } from 'util'
 import type { Port, PortItem } from '../../shared/pipeline-types'
-import { itemProblem } from '../../shared/item-types'
+import { itemName, itemProblem, type AttachedFrom, type TaskAttachment, type TaskItem } from '../../shared/item-types'
 import { BUILT_TOOLS, findTool, toolCommand, type BuiltTool, type ToolAction, type ToolResult } from '../../shared/tools'
 import { TOOL_ACTIONS, type OptionValues } from './actions'
 
@@ -69,8 +70,9 @@ async function run([toolId, actionId, ...rest]: string[], io: CommandIo): Promis
   }
 
   const { env } = io
-  const items = await readItems((values.input) ?? env['SHOPFLOOR_INPUT_ITEMS_PATH'])
-  const outcome = await runAction({ items, options: readOptions(action, values), cwd: io.cwd })
+  const received = await readItems(values.input ?? env['SHOPFLOOR_INPUT_ITEMS_PATH'])
+  const { items, tasks } = openTasks(received, await readTask(env['SHOPFLOOR_TASK_PATH']))
+  const outcome = await runAction({ items, tasks, options: readOptions(action, values), cwd: io.cwd })
   const made = outcome.items ?? []
   for (const item of made) {
     const problem = itemProblem(item)
@@ -87,14 +89,17 @@ async function run([toolId, actionId, ...rest]: string[], io: CommandIo): Promis
   const resultPath = env['SHOPFLOOR_RESULT_PATH']
   if (resultPath != null) await writeFile(resultPath, JSON.stringify(result))
 
-  const outputPath = (values.output) ?? env['SHOPFLOOR_OUTPUT_ITEMS_PATH']
+  const returned = [...made, ...attachResults(tasks, made, tool, action, env)]
+  const outputPath = values.output ?? env['SHOPFLOOR_OUTPUT_ITEMS_PATH']
   if (outputPath != null) {
-    const { ports, left } = placeOnPorts(made, readPorts(env['SHOPFLOOR_OUTPUT_PORTS']))
+    const { ports, left } = placeOnPorts(returned, readPorts(env['SHOPFLOOR_OUTPUT_PORTS']))
     await writeFile(outputPath, JSON.stringify(ports))
-    if (left.length > 0) io.print(`Not passed on, because the step has no output for it: ${[...new Set(left.map((i) => i.type))].join(', ')}`)
+    // A result without a port of its own is still attached to the task
+    const lost = tasks.length > 0 ? [] : [...new Set(left.map((i) => i.type))]
+    if (lost.length > 0) io.print(`Not passed on, because the step has no output for it: ${lost.join(', ')}`)
   }
 
-  if (values.json === true) io.print(JSON.stringify({ ...result, items: made }, null, 2))
+  if (values.json === true) io.print(JSON.stringify({ ...result, items: returned }, null, 2))
   else {
     io.print(`${result.passed ? 'Passed' : 'Failed'}: ${result.summary}`)
     for (const m of result.measures) io.print(`  ${m.ok === false ? '✗' : m.ok === true ? '✓' : '-'} ${m.name}: ${m.value}`)
@@ -147,6 +152,54 @@ async function readItems(path: string | undefined): Promise<PortItem[]> {
     if (problem != null) throw new Error(`It received something it can't use: ${problem}`)
     return item
   })
+}
+
+async function readTask(path: string | undefined): Promise<TaskItem | null> {
+  return path == null ? null : ((JSON.parse(await readFile(path, 'utf8')) as PortItem).value as TaskItem)
+}
+
+/** Separates the tasks from the other items, and takes out what is attached to them. */
+function openTasks(received: PortItem[], own: TaskItem | null): { items: PortItem[]; tasks: TaskItem[] } {
+  const tasks: TaskItem[] = []
+  for (const { value } of received.filter((item) => item.type === 'task')) {
+    const task = value as TaskItem
+    // Branches that join again each bring the same task, with results of their own
+    const same = tasks.findIndex((t) => t.id != null && t.id === task.id)
+    if (same === -1) tasks.push(task)
+    else tasks[same] = withAttachments(tasks[same], task.attachments ?? [])
+  }
+  if (tasks.length === 0 && own != null) tasks.push(own)
+
+  const items = received.filter((item) => item.type !== 'task')
+  const seen = new Set(items.map((item) => JSON.stringify([item.type, item.value])))
+  for (const { item } of tasks.flatMap((task) => task.attachments ?? [])) {
+    const key = JSON.stringify([item.type, item.value])
+    if (!seen.has(key)) items.push(item)
+    seen.add(key)
+  }
+  return { items, tasks }
+}
+
+function withAttachments(task: TaskItem, more: TaskAttachment[]): TaskItem {
+  const byId = new Map([...(task.attachments ?? []), ...more].map((a) => [a.id, a]))
+  return byId.size === 0 ? task : { ...task, attachments: [...byId.values()] }
+}
+
+/** The tasks as they go on: all they had, plus what was made here on the first of them. */
+function attachResults(tasks: TaskItem[], made: PortItem[], tool: BuiltTool, action: ToolAction, env: NodeJS.ProcessEnv): PortItem[] {
+  const { SHOPFLOOR_RUN_ID: runId, SHOPFLOOR_STEP: step, SHOPFLOOR_PIPELINE: pipeline } = env
+  const from: AttachedFrom = {
+    tool: tool.name,
+    madeBy: pipeline != null ? `the ${pipeline} pipeline` : 'you',
+    at: new Date().toISOString(),
+    ...(runId != null ? { runId } : {}),
+    ...(step != null ? { step } : {})
+  }
+  const attachments = made
+    .filter((item) => item.type !== 'task')
+    // The same step in the same run replaces what it made on an earlier try
+    .map((item, i) => ({ id: [runId ?? randomUUID(), step ?? tool.id, action.id, i].join('/'), name: itemName(item), item, from }))
+  return tasks.map((task, i) => ({ type: 'task', value: i === 0 ? withAttachments(task, attachments) : task }))
 }
 
 type OutputPort = Pick<Port, 'id' | 'type' | 'allowsMixedTypes'>

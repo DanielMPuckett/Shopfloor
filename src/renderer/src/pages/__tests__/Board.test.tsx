@@ -39,6 +39,20 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('Board', () => {
+  it('shows what is attached to a task, and where it came from', async () => {
+    const from = { tool: 'Schematic editor', madeBy: 'the default pipeline', at: new Date().toISOString() }
+    list = [task('Idea', { items: ['Old', 'Sensor', 'Report', 'Photo'].map((name) => ({ id: name, name, type: 'circuit', from })) })]
+    show()
+    const card = within(await screen.findByRole('listitem', { name: 'Idea' }))
+    expect(card.getByText('Sensor')).toBeTruthy()
+    expect(card.queryByText('Old')).toBeNull()
+    expect(card.getByText('and 1 more')).toBeTruthy()
+    await userEvent.click(card.getByRole('button', { name: /^Idea/ }))
+    const attached = within(within(screen.getByRole('dialog')).getByRole('region', { name: 'Attached' }))
+    expect(attached.getAllByRole('listitem')).toHaveLength(4)
+    expect(attached.getAllByText(/by the default pipeline, just now/)).toHaveLength(4)
+  })
+
   it('moves a card when its run changes', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     list = [task('Work', { status: 'running', stage: 'running', started: true })]

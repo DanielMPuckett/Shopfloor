@@ -60,6 +60,8 @@ The lists above join tools that share a type, such as the Schematic editor and t
 **Every tool receives a `task` and returns the same `task`, with its results attached.** This is on top of the types each file lists, so the files do not repeat it.
 
 - A task carries the items attached to it, where each came from, and what must be true for it to be done.
+- A run gives its task to its first step, with everything attached to it so far. A tool after a step that did not pass the task on, such as an agent, gets it from the run.
+- What a tool makes is attached for it by the `shopfloor` command. A step that runs again in the same run replaces what it attached before.
 - A tool opens the attached items it can receive. It shows the rest by name and leaves them unchanged.
 - Send to reaches every tool. The tools that open the item come first. Any other tool gets a task with the item attached.
 - Sending an item to the [Work board](project-and-product-planning/work-board-and-backlog.md) attaches it to a task, or makes a new task for it.
@@ -74,7 +76,7 @@ Every tool can be a pipeline step. A person picks it from the list of tools, cho
 - No input is required on its own. A step that needs something it did not get fails and says what is missing.
 - The user's own scripts can be steps too, with ports they name themselves.
 
-Steps already pass items to each other: [ADR-015](../adr/ADR-015-items-between-steps.md) has the rules, and [Custom Steps](../ARCHITECTURE.md#62-custom-steps) has the file format a tool's action reads and writes. **Still to build:** giving a run's task to its first step as a `task` item.
+Steps already pass items to each other: [ADR-015](../adr/ADR-015-items-between-steps.md) has the rules, and [Custom Steps](../ARCHITECTURE.md#62-custom-steps) has the file format a tool's action reads and writes.
 
 ## Parts and other things users make
 

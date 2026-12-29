@@ -707,6 +707,22 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       // What a tool's action measured (ToolResult in src/shared/tools.ts), as JSON.
       `ALTER TABLE wave_steps ADD COLUMN result_json TEXT`
     ]
+  },
+  {
+    version: 26,
+    statements: [
+      // The items attached to a task, such as a circuit. See src/main/tasks/task-items.ts.
+      `CREATE TABLE IF NOT EXISTS task_items (
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL,
+        version INTEGER,
+        value_json TEXT NOT NULL,
+        from_json TEXT NOT NULL,
+        PRIMARY KEY (task_id, id)
+      )`
+    ]
   }
 ]
 

@@ -64,6 +64,19 @@ describe('shopfloor tool', () => {
     })
   })
 
+  it('uses the run’s own task when none came along', async () => {
+    writeFileSync(join(dir, 'task.json'), JSON.stringify({ type: 'task', value: { ...ready, id: 't' } }))
+    expect(await shopfloor(check, { SHOPFLOOR_TASK_PATH: join(dir, 'task.json') })).toBe(0)
+  })
+
+  it('returns one task when two branches each bring it with their own results', async () => {
+    const from = { tool: 'Agent', madeBy: 'you', at: '2026-12-29T20:00:00Z' }
+    const withNote = (id: string): unknown => ({ ...ready, id: 't', attachments: [{ id, name: id, item: { type: 'text', value: id }, from }] })
+    await shopfloor([...check, '--input', input(withNote('a'), withNote('b')), '--output', join(dir, 'joined.json')])
+    const { out } = read('joined.json') as { out: Array<{ value: { attachments: Array<{ id: string }> } }> }
+    expect(out.map((item) => item.value.attachments.map((a) => a.id))).toEqual([['a', 'b']])
+  })
+
   it('ends with 1 when the check fails, and still says what it found', async () => {
     const code = await shopfloor([...check, '--output', join(dir, 'failed.json')], { SHOPFLOOR_INPUT_ITEMS_PATH: input(ready, { title: 'Vague' }) })
     expect(code).toBe(1)

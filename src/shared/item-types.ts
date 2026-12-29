@@ -251,8 +251,11 @@ export function isKnownItemType(type: string): type is KnownItemType {
 
 /** More than this belongs in a file: items are kept with queued runs, shown to agents and sent to the window. */
 export const MAX_ITEM_BYTES = 1_000_000
-/** Plain text is what a command printed, and pictures come from the clipboard. Neither has a file to link. */
-const WITHOUT_LIMIT = new Set<string>(['text', 'image'])
+/**
+ * Plain text is what a command printed, and pictures come from the clipboard: neither has a file to link.
+ * A task may carry many items, each with its own limit.
+ */
+const WITHOUT_LIMIT = new Set<string>(['text', 'image', 'task'])
 
 /** What is wrong with an item, in words for a person or an agent. Null when it is right. */
 export function itemProblem(item: PortItem): string | null {
@@ -292,6 +295,13 @@ function describeIssue(issue: z.core.$ZodIssue, value: unknown): string {
   if (issue.code === 'too_small') return `${subject} is ${issue.origin === 'string' || issue.origin === 'array' ? 'empty' : 'too small'}`
   if (issue.code === 'custom') return `${subject} ${issue.message}`
   return `${subject} is not valid (${issue.message})`
+}
+
+/** What to call an item: its own name, or else its type. */
+export function itemName({ type, value }: PortItem): string {
+  const { name, title } = (value != null && typeof value === 'object' ? value : {}) as { name?: unknown; title?: unknown }
+  const own = [name, title].find((text) => typeof text === 'string' && text.trim() !== '')
+  return typeof own === 'string' ? own : type
 }
 
 /** Whether plain text, such as what a command prints, can be an item of this type. */

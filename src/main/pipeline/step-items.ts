@@ -3,7 +3,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { z } from 'zod'
 import type { GraphNode, Port, PortItem } from '../../shared/pipeline-types'
-import { canBeText, itemProblem } from '../../shared/item-types'
+import { canBeText, itemProblem, type TaskItem } from '../../shared/item-types'
 import { arePortTypesCompatible } from '../../shared/pipeline-graph'
 import type { RunContextImage } from '../../shared/provider-types'
 import type { ToolResult } from '../../shared/tools'
@@ -113,18 +113,32 @@ export interface ItemFiles {
   remove(): Promise<void>
 }
 
-export async function createItemFiles(node: GraphNode, inputs: StepInputs): Promise<ItemFiles> {
+/** The run a command belongs to, which `shopfloor tool` writes on what it makes. */
+export interface CommandRun {
+  /** The run's own task as it is now, for a tool that comes after steps that don't pass it on. */
+  task: PortItem | null
+  runId: string
+  pipelineName: string
+}
+
+export async function createItemFiles(node: GraphNode, inputs: StepInputs, run: CommandRun): Promise<ItemFiles> {
   const dir = await mkdtemp(join(tmpdir(), 'shopfloor-items-'))
   const inputPath = join(dir, 'input.json')
   const outputPath = join(dir, 'output.json')
   const resultPath = join(dir, 'result.json')
+  const taskPath = join(dir, 'task.json')
   await writeFile(inputPath, JSON.stringify(inputs.ports))
+  if (run.task != null) await writeFile(taskPath, JSON.stringify(run.task))
 
   return {
     env: {
       SHOPFLOOR_INPUT_ITEMS_PATH: inputPath,
       SHOPFLOOR_OUTPUT_ITEMS_PATH: outputPath,
       SHOPFLOOR_RESULT_PATH: resultPath,
+      ...(run.task != null ? { SHOPFLOOR_TASK_PATH: taskPath } : {}),
+      SHOPFLOOR_RUN_ID: run.runId,
+      SHOPFLOOR_PIPELINE: run.pipelineName,
+      SHOPFLOOR_STEP: node.name,
       // A tool doesn't know the step it runs in, so it is told where its items can go
       SHOPFLOOR_OUTPUT_PORTS: JSON.stringify(node.outputPorts.map(({ id, type, allowsMixedTypes }) => ({ id, type, allowsMixedTypes })))
     },
@@ -233,13 +247,37 @@ function shorten(text: string, limit: number): string {
   return `${start}\n[${text.length - start.length - end.length} characters left out]\n${end}`
 }
 
+/**
+ * A task as an agent sees it. Every prompt already starts with the run's own
+ * task, and an attached item that also came by itself is shown only once.
+ */
+function taskForPrompt(item: PortItem, all: PortItem[], ownTaskId: string | undefined): unknown {
+  if (itemProblem(item) != null) return item.value
+  const { id, attachments = [], ...task } = item.value as TaskItem
+  const alone = new Set(all.filter((other) => other.type !== 'task').map((other) => JSON.stringify(other.value)))
+  const own = id != null && id === ownTaskId
+  const shown = attachments.map((a) => ({
+    name: a.name,
+    type: a.item.type,
+    from: a.from.tool,
+    ...(alone.has(JSON.stringify(a.item.value)) ? {} : { value: a.item.value })
+  }))
+  if (own && shown.length === 0) return task.doneWhen != null ? { doneWhen: task.doneWhen } : null
+  const { title, description, ...rest } = task
+  return { ...(own ? rest : { title, description, ...rest }), ...(shown.length > 0 ? { attached: shown } : {}) }
+}
+
 /** What an agent step is shown of its input. `text` is empty when there is nothing to show. */
-export function describeInputs(inputs: StepInputs): { text: string; images: RunContextImage[] } {
+export function describeInputs(inputs: StepInputs, ownTaskId?: string): { text: string; images: RunContextImage[] } {
   const images: RunContextImage[] = []
   const parts: Array<{ open: string; body: string }> = []
+  const all = Object.values(inputs.ports).flat()
 
   for (const [port, items] of Object.entries(inputs.ports)) {
-    for (const { type, value } of items) {
+    for (const item of items) {
+      const { type } = item
+      const value = type === 'task' ? taskForPrompt(item, all, ownTaskId) : item.value
+      if (value == null) continue
       if (isImage(value)) {
         images.push({ name: value.name, mediaType: value.mediaType, base64Data: value.base64Data })
         continue

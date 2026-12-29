@@ -2,6 +2,7 @@ import * as React from 'react'
 import { useDraggable } from '@dnd-kit/core'
 import { MoreHorizontal } from 'lucide-react'
 import type { Project, Task, TaskStage } from '@shared/ipc-types'
+import { AttachedChips } from '@components/items/AttachedItems'
 import { TaskState } from '@components/TaskState'
 import { Button } from '@components/ui/Button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@components/ui/DropdownMenu'
@@ -56,6 +57,7 @@ export function TaskCard({ item, showProject, onOpen, onMove, onDelete }: TaskCa
         {task.description !== '' && task.description !== task.title && (
           <span className="mt-0.5 line-clamp-2 text-xs text-text-muted">{task.description}</span>
         )}
+        <AttachedChips items={task.items} />
         {saysMore && <TaskState task={task} className="mt-1 text-xs" />}
       </button>
       <DropdownMenu>

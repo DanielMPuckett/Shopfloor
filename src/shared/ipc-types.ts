@@ -1,6 +1,7 @@
 // Shared IPC types — used by both main process and renderer via preload bridge
 
 import type { PipelineData } from './pipeline-types'
+import type { AttachedFrom } from './item-types'
 import type { ToolResult } from './tools'
 
 export interface Project {
@@ -38,6 +39,16 @@ export interface Task {
   updatedAt: number
   sourceIssueNumber: number | null
   sourceIssueUrl: string | null
+  /** What tools attached to it. */
+  items?: AttachedItem[]
+}
+
+/** An item attached to a task, without its content. */
+export interface AttachedItem {
+  id: string
+  name: string
+  type: string
+  from: AttachedFrom
 }
 
 export interface GithubIssueSummary {

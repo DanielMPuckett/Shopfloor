@@ -67,6 +67,7 @@ export interface ToolActionOutcome {
   passed: boolean
   summary: string
   measures?: ToolMeasure[]
+  /** What it made. Attached to the task it worked on, too. */
   items?: PortItem[]
 }
 
