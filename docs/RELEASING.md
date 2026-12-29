@@ -17,9 +17,18 @@ Windows, macOS, and Linux, per the policy in [MAINTENANCE.md](./MAINTENANCE.md#4
 ## 2. CI builds and publishes artifacts
 
 Pushing a `v*` tag triggers [`.github/workflows/release.yml`](../.github/workflows/release.yml).
-It first gives each AI tool one real task ([`real-agents.yml`](../.github/workflows/real-agents.yml)):
-Claude, Codex, Grok Build and Ollama must each change a file, and Claude must start in the installed
-app. Nothing is built until all of them pass.
+It runs three things at the same time, and publishes nothing until all of them pass:
+
+- **The AI tools** ([`real-agents.yml`](../.github/workflows/real-agents.yml)): Claude, Codex, Grok
+  Build and Ollama must each change a file.
+- **The installers** ([`installers.yml`](../.github/workflows/installers.yml)): Windows, macOS and
+  Linux each build theirs, and then test the app inside it. The app must open, take a project and a
+  task, open the code editor without the internet, let Claude change a file, and read the text in a
+  picture. Of the two macOS apps, only the one for Apple silicon is tested.
+- **The unit tests**, on all three systems.
+
+Pull requests that change the packaging run `installers.yml` too, and it can be started by hand on
+the Actions page.
 
 **No test uses an account or a key**, so a release needs none. The programs are the real ones, but the
 models of Claude, Codex and Grok Build are stand-ins. Ollama's model is real, because it runs on the
@@ -37,17 +46,12 @@ Codex and Grok Build need to be installed, but not signed in: your own settings 
 used. Ollama needs to run, with the model `qwen3:4b`. `REAL_OLLAMA_MODEL` chooses another one, for
 example `ollama/llama3.1:8b`.
 
-Then it runs on Windows, macOS, and Linux runners in parallel. Each runner:
+Then the files that were tested go to a GitHub Release for the tag. The tag has to be the version in
+`package.json`, or it stops there. A version with a hyphen, such as `v0.2.0-beta.1`, becomes a
+pre-release.
 
-1. Installs dependencies and runs the unit test suite (`pnpm test`) — a failure here
-   blocks that platform's artifacts from publishing.
-2. Builds and uploads its platform's installers to the GitHub Release matching the
-   pushed tag, via `electron-builder --publish always` (see the `release:win` /
-   `release:mac` / `release:linux` scripts in `package.json`).
-
-electron-builder creates the GitHub Release as a **draft** the first time artifacts
-are uploaded for a tag. It stays a draft — not visible to users, and the
-auto-updater will not offer it — until a maintainer publishes it in step 4.
+The release is a **draft**. It is not visible to users, and the auto-updater will not offer it, until
+a maintainer publishes it in step 4.
 
 ## 3. Required: verify data persists across the update
 

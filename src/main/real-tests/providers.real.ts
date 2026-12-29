@@ -155,7 +155,8 @@ describe.each(TASKS)('a real run that $title', ({ usesServer, task }) => {
       expect(run, transcript.join('\n')).toMatchObject({ status: 'success', error: null, no_changes: 0 })
       // The stand-in knows the word anyway, so look at what it was sent.
       if (mocked != null) expect(mocked.requests.join('\n')).toContain(`The word is ${WORD}`)
-      expect(git('show', `${run.branch_name}:word.txt`)).toContain(WORD)
+      // A small model can change the capitals, but it can't guess the word.
+      expect(git('show', `${run.branch_name}:word.txt`).toLowerCase()).toContain(WORD.toLowerCase())
       const received = JSON.parse(git('show', `${run.branch_name}:received.json`)) as { in: Array<{ value: string }> }
       expect(received.in[0].value.trim()).not.toBe('')
     } finally {

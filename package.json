@@ -67,6 +67,12 @@
       ],
       "icon": "build/icon.ico"
     },
+    "nsis": {
+      "artifactName": "${productName}-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-portable.${ext}"
+    },
     "mac": {
       "target": [
         {
@@ -115,9 +121,6 @@
     "package:mac": "pnpm run prepackage && electron-builder --mac",
     "package:linux": "pnpm run prepackage && electron-builder --linux",
     "package:all": "pnpm run prepackage && electron-builder --win --mac --linux",
-    "release:win": "pnpm run prepackage && electron-builder --win --publish always",
-    "release:mac": "pnpm run prepackage && electron-builder --mac --publish always",
-    "release:linux": "pnpm run prepackage && electron-builder --linux --publish always",
     "smoke:packaged": "playwright test e2e/packaged-smoke.spec.ts"
   },
   "dependencies": {
