@@ -622,8 +622,6 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
   const [waveStatus, setWaveStatus] = React.useState<WaveStatus>('idle')
   const [showSummary, setShowSummary] = React.useState(false)
   const [summaryData, setSummaryData] = React.useState<WaveSummaryData | null>(null)
-  const [challengeAvailable, setChallengeAvailable] = React.useState(false)
-  const [challengeId, setChallengeId] = React.useState<string | null>(null)
   const [optimizeToast, setOptimizeToast] = React.useState<string | null>(null)
   const isLive = waveStatus === 'running' || waveStatus === 'idle'
 
@@ -770,16 +768,8 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
           action: { label: 'Open Settings', onClick: () => navigate('/settings') }
         })
       }
-      // Fetch summary and check for challenge
-      Promise.all([
-        window.shopfloor.waves.getSummary(runId, projectPath, projectId, pipelineName),
-        window.shopfloor.mastery.getChallenge(runId),
-      ]).then(([summary, challenge]) => {
+      window.shopfloor.waves.getSummary(runId, projectPath, projectId, pipelineName).then((summary) => {
         setSummaryData(summary)
-        if (challenge != null) {
-          setChallengeAvailable(true)
-          setChallengeId(challenge.id)
-        }
         setShowSummary(true)
       }).catch(() => { /* summary is best-effort */ })
     })
@@ -845,13 +835,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
           summary={summaryData}
           waveResult={waveStatus === 'failed' ? 'failed' : 'success'}
           taskTitle={taskTitle}
-          challengeAvailable={challengeAvailable}
-          onContinueToChallenge={() => {
-            setShowSummary(false)
-            if (challengeId != null) {
-              window.location.hash = `#/mastery/challenge/${challengeId}`
-            }
-          }}
+          onOpenExercise={() => navigate(`/projects/${projectId}/runs/${runId}/exercise`)}
           onSkip={() => setShowSummary(false)}
         />
       )}

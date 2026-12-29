@@ -26,6 +26,9 @@ const pendingTask: Task = {
   title: 'Add dark mode toggle',
   description: 'Implement a theme switcher that persists user preference across sessions.',
   status: 'waiting',
+  stage: 'backlog',
+  started: false,
+  noChanges: false,
   createdAt: now - 60000,
   updatedAt: now - 60000,
   sourceIssueNumber: null,
@@ -38,6 +41,9 @@ const runningTask: Task = {
   title: 'Fix login redirect bug',
   description: 'After login, users are redirected to /undefined instead of the dashboard.',
   status: 'running',
+  stage: 'running',
+  started: true,
+  noChanges: false,
   createdAt: now - 30000,
   updatedAt: now - 10000,
   sourceIssueNumber: null,
@@ -50,6 +56,9 @@ const successTask: Task = {
   title: 'Update README with setup instructions',
   description: 'Add local dev setup, environment variables list, and testing instructions.',
   status: 'done',
+  stage: 'done',
+  started: true,
+  noChanges: false,
   createdAt: now - 120000,
   updatedAt: now - 90000,
   sourceIssueNumber: null,
@@ -62,6 +71,9 @@ const failedTask: Task = {
   title: 'Migrate database schema',
   description: 'Run Prisma migration for the new user preferences table.',
   status: 'failed',
+  stage: 'needs-you',
+  started: true,
+  noChanges: false,
   createdAt: now - 180000,
   updatedAt: now - 170000,
   sourceIssueNumber: null,
@@ -152,12 +164,17 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           createYaml: async () => undefined
         },
         tasks: {
+          update: async () => { throw new Error('Not available in Storybook') },
+          delete: async () => undefined,
           create: overrides.tasksCreate ?? (async (_pid, input) => ({
             id: `task-new-${Date.now()}`,
             projectId: 'proj-1',
             title: input.title,
             description: input.description,
             status: 'waiting' as const,
+            stage: 'backlog' as const,
+            started: false,
+            noChanges: false,
             createdAt: Date.now(),
             updatedAt: Date.now(),
             sourceIssueNumber: null,
@@ -274,24 +291,11 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           getSummary: async () => ({ runId: '', totalInputTokens: null, totalOutputTokens: null, steps: [], previousWave: null }),
           getStepRunCounts: async () => []
         },
-        quests: {
-          create: async () => ({ id: '', projectId: '', title: '', description: '', source: null, criteria: null, status: 'backlog' as const, xpReward: 100, createdAt: 0, completedAt: null }),
+        exercises: {
+          open: async () => { throw new Error('Not available in Storybook') },
           list: async () => [],
-          update: async () => ({ id: '', projectId: '', title: '', description: '', source: null, criteria: null, status: 'backlog' as const, xpReward: 100, createdAt: 0, completedAt: null }),
-          delete: async () => undefined,
-          linkRun: async () => undefined,
-          unlinkRun: async () => undefined
-        },
-        bosses: {
-          list: async () => []
-        },
-        mastery: {
-          getChallenge: async () => null,
-          list: async () => [],
-          submitSolution: async () => ({ passed: false, feedback: '' }),
-          dismiss: async () => undefined,
-          getXp: async () => 0,
-          onChallengeReady: () => () => undefined
+          submit: async () => ({ passed: false, output: '' }),
+          getXp: async () => 0
         },
         recommendations: {
           list: async () => [],
@@ -326,13 +330,8 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           listIssues: async () => [],
           listPullRequests: async () => [],
           getPullRequestDiff: async () => [],
-          postReviewComment: async (_projectPath, _prNumber, comment) => ({
-            id: 1,
-            url: '',
-            path: comment.path,
-            line: comment.line,
-            body: comment.body
-          }),
+          listReviewComments: async () => [],
+          postReviewComment: async () => { throw new Error('Not available in Storybook') },
           submitReview: async () => ({ id: 1, state: 'APPROVED', url: '' }),
           mergePullRequest: async () => ({ merged: true, sha: '', message: '', runId: null }),
           getCheckRuns: async () => [],
@@ -353,6 +352,8 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           onDownloaded: () => () => undefined
         },
         techDebt: {
+          get: async () => ({ canCheck: false, problems: [], checks: [] }),
+          check: async () => ({ canCheck: false, problems: [], checks: [] }),
           getTooling: async () => ({ tools: [] }),
           saveTooling: async () => undefined
         },
@@ -454,6 +455,10 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           hasStartScript: async () => false
         },
         courses: {
+          create: async () => '',
+          copy: async () => '',
+          update: async () => undefined,
+          delete: async () => undefined,
           export: async () => ({ versionStamp: '', filePath: '' }),
           import: async () => ({ courseId: '', reconciliation: { droppedLessonTitles: [], addedLessonCount: 0 } }),
           get: async () => null,
@@ -508,7 +513,8 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           saveStages: async () => [],
           dryRunStage: async () => ({ passed: true, output: '' }),
           submitStage: async () => ({ passed: true, output: '' }),
-          checkPublishGate: async () => ({ canPublish: true, failingStages: [] })
+          getFiles: async () => ({ starting: [], check: [], solution: [] }),
+          saveFiles: async () => undefined
         }
       }
 

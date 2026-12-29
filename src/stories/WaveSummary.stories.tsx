@@ -53,10 +53,9 @@ const SUMMARIES: Record<string, WaveSummaryData> = {
   },
 }
 
-function Wrapper({ summary, waveResult, challengeAvailable }: {
+function Wrapper({ summary, waveResult }: {
   summary: WaveSummaryData
   waveResult: 'success' | 'failed'
-  challengeAvailable: boolean
 }): React.JSX.Element {
   return (
     <div style={{ height: '100vh', position: 'relative', background: 'var(--color-bg)', fontFamily: 'var(--font-sans)' }}>
@@ -72,8 +71,7 @@ function Wrapper({ summary, waveResult, challengeAvailable }: {
         summary={summary}
         waveResult={waveResult}
         taskTitle="Implement auth middleware"
-        challengeAvailable={challengeAvailable}
-        onContinueToChallenge={() => { /* noop */ }}
+        onOpenExercise={() => { /* noop */ }}
         onSkip={() => { /* noop */ }}
       />
     </div>
@@ -92,8 +90,7 @@ const meta: Meta = {
 export default meta
 type Story = StoryObj
 
-export const FirstWave: Story = { name: 'Overlay — First Wave', render: () => <Wrapper summary={SUMMARIES.firstWave} waveResult="success" challengeAvailable={true} /> }
-export const Improved: Story = { name: 'Overlay — Improved (↓15%)', render: () => <Wrapper summary={SUMMARIES.improved} waveResult="success" challengeAvailable={true} /> }
-export const Regressed: Story = { name: 'Overlay — Regressed (↑23%)', render: () => <Wrapper summary={SUMMARIES.regressed} waveResult="success" challengeAvailable={false} /> }
-export const Failed: Story = { name: 'Overlay — Failed Wave', render: () => <Wrapper summary={SUMMARIES.failed} waveResult="failed" challengeAvailable={false} /> }
-export const NoChallenge: Story = { name: 'Overlay — No Challenge Available', render: () => <Wrapper summary={SUMMARIES.firstWave} waveResult="success" challengeAvailable={false} /> }
+export const FirstWave: Story = { name: 'Overlay — First Wave', render: () => <Wrapper summary={SUMMARIES.firstWave} waveResult="success" /> }
+export const Improved: Story = { name: 'Overlay — Improved (↓15%)', render: () => <Wrapper summary={SUMMARIES.improved} waveResult="success" /> }
+export const Regressed: Story = { name: 'Overlay — Regressed (↑23%)', render: () => <Wrapper summary={SUMMARIES.regressed} waveResult="success" /> }
+export const Failed: Story = { name: 'Overlay — Failed Wave', render: () => <Wrapper summary={SUMMARIES.failed} waveResult="failed" /> }

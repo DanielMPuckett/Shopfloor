@@ -12,11 +12,11 @@
 // same "Use disk / Keep mine" banner (unsaved edits exist) — the AstService/
 // pipelineStore precedent this mirrors never needed a third option either.
 import * as React from 'react'
-import Editor, { DiffEditor } from '@monaco-editor/react'
 import { AlertTriangle, Columns2, X } from 'lucide-react'
 import { T } from '@components/pipeline/graph/tokens'
 import { Button } from '@components/ui/Button'
 import { toast } from '@components/ui/Toast'
+import { MonacoDiffEditor, MonacoEditor } from './MonacoEditor'
 import { BASE_EDITOR_OPTIONS, defineShopfloorTheme, monacoTheme } from './monacoOptions'
 import { languageForPath, fileNameFromPath } from './fileLanguage'
 
@@ -294,7 +294,7 @@ export function FileEditorPane({ rootPath, theme, openPath, onDirtyChange, onClo
             Can&apos;t display this file (binary or too large).
           </div>
         ) : mode === 'edit' ? (
-          <Editor
+          <MonacoEditor
             height="100%"
             defaultLanguage={lang}
             path={loaded.path}
@@ -313,7 +313,7 @@ export function FileEditorPane({ rootPath, theme, openPath, onDirtyChange, onClo
             }}
           />
         ) : (
-          <DiffEditor
+          <MonacoDiffEditor
             height="100%"
             language={lang}
             original={diffOriginal ?? ''}

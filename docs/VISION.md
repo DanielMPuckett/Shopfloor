@@ -106,11 +106,8 @@ Status comes from project docs and a light code search and was not re-tested.
 - N: GitHub clone, new project, config import from `.agents`/`.cursor`/`.claude`-style
   directories (none of the three exist yet; "open folder" above is the only add-project path
   built so far)
-- P: quests (renameable): light PRDs holding tasks, on a per-project board plus one view across
-  projects; cards move with run state — verified: the per-project board (`QuestBoard.tsx`, a
-  real working drag-and-drop Kanban) exists; the cross-project view does not — quest queries
-  are inherently per-project in the IPC surface today, not partially built, unbuilt.
-  (Milestone 3 adds the cross-project view and renames Quests → Board.)
+- Built: every task on a per-project board and on one board across projects; cards move with their
+  runs, and a card can be started as a run (`Board.tsx`)
 - P: optional GitHub Issues sync per project — verified: a real, working one-click GitHub
   issue → task import exists (picker UI + IPC + persisted source issue fields); "P" because
   it's a one-time pull, not a continuous/polled sync
@@ -263,11 +260,11 @@ agent never attempts a violation inside a step, or control changes pushed outsid
 - N: professional interface with a light game feel: a living flowchart, one shape per node kind,
   one colour per state (waiting, running, done, needs you, failed), detail on selection only
 - P: scores and milestones for good habits (XP exists)
-- B: challenges from real diffs
+- B: optional exercises from real diffs
 - N: tutorials and courses (high school to professional) as shareable files; how much is
   explained is set separately from how much the AI does
 - N: onboarding starts from the user's experience
-- Buildings, bosses and factory vocabulary in the interface are removed (built today)
+- Buildings, bosses and factory vocabulary in the interface are removed (built today; boss fights became the Tech debt page)
 
 ### Platform
 - P: Windows, macOS and Linux packaging and auto-update

@@ -28,10 +28,13 @@ async function lastCommitOf(projectPath: string, branch: string): Promise<string
   return commitOf(`refs/heads/${branch}`).catch(() => commitOf(`refs/remotes/origin/${branch}`))
 }
 
+/** The last commit of a run's saved work. */
+export const runCommit = async (db: Database.Database, projectPath: string, runId: string): Promise<string> =>
+  lastCommitOf(projectPath, savedWork(db, runId).branch)
+
 /** The files that the branch of a run adds, changes or deletes. None once the project has the work. */
 export async function listRunFiles(db: Database.Database, projectPath: string, runId: string): Promise<RunFile[]> {
-  const { branch } = savedWork(db, runId)
-  const commit = await lastCommitOf(projectPath, branch)
+  const commit = await runCommit(db, projectPath, runId)
   // Three dots: compared with where the branch started, not with later work.
   const diff = async (format: string): Promise<string[]> => {
     const { stdout } = await execFileAsync('git', ['-C', projectPath, 'diff', '--no-renames', '-z', format, `HEAD...${commit}`], {

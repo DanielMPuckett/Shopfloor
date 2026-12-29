@@ -17,7 +17,7 @@ import type { PortItem } from '../../shared/pipeline-types'
 // column or table — Milestone 1's grill decided the limit is a per-project,
 // user-set number; since this is the per-project DB (one file per project),
 // "per-project" is already implicit in which DB the row lives in, exactly
-// like quests/bosses/wave_steps have no project_id column.
+// like quests/wave_steps have no project_id column.
 
 const RUN_LIMIT_SETTINGS_KEY = 'run_limit'
 
