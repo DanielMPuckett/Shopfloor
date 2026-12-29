@@ -65,7 +65,7 @@ describe('AnthropicProvider', () => {
     signIn = undefined
     mockQuery.mockReset()
     mockBuildOcrFallbackText.mockReset()
-    mockBuildOcrFallbackText.mockResolvedValue('[OCR text extracted from attached image "shot.png"]:\nhello world')
+    mockBuildOcrFallbackText.mockResolvedValue({ text: '[OCR text extracted from attached image "shot.png"]:\nhello world', problems: [] })
     delete process.env['ANTHROPIC_API_KEY']
   })
 
@@ -250,9 +250,9 @@ describe('AnthropicProvider', () => {
     expect(callArgs.prompt).toContain('hello world')
   })
 
-  it('execute() falls back to the base prompt when OCR extraction throws', async () => {
+  it('execute() tells the person about an unreadable image, and still runs the step', async () => {
     mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))
-    mockBuildOcrFallbackText.mockRejectedValue(new Error('no network, no cached language data'))
+    mockBuildOcrFallbackText.mockResolvedValue({ text: '[Attached image "shot.png" could not be read]', problems: ['shot.png is damaged'] })
 
     const nonVisionStep: InvokeModelStep = { type: 'invoke-model', name: 'agent', model: 'ollama/llama3.1:8b' }
     const provider = new AnthropicProvider()
@@ -260,13 +260,14 @@ describe('AnthropicProvider', () => {
       ...context,
       images: [{ name: 'shot.png', mediaType: 'image/png', base64Data: 'ZmFrZS1wbmctYnl0ZXM=' }]
     }
-    for await (const _ of provider.execute(nonVisionStep, contextWithImage)) {
-      // drain
-    }
+    const seen: AgentMessage[] = []
+    for await (const message of provider.execute(nonVisionStep, contextWithImage)) seen.push(message)
+
+    expect(seen).toContainEqual(expect.objectContaining({ type: 'error', content: 'shot.png is damaged' }))
 
     const callArgs = mockQuery.mock.calls[0]?.[0] as { prompt: string }
     expect(callArgs.prompt).toContain('Task: Title')
-    expect(callArgs.prompt).not.toContain('hello world')
+    expect(callArgs.prompt).toContain('could not be read')
   })
 
   it('execute() wires attached MCP tools into the Agent SDK as a native in-process server, not when unattached', async () => {
