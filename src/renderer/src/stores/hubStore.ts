@@ -47,7 +47,7 @@ export interface AttentionItem {
   kind: AttentionItemKind
   title: string
   detail: string
-  /** Route to navigate to via guardNavigate. */
+  /** The page that answers it. */
   to: string
   /** For a missed start, which can be answered on the spot. */
   start?: AutomaticStartRef
