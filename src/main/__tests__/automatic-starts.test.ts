@@ -181,7 +181,7 @@ describe('a schedule', () => {
     await starts.check(at('2026-01-10T09:00Z'))
     await starts.check(at('2026-01-10T09:01Z'))
     expect(submitRun).toHaveBeenCalledTimes(1)
-    expect(row().problem).toBe('No disk')
+    expect(row().problem).toBe('Could not start. No disk')
 
     await starts.answer('p', 'nightly', 's', false)
     expect(row().problem).toBeNull()

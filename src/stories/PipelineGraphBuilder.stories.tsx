@@ -244,6 +244,7 @@ function StatefulEntryPoints({ initial }: { initial: EntryPoint[] }): React.JSX.
       <EntryPointPanel
         entryPoints={entryPoints}
         nodes={LINEAR_NODES}
+        otherPipelines={['build', 'release']}
         starts={starts}
         onChange={setEntryPoints}
         onSetOn={(id, on) => setStart(id, on ? startOf(id, 0) : null)}
@@ -264,7 +265,7 @@ export const EntryPointsPopulated: StoryObj<typeof EntryPointPanel> = {
     <StatefulEntryPoints
       initial={[
         { id: '1', kind: 'manual', targetNodeId: 'n-analyse' },
-        { id: '2', kind: 'event', targetNodeId: 'n-implement', defaultInputItems: [{ type: 'any', value: 'issue url' }] },
+        { id: '2', kind: 'event', event: 'run', pipeline: 'build', targetNodeId: 'n-implement', defaultInputItems: [{ type: 'any', value: 'issue url' }] },
         { id: '3', kind: 'schedule', targetNodeId: 'n-test', schedule: '0 9 * * 1-5', timeZone: 'Europe/Paris' },
         {
           id: '4',

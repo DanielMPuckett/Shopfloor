@@ -170,6 +170,10 @@ export interface StoredLaunchParams {
   modelOverride?: string
   /** What a handoff passed to this run. */
   inputItems?: PortItem[]
+  /** The automatic starts that led to this run, first to last, so that none can start itself again. */
+  startChain?: string[]
+  /** Works on the project as it is now, with what is not committed yet. Nothing is pushed. */
+  uncommitted?: boolean
 }
 
 export interface QueuedRun {

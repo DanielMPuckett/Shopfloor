@@ -2,12 +2,14 @@ import * as React from 'react'
 import { User, GitBranch, Zap, Clock, X, Plus, type LucideIcon } from 'lucide-react'
 import type { AutomaticStart } from '@shared/ipc-types'
 import type { EntryPoint, EntryPointKind, GraphNode } from '@shared/pipeline-types'
-import { computerTimeZone, describeSchedule, nextStart, scheduleProblem, toCron } from '@shared/schedule'
+import { describeStart, isAutomatic, startProblem } from '@shared/automatic-start'
+import { computerTimeZone, nextStart, toCron } from '@shared/schedule'
 import { Dialog, DialogContent } from '../../ui/Dialog'
 import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
 import { StateLabel } from '../../ui/StateLabel'
 import { FieldRow } from '../FieldRow'
+import { EventFields } from './EventFields'
 import { DEFAULT_SCHEDULE, ScheduleFields, selectClass } from './ScheduleFields'
 
 const ENTRY_KIND_META: Record<EntryPointKind, { label: string; Icon: LucideIcon }> = {
@@ -46,10 +48,11 @@ function describeMissed({ missedAt, missedCount }: AutomaticStart): string {
 
 /** A start that is turned on, and what it needs from the person. */
 function StartStatus({ entry, start }: { entry: EntryPoint; start: AutomaticStart | undefined }): React.JSX.Element | null {
-  if (entry.kind !== 'schedule') return null
-  const problem = scheduleProblem(entry.schedule, entry.timeZone)
+  if (!isAutomatic(entry)) return null
+  const problem = startProblem(entry)
   if (problem != null) return <span className="text-error">{problem}</span>
   if (start == null) return <span className="text-text-muted">Paused</span>
+  if (entry.kind === 'event') return <span>On</span>
   return <span>Next: {formatStart(nextStart(entry.schedule ?? '', entry.timeZone, Date.now()) ?? 0)}</span>
 }
 
@@ -61,13 +64,15 @@ function changeKind({ id, targetNodeId, targetPortId, defaultInputItems }: Entry
     targetNodeId,
     ...(targetPortId != null ? { targetPortId } : {}),
     ...(defaultInputItems != null ? { defaultInputItems } : {}),
-    ...(kind === 'schedule' ? { schedule: toCron(DEFAULT_SCHEDULE), timeZone: computerTimeZone() } : {})
+    ...(kind === 'schedule' ? { schedule: toCron(DEFAULT_SCHEDULE), timeZone: computerTimeZone() } : {}),
+    ...(kind === 'event' ? { event: 'commit' as const } : {})
   }
 }
 
 function EntryPointRow({
   entry,
   nodes,
+  otherPipelines,
   start,
   onChange,
   onSetOn,
@@ -76,6 +81,7 @@ function EntryPointRow({
 }: {
   entry: EntryPoint
   nodes: GraphNode[]
+  otherPipelines: string[]
   start: AutomaticStart | undefined
   onChange: (next: EntryPoint) => void
   onSetOn: (on: boolean) => void
@@ -90,15 +96,15 @@ function EntryPointRow({
     <li className="border-b border-border py-2 text-sm" data-testid={`entry-point-${entry.id}`}>
       <div className="flex flex-wrap items-center gap-2.5">
         <meta.Icon size={14} aria-hidden="true" />
-        <span>{entry.kind === 'schedule' && entry.schedule != null ? capitalize(describeSchedule(entry.schedule)) : meta.label}</span>
+        <span>{isAutomatic(entry) && startProblem(entry) == null ? capitalize(describeStart(entry)) : meta.label}</span>
         <span className="text-text-muted">→</span>
         <span className="min-w-0 flex-1 truncate">{targetNode?.name ?? '(unknown node)'}</span>
         <StartStatus entry={entry} start={start} />
-        {entry.kind === 'schedule' && (
+        {isAutomatic(entry) && (
           <Button
             variant="outline"
             size="sm"
-            disabled={start == null && scheduleProblem(entry.schedule, entry.timeZone) != null}
+            disabled={start == null && startProblem(entry) != null}
             onClick={() => onSetOn(start == null)}
           >
             {start == null ? 'Turn on' : 'Pause'}
@@ -125,7 +131,7 @@ function EntryPointRow({
       )}
       {start?.problem != null && (
         <div className="mt-2 flex flex-wrap items-center gap-2 pl-6">
-          <span className="min-w-0 text-error" role="alert">The last start failed. {start.problem}</span>
+          <span className="min-w-0 text-error" role="alert">{start.problem}</span>
           <Button variant="outline" size="sm" onClick={() => onAnswer(false)}>Dismiss</Button>
         </div>
       )}
@@ -156,9 +162,9 @@ function EntryPointRow({
               ))}
             </select>
           </FieldRow>
-          {entry.kind === 'schedule' && (
-            <>
-              <ScheduleFields entry={entry} onChange={onChange} />
+          {entry.kind === 'schedule' && <ScheduleFields entry={entry} onChange={onChange} />}
+          {entry.kind === 'event' && <EventFields entry={entry} otherPipelines={otherPipelines} onChange={onChange} />}
+          {isAutomatic(entry) && (
               <FieldRow label="Task">
                 <Input
                   defaultValue={entry.task ?? ''}
@@ -168,7 +174,6 @@ function EntryPointRow({
                   }}
                 />
               </FieldRow>
-            </>
           )}
           <FieldRow label="Input items, separated by commas">
             <Input
@@ -187,6 +192,7 @@ function EntryPointRow({
 export function EntryPointPanel({
   entryPoints,
   nodes,
+  otherPipelines,
   starts,
   onChange,
   onSetOn,
@@ -194,6 +200,7 @@ export function EntryPointPanel({
 }: {
   entryPoints: EntryPoint[]
   nodes: GraphNode[]
+  otherPipelines: string[]
   /** The starts that are turned on, by entry point. */
   starts: Map<string, AutomaticStart>
   onChange: (next: EntryPoint[]) => void
@@ -235,6 +242,7 @@ export function EntryPointPanel({
             key={e.id}
             entry={e}
             nodes={nodes}
+            otherPipelines={otherPipelines}
             start={starts.get(e.id)}
             onChange={(next) => update(e.id, next)}
             onSetOn={(on) => onSetOn(e.id, on)}

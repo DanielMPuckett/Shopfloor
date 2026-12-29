@@ -301,6 +301,10 @@
         "task": { "type": "string", "description": "What a run that starts by itself should do. Defaults to the pipeline's name." },
         "schedule": { "type": "string", "description": "For a schedule: minute, hour, day of the month, month and weekday, such as \"0 9 * * 1-5\"." },
         "timeZone": { "type": "string", "description": "The time zone of the schedule, such as \"Europe/Paris\". Defaults to the computer's." },
+        "event": { "type": "string", "enum": ["commit", "file", "run"], "description": "For an event: a new commit, a changed file or a finished run." },
+        "files": { "type": "string", "description": "For a changed file: patterns such as \"src/**/*.ts, *.md\". Any file when left out." },
+        "pipeline": { "type": "string", "description": "For a finished run: of which pipeline. Any other pipeline when left out." },
+        "result": { "type": "string", "enum": ["success", "failed"], "description": "For a finished run: only when it ended this way." },
         "defaultInputItems": {
           "type": "array",
           "items": {

@@ -320,6 +320,7 @@ export function PipelineBuilder({ projectId, projectPath, focusStep, openPipelin
               <EntryPointPanel
                 entryPoints={entryPoints}
                 nodes={nodes}
+                otherPipelines={pipelineNames.filter((name) => name !== activePipeline)}
                 starts={starts}
                 onSetOn={setOn}
                 onAnswer={answer}
