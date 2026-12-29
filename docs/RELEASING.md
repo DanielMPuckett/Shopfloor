@@ -7,7 +7,9 @@ Windows, macOS, and Linux, per the policy in [MAINTENANCE.md](./MAINTENANCE.md#4
 
 1. Decide the version number per semver (see MAINTENANCE.md §4).
 2. Bump `"version"` in `package.json` on `main` and commit it.
-3. Tag the commit and push the tag:
+3. For a public release, read [Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance)
+   again and check that [ADR-019](./adr/ADR-019-claude-sign-in.md) still matches them.
+4. Tag the commit and push the tag:
 
    ```sh
    git tag v0.2.0
