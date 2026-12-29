@@ -314,7 +314,9 @@ export class AstService {
   setToolServer(name: string, definition: McpServerDefinition | null): Record<string, McpServerDefinition> {
     if (this.conflictingDoc != null) throw new Error('Choose which version of the pipelines to keep first.')
     // Also notices what was changed on disk a moment ago
+    const before = this.knownContent
     if (this.pendingAST == null) this.load()
+    const changedOnDisk = before != null && this.knownContent !== before
     const doc = this.doc ?? new Document({})
     if (definition == null) {
       doc.deleteIn(['mcp_servers', name])
@@ -325,7 +327,8 @@ export class AstService {
     }
     this.write(doc)
     const ast = extractAST(doc)
-    this.emitter({ type: 'updated', ast })
+    // Not for the server alone: sent pipelines could arrive after the person's next edit, and undo it.
+    if (changedOnDisk) this.emitter({ type: 'updated', ast })
     return ast.mcpServers ?? {}
   }
 
