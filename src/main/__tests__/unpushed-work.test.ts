@@ -3,6 +3,7 @@ import { execFileSync } from 'child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import { pathToFileURL } from 'url'
 import type Database from 'better-sqlite3'
 import { getDatabase } from '../db/database'
 import { executePipeline } from '../pipeline/runner'
@@ -127,5 +128,62 @@ describe('work that was not pushed', () => {
 
     expect(git('branch', '--list', branch)).toBe('')
     expect(git('ls-remote', '--heads', 'origin', branch)).toContain(branch)
+  })
+})
+
+describe('work in a Git repository inside the project', () => {
+  const COMMIT = 'git -c user.name=a -c user.email=a@a commit -q'
+  /** A step that makes a commit in `folder`, which already is a repository. */
+  const commitIn = (folder: string): string => `cd ${folder} && ${WRITE_FILE} && git add -A && ${COMMIT} -m nested`
+
+  function addSubmodule(): void {
+    const lib = join(root, 'lib')
+    execFileSync('git', ['init', '-q', lib])
+    writeFileSync(join(lib, 'lib.txt'), 'lib')
+    execFileSync('git', ['-C', lib, 'add', '.'])
+    execFileSync('git', ['-C', lib, '-c', 'user.name=a', '-c', 'user.email=a@a', 'commit', '-q', '-m', 'lib'])
+    git('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', lib, 'vendor/lib')
+    git('commit', '-q', '-m', 'add lib')
+  }
+  const GET_SUBMODULE = 'git -c protocol.file.allow=always submodule update -q --init'
+
+  it('is kept, and the person is told where, also in a folder that git ignores', async () => {
+    writeFileSync(join(repo, '.gitignore'), 'tools/\n')
+    git('add', '.gitignore')
+    git('commit', '-q', '-m', 'ignore')
+    const { worktree } = await run('local', `git init -q tools/mine && ${commitIn('tools/mine')}`)
+
+    const nested = join(worktree, 'tools', 'mine')
+    expect(execFileSync('git', ['-C', nested, 'show', 'HEAD:result.txt'], { encoding: 'utf8' })).toBe('work')
+    expect(runRow().status).toBe('success')
+    expect(runRow().error).toContain(nested)
+    expect(db.prepare('SELECT no_changes FROM runs WHERE id = ?').get(runId)).toEqual({ no_changes: 0 })
+  })
+
+  it('is kept in a submodule', async () => {
+    addSubmodule()
+    const { worktree } = await run('local', `${GET_SUBMODULE} && ${commitIn('vendor/lib')}`)
+
+    const nested = join(worktree, 'vendor', 'lib')
+    expect(execFileSync('git', ['-C', nested, 'show', 'HEAD:result.txt'], { encoding: 'utf8' })).toBe('work')
+    expect(runRow().error).toContain(nested)
+  })
+
+  it('is kept when the run fails', async () => {
+    addSubmodule()
+    const { worktree } = await run('local', `${GET_SUBMODULE} && ${commitIn('vendor/lib')} && exit 1`)
+
+    expect(existsSync(join(worktree, 'vendor', 'lib', 'result.txt'))).toBe(true)
+    expect(runRow().status).toBe('failed')
+    expect(runRow().error).toContain(join(worktree, 'vendor', 'lib'))
+  })
+
+  it('is not mistaken for a submodule or clone that was only used', async () => {
+    addSubmodule()
+    const clone = `git clone -q --depth 1 "${pathToFileURL(join(root, 'lib')).href}" tools`
+    const { worktree } = await run('local', `${GET_SUBMODULE} && ${clone} && ${WRITE_FILE}`)
+
+    expect(existsSync(worktree)).toBe(false)
+    expect(runRow()).toMatchObject({ status: 'success', error: null })
   })
 })
