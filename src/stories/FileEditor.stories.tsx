@@ -107,7 +107,7 @@
  */
 import React, { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import Editor, { DiffEditor } from '@monaco-editor/react'
+import { MonacoDiffEditor, MonacoEditor } from '@components/code/MonacoEditor'
 import {
   Folder,
   FolderOpen,
@@ -580,7 +580,7 @@ function EditorPane({
       {/* Editor / diff body */}
       <div style={{ flex: 1, minHeight: 0 }}>
         {mode === 'edit' ? (
-          <Editor
+          <MonacoEditor
             height="100%"
             defaultLanguage={lang}
             path={openPath}
@@ -599,7 +599,7 @@ function EditorPane({
             }}
           />
         ) : (
-          <DiffEditor
+          <MonacoDiffEditor
             height="100%"
             language={lang}
             original={content.original}
