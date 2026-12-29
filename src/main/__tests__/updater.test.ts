@@ -15,52 +15,30 @@ vi.mock('electron-updater', () => ({
   }
 }))
 
-import { isNewerVersion, checkForUpdate, downloadUpdate, quitAndInstall, configureAutoUpdater } from '../updater'
-
-describe('isNewerVersion', () => {
-  it('returns true when the latest major/minor/patch is greater', () => {
-    expect(isNewerVersion('0.1.0', '0.2.0')).toBe(true)
-    expect(isNewerVersion('0.1.0', '1.0.0')).toBe(true)
-    expect(isNewerVersion('0.1.0', '0.1.1')).toBe(true)
-  })
-
-  it('returns false when versions are equal or the latest is older', () => {
-    expect(isNewerVersion('0.1.0', '0.1.0')).toBe(false)
-    expect(isNewerVersion('0.2.0', '0.1.0')).toBe(false)
-  })
-
-  it('handles a leading "v" prefix', () => {
-    expect(isNewerVersion('v0.1.0', 'v0.2.0')).toBe(true)
-  })
-})
+import { checkForUpdate, downloadUpdate, quitAndInstall, configureAutoUpdater } from '../updater'
 
 describe('checkForUpdate', () => {
   beforeEach(() => {
     mockCheckForUpdates.mockReset()
   })
 
-  it('reports an update available against a mocked newer GitHub Releases response', async () => {
-    mockCheckForUpdates.mockResolvedValue({ updateInfo: { version: '0.2.0' } })
-
-    const result = await checkForUpdate('0.1.0')
-
-    expect(result).toEqual({ available: true, currentVersion: '0.1.0', latestVersion: '0.2.0' })
+  it('offers the next preview', async () => {
+    mockCheckForUpdates.mockResolvedValue({ isUpdateAvailable: true, updateInfo: { version: '0.2.0-beta.2' } })
+    expect(await checkForUpdate('0.2.0-beta.1')).toEqual({
+      available: true,
+      currentVersion: '0.2.0-beta.1',
+      latestVersion: '0.2.0-beta.2'
+    })
   })
 
-  it('no-ops when the mocked GitHub Releases response is the same version', async () => {
-    mockCheckForUpdates.mockResolvedValue({ updateInfo: { version: '0.1.0' } })
-
-    const result = await checkForUpdate('0.1.0')
-
-    expect(result).toEqual({ available: false, currentVersion: '0.1.0', latestVersion: '0.1.0' })
+  it('offers nothing when this is the newest version', async () => {
+    mockCheckForUpdates.mockResolvedValue({ isUpdateAvailable: false, updateInfo: { version: '0.1.0' } })
+    expect(await checkForUpdate('0.1.0')).toEqual({ available: false, currentVersion: '0.1.0', latestVersion: '0.1.0' })
   })
 
-  it('no-ops when the mocked GitHub Releases response is an older version', async () => {
-    mockCheckForUpdates.mockResolvedValue({ updateInfo: { version: '0.0.9' } })
-
-    const result = await checkForUpdate('0.1.0')
-
-    expect(result.available).toBe(false)
+  it('offers nothing when the app was not installed, so nothing was looked up', async () => {
+    mockCheckForUpdates.mockResolvedValue(null)
+    expect(await checkForUpdate('0.1.0')).toEqual({ available: false, currentVersion: '0.1.0', latestVersion: '0.1.0' })
   })
 })
 

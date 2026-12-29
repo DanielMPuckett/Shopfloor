@@ -27,7 +27,9 @@ function findPackagedExecutable(): string {
     if (existsSync(exe)) return exe
   } else if (process.platform === 'darwin') {
     const entries = readdirSync(releaseDir)
-    const macDir = entries.find((e) => e.startsWith('mac'))
+    // Both kinds of Mac are built. Test the one that this computer is.
+    const own = process.arch === 'arm64' ? 'mac-arm64' : 'mac'
+    const macDir = entries.find((e) => e === own) ?? entries.find((e) => e.startsWith('mac'))
     if (macDir != null) {
       const appPath = path.join(releaseDir, macDir, 'Shopfloor.app', 'Contents', 'MacOS', 'Shopfloor')
       if (existsSync(appPath)) return appPath

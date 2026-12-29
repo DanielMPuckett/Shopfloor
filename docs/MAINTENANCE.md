@@ -31,9 +31,34 @@ requires a Shopfloor minor version bump (or major, if it forces a breaking chang
 `shopfloor.yaml` schema). The changelog must document the upgrade and any required developer
 action.
 
-**License check**: All new and updated dependencies must be MIT, Apache 2.0, or BSD licensed.
-Incompatible licenses (GPL, AGPL, SSPL) are not permitted. The CI pipeline runs a license
-audit on every PR.
+**License check**: Everything that ships with the app must have a license that lets anyone pass it
+on, such as MIT, Apache 2.0, BSD or ISC. GPL, AGPL and SSPL are not allowed. `licenses.ts` has the
+full list, and the unit tests fail when a package has another license. To fix that, use another
+package, or add an exception there with the reason. Settings, About, Licenses shows every package
+with its license.
+
+Exception: the Claude Agent SDK, which includes Claude Code, has
+[Anthropic's own terms](https://code.claude.com/docs/en/legal-and-compliance). They allow shipping
+it unchanged, when each person signs in with an account or key of their own.
+
+**Size of the app**: Installed on Linux, the app takes 642 MB, and the download is 295 MB. It was
+1,173 MB and 504 MB in December 2026, before `build.files` in `package.json` left out what the
+installed app never uses. What takes the space now:
+
+| Part | MB |
+|---|---|
+| Claude Code, which runs the Claude steps | 311 |
+| Electron: the browser and Node.js | 268 |
+| Shopfloor's own pages, with the code editor and the fonts | 20 |
+| Text recognition for images | 17 |
+| Everything else | 26 |
+
+Claude Code and Electron are one program each and can't be made smaller. A package that only the
+pages use is already inside `out/renderer`, so add it to the left-out list in `build.files`. A
+package that `src/main` uses has to stay. The packaged app test notices when too much is left out.
+
+The checks warn when the app has grown by more than 10 percent. If there is a good reason for it,
+change `EXPECTED` in `scripts/app-size.mjs` and the numbers here.
 
 ---
 

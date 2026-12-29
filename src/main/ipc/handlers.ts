@@ -4,7 +4,8 @@ import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'fs'
 import { join, basename, sep } from 'path'
 import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, RunWithTitle, type WorktreeSession, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type LibraryItemInProject, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseCommand, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState, type AutomaticStart, type AutomaticStartRef, type AgentMessage, type GithubIssueFilter, type GithubIssueSummary, type TechDebt, type RunExercise, type ExerciseResult, type TaskChanges, type CodeTaskFiles } from '@shared/ipc-types'
 import { sendToWindow } from '../send-to-window'
-import { pickPath } from '../open-dialog'
+import { pickPath, pickSavePath } from '../open-dialog'
+import { systemName } from '../system-name'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
 import { getRunMessages } from '../pipeline/run-messages'
 import { startToolServer } from '../mcp/tool-server'
@@ -554,6 +555,11 @@ export function registerHandlers(
       properties: ['openFile'],
       filters: [{ name: 'Shopfloor course packet', extensions: ['json', 'sfcourse'] }]
     })
+  })
+
+  ipcMain.handle(IPC_CHANNELS.DIALOG_SAVE_COURSE_FILE, (_event, { title }: { title: string }): Promise<string | null> => {
+    assertNonEmptyString(title, 'title')
+    return pickSavePath(`${title}.sfcourse`, { filters: [{ name: 'Shopfloor course', extensions: ['sfcourse', 'json'] }] })
   })
 
   // ---- dialog:open-project ------------------------------------------------
@@ -1746,6 +1752,7 @@ export function registerHandlers(
   ipcMain.handle(IPC_CHANNELS.APP_GET_VERSION, (): string => {
     return app.getVersion()
   })
+  ipcMain.handle(IPC_CHANNELS.APP_GET_SYSTEM, systemName)
 
   // ---- update:check / update:download / update:install -----------------------
   ipcMain.handle(IPC_CHANNELS.UPDATE_CHECK, async (): Promise<UpdateCheckResult> => {
@@ -2356,7 +2363,7 @@ export function registerHandlers(
     IPC_CHANNELS.COURSES_IMPORT,
     (_event, { filePath }: { filePath: string }): CourseImportResult => {
       assertNonEmptyString(filePath, 'filePath')
-      return importCourseFromFileWithNotice(db, filePath)
+      return importCourseFromFileWithNotice(db, stageAuthoringRootDir(), filePath)
     }
   )
 

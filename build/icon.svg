@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- An S cut like a stencil, in three parts that follow each other like the steps of a pipeline.
+       It sits on a grid of 64, so its edges stay sharp at 16 and 32 pixels. -->
+  <rect width="1024" height="1024" rx="160" fill="#f2b705"/>
+  <path fill="#1e2427" d="M308 192L716 192L768 244L768 320L384 320L384 448L400 448L400 576L308 576L256 524L256 244ZM440 448L584 448L584 576L440 576ZM716 832L308 832L256 780L256 704L640 704L640 576L624 576L624 448L716 448L768 500L768 780Z"/>
+</svg>

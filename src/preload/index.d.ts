@@ -222,6 +222,7 @@ declare global {
       }
       app: {
         getVersion: () => Promise<string>
+        getSystem: () => Promise<string>
       }
       rules: {
         draftFromText: (nodeId: string, sentence: string) => Promise<RuleDraft>
@@ -322,6 +323,7 @@ declare global {
         completeLesson: (courseId: string, lessonId: string) => Promise<void>
         getEnrollment: (courseId: string) => Promise<EnrollmentState>
         setRealProject: (courseId: string, projectId: string) => Promise<void>
+        openExportDialog: (title: string) => Promise<string | null>
         openImportDialog: () => Promise<string | null>
       }
       tutorRules: {

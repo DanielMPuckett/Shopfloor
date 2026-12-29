@@ -371,7 +371,8 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.TECH_DEBT_SAVE_TOOLING, { projectPath, config }) as Promise<void>
   },
   app: {
-    getVersion: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_VERSION) as Promise<string>
+    getVersion: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_VERSION) as Promise<string>,
+    getSystem: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_SYSTEM) as Promise<string>
   },
   rules: {
     draftFromText: (nodeId: string, sentence: string) =>
@@ -574,6 +575,7 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.COURSES_GET_ENROLLMENT, { courseId }) as Promise<EnrollmentState>,
     setRealProject: (courseId: string, projectId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.COURSES_SET_REAL_PROJECT, { courseId, projectId }) as Promise<void>,
+    openExportDialog: (title: string) => ipcRenderer.invoke(IPC_CHANNELS.DIALOG_SAVE_COURSE_FILE, { title }) as Promise<string | null>,
     openImportDialog: () => ipcRenderer.invoke(IPC_CHANNELS.DIALOG_OPEN_COURSE_FILE) as Promise<string | null>
   },
   tutorRules: {

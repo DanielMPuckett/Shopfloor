@@ -1,9 +1,8 @@
 name: Release
 
-# Triggered by pushing a version tag (e.g. `v0.2.0`). Each OS runner builds
-# and publishes only its own platform's artifacts; electron-builder appends
-# them to the single GitHub Release matching the pushed tag (creating it as a
-# draft on first upload), so all three platforms end up on the same release.
+# Triggered by pushing a version tag (e.g. `v0.2.0`). Nothing is published until
+# the unit tests, the AI tools and the installers of all three systems pass.
+# The files that were tested are the ones that are published, as a draft.
 on:
   push:
     tags:
@@ -13,51 +12,45 @@ jobs:
   real-agents:
     uses: ./.github/workflows/real-agents.yml
 
-  release:
-    needs: real-agents
-    name: Build & publish (${{ matrix.os }})
+  installers:
+    uses: ./.github/workflows/installers.yml
+
+  unit-tests:
+    name: Unit tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
       fail-fast: false
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version-file: '.nvmrc'
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v4
         with:
           version: 10
+      - run: pnpm install
+      - run: pnpm test
 
-      # The macOS app is built for both kinds of Mac, and each needs its own
-      # copy of the Claude program.
-      - name: Install dependencies
-        run: pnpm install ${{ runner.os == 'macOS' && '--cpu=x64 --cpu=arm64' || '' }}
-
-      - name: Unit tests
-        run: pnpm test
-
-      - name: Release (Linux)
-        if: runner.os == 'Linux'
-        run: pnpm run release:linux
+  publish:
+    name: Make the draft release
+    needs: [real-agents, installers, unit-tests]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag has to be the version of the app
+        run: test "$TAG" = "v$(node -p "require('./package.json').version")"
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Release (Windows)
-        if: runner.os == 'Windows'
-        run: pnpm run release:win
+          TAG: ${{ github.ref_name }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+      - name: Make the draft
+        run: gh release create "$TAG" installers/* --draft --verify-tag --title "$TAG" --generate-notes ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Release (macOS)
-        if: runner.os == 'macOS'
-        run: pnpm run release:mac
-        env:
+          TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

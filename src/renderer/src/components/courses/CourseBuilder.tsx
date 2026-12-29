@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { ArrowLeft, Play, Plus } from 'lucide-react'
+import { ArrowLeft, Download, Play, Plus } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import type {
   CourseSandboxMode,
@@ -159,6 +159,18 @@ export function CourseBuilder({ courseId }: { courseId: string }): React.JSX.Ele
     if (await flush()) void navigate(`/learn/${courseId}`)
   }
 
+  async function exportCourse(): Promise<void> {
+    if (!(await flush())) return
+    try {
+      const filePath = await courses.openExportDialog(course.title)
+      if (filePath == null) return
+      await courses.export(courseId, filePath)
+      toast.success('The course was exported. Import the file in Learn on another computer.')
+    } catch (err) {
+      toast.error(errorReason(err, 'The course could not be exported.'))
+    }
+  }
+
   async function deleteCourse(): Promise<void> {
     await flush()
     try {
@@ -200,6 +212,9 @@ export function CourseBuilder({ courseId }: { courseId: string }): React.JSX.Ele
             <span className="text-text-muted">{state.kind === 'saved' ? 'Saved' : 'Saving…'}</span>
           )}
         </div>
+        <Button variant="outline" size="sm" leftIcon={<Download size={14} />} disabled={graph.nodes.length === 0} onClick={() => void exportCourse()}>
+          Export
+        </Button>
         <Button size="sm" leftIcon={<Play size={14} />} disabled={graph.nodes.length === 0} onClick={() => void play()}>
           Play
         </Button>

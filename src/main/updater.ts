@@ -9,31 +9,12 @@ export interface UpdateCheckResult {
   latestVersion: string
 }
 
-/**
- * Pure semver-ish comparison (major.minor.patch), independent of
- * electron-updater's internals so it can be unit tested without a real
- * GitHub Releases round trip or a packaged build.
- */
-export function isNewerVersion(current: string, latest: string): boolean {
-  const parse = (v: string): number[] =>
-    v
-      .replace(/^v/, '')
-      .split('.')
-      .map((part) => Number.parseInt(part, 10) || 0)
-
-  const [curMajor, curMinor, curPatch] = parse(current)
-  const [latMajor, latMinor, latPatch] = parse(latest)
-
-  if (latMajor !== curMajor) return latMajor > curMajor
-  if (latMinor !== curMinor) return latMinor > curMinor
-  return latPatch > curPatch
-}
-
 export async function checkForUpdate(currentVersion: string): Promise<UpdateCheckResult> {
   const result = await autoUpdater.checkForUpdates()
   const latestVersion = result?.updateInfo?.version ?? currentVersion
   return {
-    available: isNewerVersion(currentVersion, latestVersion),
+    // The library compares the whole version, so it also finds the next of two previews.
+    available: result?.isUpdateAvailable ?? false,
     currentVersion,
     latestVersion
   }

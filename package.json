@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Local-first Agentic Code Factory — orchestrate AI coding agents across your projects",
   "main": "./out/main/index.js",
+  "desktopName": "shopfloor.desktop",
   "homepage": "https://github.com/DanielMPuckett/Shopfloor",
   "repository": {
     "type": "git",
@@ -21,9 +22,24 @@
       "output": "release"
     },
     "files": [
-      "out/**/*",
+      "out/{main,preload,renderer}/**/*",
       "package.json",
-      "!**/node_modules/@tesseract.js-data/eng/4.0.0/**"
+      "!**/*.{map,d.mts,d.cts}",
+      "!**/node_modules/{@dnd-kit,@floating-ui,@fontsource,@monaco-editor,@radix-ui}/**",
+      "!**/node_modules/{dompurify,lucide-react,marked,monaco-editor,react-dom,react-router,react-router-dom,sonner,tailwind-merge}/**",
+      "!**/node_modules/@anthropic-ai/claude-agent-sdk-!(${platform}-${arch})/**",
+      "!**/node_modules/@anthropic-ai/sdk/{src,CHANGELOG.md}/**",
+      "!**/node_modules/@tesseract.js-data/eng/4.0.0/**",
+      "!**/node_modules/better-sqlite3/{deps,src}/**",
+      "!**/node_modules/better-sqlite3/prebuilds/!(${platform}-${arch}).node",
+      "!**/node_modules/node-pty/prebuilds/!(${platform}-${arch})/**",
+      "!**/node_modules/tesseract.js-core/*.wasm.js",
+      "!**/node_modules/tesseract.js-core/*-lstm.*",
+      "!**/node_modules/zod/src/**"
+    ],
+    "electronLanguages": [
+      "en-US",
+      "en"
     ],
     "asarUnpack": [
       "**/*.node",
@@ -48,7 +64,14 @@
             "x64"
           ]
         }
-      ]
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "artifactName": "${productName}-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-portable.${ext}"
     },
     "mac": {
       "target": [
@@ -61,7 +84,8 @@
         }
       ],
       "category": "public.app-category.developer-tools",
-      "identity": null
+      "identity": null,
+      "icon": "build/icon-mac.png"
     },
     "linux": {
       "target": [
@@ -72,7 +96,9 @@
           ]
         }
       ],
-      "category": "Development"
+      "category": "Development",
+      "icon": "build/icon.png",
+      "syncDesktopName": true
     }
   },
   "scripts": {
@@ -95,9 +121,6 @@
     "package:mac": "pnpm run prepackage && electron-builder --mac",
     "package:linux": "pnpm run prepackage && electron-builder --linux",
     "package:all": "pnpm run prepackage && electron-builder --win --mac --linux",
-    "release:win": "pnpm run prepackage && electron-builder --win --publish always",
-    "release:mac": "pnpm run prepackage && electron-builder --mac --publish always",
-    "release:linux": "pnpm run prepackage && electron-builder --linux --publish always",
     "smoke:packaged": "playwright test e2e/packaged-smoke.spec.ts"
   },
   "dependencies": {
