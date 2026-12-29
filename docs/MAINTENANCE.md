@@ -7,18 +7,24 @@ policy, platform support lifecycle, security reporting, release cadence, and upg
 
 ## 1. Dependency Update Policy
 
-Shopfloor uses **Dependabot** for automated dependency PR generation. Dependabot is configured
-to open PRs for:
-- npm dependencies (weekly, grouped by ecosystem)
-- GitHub Actions (monthly)
+**Dependabot** opens pull requests every week, for npm packages and for GitHub Actions
+(`.github/dependabot.yml`):
+- Small updates (minor and patch versions) come together in one pull request.
+- Each major version comes in its own, because it can break something.
+- Electron always comes in its own, also for a small update. See section 6.
 
-**Manual sweep cadence**: Maintainers perform a manual dependency audit on the first Monday of
-each month. This catches packages that Dependabot does not auto-update (major versions with
-breaking changes) and verifies that all production dependencies remain MIT/Apache/BSD licensed.
+**Versions**: `pnpm-lock.yaml` records the exact version of every package, and the checks and
+releases install exactly those. Electron is also exact in `package.json`.
 
-**Version pinning**: Production dependencies are pinned to exact versions in `package.json`.
-Dev dependencies use caret ranges (`^`). This ensures reproducible builds across machines and
-CI environments.
+**Known security problems**: The checks run `pnpm audit --prod --audit-level high` and fail when a
+package that ships with the app has a critical or high problem. To fix one:
+1. Update the package.
+2. If another package asks for the old version, put the fixed version under `overrides` in
+   `pnpm-workspace.yaml`, with the reason.
+3. If no fixed version exists, add the problem to `auditConfig.ignoreGhsas` in the same file, and
+   list it here with the reason and what would solve it.
+
+Not fixed yet: none.
 
 **Breaking dependency upgrades**: A dependency upgrade that introduces a breaking API change
 requires a Shopfloor minor version bump (or major, if it forces a breaking change in
@@ -56,22 +62,10 @@ separately.
 
 ## 3. Security Policy
 
-Security vulnerabilities must be reported **privately** before public disclosure.
-
-**Reporting path**: Open a [GitHub Security Advisory](https://github.com/DanielMPuckett/Shopfloor/security/advisories/new)
-in the Shopfloor repository. Do not open a public issue for a security vulnerability.
-
-For more details, see `SECURITY.md` (forthcoming). Until that file exists, the GitHub Security
-Advisory path above is the canonical reporting mechanism.
-
-**Response SLA**:
-- Maintainers acknowledge security reports within **5 business days**.
-- A fix or mitigation plan is communicated within **30 days** for critical/high severity issues.
-- Low/medium severity issues are tracked and fixed in the normal release cycle.
-
-**Scope**: Vulnerabilities in Shopfloor itself (credential handling, local privilege escalation,
-IPC exposure) are in scope. Vulnerabilities in AI providers or in the developer's own project
-code are not in scope for Shopfloor's security process.
+[SECURITY.md](../SECURITY.md) says how to report a problem, what to expect and what counts. Reports
+arrive under [Security advisories](https://github.com/DanielMPuckett/Shopfloor/security/advisories),
+where maintainers answer within 5 business days, and within 30 days with a fix or a plan for a
+critical or high problem.
 
 ---
 

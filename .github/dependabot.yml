@@ -1,0 +1,24 @@
+# How updates are handled is in docs/MAINTENANCE.md, section 1.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      small-updates:
+        update-types: [minor, patch]
+        # On its own, because it changes the browser and the Node.js inside the app
+        exclude-patterns: [electron]
+    ignore:
+      # Follows the Node.js version inside Electron
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      small-updates:
+        update-types: [minor, patch]

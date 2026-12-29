@@ -600,6 +600,8 @@ export const IPC_CHANNELS = {
   COURSES_DELETE: 'courses:delete',
   COURSES_EXPORT: 'courses:export',
   COURSES_IMPORT: 'courses:import',
+  COURSES_COMMANDS_TO_ALLOW: 'courses:commands-to-allow',
+  COURSES_ALLOW_COMMANDS: 'courses:allow-commands',
   COURSES_GET: 'courses:get',
   COURSES_SET_DEFAULT_TUTOR_RULES_REF: 'courses:set-default-tutor-rules-ref',
   COURSES_GET_GRAPH: 'courses:get-graph',
@@ -1213,6 +1215,13 @@ export interface CourseImportResult {
   // version-update modal (grill decisions #28/#36) fires only on the
   // former — a first import has nothing to "update" relative to.
   isReimport?: boolean
+}
+
+/** A command of an imported course that the person has not agreed to run yet. */
+export interface CourseCommand {
+  stageId: string
+  lessonTitle: string
+  command: string
 }
 
 export interface CourseExportResult {

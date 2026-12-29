@@ -72,7 +72,7 @@ export function EmptyState(): React.JSX.Element {
     const facts = await window.shopfloor.projects.getFacts(project.path)
     setProjects(await window.shopfloor.projects.list())
     setActiveProjectId(project.id)
-    if (facts.hasPipelines) navigate(`/projects/${project.id}/tasks`)
+    if (facts.hasPipelines) void navigate(`/projects/${project.id}/tasks`)
     else setPending({ project, facts })
   }
 
@@ -129,7 +129,7 @@ export function EmptyState(): React.JSX.Element {
     try {
       await window.shopfloor.projects.createYaml(pending.project.path, config)
       setProjects(await window.shopfloor.projects.list())
-      navigate(`/projects/${pending.project.id}/tasks`)
+      void navigate(`/projects/${pending.project.id}/tasks`)
     } catch {
       setError('Failed to create shopfloor.yaml. Please try again.')
     } finally {

@@ -128,7 +128,7 @@ export function Hub(): React.JSX.Element {
       answerMissed(item.start, true)
       return
     }
-    navigate(item.to)
+    void navigate(item.to)
   }
 
   return (

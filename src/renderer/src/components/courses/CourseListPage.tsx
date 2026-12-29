@@ -54,7 +54,7 @@ export function CourseListPage(): React.JSX.Element {
     setBusy(true)
     setError(null)
     try {
-      navigate(`/learn/${await call()}/edit`)
+      void navigate(`/learn/${await call()}/edit`)
     } catch (err) {
       setError(errorReason(err, failed))
       setBusy(false)
@@ -72,7 +72,7 @@ export function CourseListPage(): React.JSX.Element {
         setUpdated(result)
         void load()
       } else {
-        navigate(`/learn/${result.courseId}`)
+        void navigate(`/learn/${result.courseId}`)
       }
     } catch (err) {
       setError(`The course could not be imported: ${errorReason(err, 'it is not a Shopfloor course file.')}`)

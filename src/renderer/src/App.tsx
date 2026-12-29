@@ -43,7 +43,9 @@ function RootRedirect(): React.JSX.Element | null {
 
 function App(): React.JSX.Element {
   return (
-    <HashRouter>
+    // Without transitions: a page change while the app still starts would lose
+    // against RootRedirect, which reads the address before the change shows.
+    <HashRouter useTransitions={false}>
       <ToastProvider />
       <Routes>
         {/* Layout route — AppShell wraps all pages */}

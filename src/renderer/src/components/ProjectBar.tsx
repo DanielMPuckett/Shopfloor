@@ -109,7 +109,7 @@ export function ProjectBar({ projectId }: ProjectBarProps): React.JSX.Element | 
   const isTechDebt = location.pathname.includes('/tech-debt')
 
   function go(path: string): void {
-    navigate(path)
+    void navigate(path)
   }
 
   return (

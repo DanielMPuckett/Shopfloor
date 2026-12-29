@@ -175,7 +175,7 @@ export function TopBar({
   const navigate = useNavigate()
   const location = useLocation()
 
-  const go = (path: string) => (): void => navigate(path)
+  const go = (path: string) => (): void => void navigate(path)
 
   return (
     <header

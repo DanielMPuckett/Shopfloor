@@ -6,6 +6,7 @@ import type Database from 'better-sqlite3'
 import { runCheckInWorktree, type ExecutionFile, type CheckRunResult } from '../worktree/check-runner'
 
 import { readStageFiles } from './code-task-authoring-service'
+import { NOT_ALLOWED } from './course-commands'
 
 export type { ExecutionFile, CheckRunResult } from '../worktree/check-runner'
 
@@ -150,6 +151,7 @@ interface StageRow {
   lesson_id: string
   starting_files_ref: string | null
   run_command: string
+  command_allowed: number
 }
 
 function getStageRow(db: Database.Database, stageId: string): StageRow {
@@ -204,6 +206,7 @@ export async function gradeStage(
   opts: GradeStageOptions
 ): Promise<CheckRunResult> {
   const stage = getStageRow(globalDb, stageId)
+  if (stage.command_allowed !== 1) throw new Error(NOT_ALLOWED)
   const course = getCourseForLesson(globalDb, stage.lesson_id)
 
   const project: ExecutionProject =

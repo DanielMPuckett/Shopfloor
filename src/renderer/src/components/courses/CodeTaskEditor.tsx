@@ -10,6 +10,7 @@ import { errorReason } from '@renderer/lib/error-reason'
 import { cn } from '@renderer/lib/utils'
 import type { Autosave } from '@renderer/lib/use-autosave'
 import { CodeFiles } from './CodeFiles'
+import { useAllowCommands } from './CourseCommands'
 
 const TESTED: Record<CodeTaskDryRunStatus, { state: WorkState; text: string }> = {
   not_run: { state: 'needs-you', text: 'Not tested' },
@@ -96,6 +97,7 @@ export function CodeTaskEditor({ lessonId, ownProject, autosave }: CodeTaskEdito
   const [output, setOutput] = React.useState<Record<string, string | undefined>>({})
   const [error, setError] = React.useState<string | null>(null)
   const { queue, drop, flush } = autosave
+  const allowCommands = useAllowCommands()
 
   const saveStages = React.useCallback(
     (next: Stage[]): void => {
@@ -172,6 +174,7 @@ export function CodeTaskEditor({ lessonId, ownProject, autosave }: CodeTaskEdito
       return
     }
     try {
+      if (!(await allowCommands())) return setTested(id, 'not_run')
       const result = await window.shopfloor.codeTask.dryRunStage(id)
       setTested(id, result.passed ? 'passed' : 'failed')
       setOutput((o) => ({ ...o, [id]: result.output }))
