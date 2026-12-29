@@ -1,10 +1,9 @@
 import * as React from 'react'
 import * as RadixDropdown from '@radix-ui/react-dropdown-menu'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ChevronDown, Settings, Plus, Library as LibraryIcon, Moon, Sun, Monitor, Zap } from 'lucide-react'
+import { ChevronDown, Settings, Plus, Library as LibraryIcon, Moon, Sun, Monitor, Dumbbell } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
 import { AVAILABLE_THEMES, type PersistedTheme } from '@stores/appStore'
-import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 
 // ---------------------------------------------------------------------------
 // TopBar: the one navigation bar. Hub, All boards, Learn and More are app-wide;
@@ -49,20 +48,26 @@ function themeLabel(persistedTheme: PersistedTheme): string {
   return 'System theme'
 }
 
-/** XP readout shown inside the More menu — relocated verbatim from Sidebar.tsx's XPFooter. */
-function MoreMenuXp(): React.JSX.Element | null {
-  const [xp, setXp] = React.useState<number | null>(null)
-
+function useXp(): number {
+  const [xp, setXp] = React.useState(0)
   React.useEffect(() => {
-    window.shopfloor.mastery.getXp().then(setXp).catch(() => {})
+    window.shopfloor.exercises.getXp().then(setXp).catch(() => {})
   }, [])
+  return xp
+}
 
-  if (xp === null || xp === 0) return null
-
+/** Only drawn while the menu is open, so the points are up to date. */
+function ExercisesItem({ onSelect }: { onSelect: () => void }): React.JSX.Element {
+  const xp = useXp()
   return (
-    <div className="flex items-center gap-2 px-2 py-1.5 text-xs" style={{ color: 'var(--color-text-faint)' }}>
-      <Zap size={13} /> {xp.toLocaleString()} XP
-    </div>
+    <RadixDropdown.Item
+      onSelect={onSelect}
+      className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-sm outline-none cursor-pointer hover:bg-bg-raised"
+      style={{ color: 'var(--color-text)' }}
+    >
+      <Dumbbell size={15} /> Exercises
+      {xp > 0 && <span className="ml-auto text-xs text-text-muted">{xp.toLocaleString()} XP</span>}
+    </RadixDropdown.Item>
   )
 }
 
@@ -71,13 +76,15 @@ function MoreMenu({
   onThemeToggle,
   onAddProject,
   onSettingsClick,
-  onLibraryClick
+  onLibraryClick,
+  onExercisesClick
 }: {
   persistedTheme: PersistedTheme
   onThemeToggle: () => void
   onAddProject: () => void
   onSettingsClick: () => void
   onLibraryClick: () => void
+  onExercisesClick: () => void
 }): React.JSX.Element {
   return (
     <RadixDropdown.Root>
@@ -100,6 +107,7 @@ function MoreMenu({
           >
             <LibraryIcon size={15} /> Library
           </RadixDropdown.Item>
+          <ExercisesItem onSelect={onExercisesClick} />
           <div className="my-1 h-px" style={{ background: 'var(--color-border)' }} />
           <RadixDropdown.Item
             onSelect={onAddProject}
@@ -124,8 +132,6 @@ function MoreMenu({
               {themeIcon(persistedTheme, 15)} {themeLabel(persistedTheme)}
             </RadixDropdown.Item>
           )}
-          <div className="my-1 h-px" style={{ background: 'var(--color-border)' }} />
-          <MoreMenuXp />
         </RadixDropdown.Content>
       </RadixDropdown.Portal>
     </RadixDropdown.Root>
@@ -153,18 +159,8 @@ export function TopBar({
 }: TopBarProps): React.JSX.Element {
   const navigate = useNavigate()
   const location = useLocation()
-  const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
 
-  // Always-mounted listener, so a ready challenge is surfaced even while the
-  // More menu, which holds the XP readout, is closed.
-  React.useEffect(() => {
-    const unsub = window.shopfloor.mastery.onChallengeReady(({ challengeId }) => {
-      navigate(`/mastery/challenge/${challengeId}`)
-    })
-    return unsub
-  }, [navigate])
-
-  const go = (path: string) => (): void => guardNavigate(() => navigate(path))
+  const go = (path: string) => (): void => navigate(path)
 
   return (
     <header
@@ -195,6 +191,7 @@ export function TopBar({
           onAddProject={onAddProject}
           onSettingsClick={onSettingsClick}
           onLibraryClick={go('/library')}
+          onExercisesClick={go('/exercises')}
         />
       </div>
     </header>

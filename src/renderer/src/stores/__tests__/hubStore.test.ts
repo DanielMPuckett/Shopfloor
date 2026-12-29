@@ -19,6 +19,7 @@ function installShopfloorMock(overrides: {
         get: vi.fn(async (taskId: string) => overrides.runsByTaskId[taskId] ?? null),
         getActivePauses: vi.fn(async (projectId: string) => overrides.pausesByProject[projectId] ?? [])
       },
+      starts: { list: vi.fn(async () => []) },
       github: {
         listPullRequests: vi.fn(async () => []),
         getPullRequestChecksSummary: vi.fn(async () => ({ hasFailure: false }))
@@ -38,6 +39,9 @@ function makeTask(id: string, projectId: string, title: string, status: Task['st
     title,
     description: '',
     status,
+    stage: 'running',
+    started: true,
+    noChanges: false,
     createdAt: Date.now(),
     updatedAt: Date.now(),
     sourceIssueNumber: null,
@@ -54,7 +58,7 @@ function makeRun(id: string, taskId: string, status: Run['status']): Run {
     branchUrl: null,
     startedAt: Date.now(),
     completedAt: null,
-    error: null, noChanges: false, pipelineName: 'default',
+    error: null, noChanges: false, pipelineName: 'default', startedBy: null,
     stopped: false
   }
 }
@@ -84,11 +88,11 @@ describe('hubStore', () => {
     const projectA = makeProject('proj-a', 'Project A')
     const projectB = makeProject('proj-b', 'Project B')
 
-    const taskA1 = makeTask('task-a1', 'proj-a', 'Paused task', 'running')
+    const taskA1 = makeTask('task-a1', 'proj-a', 'Paused task', 'needs-you')
     const runA1 = makeRun('run-a1', 'task-a1', 'running')
     const pauseA1 = makePause('pause-1', 'run-a1', 'build', 'file-overlap')
 
-    const taskB1 = makeTask('task-b1', 'proj-b', 'Queued task', 'pending')
+    const taskB1 = makeTask('task-b1', 'proj-b', 'Queued task', 'waiting')
     const runB1 = makeRun('run-b1', 'task-b1', 'queued')
 
     installShopfloorMock({
@@ -126,11 +130,11 @@ describe('hubStore', () => {
   it('sorts a paused-run item ahead of a queued-run item within the same project', async () => {
     const project = makeProject('proj-a', 'Project A')
 
-    const pausedTask = makeTask('task-1', 'proj-a', 'Paused task', 'running')
+    const pausedTask = makeTask('task-1', 'proj-a', 'Paused task', 'needs-you')
     const pausedRun = makeRun('run-1', 'task-1', 'running')
     const pause = makePause('pause-1', 'run-1', 'build', 'risky-action')
 
-    const queuedTask = makeTask('task-2', 'proj-a', 'Queued task', 'pending')
+    const queuedTask = makeTask('task-2', 'proj-a', 'Queued task', 'waiting')
     const queuedRun = makeRun('run-2', 'task-2', 'queued')
 
     installShopfloorMock({
@@ -153,17 +157,17 @@ describe('hubStore', () => {
     installShopfloorMock({
       tasksByProject: {
         'proj-a': [
-          makeTask('task-1', 'proj-a', 'Paused', 'running'),
+          makeTask('task-1', 'proj-a', 'Paused', 'needs-you'),
           makeTask('task-2', 'proj-a', 'Running', 'running'),
-          makeTask('task-3', 'proj-a', 'Queued', 'pending'),
-          makeTask('task-4', 'proj-a', 'Finished', 'pending')
+          makeTask('task-3', 'proj-a', 'Queued', 'waiting'),
+          { ...makeTask('task-4', 'proj-a', 'Finished', 'done'), updatedAt: 9e12 }
         ]
       },
       runsByTaskId: {
         'task-1': makeRun('run-1', 'task-1', 'running'),
         'task-2': makeRun('run-2', 'task-2', 'running'),
         'task-3': makeRun('run-3', 'task-3', 'queued'),
-        'task-4': { ...makeRun('run-4', 'task-4', 'success'), completedAt: 9e12 }
+        'task-4': makeRun('run-4', 'task-4', 'success')
       },
       pausesByProject: { 'proj-a': [makePause('pause-1', 'run-1', 'build', 'risky-action')] }
     })

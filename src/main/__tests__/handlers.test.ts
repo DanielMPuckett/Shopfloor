@@ -71,6 +71,12 @@ vi.mock('../projects/project-creation', () => ({
 // GitHub network call is mocked out, same reasoning as
 // `../projects/project-creation` above.
 const mockMergePullRequest = vi.fn()
+vi.mock('../projects/project-git', () => ({
+  startRepository: vi.fn(),
+  commitSetup: vi.fn(),
+  hasRemote: async () => false
+}))
+
 vi.mock('../integrations/github', () => ({
   mergePullRequest: (...args: unknown[]) => mockMergePullRequest(...args)
 }))
@@ -196,13 +202,13 @@ describe('projects:create-new', () => {
     mockScaffoldNewProject.mockReset()
   })
 
-  it('registers a project row when scaffolding succeeds', () => {
+  it('registers a project row when scaffolding succeeds', async () => {
     mockScaffoldNewProject.mockReturnValue({
       path: join(tmpdir(), 'sf-new-ok'),
       name: 'sf-new-ok'
     })
 
-    const project = invoke('projects:create-new', 'sf-new-ok') as Project
+    const project = (await invoke('projects:create-new', 'sf-new-ok')) as Project
 
     expect(mockScaffoldNewProject).toHaveBeenCalledWith('sf-new-ok')
     expect(project.name).toBe('sf-new-ok')
@@ -211,12 +217,12 @@ describe('projects:create-new', () => {
     expect(projects.some((p) => p.id === project.id)).toBe(true)
   })
 
-  it('inserts no DB row when scaffolding fails (e.g. name collision)', () => {
+  it('inserts no DB row when scaffolding fails (e.g. name collision)', async () => {
     mockScaffoldNewProject.mockImplementation(() => {
       throw new Error('A project directory named "dup" already exists.')
     })
 
-    expect(() => invoke('projects:create-new', 'dup')).toThrow('already exists')
+    await expect(invoke('projects:create-new', 'dup')).rejects.toThrow('already exists')
 
     const projects = invoke('projects:list') as Project[]
     expect(projects.length).toBe(0)
@@ -248,7 +254,7 @@ describe('tasks:create and tasks:list', () => {
     expect(task.id).toBeDefined()
     expect(task.projectId).toBe(project.id)
     expect(task.title).toBe('Implement feature X')
-    expect(task.status).toBe('pending')
+    expect(task.status).toBe('waiting')
 
     const tasks = invoke('tasks:list', project.id) as Task[]
     expect(tasks.length).toBe(1)

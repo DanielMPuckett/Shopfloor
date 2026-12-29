@@ -7,7 +7,7 @@ import { pathToFileURL } from 'url'
 import type Database from 'better-sqlite3'
 import { getDatabase } from '../db/database'
 import { executePipeline } from '../pipeline/runner'
-import type { ShopfloorConfig } from '../../shared/pipeline-types'
+import type { Pipeline, PipelineStep, ShopfloorConfig } from '../../shared/pipeline-types'
 
 // ---------------------------------------------------------------------------
 // Runs the real pipeline, worktree and branch code against a real git
@@ -53,12 +53,16 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
 
-async function run(mode: 'local' | 'branch' | 'pr', command = WRITE_FILE): Promise<{ branch: string; worktree: string }> {
+async function run(
+  mode: 'local' | 'branch' | 'pr',
+  work: string | PipelineStep[] = WRITE_FILE,
+  others: Record<string, Pipeline> = {}
+): Promise<{ branch: string; worktree: string }> {
+  const steps: PipelineStep[] = typeof work === 'string' ? [{ type: 'run-shell', name: 'work', command: work }] : work
   const config: ShopfloorConfig = {
     version: 1,
     project: { name: 'test', max_worktrees: 1, output: { mode } },
-    pipelines: { default: { steps: [{ type: 'run-shell', name: 'work', command }] } },
-    gates: {},
+    pipelines: { ...others, default: { steps } },
     environment: { ports: [] },
     improvement_loop: { dimensions: [], triggers: { manual: true } },
     integrations: { github: { repo: 'owner/repo' } }
@@ -185,5 +189,36 @@ describe('work in a Git repository inside the project', () => {
 
     expect(existsSync(worktree)).toBe(false)
     expect(runRow()).toMatchObject({ status: 'success', error: null })
+  })
+})
+
+describe('items that are still being worked on when the last step ends', () => {
+  /** Writes `<item>.txt` after a while. */
+  const work = `node -e "const fs = require('fs'); const item = JSON.parse(fs.readFileSync(process.env.SHOPFLOOR_INPUT_ITEMS_PATH, 'utf8')).in[0].value; fs.writeFileSync('started-' + item, ''); setTimeout(() => fs.writeFileSync(item + '.txt', 'work'), 1500)"`
+  const list = `node -e "require('fs').writeFileSync(process.env.SHOPFLOOR_OUTPUT_ITEMS_PATH, JSON.stringify({ out: [{ value: 'one' }, { value: 'two' }] }))"`
+  const start = (last: string): Promise<{ branch: string; worktree: string }> =>
+    run('local', [
+      { type: 'custom', name: 'list', exec: list },
+      { type: 'per-item', name: 'each', subPipelineName: 'sub', waitForAll: false },
+      { type: 'run-shell', name: 'last', command: last }
+    ], { sub: { steps: [{ type: 'custom', name: 'work', exec: work }] } })
+  const said = (): string =>
+    (db.prepare("SELECT content FROM agent_messages WHERE step_name = 'each'").all() as Array<{ content: string }>).map((m) => m.content).join('\n')
+
+  it('finish, and their work is on the branch', async () => {
+    const { branch } = await start('node -e ""')
+    expect(git('show', `${branch}:one.txt`)).toBe('work')
+    expect(git('show', `${branch}:two.txt`)).toBe('work')
+    expect(said()).toContain('"each" is still working on: one, two')
+    expect(runRow().status).toBe('success')
+  })
+
+  it('are stopped when the run fails, and what they made so far is kept', async () => {
+    const waits = `node -e "const fs = require('fs'); setInterval(() => { if (fs.existsSync('started-one') && fs.existsSync('started-two')) process.exit(1) }, 20)"`
+    const { branch, worktree } = await start(waits)
+    expect(runRow().status).toBe('failed')
+    expect(git('ls-tree', '--name-only', branch).split('\n')).toEqual(expect.arrayContaining(['started-one', 'started-two']))
+    expect(git('ls-tree', '--name-only', branch)).not.toContain('one.txt')
+    expect(existsSync(worktree)).toBe(false)
   })
 })

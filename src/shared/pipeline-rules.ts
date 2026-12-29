@@ -46,11 +46,15 @@ export function settingsFromDraft(draft: RuleDraft, current: RuleSettings): Rule
   }
 }
 
+/** The exit code that a rule asks for. Any check that isn't about one comes down to 0. */
+const expectedCode = (rule: Rule): number =>
+  rule.condition?.source === 'exit-code' ? (rule.condition.expectedExitCode ?? 0) : 0
+
 /** The rule as the editor shows it, or null for a kind that is only edited in the code view. */
 export function settingsOf(rule: Rule, edges: Edge[]): RuleSettings | null {
   const base = { ...NEW_RULE, text: rule.text ?? '', tier: rule.tier }
   if (rule.kind === 'judgment-call') return { ...base, check: 'person' }
-  if (rule.kind === 'branch') return null
+  if (rule.kind === 'branch' || expectedCode(rule) !== 0) return null
   const edgeId = rule.kind === 'loop' ? rule.loopBackEdgeId : rule.fallbackEdgeId
   return {
     ...base,
@@ -167,7 +171,13 @@ export function describeRule(rule: Rule, nodes: GraphNode[], edges: Edge[]): str
   }
   if (rule.kind === 'judgment-call') return 'A person accepts the result, or the run stops.'
   const { condition } = rule
-  const fails = condition?.source === 'grade' ? `If ${condition.dimension} is graded below ${condition.threshold}` : 'If it fails'
+  const code = expectedCode(rule)
+  const fails =
+    condition?.source === 'grade'
+      ? `If ${condition.dimension} is graded below ${condition.threshold}`
+      : code !== 0
+        ? `If it doesn't exit with code ${code}`
+        : 'If it fails'
   if (rule.kind === 'branch') {
     const paths = [
       rule.thenEdgeId != null ? `${fails}, go to ${nameAt(rule.thenEdgeId)}` : null,

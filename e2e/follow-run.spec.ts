@@ -15,7 +15,7 @@ test('a run shows on its flowchart, and a person can take over a step', async ({
     execSync('git add wait.cjs && git commit -m wait', { cwd: projectDir, stdio: 'pipe' })
     writeFileSync(
       file,
-      readFileSync(file, 'utf8').replace('gates: {}', `  slow:\n    steps:\n${step('long', 'node wait.cjs')}${step('after', 'echo after')}gates: {}`)
+      readFileSync(file, 'utf8').replace('environment: {}', `  slow:\n    steps:\n${step('long', 'node wait.cjs')}${step('after', 'echo after')}environment: {}`)
     )
     const id = await page.evaluate(async (dir) => {
       const project = await window.shopfloor.projects.register(dir)

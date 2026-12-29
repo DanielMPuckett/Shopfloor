@@ -72,7 +72,7 @@ destroying your comments or formatting. Both surfaces are always live; neither i
 
 ### Configurable Pipeline Execution
 
-Every aspect of a pipeline — steps, models, gates, output format, and the improvement loop —
+Every aspect of a pipeline — steps, models, rules, output format, and the improvement loop —
 is a variable in `shopfloor.yaml` or in the visual builder. No hardcoded workflows.
 
 ### Multi-Provider, Composable Routing
@@ -137,10 +137,6 @@ project:
 pipelines:
   default:
     steps: []        # define steps here or via the visual builder
-
-gates:
-  after_spec: true
-  before_merge: true
 
 environment:
   ports:

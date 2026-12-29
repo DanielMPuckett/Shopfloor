@@ -1,168 +1,54 @@
-import React, { useEffect, useState } from 'react'
-import { Lock, Unlock, Flag, Plus, X, ShieldAlert, MessageCircleOff } from 'lucide-react'
-import type { TutorRule, TutorRuleTier } from '@shared/ipc-types'
+import * as React from 'react'
+import { Plus, X } from 'lucide-react'
+import type { TutorRuleInput, TutorRuleTier } from '@shared/ipc-types'
+import { Button } from '@components/ui/Button'
+import { Input } from '@components/ui/Input'
+import { Select } from '@components/ui/Select'
 
-// ---------------------------------------------------------------------------
-// M6-07 — the real tutor-rules panel, from TutorRulesEditor.stories.tsx.
-// `governanceScope` is deliberately absent (developer-resolved open
-// question: drop it entirely, don't grey it out). The "reactive-only"
-// banner and the "Built-in guardrail" row are both fixed, non-editable UI —
-// neither is backed by a row in `ruleSetId`'s rule set.
-// ---------------------------------------------------------------------------
-
-const TIER_META: Record<TutorRuleTier, { Icon: typeof Lock; label: string }> = {
-  locked: { Icon: Lock, label: 'Locked' },
-  overridable: { Icon: Unlock, label: 'Overridable' },
-  recommended: { Icon: Flag, label: 'Recommended' }
-}
-
-function tierStyle(tier: TutorRuleTier): React.CSSProperties {
-  return tier === 'locked'
-    ? { border: '2px solid var(--color-text)' }
-    : tier === 'overridable'
-      ? { border: '1px dashed var(--color-text-faint)' }
-      : { border: '1px dotted var(--color-text-faint)', opacity: 0.85 }
-}
-
-interface EditableRule {
-  id: string
-  tier: TutorRuleTier
-  label: string
-}
-
-function RuleRow({
-  rule,
-  onChange,
-  onRemove
-}: {
-  rule: EditableRule
-  onChange: (rule: EditableRule) => void
-  onRemove: () => void
-}): React.JSX.Element {
-  const Icon = TIER_META[rule.tier].Icon
-  return (
-    <div className="flex items-center gap-2.5 py-2 border-b" style={{ borderColor: 'var(--color-border)' }}>
-      <span
-        className="inline-flex items-center gap-1 text-2xs rounded px-2 py-0.5"
-        style={tierStyle(rule.tier)}
-      >
-        <Icon size={11} /> {TIER_META[rule.tier].label}
-      </span>
-      <select
-        value={rule.tier}
-        onChange={(e) => onChange({ ...rule, tier: e.target.value as TutorRuleTier })}
-        className="text-xs rounded px-1 py-0.5"
-        style={{ backgroundColor: 'var(--color-bg)', border: '1px solid var(--color-border)' }}
-        aria-label="Rule tier"
-      >
-        {Object.entries(TIER_META).map(([k, m]) => (
-          <option key={k} value={k}>
-            {m.label}
-          </option>
-        ))}
-      </select>
-      <input
-        value={rule.label}
-        onChange={(e) => onChange({ ...rule, label: e.target.value })}
-        className="flex-1 text-sm px-2 py-1 rounded"
-        style={{ backgroundColor: 'var(--color-bg)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
-        aria-label="Rule description"
-      />
-      <button type="button" onClick={onRemove} aria-label={`Remove rule: ${rule.label}`}>
-        <X size={14} />
-      </button>
-    </div>
-  )
-}
+const TIERS: Array<{ value: TutorRuleTier; label: string }> = [
+  { value: 'locked', label: 'Always' },
+  { value: 'overridable', label: 'Unless the learner says otherwise' },
+  { value: 'recommended', label: 'Recommended' }
+]
 
 export interface TutorRulesEditorProps {
-  ruleSetId: string | null
-  /** Called with a freshly-minted ruleSetId the first time the author adds a rule to an empty/null set. */
-  onEnsureRuleSetId: () => string
-  rules: TutorRule[]
-  onSave: (ruleSetId: string, rules: Array<{ tier: TutorRuleTier; label: string }>) => void
+  rules: TutorRuleInput[]
+  onChange: (rules: TutorRuleInput[]) => void
 }
 
-export function TutorRulesEditor({
-  ruleSetId,
-  onEnsureRuleSetId,
-  rules,
-  onSave
-}: TutorRulesEditorProps): React.JSX.Element {
-  const [draft, setDraft] = useState<EditableRule[]>(rules)
-
-  useEffect(() => {
-    setDraft(rules)
-  }, [rules])
-
-  function commit(next: EditableRule[]): void {
-    setDraft(next)
-    const id = ruleSetId ?? onEnsureRuleSetId()
-    onSave(
-      id,
-      next.map((r) => ({ tier: r.tier, label: r.label }))
-    )
-  }
-
+/** How the tutor behaves in a course. That it never writes the graded files is built in, and not a rule here. */
+export function TutorRulesEditor({ rules, onChange }: TutorRulesEditorProps): React.JSX.Element {
+  const change = (i: number, patch: Partial<TutorRuleInput>): void => onChange(rules.map((r, at) => (at === i ? { ...r, ...patch } : r)))
   return (
-    <div className="w-full max-w-md p-4 overflow-y-auto">
-      <div className="text-xs font-bold mb-2.5" style={{ color: 'var(--color-text-faint)' }}>
-        Tutor rules
-      </div>
-
-      <div
-        className="flex items-center gap-2 px-2.5 py-2 mb-2.5 text-xs rounded"
-        style={{ border: '1px solid var(--color-border)', color: 'var(--color-text-faint)' }}
+    <div>
+      <ul className="divide-y divide-border">
+        {rules.map((rule, i) => (
+          <li key={i} className="flex items-center gap-2 py-2">
+            <div className="flex-1">
+              <Input aria-label={`Rule ${i + 1}`} value={rule.label} onChange={(e) => change(i, { label: e.target.value })} />
+            </div>
+            <Select
+              className="w-60"
+              ariaLabel={`How strict rule ${i + 1} is`}
+              value={rule.tier}
+              options={TIERS}
+              onValueChange={(tier) => change(i, { tier: tier as TutorRuleTier })}
+            />
+            <Button variant="ghost" size="icon" aria-label={`Remove rule ${i + 1}`} onClick={() => onChange(rules.filter((_, at) => at !== i))}>
+              <X size={14} />
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <Button
+        variant="outline"
+        size="sm"
+        className="mt-2"
+        leftIcon={<Plus size={14} />}
+        onClick={() => onChange([...rules, { tier: 'recommended', label: '' }])}
       >
-        <MessageCircleOff size={14} />
-        The tutor only acts when the student asks it to — reactive-only is fixed for every
-        course and isn&apos;t something you configure here.
-      </div>
-
-      <div
-        className="flex items-center gap-2.5 px-2.5 py-2 mb-3 text-xs rounded"
-        style={{
-          border: '2px solid var(--color-error)',
-          color: 'var(--color-text)'
-        }}
-      >
-        <ShieldAlert size={14} />
-        <span className="flex-1">
-          <strong>Built-in guardrail:</strong> can never write directly to this lesson&apos;s graded file(s).
-        </span>
-        <span className="text-2xs" style={{ color: 'var(--color-text-faint)' }}>
-          Not editable
-        </span>
-      </div>
-
-      {draft.length === 0 && (
-        <div className="text-sm py-2" style={{ color: 'var(--color-text-faint)' }}>
-          No additional rules yet — the built-in guardrail above still applies.
-        </div>
-      )}
-      {draft.map((rule, i) => (
-        <RuleRow
-          key={rule.id}
-          rule={rule}
-          onChange={(updated) => {
-            const next = draft.slice()
-            next[i] = updated
-            commit(next)
-          }}
-          onRemove={() => commit(draft.filter((_, idx) => idx !== i))}
-        />
-      ))}
-
-      <button
-        type="button"
-        onClick={() =>
-          commit([...draft, { id: crypto.randomUUID(), tier: 'recommended', label: '' }])
-        }
-        className="mt-2.5 inline-flex items-center gap-1.5 text-xs rounded px-3 py-1.5"
-        style={{ border: '1px dashed var(--color-text-faint)', color: 'var(--color-text-faint)' }}
-      >
-        <Plus size={12} /> Add rule
-      </button>
+        Add rule
+      </Button>
     </div>
   )
 }

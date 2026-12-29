@@ -150,7 +150,6 @@ async function run(
       version: 1,
       project: { name: 'p', max_worktrees: 1, output: { mode: 'local' } },
       pipelines: 'default' in pipelines ? pipelines : { default: pipelines },
-      gates: {},
       environment: { ports: [] },
       improvement_loop: { dimensions: [], triggers: { manual: true } }
     },
@@ -394,6 +393,96 @@ describe('rules on a step', () => {
   })
 })
 
+describe('a rule about an exit code', () => {
+  const exits = (expectedExitCode: number, more: Partial<Rule> = {}): Rule => ({
+    id: 'e', kind: 'fallback', tier: 'locked', governanceScope: 'both', text: 'Exit well',
+    condition: { source: 'exit-code', expectedExitCode }, ...more
+  })
+  const check = (code: number, rule: Rule, extra: Record<string, unknown> = {}): GraphNode => {
+    const n = script('check', `process.exitCode = ${code}`, { rules: [rule] })
+    return { ...n, step: { ...n.step, ...extra } }
+  }
+  const edges = ['check.out>next.in', 'check.out>help.in']
+  const runCheck = (checking: GraphNode): Promise<{ status: string; error: string | null }> =>
+    run(graph([checking, script('next', ''), script('help', '')], edges))
+  const ran = (): string[] => ['next', 'help'].filter((id) => received(id).length > 0)
+
+  it.each([
+    [3, 3, 'next'],
+    [0, 3, 'help'],
+    [1, 0, 'help'],
+    [0, 0, 'next']
+  ])('decides where the run goes (code %i, asked for %i)', async (code, asked, goesTo) => {
+    expect(await runCheck(check(code, exits(asked, { fallbackEdgeId: 'check.out>help.in' })))).toEqual(ok)
+    expect(ran()).toEqual([goesTo])
+  })
+
+  it('counts also when the step carries on after errors', async () => {
+    const rule = exits(0, { fallbackEdgeId: 'check.out>help.in' })
+    expect(await runCheck(check(1, rule, { continue_on_error: true }))).toEqual(ok)
+    expect(ran()).toEqual(['help'])
+  })
+
+  it('chooses between two ways', async () => {
+    const rule = exits(2, { kind: 'branch', thenEdgeId: 'check.out>help.in', elseEdgeId: 'check.out>next.in' })
+    expect(await runCheck(check(2, rule))).toEqual(ok)
+    expect(ran()).toEqual(['next'])
+  })
+
+  it('counts a command that never exited as broken', async () => {
+    const slow = script('check', 'setTimeout(() => {}, 60000)', { rules: [exits(0, { fallbackEdgeId: 'check.out>help.in' })] })
+    expect(await runCheck({ ...slow, step: { ...slow.step, timeout: 1 } })).toEqual(ok)
+    expect(ran()).toEqual(['help'])
+  }, 20000)
+
+  it('stops the run on a step without a command', async () => {
+    agent.mockReturnValue('done')
+    const write = node('write', { type: 'invoke-model', name: 'write', model: 'ollama/x' }, { rules: [exits(0)] })
+    expect((await run(graph([write]))).error).toContain("doesn't run a command")
+  })
+})
+
+describe('how strict a rule is', () => {
+  const conditions: Array<[string, Rule['condition']]> = [
+    ['a grade', { source: 'grade', dimension: 'quality', threshold: 'B' }],
+    ['an exit code', { source: 'exit-code', expectedExitCode: 0 }]
+  ]
+  /** A step that breaks its rule, followed by another. */
+  const broken = (condition: Rule['condition'], tier: Rule['tier']): Pipeline => {
+    agent.mockReturnValue(JSON.stringify([{ dimension: 'quality', grade: 'D', rationale: '' }]))
+    const rules: Rule[] = [{ id: 'r', kind: 'fallback', tier, governanceScope: 'both', condition }]
+    const step =
+      condition?.source === 'grade'
+        ? node('check', { type: 'invoke-model', name: 'check', model: 'ollama/x' }, { rules })
+        : script('check', 'process.exitCode = 1', { rules })
+    return graph([step, script('next', '')], ['check.out>next.in'])
+  }
+  const asked = (): Promise<void> =>
+    vi.waitFor(() => expect(send).toHaveBeenCalledWith(IPC_CHANNELS.RUN_GATE_PENDING, expect.objectContaining({ kind: 'rule-override' })), 10000)
+
+  it.each(conditions)('locked: %s that breaks it stops the run without asking', async (_name, condition) => {
+    expect((await run(broken(condition, 'locked'))).status).toBe('failed')
+    expect(send).not.toHaveBeenCalledWith(IPC_CHANNELS.RUN_GATE_PENDING, expect.anything())
+    expect(received('next')).toEqual([])
+  })
+
+  it.each(conditions)('recommended: %s that breaks it only warns', async (_name, condition) => {
+    expect(await run(broken(condition, 'recommended'))).toEqual(ok)
+    expect(send).toHaveBeenCalledWith(IPC_CHANNELS.IMPROVEMENT_NOTIFICATION_CREATED, expect.anything())
+    expect(received('next')).toHaveLength(1)
+  })
+
+  it.each(conditions)('overridable: %s that breaks it needs a reason to go on', async (_name, condition) => {
+    const result = run(broken(condition, 'overridable'))
+    await asked()
+    expect(resolveGate(runId, 'check', 'approve')).toBe(false)
+    expect(resolveGate(runId, 'check', 'approve', { reason: 'Known problem' })).toBe(true)
+    expect(await result).toEqual(ok)
+    expect(db.prepare('SELECT reason FROM rule_overrides').all()).toEqual([{ reason: 'Known problem' }])
+    expect(received('next')).toHaveLength(1)
+  })
+})
+
 describe('items in a loop', () => {
   it('replace those of a side branch that joins the path again later', async () => {
     const nodes = [
@@ -508,11 +597,8 @@ describe('items at a per-item step', () => {
     }
     expect(await run(pipelines)).toEqual(ok)
     expect(received('last')[0]['in'].map((item) => item.value)).toEqual([1, 2])
-    await vi.waitFor(() => expect(received('work')).toHaveLength(2), 5000)
-    await vi.waitFor(
-      () => expect(send.mock.calls.filter(([ch, p]) => ch === IPC_CHANNELS.RUN_STEP_COMPLETED && (p as { stepName: string }).stepName === 'work')).toHaveLength(2),
-      5000
-    )
+    // The run doesn't end before they do.
+    expect(received('work')).toHaveLength(2)
   })
 
   it('are the planner’s tasks when it follows a planner', async () => {

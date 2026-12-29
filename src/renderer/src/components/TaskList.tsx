@@ -1,37 +1,6 @@
 import * as React from 'react'
 import type { Task, Run } from '@shared/ipc-types'
-import { StateLabel, type WorkState } from '@components/ui/StateLabel'
-
-// ---------------------------------------------------------------------------
-// Status badge
-// ---------------------------------------------------------------------------
-
-interface StatusBadgeProps {
-  status: Task['status'] | 'stopped' | 'no-changes'
-}
-
-function badgeOf(task: Task, run: Run | null | undefined): StatusBadgeProps['status'] {
-  if (task.status === 'failed' && run?.stopped === true) return 'stopped'
-  if (task.status === 'success' && run?.noChanges === true) return 'no-changes'
-  return task.status
-}
-
-function StatusBadge({ status }: StatusBadgeProps): React.JSX.Element {
-  const states: Record<StatusBadgeProps['status'], { state: WorkState; label: string }> = {
-    pending: { state: 'waiting', label: 'Pending' },
-    running: { state: 'running', label: 'Running' },
-    success: { state: 'done', label: 'Success' },
-    stopped: { state: 'waiting', label: 'Stopped' },
-    'no-changes': { state: 'needs-you', label: 'No changes' },
-    failed: { state: 'failed', label: 'Failed' }
-  }
-
-  return (
-    <StateLabel state={states[status].state} className="text-2xs">
-      {states[status].label}
-    </StateLabel>
-  )
-}
+import { TaskState } from '@components/TaskState'
 
 // ---------------------------------------------------------------------------
 // Props
@@ -92,7 +61,7 @@ export function TaskList({ tasks, selectedTaskId, runs, onTaskSelect }: TaskList
       {tasks.map((task) => {
         const run = runs[task.id]
         const isSelected = task.id === selectedTaskId
-        const hasActiveRun = run !== null && run !== undefined && (run.status === 'running' || run.status === 'pending')
+        const hasActiveRun = task.status === 'running'
 
         return (
           <li
@@ -148,7 +117,7 @@ export function TaskList({ tasks, selectedTaskId, runs, onTaskSelect }: TaskList
               >
                 {task.title}
               </span>
-              <StatusBadge status={badgeOf(task, run)} />
+              <TaskState task={task} className="text-2xs" />
             </div>
 
             {/* Description preview */}
