@@ -1,15 +1,24 @@
 import * as React from 'react'
 import { User, GitBranch, Zap, Clock, X, Plus, type LucideIcon } from 'lucide-react'
+import type { AutomaticStart } from '@shared/ipc-types'
 import type { EntryPoint, EntryPointKind, GraphNode } from '@shared/pipeline-types'
+import { computerTimeZone, describeSchedule, nextStart, scheduleProblem, toCron } from '@shared/schedule'
 import { Dialog, DialogContent } from '../../ui/Dialog'
 import { Button } from '../../ui/Button'
-import { T } from './tokens'
+import { Input } from '../../ui/Input'
+import { StateLabel } from '../../ui/StateLabel'
+import { FieldRow } from '../FieldRow'
+import { DEFAULT_SCHEDULE, ScheduleFields, selectClass } from './ScheduleFields'
 
 const ENTRY_KIND_META: Record<EntryPointKind, { label: string; Icon: LucideIcon }> = {
   manual: { label: 'Manual', Icon: User },
   pipeline: { label: 'Pipeline handoff', Icon: GitBranch },
   event: { label: 'Event', Icon: Zap },
   schedule: { label: 'Schedule', Icon: Clock }
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
 function itemsToText(entry: EntryPoint): string {
@@ -24,15 +33,53 @@ function textToItems(text: string): EntryPoint['defaultInputItems'] {
   return values.length > 0 ? values.map((value) => ({ type: 'any' as const, value })) : undefined
 }
 
+const DATE_FORMAT: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }
+
+function formatStart(time: number): string {
+  return new Date(time).toLocaleString(undefined, DATE_FORMAT)
+}
+
+function describeMissed({ missedAt, missedCount }: AutomaticStart): string {
+  const last = formatStart(missedAt ?? 0)
+  return missedCount === 1 ? `Missed the start of ${last}` : `Missed ${missedCount} starts, the last on ${last}`
+}
+
+/** A start that is turned on, and what it needs from the person. */
+function StartStatus({ entry, start }: { entry: EntryPoint; start: AutomaticStart | undefined }): React.JSX.Element | null {
+  if (entry.kind !== 'schedule') return null
+  const problem = scheduleProblem(entry.schedule, entry.timeZone)
+  if (problem != null) return <span className="text-error">{problem}</span>
+  if (start == null) return <span className="text-text-muted">Paused</span>
+  return <span>Next: {formatStart(nextStart(entry.schedule ?? '', entry.timeZone, Date.now()) ?? 0)}</span>
+}
+
+/** Leaves out what only another kind of start uses. */
+function changeKind({ id, targetNodeId, targetPortId, defaultInputItems }: EntryPoint, kind: EntryPointKind): EntryPoint {
+  return {
+    id,
+    kind,
+    targetNodeId,
+    ...(targetPortId != null ? { targetPortId } : {}),
+    ...(defaultInputItems != null ? { defaultInputItems } : {}),
+    ...(kind === 'schedule' ? { schedule: toCron(DEFAULT_SCHEDULE), timeZone: computerTimeZone() } : {})
+  }
+}
+
 function EntryPointRow({
   entry,
   nodes,
+  start,
   onChange,
+  onSetOn,
+  onAnswer,
   onRequestRemove
 }: {
   entry: EntryPoint
   nodes: GraphNode[]
+  start: AutomaticStart | undefined
   onChange: (next: EntryPoint) => void
+  onSetOn: (on: boolean) => void
+  onAnswer: (run: boolean) => void
   onRequestRemove: () => void
 }): React.JSX.Element {
   const [editing, setEditing] = React.useState(false)
@@ -40,84 +87,119 @@ function EntryPointRow({
   const targetNode = nodes.find((n) => n.id === entry.targetNodeId)
 
   return (
-    <div style={{ borderBottom: `1px solid ${T.line}`, padding: '10px 0' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontFamily: T.font, color: T.ink, fontSize: 'var(--text-sm)' }}>
-        <meta.Icon size={14} />
-        <span style={{ width: 120 }}>{meta.label}</span>
-        <span style={{ color: T.muted }}>→</span>
-        <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {targetNode?.name ?? '(unknown node)'}
-        </span>
-        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-          {(entry.defaultInputItems ?? []).map((item, i) => (
-            <span
-              key={i}
-              style={{ fontSize: 'var(--text-2xs)', color: T.muted, border: `1px solid ${T.line}`, borderRadius: 'var(--radius-md)', padding: '1px 6px' }}
-            >
-              {String(item.value)}
-            </span>
-          ))}
-        </div>
-        <button
-          type="button"
-          onClick={() => setEditing((v) => !v)}
-          style={{ background: 'transparent', border: 'none', color: T.muted, cursor: 'pointer', fontSize: 'var(--text-xs)' }}
-        >
-          Edit
-        </button>
+    <li className="border-b border-border py-2 text-sm" data-testid={`entry-point-${entry.id}`}>
+      <div className="flex flex-wrap items-center gap-2.5">
+        <meta.Icon size={14} aria-hidden="true" />
+        <span>{entry.kind === 'schedule' && entry.schedule != null ? capitalize(describeSchedule(entry.schedule)) : meta.label}</span>
+        <span className="text-text-muted">→</span>
+        <span className="min-w-0 flex-1 truncate">{targetNode?.name ?? '(unknown node)'}</span>
+        <StartStatus entry={entry} start={start} />
+        {entry.kind === 'schedule' && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={start == null && scheduleProblem(entry.schedule, entry.timeZone) != null}
+            onClick={() => onSetOn(start == null)}
+          >
+            {start == null ? 'Turn on' : 'Pause'}
+          </Button>
+        )}
+        <Button variant="ghost" size="sm" aria-expanded={editing} onClick={() => setEditing((v) => !v)}>
+          {editing ? 'Done' : 'Edit'}
+        </Button>
         <button
           type="button"
           onClick={onRequestRemove}
           aria-label={`Remove entry point: ${meta.label} -> ${targetNode?.name ?? entry.targetNodeId}`}
-          style={{ background: 'transparent', border: 'none', color: T.muted, cursor: 'pointer' }}
+          className="rounded-md p-1 text-text-muted hover:text-text"
         >
-          <X size={14} />
+          <X size={14} aria-hidden="true" />
         </button>
       </div>
-      {editing && (
-        <div style={{ display: 'flex', gap: 10, marginTop: 8, paddingLeft: 24, fontFamily: T.font, fontSize: 'var(--text-xs)' }}>
-          <select
-            value={entry.kind}
-            onChange={(e) => onChange({ ...entry, kind: e.target.value as EntryPointKind })}
-            style={{ background: T.floor, color: T.ink, border: `1px solid ${T.line}`, padding: '4px 6px' }}
-          >
-            {Object.entries(ENTRY_KIND_META).map(([k, m]) => (
-              <option key={k} value={k}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-          <select
-            value={entry.targetNodeId}
-            onChange={(e) => onChange({ ...entry, targetNodeId: e.target.value, targetPortId: undefined })}
-            style={{ background: T.floor, color: T.ink, border: `1px solid ${T.line}`, padding: '4px 6px' }}
-          >
-            {nodes.map((n) => (
-              <option key={n.id} value={n.id}>
-                {n.name}
-              </option>
-            ))}
-          </select>
-          <input
-            placeholder="Default input items, comma-separated"
-            defaultValue={itemsToText(entry)}
-            onBlur={(e) => onChange({ ...entry, defaultInputItems: textToItems(e.target.value) })}
-            style={{ background: T.floor, color: T.ink, border: `1px solid ${T.line}`, padding: '4px 6px', flex: 1 }}
-          />
+      {start?.missedAt != null && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 pl-6">
+          <StateLabel state="needs-you">{describeMissed(start)}</StateLabel>
+          <Button size="sm" onClick={() => onAnswer(true)}>Run now</Button>
+          <Button variant="outline" size="sm" onClick={() => onAnswer(false)}>Skip</Button>
         </div>
       )}
-    </div>
+      {start?.problem != null && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 pl-6">
+          <span className="min-w-0 text-error" role="alert">The last start failed. {start.problem}</span>
+          <Button variant="outline" size="sm" onClick={() => onAnswer(false)}>Dismiss</Button>
+        </div>
+      )}
+      {editing && (
+        <div className="mt-3 grid grid-cols-1 gap-x-4 pl-6 sm:grid-cols-2">
+          <FieldRow label="Started by">
+            <select
+              value={entry.kind}
+              onChange={(e) => {
+                if (start != null) onSetOn(false)
+                onChange(changeKind(entry, e.target.value as EntryPointKind))
+              }}
+              className={selectClass}
+            >
+              {Object.entries(ENTRY_KIND_META).map(([k, m]) => (
+                <option key={k} value={k}>{m.label}</option>
+              ))}
+            </select>
+          </FieldRow>
+          <FieldRow label="First step">
+            <select
+              value={entry.targetNodeId}
+              onChange={(e) => onChange({ ...entry, targetNodeId: e.target.value, targetPortId: undefined })}
+              className={selectClass}
+            >
+              {nodes.map((n) => (
+                <option key={n.id} value={n.id}>{n.name}</option>
+              ))}
+            </select>
+          </FieldRow>
+          {entry.kind === 'schedule' && (
+            <>
+              <ScheduleFields entry={entry} onChange={onChange} />
+              <FieldRow label="Task">
+                <Input
+                  defaultValue={entry.task ?? ''}
+                  onBlur={(e) => {
+                    const task = e.target.value.trim()
+                    if (task !== (entry.task ?? '')) onChange({ ...entry, task: task === '' ? undefined : task })
+                  }}
+                />
+              </FieldRow>
+            </>
+          )}
+          <FieldRow label="Input items, separated by commas">
+            <Input
+              defaultValue={itemsToText(entry)}
+              onBlur={(e) => {
+                if (e.target.value !== itemsToText(entry)) onChange({ ...entry, defaultInputItems: textToItems(e.target.value) })
+              }}
+            />
+          </FieldRow>
+        </div>
+      )}
+    </li>
   )
 }
 
 export function EntryPointPanel({
   entryPoints,
   nodes,
-  onChange
+  starts,
+  onChange,
+  onSetOn,
+  onAnswer
 }: {
   entryPoints: EntryPoint[]
   nodes: GraphNode[]
+  /** The starts that are turned on, by entry point. */
+  starts: Map<string, AutomaticStart>
   onChange: (next: EntryPoint[]) => void
+  onSetOn: (entryPointId: string, on: boolean) => void
+  /** Runs or skips what was missed. */
+  onAnswer: (entryPointId: string, run: boolean) => void
 }): React.JSX.Element {
   const [removeId, setRemoveId] = React.useState<string | null>(null)
   const removeTarget = entryPoints.find((e) => e.id === removeId)
@@ -138,48 +220,32 @@ export function EntryPointPanel({
 
   function confirmRemove(): void {
     if (removeId == null) return
+    if (starts.has(removeId)) onSetOn(removeId, false)
     onChange(entryPoints.filter((e) => e.id !== removeId))
     setRemoveId(null)
   }
 
   return (
-    <div style={{ maxWidth: 560, fontFamily: T.font, padding: 16 }}>
-      <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: T.muted, marginBottom: 10 }}>
-        Entry points
-      </div>
-      {entryPoints.length === 0 && (
-        <div style={{ color: T.muted, fontSize: 'var(--text-sm)', padding: '10px 0' }}>No entry points yet.</div>
-      )}
-      {entryPoints.map((e) => (
-        <EntryPointRow
-          key={e.id}
-          entry={e}
-          nodes={nodes}
-          onChange={(next) => update(e.id, next)}
-          onRequestRemove={() => setRemoveId(e.id)}
-        />
-      ))}
-      <button
-        type="button"
-        onClick={add}
-        disabled={nodes.length === 0}
-        style={{
-          marginTop: 10,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6,
-          background: 'transparent',
-          border: `1px dashed ${T.muted}`,
-          color: T.muted,
-          padding: '6px 12px',
-          cursor: nodes.length === 0 ? 'not-allowed' : 'pointer',
-          opacity: nodes.length === 0 ? 0.5 : 1,
-          fontFamily: T.font,
-          fontSize: 'var(--text-xs)'
-        }}
-      >
-        <Plus size={12} /> Add entry point
-      </button>
+    <div className="max-w-3xl p-4">
+      <h2 className="mb-1 text-xs font-semibold text-text-muted">Entry points</h2>
+      {entryPoints.length === 0 && <p className="py-2 text-sm text-text-muted">No entry points yet.</p>}
+      <ul role="list">
+        {entryPoints.map((e) => (
+          <EntryPointRow
+            key={e.id}
+            entry={e}
+            nodes={nodes}
+            start={starts.get(e.id)}
+            onChange={(next) => update(e.id, next)}
+            onSetOn={(on) => onSetOn(e.id, on)}
+            onAnswer={(run) => onAnswer(e.id, run)}
+            onRequestRemove={() => setRemoveId(e.id)}
+          />
+        ))}
+      </ul>
+      <Button variant="ghost" size="sm" className="-ml-3 mt-2" leftIcon={<Plus size={13} />} disabled={nodes.length === 0} onClick={add}>
+        Add entry point
+      </Button>
 
       {/* Removing an entry point changes how the pipeline can be started, so —
           unlike the throwaway exploration's always-immediate "×" — it gets the
