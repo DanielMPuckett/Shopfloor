@@ -110,7 +110,6 @@ function run(pipelines: ShopfloorConfig['pipelines']): Promise<void> {
       version: 1,
       project: { name: 'test', max_worktrees: 2, output: { mode: 'local' } },
       pipelines,
-      gates: {},
       environment: { ports: [] },
       improvement_loop: { dimensions: [], triggers: { manual: true } }
     } as unknown as ShopfloorConfig

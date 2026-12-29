@@ -143,7 +143,6 @@ function makeConfig(mode: 'local' | 'branch' | 'pr', repo: string | null = 'owne
     version: 1,
     project: { name: 'test', max_worktrees: 2, output: { mode } },
     pipelines: { default: { steps: [] } },
-    gates: {},
     environment: { ports: [] },
     improvement_loop: { dimensions: [], triggers: { manual: true } },
     integrations: { github: { repo } }

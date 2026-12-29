@@ -192,7 +192,6 @@ function makeConfig(steps: PipelineStep[] = [{ type: 'run-shell', name: 'work', 
     version: 1 as const,
     project: { name: 'test', max_worktrees: 2, output: { mode: 'local' as const } },
     pipelines: { default: { steps } },
-    gates: {},
     environment: { ports: [] },
     improvement_loop: { dimensions: [], triggers: { manual: true } }
   }

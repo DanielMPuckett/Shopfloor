@@ -24,7 +24,6 @@ export const MINIMAL_CHECK_CONFIG: ShopfloorConfig = {
   version: 1,
   project: { name: 'code-task-execution', max_worktrees: 1, output: { mode: 'local' } },
   pipelines: { default: { steps: [] } },
-  gates: {},
   environment: { ports: [] },
   improvement_loop: { dimensions: [], triggers: {} }
 }
