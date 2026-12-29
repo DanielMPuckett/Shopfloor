@@ -919,7 +919,7 @@ integrations:
       const items: AttentionItem[] = []
 
       const tasks = (await invoke(IPC_CHANNELS.TASKS_LIST, project.id)) as Task[]
-      const candidates = tasks.filter((t) => t.status === 'pending' || t.status === 'running')
+      const candidates = tasks.filter((t) => ['waiting', 'running', 'needs-you'].includes(t.status))
       const runs = await Promise.all(candidates.map((t) => invoke(IPC_CHANNELS.RUNS_GET, t.id) as Promise<Run | null>))
       for (const run of runs) {
         if (run?.status === 'queued') items.push({ projectId: project.id, kind: 'queued-run' })

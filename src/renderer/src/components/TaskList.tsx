@@ -7,28 +7,27 @@ import { StateLabel, type WorkState } from '@components/ui/StateLabel'
 // ---------------------------------------------------------------------------
 
 interface StatusBadgeProps {
-  status: Task['status'] | 'stopped' | 'no-changes'
+  status: Task['status'] | 'no-changes'
 }
 
 function badgeOf(task: Task, run: Run | null | undefined): StatusBadgeProps['status'] {
-  if (task.status === 'failed' && run?.stopped === true) return 'stopped'
-  if (task.status === 'success' && run?.noChanges === true) return 'no-changes'
-  return task.status
+  return task.status === 'done' && run?.noChanges === true ? 'no-changes' : task.status
+}
+
+const BADGES: Record<StatusBadgeProps['status'], { state: WorkState; label?: string }> = {
+  waiting: { state: 'waiting' },
+  running: { state: 'running' },
+  'needs-you': { state: 'needs-you' },
+  done: { state: 'done' },
+  stopped: { state: 'waiting', label: 'Stopped' },
+  'no-changes': { state: 'needs-you', label: 'No changes' },
+  failed: { state: 'failed' }
 }
 
 function StatusBadge({ status }: StatusBadgeProps): React.JSX.Element {
-  const states: Record<StatusBadgeProps['status'], { state: WorkState; label: string }> = {
-    pending: { state: 'waiting', label: 'Pending' },
-    running: { state: 'running', label: 'Running' },
-    success: { state: 'done', label: 'Success' },
-    stopped: { state: 'waiting', label: 'Stopped' },
-    'no-changes': { state: 'needs-you', label: 'No changes' },
-    failed: { state: 'failed', label: 'Failed' }
-  }
-
   return (
-    <StateLabel state={states[status].state} className="text-2xs">
-      {states[status].label}
+    <StateLabel state={BADGES[status].state} className="text-2xs">
+      {BADGES[status].label}
     </StateLabel>
   )
 }
@@ -92,7 +91,7 @@ export function TaskList({ tasks, selectedTaskId, runs, onTaskSelect }: TaskList
       {tasks.map((task) => {
         const run = runs[task.id]
         const isSelected = task.id === selectedTaskId
-        const hasActiveRun = run !== null && run !== undefined && (run.status === 'running' || run.status === 'pending')
+        const hasActiveRun = task.status === 'running'
 
         return (
           <li
