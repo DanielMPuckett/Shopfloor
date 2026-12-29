@@ -1,10 +1,13 @@
 import { execSync } from 'child_process'
+import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { withNode } from '../worktree/check-node'
 
 describe('withNode', () => {
   it('lets a check use node on a computer without it', () => {
-    const env = Object.fromEntries(Object.entries(process.env).map(([key, value]) => [key, /^path$/i.test(key) ? '' : value]))
+    // Windows finds cmd.exe itself by PATH.
+    const system = process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32') : ''
+    const env = Object.fromEntries(Object.entries(process.env).map(([key, value]) => [key, /^path$/i.test(key) ? system : value]))
     expect(execSync('node -p "6 * 7"', { env: withNode(env), encoding: 'utf8' }).trim()).toBe('42')
   })
 
