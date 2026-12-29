@@ -297,6 +297,29 @@ function describeIssue(issue: z.core.$ZodIssue, value: unknown): string {
   return `${subject} is not valid (${issue.message})`
 }
 
+/** The files an item links, at any depth. They are the item's own objects, so a change to one changes the item. */
+export function linkedFiles({ value }: PortItem): FileLink[] {
+  const found: FileLink[] = []
+  const look = (at: unknown): void => {
+    if (at == null || typeof at !== 'object') return
+    for (const [key, inside] of Object.entries(at)) {
+      for (const entry of key === 'file' ? [inside] : key === 'files' && Array.isArray(inside) ? inside : []) {
+        // A deleted file is named, not linked
+        if (fileLink.safeParse(entry).success && (entry as { change?: unknown }).change !== 'deleted') found.push(entry as FileLink)
+      }
+      look(inside)
+    }
+  }
+  look(value)
+  return found
+}
+
+/** The format of a type as JSON Schema, for an agent that has to make one. */
+export function itemFormat(type: KnownItemType): Record<string, unknown> {
+  const { $schema: _, ...schema } = z.toJSONSchema(SCHEMAS[type], { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>
+  return schema
+}
+
 /** What to call an item: its own name, or else its type. */
 export function itemName({ type, value }: PortItem): string {
   const { name, title } = (value != null && typeof value === 'object' ? value : {}) as { name?: unknown; title?: unknown }

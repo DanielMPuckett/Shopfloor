@@ -187,7 +187,7 @@ function withAttachments(task: TaskItem, more: TaskAttachment[]): TaskItem {
 
 /** The tasks as they go on: all they had, plus what was made here on the first of them. */
 function attachResults(tasks: TaskItem[], made: PortItem[], tool: BuiltTool, action: ToolAction, env: NodeJS.ProcessEnv): PortItem[] {
-  const { SHOPFLOOR_RUN_ID: runId, SHOPFLOOR_STEP: step, SHOPFLOOR_PIPELINE: pipeline } = env
+  const { SHOPFLOOR_RUN_ID: runId, SHOPFLOOR_STEP: step, SHOPFLOOR_STEP_KEY: key, SHOPFLOOR_PIPELINE: pipeline } = env
   const from: AttachedFrom = {
     tool: tool.name,
     madeBy: pipeline != null ? `the ${pipeline} pipeline` : 'you',
@@ -198,7 +198,7 @@ function attachResults(tasks: TaskItem[], made: PortItem[], tool: BuiltTool, act
   const attachments = made
     .filter((item) => item.type !== 'task')
     // The same step in the same run replaces what it made on an earlier try
-    .map((item, i) => ({ id: [runId ?? randomUUID(), step ?? tool.id, action.id, i].join('/'), name: itemName(item), item, from }))
+    .map((item, i) => ({ id: [key ?? `${randomUUID()}/${tool.id}`, action.id, i].join('/'), name: itemName(item), item, from }))
   return tasks.map((task, i) => ({ type: 'task', value: i === 0 ? withAttachments(task, attachments) : task }))
 }
 

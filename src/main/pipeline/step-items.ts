@@ -119,6 +119,8 @@ export interface CommandRun {
   task: PortItem | null
   runId: string
   pipelineName: string
+  /** The step and the item it works on, the same on every try. */
+  stepKey: string
 }
 
 export async function createItemFiles(node: GraphNode, inputs: StepInputs, run: CommandRun): Promise<ItemFiles> {
@@ -139,6 +141,7 @@ export async function createItemFiles(node: GraphNode, inputs: StepInputs, run: 
       SHOPFLOOR_RUN_ID: run.runId,
       SHOPFLOOR_PIPELINE: run.pipelineName,
       SHOPFLOOR_STEP: node.name,
+      SHOPFLOOR_STEP_KEY: run.stepKey,
       // A tool doesn't know the step it runs in, so it is told where its items can go
       SHOPFLOOR_OUTPUT_PORTS: JSON.stringify(node.outputPorts.map(({ id, type, allowsMixedTypes }) => ({ id, type, allowsMixedTypes })))
     },

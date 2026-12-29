@@ -316,6 +316,10 @@ Both hold a JSON object with a list of items for each port:
 - Large data stays in a file in the project folder, with its path in the item, such as
   `"file": { "path": "captures/login.pcap" }`.
 
+An agent step returns items too: give its output a type, such as `finding`, and the agent is told the
+format, checked, and asked to correct what is wrong up to two times. An output of the type `text` gets its
+reply.
+
 **Tools.** `shopfloor tool <name> <action>` runs a tool that is built into Shopfloor, and works in every
 command step, also from the installed app ([ADR-018](adr/ADR-018-tool-command.md)).
 

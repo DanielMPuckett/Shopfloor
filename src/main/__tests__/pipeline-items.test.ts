@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import type Database from 'better-sqlite3'
@@ -304,18 +304,9 @@ describe('the run’s own task', () => {
 })
 
 describe('a step that can only return text', () => {
-  const agentWith = (...types: string[]): GraphNode =>
-    node('draw', { type: 'invoke-model', name: 'draw', model: 'ollama/x' }, { outputPorts: types.map((type) => port(type, type)) })
-
   it('fails when its ports hold something else', async () => {
-    const result = await run(graph([agentWith('circuit')]))
-    expect(result).toEqual({ status: 'failed', error: 'Step "draw" should return circuit items, but it only returned text.' })
-  })
-
-  it('returns it on the ports that can hold it, and nothing on the others', async () => {
-    const last = script('last', '', { inputPorts: [port('t'), port('c')] })
-    expect(await run(graph([agentWith('circuit', 'text'), last], ['draw.text>last.t', 'draw.circuit>last.c']))).toEqual(ok)
-    expect(received('last')).toEqual([{ t: [text('reply')], c: [] }])
+    const say = script('say', "console.log('hi')", { outputPorts: [port('out', 'circuit')] })
+    expect(await run(graph([say]))).toEqual({ status: 'failed', error: 'Step "say" should return circuit items, but it only returned text.' })
   })
 
   it('still says what went wrong to the step that handles it', async () => {
@@ -325,6 +316,109 @@ describe('a step that can only return text', () => {
     })
     expect(await run(graph([risky, script('fix', '')], ['risky.out>fix.in']))).toEqual(ok)
     expect(received('fix')[0]['in'][0]).toMatchObject({ type: 'text', value: expect.stringContaining('no power') as string })
+  })
+})
+
+describe('an agent whose ports hold other types', () => {
+  const agentWith = (outputPorts: Port[], step: Partial<InvokeModelStep> = {}): GraphNode =>
+    node('look', { type: 'invoke-model', name: 'look', model: 'ollama/x', ...step }, { outputPorts })
+  const last = (): GraphNode => script('last', '', { inputPorts: [port('t'), port('f')] })
+  const both = [port('text', 'text'), port('found', 'finding')]
+  const edges = ['look.text>last.t', 'look.found>last.f']
+  const finding = { title: 'Open door', severity: 'high' }
+  const block = (value: unknown): string => `Done.\n\`\`\`json\n${JSON.stringify(value)}\n\`\`\``
+  /** Does what an agent with file tools does. */
+  const writes = (value: unknown) => (_name: string, ctx: RunContext): string => {
+    const file = /\.shopfloor-step-outputs\/items-\w+\.json/.exec(ctx.inputText ?? '')
+    writeFileSync(join(dir, file?.[0] ?? 'none'), typeof value === 'string' ? value : JSON.stringify(value))
+    return 'Looked around.'
+  }
+
+  it('is told the format, and returns the items it writes besides its reply', async () => {
+    agent.mockImplementation(writes({ finding: [finding, { ...finding, title: 'Open window' }] }))
+    expect(await run(graph([agentWith(both), last()], edges))).toEqual(ok)
+    expect(received('last')).toEqual([
+      { t: [text('Looked around.')], f: [{ type: 'finding', value: finding }, { type: 'finding', value: { ...finding, title: 'Open window' } }] }
+    ])
+    const asked = (agent.mock.calls[0][1] as RunContext).inputText
+    expect(asked).toContain('Format of a finding item')
+    expect(asked).toContain('"critical"')
+    expect(listTasks(db, 'p')[0].items).toMatchObject([
+      { name: 'Open door', type: 'finding', from: { tool: 'Agent "look"', step: 'look' } },
+      { name: 'Open window' }
+    ])
+    // Not part of the work
+    expect(readdirSync(join(dir, '.shopfloor-step-outputs'))).toEqual([])
+  })
+
+  it('can end its reply with the items when it has no file tools', async () => {
+    agent.mockReturnValue(block({ finding: [finding] }))
+    expect(await run(graph([agentWith([port('found', 'finding')]), last()], ['look.found>last.f']))).toEqual(ok)
+    expect(received('last')[0]['f']).toEqual([{ type: 'finding', value: finding }])
+  })
+
+  it('may have nothing to report', async () => {
+    agent.mockReturnValue(block({ finding: [] }))
+    expect(await run(graph([agentWith(both), last()], edges))).toEqual(ok)
+    expect(received('last')[0]['f']).toEqual([])
+  })
+
+  it('is asked to correct a wrong item, with what was wrong and what it said', async () => {
+    agent.mockReturnValueOnce(block({ finding: [{ ...finding, severity: 'awful' }] })).mockReturnValueOnce(block({ finding: [finding] }))
+    expect(await run(graph([agentWith(both), last()], edges))).toEqual(ok)
+    expect(agent).toHaveBeenCalledTimes(2)
+    const again = (agent.mock.calls[1][1] as RunContext).inputText
+    expect(again).toContain('finding, number 1:')
+    expect(again).toContain('severity')
+    expect(again).toContain('awful')
+    expect(received('last')[0]['f']).toEqual([{ type: 'finding', value: finding }])
+  })
+
+  it('fails the step after two corrections', async () => {
+    const { status, error } = await run(graph([agentWith(both), last()], edges))
+    expect(status).toBe('failed')
+    expect(error).toContain('"look" did not return items Shopfloor can use, also after 2 corrections.')
+    expect(agent).toHaveBeenCalledTimes(3)
+    expect(received('last')).toEqual([])
+  })
+
+  it('returns files it made, with their real size and fingerprint', async () => {
+    writeFileSync(join(dir, 'a.pcap'), 'abc')
+    agent.mockImplementation(writes({ capture: [{ name: 'a', kind: 'network', file: { path: 'a.pcap', bytes: 9 } }] }))
+    expect(await run(graph([agentWith([port('found', 'capture')]), last()], ['look.found>last.f']))).toEqual(ok)
+    expect(received('last')[0]['f'][0].value).toEqual({
+      name: 'a',
+      kind: 'network',
+      file: { path: 'a.pcap', bytes: 3, sha256: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad' }
+    })
+  })
+
+  it.each([
+    ['is not there', { path: 'gone.pcap' }, 'the file "gone.pcap" does not exist.'],
+    ['is outside the project', { path: '../a.pcap' }, 'inside the project'],
+    ['is in Shopfloor’s own folder', { path: 'a.pcap', in: 'data' }, 'can only return files from the project folder']
+  ])('can not return a file that %s', async (_case, file, problem) => {
+    agent.mockImplementation(writes({ capture: [{ name: 'a', kind: 'network', file }] }))
+    expect((await run(graph([agentWith([port('found', 'capture')])]))).error).toContain(problem)
+  })
+
+  it.each([
+    ['broken JSON', '{', 'not valid JSON'],
+    ['a list', [], 'must be an object'],
+    ['a type nobody asked for', { finding: [], circuit: [] }, '"circuit" is not one of the types'],
+    ['no list for its type', {}, '"finding" must hold a list'],
+    ['too many', { finding: [finding, finding] }, 'may return only 1']
+  ])('is told about %s', async (_case, value, problem) => {
+    agent.mockImplementation(writes(value))
+    expect((await run(graph([agentWith([{ ...port('found', 'finding'), maxItems: 1 }])]))).error).toContain(problem)
+  })
+
+  it('keeps what every run of a per-item step made', async () => {
+    const list = script('list', "give({ out: [1, 2].map((value) => ({ type: 'number', value })) })")
+    const each = node('each', { type: 'per-item', name: 'each', subPipelineName: 'sub', waitForAll: true })
+    agent.mockImplementation(writes({ finding: [finding] }))
+    expect(await run({ default: graph([list, each], ['list.out>each.in']), sub: graph([agentWith(both)]) })).toEqual(ok)
+    expect(listTasks(db, 'p')[0].items).toHaveLength(2)
   })
 })
 

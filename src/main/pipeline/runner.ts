@@ -76,7 +76,15 @@ import { createTerminalExecTool } from '../mcp/terminal-tool'
 import { getDatabase } from '../db/database'
 import { ensureProjectRow } from '../db/project-row'
 import { parseShopfloorYaml } from '../yaml/parser'
-import { itemProblem, type TaskItem } from '../../shared/item-types'
+import { canBeText, itemName, itemProblem, type TaskItem } from '../../shared/item-types'
+import {
+  agentItemTypes,
+  correctionInstruction,
+  itemsInstruction,
+  MAX_CORRECTIONS,
+  newItemsFile,
+  readAgentItems
+} from './agent-items'
 import { attachmentsOf, attachToTask, taskAsItem } from '../tasks/task-items'
 import type { ToolResult } from '../../shared/tools'
 import { withShopfloorCommand } from '../tools/shopfloor-command'
@@ -572,6 +580,8 @@ export interface PipelineContext {
   isEvaluation?: boolean
   /** Aborted when the person stops the run. Set by `executePipeline`. */
   signal?: AbortSignal
+  /** Tells the runs of a per-item step apart, e.g. "review 2/". Set by `executePipeline`. */
+  itemPath?: string
   /** The run's own task, for its first steps. Set by `executePipeline`. */
   taskItem?: PortItem
   /** The work of per-item steps that is still going. Set by `executePipeline`. */
@@ -597,6 +607,11 @@ function trackItemRun(ctx: PipelineContext, stepName: string, item: string, work
   }
   ctx.itemRuns?.add(entry)
   void entry.ended.then(() => ctx.itemRuns?.delete(entry))
+}
+
+/** The same step for the same item has the same key on every try, so what it made is replaced, not added. */
+function stepKey(ctx: PipelineContext, node: GraphNode): string {
+  return `${ctx.runId}/${ctx.itemPath ?? ''}${node.name}`
 }
 
 /** A short name for an item in a message: a name it has, or else its place in the list. */
@@ -686,7 +701,8 @@ async function runCommandWithItems(
   const files = await createItemFiles(node, inputs, {
     task: taskAsItem(ctx.db, ctx.taskId),
     runId: ctx.runId,
-    pipelineName: ctx.pipelineName
+    pipelineName: ctx.pipelineName,
+    stepKey: stepKey(ctx, node)
   })
   const output: CommandOutput = { stdout: '', log: '', exitCode: null }
   try {
@@ -890,6 +906,8 @@ async function executeStep(
     // The agent's reply: what the next step receives, and what a
     // `plannerOutput: true` step's structured output is parsed from (M2-09).
     let rawOutput = ''
+    /** What it returned besides its reply, when its ports ask for items. */
+    let agentItems: PortItem[] | null = null
 
     const { text: inputText, images: inputImages } = describeInputs(inputs, ctx.taskId)
     const attachedServers = effectiveStep.mcp_servers ?? []
@@ -907,33 +925,64 @@ async function executeStep(
           for (const [name, tool] of servers.tools) attachedTools.set(name, tool)
         }
       }
-      const rawStream = provider.execute(effectiveStep, {
-        ...providerContext,
-        ...(attachedTools.size > 0 ? { mcpTools: attachedTools } : {}),
-        ...(inputText !== '' ? { inputText } : {}),
-        ...(inputImages.length > 0 ? { images: [...(providerContext.images ?? []), ...inputImages] } : {})
-      })
-      // Providers in this set execute attached tools themselves and already emit tool-call/tool-result
-      // messages directly — wrapping their stream here would double-dispatch.
-      const stream =
-        attachedServers.length > 0 && !NATIVE_TOOL_CALLING_PROVIDERS.has(providerName)
-          ? runToolLoop(rawStream, attachedTools)
-          : rawStream
-      for await (const agentMsg of stream) {
-        if (agentMsg.inputTokens != null) inputTokens = agentMsg.inputTokens
-        if (agentMsg.outputTokens != null) outputTokens = agentMsg.outputTokens
-        if (agentMsg.type === 'token') rawOutput += agentMsg.content
-        const dbType: AgentMessage['type'] =
-          agentMsg.type === 'token' ||
-          agentMsg.type === 'error' ||
-          agentMsg.type === 'tool-call' ||
-          agentMsg.type === 'tool-result'
-            ? agentMsg.type
-            : 'info'
-        const role: AgentMessage['role'] =
-          agentMsg.type === 'error' ? 'system' : agentMsg.type === 'tool-result' ? 'tool' : 'assistant'
-        const msg = insertMessage(db, projectPath, runId, step.name, role, dbType, agentMsg.content, agentMsg.images)
-        sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE, msg)
+      const ask = async (inputTexts: string[]): Promise<string> => {
+        let reply = ''
+        const rawStream = provider.execute(effectiveStep, {
+          ...providerContext,
+          ...(attachedTools.size > 0 ? { mcpTools: attachedTools } : {}),
+          ...(inputTexts.length > 0 ? { inputText: inputTexts.join('\n\n') } : {}),
+          ...(inputImages.length > 0 ? { images: [...(providerContext.images ?? []), ...inputImages] } : {})
+        })
+        // Providers in this set execute attached tools themselves and already emit tool-call/tool-result
+        // messages directly — wrapping their stream here would double-dispatch.
+        const stream =
+          attachedServers.length > 0 && !NATIVE_TOOL_CALLING_PROVIDERS.has(providerName)
+            ? runToolLoop(rawStream, attachedTools)
+            : rawStream
+        let input: number | null = null
+        let output: number | null = null
+        for await (const agentMsg of stream) {
+          if (agentMsg.inputTokens != null) input = agentMsg.inputTokens
+          if (agentMsg.outputTokens != null) output = agentMsg.outputTokens
+          if (agentMsg.type === 'token') reply += agentMsg.content
+          const dbType: AgentMessage['type'] =
+            agentMsg.type === 'token' ||
+            agentMsg.type === 'error' ||
+            agentMsg.type === 'tool-call' ||
+            agentMsg.type === 'tool-result'
+              ? agentMsg.type
+              : 'info'
+          const role: AgentMessage['role'] =
+            agentMsg.type === 'error' ? 'system' : agentMsg.type === 'tool-result' ? 'tool' : 'assistant'
+          const msg = insertMessage(db, projectPath, runId, step.name, role, dbType, agentMsg.content, agentMsg.images)
+          sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE, msg)
+        }
+        // Each try costs tokens
+        if (input != null) inputTokens = (inputTokens ?? 0) + input
+        if (output != null) outputTokens = (outputTokens ?? 0) + output
+        return reply
+      }
+
+      const inputTexts = inputText !== '' ? [inputText] : []
+      const types = agentItemTypes(node)
+      if (types.length === 0) rawOutput = await ask(inputTexts)
+      for (let tries = 0, problem = ''; types.length > 0; tries++) {
+        const file = await newItemsFile(worktreePath)
+        const again = tries > 0 ? [correctionInstruction(problem, rawOutput)] : []
+        rawOutput = await ask([...inputTexts, itemsInstruction(types, node, file), ...again])
+        ctx.signal?.throwIfAborted()
+        const returned = await readAgentItems(worktreePath, file, rawOutput, node)
+        if ('items' in returned) {
+          agentItems = returned.items
+          break
+        }
+        problem = returned.problem
+        if (tries === MAX_CORRECTIONS) {
+          throw new Error(`"${step.name}" did not return items Shopfloor can use, also after ${MAX_CORRECTIONS} corrections. ${problem}`)
+        }
+        sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE,
+          insertMessage(db, projectPath, runId, step.name, 'system', 'info', `Asked to correct the items it returned. ${problem}`)
+        )
       }
     } catch (err) {
       if (!step.continue_on_error || ctx.signal?.aborted === true) throw err
@@ -960,7 +1009,22 @@ async function executeStep(
     const checkPassed =
       invokeStep.plannerOutput === true ? tryStorePlannerOutput(runId, step.name, rawOutput) : undefined
 
-    return { inputTokens, outputTokens, checkPassed, output: { kind: 'text', text: rawOutput.trim() } }
+    const reply: StepOutput = { kind: 'text', text: rawOutput.trim() }
+    if (agentItems == null) return { inputTokens, outputTokens, checkPassed, output: reply }
+
+    const from = { tool: `Agent "${step.name}"`, madeBy: `the ${ctx.pipelineName} pipeline`, at: new Date().toISOString(), runId, step: step.name }
+    attachToTask(
+      db,
+      ctx.taskId,
+      agentItems
+        .filter((item) => item.type !== 'task')
+        .map((item, i) => ({ id: `${stepKey(ctx, node)}/agent/${i}`, name: itemName(item), item, from }))
+    )
+    const made: PortItem[] = agentItems
+    const ports = Object.fromEntries(
+      node.outputPorts.map((p) => [p.id, canBeText(p.type) ? itemsOnPort(reply, p.id, p) : made.filter((item) => item.type === p.type)])
+    )
+    return { inputTokens, outputTokens, checkPassed, output: { kind: 'ports', ports } }
   } else if (step.type === 'human-gate') {
     const gateStep = step as HumanGateStep
     blockWaveStep(db, waveStepId)
@@ -1136,8 +1200,8 @@ async function executeStep(
     // empty list has nothing to do.
     const plannerOutput =
       perItemStep.plannerStepName != null ? getPlannerOutput(ctx.runId, perItemStep.plannerStepName) : undefined
-    const runFor = (items: PortItem[]): Promise<PortItem[]> =>
-      runSubPipeline(subPipeline, ctx, worktreePath, providerContext, [...items, ...inputs.feedback])
+    const runFor = (items: PortItem[], index = 0): Promise<PortItem[]> =>
+      runSubPipeline(subPipeline, { ...ctx, itemPath: `${ctx.itemPath ?? ''}${step.name} ${index + 1}/` }, worktreePath, providerContext, [...items, ...inputs.feedback])
 
     // The run's own task only comes along: it is an item to process when it came alone.
     const others = inputs.items.filter((item) => item !== ctx.taskItem)
@@ -1145,11 +1209,11 @@ async function executeStep(
 
     let runs: Promise<PortItem[]>[]
     if (plannerOutput != null) {
-      runs = dispatchPlannerOrderedRuns(plannerOutput.tasks, (task) => runFor([{ type: 'task', value: { ...task, title: task.name } }]))
+      runs = dispatchPlannerOrderedRuns(plannerOutput.tasks, (task) => runFor([{ type: 'task', value: { ...task, title: task.name } }], plannerOutput.tasks.indexOf(task)))
     } else if (inputs.items.length === 0 && !inputs.received) {
       runs = [runFor([])]
     } else {
-      runs = items.map((item) => runFor([item]))
+      runs = items.map((item, i) => runFor([item], i))
     }
     const values: unknown[] = plannerOutput?.tasks ?? items.map((item) => item.value)
     runs.forEach((run, i) => trackItemRun(ctx, step.name, nameOfItem(values[i], i), run))
