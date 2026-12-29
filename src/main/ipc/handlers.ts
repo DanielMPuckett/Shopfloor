@@ -345,6 +345,11 @@ function buildEvaluationModelEntries(
   })
 }
 
+/** Terminals, servers and file watchers can still report something while their window is closing. */
+function sendTo(win: BrowserWindow | undefined, channel: string, payload: unknown): void {
+  if (win != null && !win.isDestroyed()) win.webContents.send(channel, payload)
+}
+
 // ---------------------------------------------------------------------------
 // Handler registration
 // ---------------------------------------------------------------------------
@@ -1910,10 +1915,10 @@ export function registerHandlers(
         cols,
         rows,
         onData: (data) => {
-          win?.webContents.send(IPC_CHANNELS.TERMINAL_DATA, { sessionId, data })
+          sendTo(win, IPC_CHANNELS.TERMINAL_DATA, { sessionId, data })
         },
         onExit: (exitCode) => {
-          win?.webContents.send(IPC_CHANNELS.TERMINAL_EXIT, { sessionId, exitCode })
+          sendTo(win, IPC_CHANNELS.TERMINAL_EXIT, { sessionId, exitCode })
         }
       })
 
@@ -2025,7 +2030,7 @@ export function registerHandlers(
     (event, { rootPath, path }: { rootPath: string; path: string }): void => {
       const win = BrowserWindow.fromWebContents(event.sender) ?? BrowserWindow.getAllWindows()[0]
       watchFile(rootPath, path, (watchedRoot, watchedPath, content) => {
-        win?.webContents.send(IPC_CHANNELS.FILES_CHANGED, { rootPath: watchedRoot, path: watchedPath, content })
+        sendTo(win, IPC_CHANNELS.FILES_CHANGED, { rootPath: watchedRoot, path: watchedPath, content })
       })
     }
   )
@@ -2059,7 +2064,7 @@ export function registerHandlers(
     (event, { worktreeSessionId }: { worktreeSessionId: string }): void => {
       const win = BrowserWindow.fromWebContents(event.sender) ?? BrowserWindow.getAllWindows()[0]
       watchDevServerOutput(worktreeSessionId, (chunk) => {
-        win?.webContents.send(IPC_CHANNELS.DEV_SERVER_DATA, { worktreeSessionId, ...chunk })
+        sendTo(win, IPC_CHANNELS.DEV_SERVER_DATA, { worktreeSessionId, ...chunk })
       })
     }
   )
