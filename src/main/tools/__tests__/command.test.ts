@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
-import { join } from 'path'
+import { delimiter, join } from 'path'
 import { build } from 'esbuild'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { BUILT_TOOLS } from '../../../shared/tools'
@@ -125,6 +125,12 @@ describe('the shopfloor command in a step’s shell', () => {
     rmSync(folder, { recursive: true })
     expect(existsSync(shopfloorCommandFolder(process.execPath, cli))).toBe(true)
   }, 30_000)
+
+  it('is found when Windows has both Path and PATH', () => {
+    const env = withShopfloorCommand({ Path: 'hidden', PATH: 'used' }, 'win32')
+    expect(Object.keys(env)).toEqual(['PATH'])
+    expect(env.PATH).toBe(shopfloorCommandFolder() + delimiter + 'used')
+  })
 
   it('never loads Electron', () => {
     expect(execFileSync(process.execPath, [join(dir, "it's 100% odd", 'cli.js'), 'tool', 'list'], { encoding: 'utf8' })).toContain('check-ready')

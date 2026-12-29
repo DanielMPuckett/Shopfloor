@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { Play, RotateCcw } from 'lucide-react'
+import { FolderOpen, Play, RotateCcw } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import type { CodeTaskFile, CodeTaskStageSummary } from '@shared/ipc-types'
 import { Button } from '@components/ui/Button'
 import { StateLabel } from '@components/ui/StateLabel'
@@ -43,14 +44,15 @@ async function load(lessonId: string): Promise<StageWork[]> {
 export interface LessonCodeTaskProps {
   /** The lesson whose code task this is. */
   lessonId: string
-  /** The task is about the learner's own project, so there is nothing to edit here. */
-  ownProject: boolean
+  /** The learner's own project when the task is about that, so there is nothing to edit here. */
+  ownProjectId: string | null
+  onChangeProject: () => void
   /** Called once every stage is passed. */
   onPassed: () => void
 }
 
 /** The learner's side of a code task: edit the files, check them, take a hint. */
-export function LessonCodeTask({ lessonId, ownProject, onPassed }: LessonCodeTaskProps): React.JSX.Element | null {
+export function LessonCodeTask({ lessonId, ownProjectId, onChangeProject, onPassed }: LessonCodeTaskProps): React.JSX.Element | null {
   const [stages, setStages] = React.useState<StageWork[] | null>(null)
   const [at, setAt] = React.useState(0)
   const [check, setCheck] = React.useState<Check>({ kind: 'idle' })
@@ -58,6 +60,8 @@ export function LessonCodeTask({ lessonId, ownProject, onPassed }: LessonCodeTas
   const [error, setError] = React.useState<string | null>(null)
   const [resets, setResets] = React.useState(0)
   const allowCommands = useAllowCommands()
+  const navigate = useNavigate()
+  const ownProject = ownProjectId != null
 
   React.useEffect(() => {
     let showing = true
@@ -123,6 +127,12 @@ export function LessonCodeTask({ lessonId, ownProject, onPassed }: LessonCodeTas
         <Button size="sm" leftIcon={<Play size={14} />} disabled={check.kind === 'running'} onClick={() => void checkWork(stage.id)}>
           Check my work
         </Button>
+        {ownProjectId != null && (
+          <Button size="sm" variant="outline" leftIcon={<FolderOpen size={14} />} onClick={() => navigate(`/projects/${ownProjectId}/tasks`)}>
+            Open the project
+          </Button>
+        )}
+        {ownProject && <Button size="sm" variant="ghost" onClick={onChangeProject}>Use another project</Button>}
         {hintsShown < hints.length && (
           <Button size="sm" variant="outline" onClick={() => setHintsShown(hintsShown + 1)}>
             {hintsShown === 0 ? 'Show a hint' : 'Show the next hint'}
