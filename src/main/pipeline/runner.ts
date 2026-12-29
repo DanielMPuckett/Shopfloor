@@ -1856,10 +1856,8 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
         if (pipeline != null) {
           const recentSteps = getRecentWaveStepsForProject(db, ctx.projectId)
           const recs = getRecommendations(recentSteps, pipeline)
-          for (const rec of recs) {
-            insertRecommendationIfNew(db, ctx.projectId, rec)
-          }
-          if (recs.length > 0) {
+          const added = recs.filter((rec) => insertRecommendationIfNew(db, ctx.projectId, rec))
+          if (added.length > 0) {
             win.webContents.send(IPC_CHANNELS.RECOMMENDATIONS_READY, { projectId: ctx.projectId })
           }
         }

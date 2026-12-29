@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { Button } from '../ui/Button'
+import { gatesLine } from '../../lib/yaml-notes'
 import { YamlEditor } from './YamlEditor'
 
 interface SourceViewProps {
@@ -19,6 +20,7 @@ export function SourceView({ projectPath, theme, revision, locked }: SourceViewP
   const edited = saved != null && text !== saved
   const editedRef = React.useRef(edited)
   editedRef.current = edited
+  const gatesAt = gatesLine(text)
 
   const reload = React.useCallback(async (): Promise<void> => {
     const source = await window.shopfloor.pipeline.getSource(projectPath)
@@ -47,6 +49,9 @@ export function SourceView({ projectPath, theme, revision, locked }: SourceViewP
       <div className="flex items-center gap-3 border-b border-border px-4 py-1.5 text-xs">
         <span className="text-text-muted">shopfloor.yaml{edited ? ', not saved' : ''}</span>
         {error != null && <span role="alert" className="text-error">{error}</span>}
+        {error == null && gatesAt != null && (
+          <span className="text-text-muted">Line {gatesAt}: gates has no effect. Rules on steps do this job.</span>
+        )}
         <span className="flex-1" />
         <Button size="sm" variant="ghost" disabled={!edited} onClick={() => void reload()}>Undo my changes</Button>
         <Button size="sm" disabled={!edited || locked} onClick={() => void save(text)}>Save</Button>

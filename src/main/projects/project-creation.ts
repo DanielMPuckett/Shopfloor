@@ -1,3 +1,4 @@
+import { stringify } from 'yaml'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { app } from 'electron'
@@ -185,4 +186,40 @@ pipelines: {}
   writeFileSync(join(targetPath, 'shopfloor.yaml'), yaml, 'utf8')
 
   return { path: targetPath, name: sanitized }
+}
+
+/** The `shopfloor.yaml` that project setup writes. */
+export function newProjectYaml(config: {
+  name: string
+  maxWorktrees: number
+  outputMode: 'pr' | 'branch' | 'local'
+}): string {
+  return `version: 1
+
+project:
+  name: ${stringify(config.name, { lineWidth: 0 }).trim()}
+  max_worktrees: ${config.maxWorktrees}
+  output:
+    mode: ${config.outputMode}
+
+pipelines:
+  default:
+    steps: []
+
+environment:
+  ports: []
+  setup: {}
+  teardown: {}
+
+improvement_loop:
+  dimensions: []
+  triggers:
+    manual: true
+
+integrations:
+  github:
+    repo: null
+  linear:
+    team_id: null
+`
 }

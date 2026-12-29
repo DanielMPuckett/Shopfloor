@@ -377,11 +377,6 @@ export function parseShopfloorYaml(content: string, forPipeline?: string): Parse
     pipelines[key] = parsePipeline(val)
   }
 
-  const gatesRaw =
-    raw['gates'] && typeof raw['gates'] === 'object'
-      ? (raw['gates'] as Record<string, unknown>)
-      : {}
-
   const envRaw =
     raw['environment'] && typeof raw['environment'] === 'object'
       ? (raw['environment'] as Record<string, unknown>)
@@ -428,18 +423,6 @@ export function parseShopfloorYaml(content: string, forPipeline?: string): Parse
       }
     },
     pipelines,
-    gates: {
-      after_spec:
-        typeof gatesRaw['after_spec'] === 'boolean' ? gatesRaw['after_spec'] : undefined,
-      after_implementation:
-        typeof gatesRaw['after_implementation'] === 'boolean'
-          ? gatesRaw['after_implementation']
-          : undefined,
-      after_tests:
-        typeof gatesRaw['after_tests'] === 'boolean' ? gatesRaw['after_tests'] : undefined,
-      before_merge:
-        typeof gatesRaw['before_merge'] === 'boolean' ? gatesRaw['before_merge'] : undefined
-    },
     environment: {
       ports: portsRaw as Array<{ name: string }>,
       setup:
