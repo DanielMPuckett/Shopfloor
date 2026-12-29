@@ -52,7 +52,6 @@ import {
   getWaveSteps
 } from '../game/wave-service'
 import { recordGradeBranchRoute } from '../game/rework-signals'
-import { generateChallenge } from '../game/critic-agent'
 import { getRecommendations, insertRecommendationIfNew } from '../game/recommendation-engine'
 import { buildTranscript, gradeRun, saveGradeResults } from '../game/grading-engine'
 import { syncBossesForProject } from '../game/boss-fight-service'
@@ -550,10 +549,9 @@ export interface PipelineContext {
   // `tasks.is_evaluation`, which only governs Hub/Board visibility of the
   // synthetic task row. `executePipeline` reads this flag to gate
   // every *external-world*, persistent post-run side effect that isn't the
-  // run's own transcript/metrics (branch/PR push, mastery
-  // challenge, recommendations, the automatic trigger orchestrator) — an
-  // evaluation run must never push a real branch/PR, grant real
-  // mastery rewards, or rewrite a real skill file, purely for a disposable
+  // run's own transcript/metrics (branch/PR push, recommendations, the
+  // automatic trigger orchestrator) — an evaluation run must never push a
+  // real branch/PR or rewrite a real skill file, purely for a disposable
   // quality/cost comparison. Grading and usage/metrics capture (what the
   // comparison view actually needs) are untouched by this flag. Omitted
   // (undefined/false) for every existing caller, so default behavior for
@@ -1833,8 +1831,8 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
 
     // M5-09 (changes-requested fix): every side effect below this point is
     // external-world/persistent and beyond the run's own transcript/metrics
-    // (a real mastery challenge, a real skill rewrite via the
-    // automatic trigger orchestrator, a real branch push/PR) — none of it
+    // (a real skill rewrite via the automatic trigger orchestrator, a real
+    // branch push/PR) — none of it
     // must fire for a throwaway evaluation run (`ctx.isEvaluation`). Grading
     // and usage/metrics capture (what the comparison view needs) already
     // happened in `runGraph` above and are untouched by this gate.
@@ -1883,20 +1881,6 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
         }
       } catch {
         // Non-fatal
-      }
-
-      // Generate mastery challenge from the run's git diff (non-fatal, fire-and-forget)
-      const criticModel = ctx.config.pipelines[ctx.pipelineName]?.steps.find(
-        (s) => s.type === 'invoke-model'
-      ) as { model?: string } | undefined
-      if (!noChanges) {
-        void generateChallenge(ctx.projectPath, ctx.globalDb, ctx.projectId, runId, criticModel?.model).then(
-          (challengeId) => {
-            if (challengeId != null) {
-              win.webContents.send(IPC_CHANNELS.MASTERY_CHALLENGE_READY, { challengeId })
-            }
-          }
-        )
       }
     }
 

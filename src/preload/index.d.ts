@@ -1,5 +1,5 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { Project, Task, TaskChanges, TaskImage, Run, RunFile, RunWithTitle, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, Boss, MasteryChallenge, StoredRecommendation, GithubStatus, GithubProjectSetup, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, PostPullRequestReviewCommentParams, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, AutomaticStart, AutomaticStartRef, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride, CourseImportResult, CourseExportResult, CourseSummary, LessonGraph, LessonGraphNode, LessonGraphEdge, TutorRule, TutorRuleInput, TutorFileWriteCheckResult, LessonBlock, LessonBlockInput, LessonActivityEntry, TutorWriteAttempt, TutorActionOutcome, CodeTaskStageInput, CodeTaskStageSummary, CodeTaskCheckRunResult, CodeTaskPublishGateResult, CourseSandboxMode, CourseTrackDefinition, GenerateLessonContentResult, GradeOpenEndedQuizResponseResult, LearnerCourseSummary, PlayerSidebar, EnrollmentState } from '../shared/ipc-types'
+import type { Project, Task, TaskChanges, TaskImage, Run, RunFile, RunWithTitle, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, Boss, RunExercise, ExerciseResult, StoredRecommendation, GithubStatus, GithubProjectSetup, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, PostPullRequestReviewCommentParams, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, AutomaticStart, AutomaticStartRef, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride, CourseImportResult, CourseExportResult, CourseSummary, LessonGraph, LessonGraphNode, LessonGraphEdge, TutorRule, TutorRuleInput, TutorFileWriteCheckResult, LessonBlock, LessonBlockInput, LessonActivityEntry, TutorWriteAttempt, TutorActionOutcome, CodeTaskStageInput, CodeTaskStageSummary, CodeTaskCheckRunResult, CodeTaskPublishGateResult, CourseSandboxMode, CourseTrackDefinition, GenerateLessonContentResult, GradeOpenEndedQuizResponseResult, LearnerCourseSummary, PlayerSidebar, EnrollmentState } from '../shared/ipc-types'
 import type { PipelineAST, PipelineConflict, Rule, RuleDraft, SaveSourceResult } from '../shared/pipeline-types'
 
 declare global {
@@ -135,13 +135,12 @@ declare global {
       bosses: {
         list: (projectPath: string) => Promise<Boss[]>
       }
-      mastery: {
-        getChallenge: (runId: string) => Promise<MasteryChallenge | null>
-        list: () => Promise<MasteryChallenge[]>
-        submitSolution: (challengeId: string, userCode: string) => Promise<{ passed: boolean; feedback: string }>
-        dismiss: (challengeId: string) => Promise<void>
+      exercises: {
+        /** The exercise of a run. A model writes it the first time. */
+        open: (projectPath: string, projectId: string, runId: string) => Promise<RunExercise>
+        list: () => Promise<RunExercise[]>
+        submit: (exerciseId: string, code: string) => Promise<ExerciseResult>
         getXp: () => Promise<number>
-        onChallengeReady: (callback: (data: { challengeId: string }) => void) => () => void
       }
       recommendations: {
         list: (projectPath: string, projectId: string, stepName?: string) => Promise<StoredRecommendation[]>

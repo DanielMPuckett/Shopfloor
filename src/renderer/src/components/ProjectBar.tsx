@@ -4,7 +4,6 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { FolderOpen, ChevronDown, Check, Settings } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
 import { useAppStore } from '@stores/appStore'
-import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 
 // ---------------------------------------------------------------------------
 // ProjectBar: the open project's switcher and tabs, shown inside TopBar.
@@ -17,7 +16,6 @@ import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 
 function ProjectSwitcher({ projectId, projectName }: { projectId: string; projectName: string }): React.JSX.Element {
   const navigate = useNavigate()
-  const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
   const projects = useAppStore((s) => s.projects)
 
   return (
@@ -41,7 +39,7 @@ function ProjectSwitcher({ projectId, projectName }: { projectId: string; projec
           {projects.map((p) => (
             <RadixDropdown.Item
               key={p.id}
-              onSelect={() => guardNavigate(() => navigate(`/projects/${p.id}/tasks`))}
+              onSelect={() => navigate(`/projects/${p.id}/tasks`)}
               className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm rounded-sm outline-none cursor-pointer hover:bg-bg-raised focus:bg-bg-raised"
               style={{ color: 'var(--color-text)' }}
             >
@@ -53,7 +51,7 @@ function ProjectSwitcher({ projectId, projectName }: { projectId: string; projec
           ))}
           <RadixDropdown.Separator className="my-1 h-px" style={{ background: 'var(--color-border)' }} />
           <RadixDropdown.Item
-            onSelect={() => guardNavigate(() => navigate(`/projects/${projectId}/settings`))}
+            onSelect={() => navigate(`/projects/${projectId}/settings`)}
             className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-sm outline-none cursor-pointer hover:bg-bg-raised focus:bg-bg-raised"
             style={{ color: 'var(--color-text)' }}
           >
@@ -95,7 +93,6 @@ export interface ProjectBarProps {
 export function ProjectBar({ projectId }: ProjectBarProps): React.JSX.Element | null {
   const navigate = useNavigate()
   const location = useLocation()
-  const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
   const projects = useAppStore((s) => s.projects)
   const project = projects.find((p) => p.id === projectId)
 
@@ -110,7 +107,7 @@ export function ProjectBar({ projectId }: ProjectBarProps): React.JSX.Element | 
   const isEvaluation = location.pathname.includes('/evaluation')
 
   function go(path: string): void {
-    guardNavigate(() => navigate(path))
+    navigate(path)
   }
 
   return (

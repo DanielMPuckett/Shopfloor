@@ -19,7 +19,6 @@ const {
   mockSpawn,
   mockExecFile,
   mockWriteBranchOutput,
-  mockGenerateChallenge,
   mockSyncBossesForProject
 } = vi.hoisted(() => ({
   mockCleanup: vi.fn().mockResolvedValue(undefined),
@@ -32,7 +31,6 @@ const {
     branchUrl: null,
     prUrl: null
   }),
-  mockGenerateChallenge: vi.fn().mockResolvedValue(null),
   mockSyncBossesForProject: vi.fn()
 }))
 
@@ -83,16 +81,6 @@ vi.mock('../output/branch-output', () => ({
   hasChanges: async () => true,
   saveUnfinishedWork: async () => false,
   writeBranchOutput: (...args: unknown[]) => mockWriteBranchOutput(...args)
-}))
-
-// ---------------------------------------------------------------------------
-// Mock critic-agent — M5-09 changes-requested fix: these must
-// NOT fire for an evaluation run (see `isEvaluation` gating tests below), and
-// spying on them (rather than letting the real implementations run against
-// the in-memory db) is what lets the regression test assert zero calls.
-// ---------------------------------------------------------------------------
-vi.mock('../game/critic-agent', () => ({
-  generateChallenge: (...args: unknown[]) => mockGenerateChallenge(...args)
 }))
 
 // ---------------------------------------------------------------------------
@@ -242,7 +230,6 @@ describe('executePipeline', () => {
       branchUrl: null,
       prUrl: null
     })
-    mockGenerateChallenge.mockReset().mockResolvedValue(null)
     mockSyncBossesForProject.mockReset()
     mockExecFile.mockReset()
   })
@@ -274,10 +261,10 @@ describe('executePipeline', () => {
   })
 
   // M5-09 changes-requested fix: evaluation runs must not trigger real-world
-  // side effects (branch/PR push, mastery challenge). Regression
+  // side effects (branch/PR push). Regression
   // check in both directions — see the companion 'isEvaluation: false' test
   // right below for the normal-run side.
-  it('does NOT call writeBranchOutput/generateChallenge for an evaluation run', async () => {
+  it('does NOT call writeBranchOutput for an evaluation run', async () => {
     await executePipeline({
       db,
       globalDb: db,
@@ -295,10 +282,9 @@ describe('executePipeline', () => {
     expect(row.status).toBe('success')
 
     expect(mockWriteBranchOutput).not.toHaveBeenCalled()
-    expect(mockGenerateChallenge).not.toHaveBeenCalled()
   })
 
-  it('still calls writeBranchOutput/generateChallenge for a normal (non-evaluation) run', async () => {
+  it('still calls writeBranchOutput for a normal (non-evaluation) run', async () => {
     await executePipeline({
       db,
       globalDb: db,
@@ -316,7 +302,6 @@ describe('executePipeline', () => {
     expect(row.status).toBe('success')
 
     expect(mockWriteBranchOutput).toHaveBeenCalledOnce()
-    expect(mockGenerateChallenge).toHaveBeenCalledOnce()
   })
 
   // M5-12: the boss-fight static-analysis scan is gated the same way as the
