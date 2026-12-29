@@ -54,11 +54,8 @@ import {
 import { recordGradeBranchRoute } from '../game/rework-signals'
 import { getRecommendations, insertRecommendationIfNew } from '../game/recommendation-engine'
 import { buildTranscript, gradeRun, saveGradeResults } from '../game/grading-engine'
-import { syncBossesForProject } from '../game/boss-fight-service'
-import { recordMergeAttributionSuggestions, bossToBlameableFinding } from '../game/held-after-merge'
-import { runStaticAnalysis } from '../game/tech-debt/static-analysis'
-import { detectLanguages } from '../game/tech-debt/language-detector'
-import { resolveTooling, loadToolingConfig, saveToolingConfig } from '../game/tech-debt/tooling-resolver'
+import { recordMergeAttributionSuggestions } from '../game/held-after-merge'
+import { checkTechDebt } from '../tech-debt/tech-debt'
 import { getTaskImages } from '../tasks/task-images'
 import { saveStepOutputImages } from '../game/step-output-images'
 import {
@@ -1859,26 +1856,11 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
         // Non-fatal
       }
 
-      // M5-12: boss-fight static-analysis scan — fires exactly once per run
-      // (here, in the post-run block, after `runGraph` has fully completed;
-      // never inside the step-execution loop). Immediately feeds any
-      // newly-spawned bosses into M5-02's automatic git-blame merge-
-      // attribution path (`recordMergeAttributionSuggestions`), so a finding
-      // that blames back to a line last touched by a known merged run
-      // produces a real *suggested* (pending, never auto-applied)
-      // attribution via this live completion path. Non-fatal — a lint/
-      // tooling failure must never fail an otherwise-successful run.
+      // Check the project's code (non-fatal). A new problem on a line that an
+      // earlier, merged run wrote is suggested as that run's.
       try {
-        let toolingConfig = loadToolingConfig(db)
-        if (toolingConfig == null) {
-          toolingConfig = resolveTooling(detectLanguages(ctx.projectPath))
-          saveToolingConfig(db, toolingConfig)
-        }
-        const findings = await runStaticAnalysis(ctx.projectPath, toolingConfig)
-        const { spawned } = syncBossesForProject(db, ctx.globalDb, ctx.projectId, findings)
-        if (spawned.length > 0) {
-          await recordMergeAttributionSuggestions(db, ctx.projectPath, spawned.map(bossToBlameableFinding))
-        }
+        const added = await checkTechDebt(db, ctx.projectPath)
+        await recordMergeAttributionSuggestions(db, ctx.projectPath, added)
       } catch {
         // Non-fatal
       }

@@ -1,135 +1,80 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
-import { EventEmitter } from 'events'
-import { runStaticAnalysis } from '../game/tech-debt/static-analysis'
-import type { ToolingConfig } from '../game/tech-debt/tooling-resolver'
+import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { DetectedLanguage } from '../tech-debt/language-detector'
+import { runTool, type ToolResult } from '../tech-debt/static-analysis'
 
-const mockSpawn = vi.fn()
+let dir: string
+beforeEach(() => (dir = realpathSync(mkdtempSync(join(tmpdir(), 'shopfloor-lint-')))))
+afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
-vi.mock('child_process', () => ({
-  spawn: (...args: unknown[]) => mockSpawn(...args)
-}))
-
-function fakeChild(stdout: string): EventEmitter & { stdout: EventEmitter } {
-  const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter }
-  child.stdout = new EventEmitter()
-  queueMicrotask(() => {
-    if (stdout.length > 0) child.stdout.emit('data', Buffer.from(stdout))
-    child.emit('close', 1)
-  })
-  return child
+/** Runs a real command that writes and exits as the linter would. */
+function run(language: DetectedLanguage, { out = '', err = '', code = 0 }, folder = dir): Promise<ToolResult> {
+  writeFileSync(join(dir, 'lint.cjs'), `process.stdout.write(${JSON.stringify(out)}); process.stderr.write(${JSON.stringify(err)}); process.exitCode = ${code}`)
+  return runTool(folder, { language, command: 'node lint.cjs' })
 }
 
-describe('runStaticAnalysis', () => {
-  afterEach(() => {
-    mockSpawn.mockReset()
-  })
+const eslint = (file: string, messages: object[]): string => JSON.stringify([{ filePath: file, messages }])
 
-  it('invokes the resolved command for each detected tool, cwd set to the project path', async () => {
-    mockSpawn.mockImplementation(() => fakeChild('[]'))
-    const config: ToolingConfig = { tools: [{ language: 'python', command: 'ruff check . --output-format json' }] }
-
-    await runStaticAnalysis('/tmp/project', config)
-
-    expect(mockSpawn).toHaveBeenCalledWith('ruff check . --output-format json', [], {
-      shell: true,
-      cwd: '/tmp/project'
-    })
-  })
-
-  it('normalizes fixture ESLint JSON output into the shared findings shape', async () => {
-    const eslintOutput = JSON.stringify([
-      {
-        filePath: '/tmp/project/src/index.ts',
-        messages: [
-          { line: 12, severity: 2, ruleId: 'no-unused-vars', message: "'x' is defined but never used." },
-          { line: 20, severity: 1, ruleId: 'no-console', message: 'Unexpected console statement.' }
-        ]
-      }
+describe('a tool', () => {
+  it('reads ESLint', async () => {
+    const out = eslint(join(dir, 'src', 'index.ts'), [
+      { line: 12, severity: 2, ruleId: 'no-unused-vars', message: 'Unused.' },
+      { line: 20, severity: 1, ruleId: 'no-console', message: 'Console.' },
+      { severity: 1, ruleId: null, message: 'File ignored.' }
     ])
-    mockSpawn.mockImplementation(() => fakeChild(eslintOutput))
-    const config: ToolingConfig = { tools: [{ language: 'typescript', command: 'npx eslint . --format json' }] }
-
-    const findings = await runStaticAnalysis('/tmp/project', config)
-
-    expect(findings).toEqual([
-      {
-        file: '/tmp/project/src/index.ts',
-        line: 12,
-        severity: 'error',
-        rule: 'no-unused-vars',
-        message: "'x' is defined but never used."
-      },
-      {
-        file: '/tmp/project/src/index.ts',
-        line: 20,
-        severity: 'warning',
-        rule: 'no-console',
-        message: 'Unexpected console statement.'
-      }
-    ])
-  })
-
-  it('normalizes fixture ruff JSON output into the shared findings shape', async () => {
-    const ruffOutput = JSON.stringify([
-      {
-        filename: '/tmp/project/app.py',
-        code: 'F401',
-        message: "'os' imported but unused",
-        location: { row: 3, column: 1 }
-      }
-    ])
-    mockSpawn.mockImplementation(() => fakeChild(ruffOutput))
-    const config: ToolingConfig = { tools: [{ language: 'python', command: 'ruff check . --output-format json' }] }
-
-    const findings = await runStaticAnalysis('/tmp/project', config)
-
-    expect(findings).toEqual([
-      {
-        file: '/tmp/project/app.py',
-        line: 3,
-        severity: 'warning',
-        rule: 'F401',
-        message: "'os' imported but unused"
-      }
-    ])
-  })
-
-  it('normalizes fixture go vet text output into the shared findings shape', async () => {
-    const vetOutput = './main.go:10:2: unreachable code\n'
-    mockSpawn.mockImplementation(() => fakeChild(vetOutput))
-    const config: ToolingConfig = { tools: [{ language: 'go', command: 'go vet ./...' }] }
-
-    const findings = await runStaticAnalysis('/tmp/project', config)
-
-    expect(findings).toEqual([
-      { file: './main.go', line: 10, severity: 'warning', rule: 'vet', message: 'unreachable code' }
-    ])
-  })
-
-  it('aggregates findings across multiple tools in one call', async () => {
-    let call = 0
-    mockSpawn.mockImplementation(() => {
-      call += 1
-      return call === 1 ? fakeChild('[]') : fakeChild('./main.go:1:1: bad\n')
-    })
-    const config: ToolingConfig = {
-      tools: [
-        { language: 'typescript', command: 'npx eslint . --format json' },
-        { language: 'go', command: 'go vet ./...' }
+    expect(await run('typescript', { out, code: 1 })).toEqual({
+      ok: true,
+      findings: [
+        { file: 'src/index.ts', line: 12, severity: 'error', rule: 'no-unused-vars', message: 'Unused.' },
+        { file: 'src/index.ts', line: 20, severity: 'warning', rule: 'no-console', message: 'Console.' },
+        { file: 'src/index.ts', line: 1, severity: 'warning', rule: 'eslint', message: 'File ignored.' }
       ]
-    }
-
-    const findings = await runStaticAnalysis('/tmp/project', config)
-
-    expect(findings).toEqual([{ file: './main.go', line: 1, severity: 'warning', rule: 'vet', message: 'bad' }])
+    })
   })
 
-  it('returns no findings, not a thrown error, when a tool produces unparseable output', async () => {
-    mockSpawn.mockImplementation(() => fakeChild('not json at all'))
-    const config: ToolingConfig = { tools: [{ language: 'typescript', command: 'npx eslint . --format json' }] }
+  it('reads the result after the lines of a script around it', async () => {
+    const out = `\n> demo@1.0.0 lint\n> eslint . --format json\n\n${eslint('a.js', [])}\n`
+    expect(await run('javascript', { out })).toEqual({ ok: true, findings: [] })
+  })
 
-    const findings = await runStaticAnalysis('/tmp/project', config)
+  it('reads ruff', async () => {
+    const out = JSON.stringify([{ filename: join(dir, 'app.py'), code: 'F401', message: 'Unused import', location: { row: 3, column: 1 } }])
+    expect(await run('python', { out, code: 1 })).toEqual({
+      ok: true, findings: [{ file: 'app.py', line: 3, severity: 'warning', rule: 'F401', message: 'Unused import' }]
+    })
+  })
 
-    expect(findings).toEqual([])
+  it('reads go vet, which writes to stderr', async () => {
+    const err = '# example\n./main.go:10:2: unreachable code\nvet: ./b.go:1:5: undefined: x\n'
+    expect(await run('go', { err, code: 1 })).toEqual({
+      ok: true,
+      findings: [
+        { file: 'main.go', line: 10, severity: 'warning', rule: 'vet', message: 'unreachable code' },
+        { file: 'b.go', line: 1, severity: 'warning', rule: 'vet', message: 'undefined: x' }
+      ]
+    })
+    expect(await run('go', {})).toEqual({ ok: true, findings: [] })
+  })
+
+  it.each<DetectedLanguage>(['typescript', 'python', 'go'])('that could not run has failed, instead of finding nothing (%s)', async (language) => {
+    expect(await run(language, { err: 'No configuration found', code: 2 })).toEqual({ ok: false, reason: 'No configuration found' })
+    expect(await run(language, { code: 3 })).toEqual({ ok: false, reason: 'It ended with code 3 and no result.' })
+  })
+
+  it('that is not installed has failed', async () => {
+    expect(await runTool(dir, { language: 'python', command: 'no-such-linter-here .' })).toMatchObject({ ok: false, reason: expect.stringContaining('no-such-linter-here') })
+  })
+
+  it.skipIf(process.platform === 'win32')('names files from a project that is opened through a link', async () => {
+    const link = `${dir}-link`
+    symlinkSync(dir, link)
+    try {
+      const out = eslint(join(dir, 'a.ts'), [{ line: 1, severity: 2, ruleId: 'r', message: 'm' }])
+      expect(await run('typescript', { out, code: 1 }, link)).toMatchObject({ findings: [{ file: 'a.ts' }] })
+    } finally {
+      rmSync(link)
+    }
   })
 })

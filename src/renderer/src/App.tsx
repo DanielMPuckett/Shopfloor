@@ -8,7 +8,7 @@ import { ProjectTasks } from './pages/ProjectTasks'
 import { ProjectSettings } from './pages/ProjectSettings'
 import { Settings } from './pages/Settings'
 import { Board } from './pages/Board'
-import { BossFights } from './pages/BossFights'
+import { TechDebt } from './pages/TechDebt'
 import { GradeHistory } from './pages/GradeHistory'
 import { ProjectPipeline } from './pages/ProjectPipeline'
 import { Metrics } from './pages/Metrics'
@@ -59,7 +59,7 @@ function App(): React.JSX.Element {
           <Route path="projects/:id/tasks" element={<ProjectTasks />} />
           <Route path="projects/:id/settings" element={<ProjectSettings />} />
           <Route path="projects/:id/board" element={<Board />} />
-          <Route path="projects/:id/bosses" element={<BossFights />} />
+          <Route path="projects/:id/tech-debt" element={<TechDebt />} />
           <Route path="projects/:id/improvement" element={<GradeHistory />} />
           <Route path="projects/:id/pipeline" element={<ProjectPipeline />} />
           <Route path="projects/:id/review" element={<ProjectReview />} />

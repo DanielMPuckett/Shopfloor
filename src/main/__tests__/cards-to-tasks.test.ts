@@ -16,7 +16,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'shopfloor-cards-'))
   old = getDatabase(join(dir, 'state.db'))
   old.exec(`ALTER TABLE tasks DROP COLUMN placed_stage; ALTER TABLE tasks DROP COLUMN placed_at;
-    DELETE FROM schema_migrations WHERE version = 22`)
+    DELETE FROM schema_migrations WHERE version >= 22`)
 })
 afterEach(() => {
   db?.close()

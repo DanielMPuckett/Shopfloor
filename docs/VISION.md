@@ -264,7 +264,7 @@ agent never attempts a violation inside a step, or control changes pushed outsid
 - N: tutorials and courses (high school to professional) as shareable files; how much is
   explained is set separately from how much the AI does
 - N: onboarding starts from the user's experience
-- Buildings, bosses and factory vocabulary in the interface are removed (built today)
+- Buildings, bosses and factory vocabulary in the interface are removed (built today; boss fights became the Tech debt page)
 
 ### Platform
 - P: Windows, macOS and Linux packaging and auto-update

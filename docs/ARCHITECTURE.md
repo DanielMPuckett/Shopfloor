@@ -398,6 +398,7 @@ than fabricating a number.
 
 ### 8.5 Deferred
 
-Pillar 4 of the original gamification concept, "Tech-Debt Boss Fights," is explicitly out of
-scope for Sprint 5 pending static analysis / linting tooling that does not yet exist in the
-pipeline. It is tracked as remaining work, not abandoned.
+Pillar 4 of the original gamification concept, "Tech-Debt Boss Fights," was built and later replaced
+by the plain Tech debt page (`src/main/tech-debt/`). It runs the project's own linters after each
+finished run, or when asked, and keeps the problems and the count of every check. A linter that
+cannot run shows as failed: its old problems stay, and the check is no point in the trend.

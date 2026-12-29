@@ -8,7 +8,7 @@ import type { AgentMessage } from '../../shared/ipc-types'
 import type { PipelineStep } from '../../shared/pipeline-types'
 import { IPC_CHANNELS } from '../../shared/ipc-types'
 import { recordRunMerge, getPendingSuggestions } from '../game/held-after-merge'
-import { saveToolingConfig } from '../game/tech-debt/tooling-resolver'
+import { saveToolingConfig } from '../tech-debt/tooling-resolver'
 
 // ---------------------------------------------------------------------------
 // Hoist mock handles so they can be referenced inside vi.mock factories
@@ -19,7 +19,7 @@ const {
   mockSpawn,
   mockExecFile,
   mockWriteBranchOutput,
-  mockSyncBossesForProject
+  mockCheckTechDebt
 } = vi.hoisted(() => ({
   mockCleanup: vi.fn().mockResolvedValue(undefined),
   mockExecute: vi.fn(),
@@ -31,7 +31,7 @@ const {
     branchUrl: null,
     prUrl: null
   }),
-  mockSyncBossesForProject: vi.fn()
+  mockCheckTechDebt: vi.fn()
 }))
 
 // ---------------------------------------------------------------------------
@@ -83,19 +83,14 @@ vi.mock('../output/branch-output', () => ({
   writeBranchOutput: (...args: unknown[]) => mockWriteBranchOutput(...args)
 }))
 
-// ---------------------------------------------------------------------------
-// Spy-wrap (not replace) syncBossesForProject — M5-12's evaluation-exclusion
-// test needs to assert call count, but the real-completion-path test needs
-// the real implementation to actually spawn a boss into the test db, so this
-// delegates to the real function while still recording calls.
-// ---------------------------------------------------------------------------
-vi.mock('../game/boss-fight-service', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../game/boss-fight-service')>()
+// The real check, with its calls counted
+vi.mock('../tech-debt/tech-debt', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../tech-debt/tech-debt')>()
   return {
     ...actual,
-    syncBossesForProject: (...args: Parameters<typeof actual.syncBossesForProject>) => {
-      mockSyncBossesForProject(...args)
-      return actual.syncBossesForProject(...args)
+    checkTechDebt: (...args: Parameters<typeof actual.checkTechDebt>) => {
+      mockCheckTechDebt(...args)
+      return actual.checkTechDebt(...args)
     }
   }
 })
@@ -214,12 +209,6 @@ describe('executePipeline', () => {
     seedProject(db, projectId)
     seedTask(db, taskId, projectId)
     seedRun(db, runId, taskId)
-    // M5-12: pre-seed an empty tooling config by default so the boss-fight
-    // scan's fallback (`detectLanguages`, real synchronous fs access against
-    // this fixture's non-existent '/tmp/test-project' path) is never
-    // exercised by tests that don't care about it — only the two tests that
-    // specifically target the scan override this with their own config.
-    saveToolingConfig(db, { tools: [] })
     win = makeMockWin()
     mockCleanup.mockReset().mockResolvedValue(undefined)
     mockSpawn.mockReset().mockImplementation(() => makeFakeChild(0))
@@ -230,7 +219,7 @@ describe('executePipeline', () => {
       branchUrl: null,
       prUrl: null
     })
-    mockSyncBossesForProject.mockReset()
+    mockCheckTechDebt.mockReset()
     mockExecFile.mockReset()
   })
 
@@ -304,10 +293,7 @@ describe('executePipeline', () => {
     expect(mockWriteBranchOutput).toHaveBeenCalledOnce()
   })
 
-  // M5-12: the boss-fight static-analysis scan is gated the same way as the
-  // other external-world post-run side effects — an evaluation run must not
-  // trigger it.
-  it('does NOT run the boss-fight static-analysis scan for an evaluation run', async () => {
+  it('does not check the code of the project for an evaluation run', async () => {
     await executePipeline({
       db,
       globalDb: db,
@@ -321,10 +307,10 @@ describe('executePipeline', () => {
       isEvaluation: true
     })
 
-    expect(mockSyncBossesForProject).not.toHaveBeenCalled()
+    expect(mockCheckTechDebt).not.toHaveBeenCalled()
   })
 
-  it('runs the boss-fight static-analysis scan exactly once for a normal (non-evaluation) run', async () => {
+  it('checks the code of the project once for a normal run', async () => {
     saveToolingConfig(db, { tools: [] })
     mockSpawn.mockImplementation(() => makeFakeChild(0))
 
@@ -340,15 +326,15 @@ describe('executePipeline', () => {
       pipelineName: 'default'
     })
 
-    expect(mockSyncBossesForProject).toHaveBeenCalledOnce()
+    expect(mockCheckTechDebt).toHaveBeenCalledOnce()
   })
 
-  // M5-12: real completion-path test — a real run through `executePipeline`
+  // A real run through `executePipeline`
   // produces a static-analysis finding that blames back to a line last
   // touched by a known merged run, and a real suggested attribution appears
   // via `getPendingSuggestions`, reached only through the live
-  // `executePipeline` -> `syncBossesForProject` -> `recordMergeAttributionSuggestions`
-  // chain — never by calling `recordMergeAttributionSuggestions` directly.
+  // `executePipeline` -> `checkTechDebt` -> `recordMergeAttributionSuggestions`
+  // chain, never by calling `recordMergeAttributionSuggestions` directly.
   it('produces a real suggested merge attribution via the live completion path', async () => {
     // A separate, already-merged run whose merge commit is the one the new
     // finding's git-blame will resolve to.
@@ -389,7 +375,7 @@ describe('executePipeline', () => {
       pipelineName: 'default'
     })
 
-    expect(mockSyncBossesForProject).toHaveBeenCalledOnce()
+    expect(mockCheckTechDebt).toHaveBeenCalledOnce()
 
     const pending = getPendingSuggestions(db)
     expect(pending).toHaveLength(1)
