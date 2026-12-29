@@ -266,6 +266,18 @@ project:
   })
 
   describe('error positions', () => {
+    it('says on which line a mistake is', () => {
+      const line = (yaml: string): number => parseShopfloorYaml(yaml).errors[0].line
+      const start = 'version: 1\nproject:\n  name: my-app\npipelines:\n  default:\n'
+      expect(line('version: 1\n\nproject: {}\npipelines: {}\n')).toBe(3)
+      expect(line(`${start}    steps:\n      - type: run-shell\n        name: a\n      - type: invoke-model\n        name: b\n`)).toBe(9)
+      expect(line(`${start}    nodes:\n      - id: x\n        step:\n          type: invoke-model\n          name: b\n          model: ""\n`)).toBe(11)
+
+      const [broken] = parseShopfloorYaml(`${start}    steps: [\n`).errors
+      expect(broken.line).toBeGreaterThan(5)
+      expect(broken.message).not.toMatch(/at line|\n/)
+    })
+
     it('includes line numbers in ParseErrors', () => {
       const yaml = `project:\n  name: my-app\npipelines:\n  default:\n    steps: []`
       const result = parseShopfloorYaml(yaml)

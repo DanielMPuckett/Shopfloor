@@ -1,9 +1,11 @@
 import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
-import { parseDocument, Document, YAMLMap, Scalar } from 'yaml'
+import { isMap, isSeq, parseDocument, Document, YAMLMap, Scalar, type Node, type YAMLSeq } from 'yaml'
 import type { FSWatcher } from 'chokidar'
 import type { PipelineAST, PipelineConflict, PipelineData, McpServerDefinition, SaveSourceResult } from '@shared/pipeline-types'
+import { hasSharedParts, mergeIntoMap, moveComments } from './merge-into-document'
 import { parseShopfloorYaml, parseStep } from './parser'
+import { lineAt } from './positions'
 import {
   migratePipelineToGraph,
   flattenGraphToSteps,
@@ -11,7 +13,8 @@ import {
   decodeEdge,
   decodeEntryPoint,
   validateGraphEdges,
-  validateGraphRules
+  validateGraphRules,
+  validateRule
 } from '@shared/pipeline-graph'
 
 // ---------------------------------------------------------------------------
@@ -87,6 +90,28 @@ function extractAST(doc: Document): PipelineAST {
 // Mutation helpers — apply UI changes back to the yaml.Document
 // ---------------------------------------------------------------------------
 
+/** Turns a pipeline's flat `steps` list into `nodes`, with the text of each step moved along. */
+function stepsToNodes(doc: Document, pipelineNode: YAMLMap, nodes: PipelineData['nodes'] = []): void {
+  const pair = pipelineNode.items.find((item) => item.key instanceof Scalar && item.key.value === 'steps')
+  const steps = pair?.value
+  if (pair == null || !isSeq(steps) || steps.items.length === 0 || steps.items.length !== nodes.length) return
+
+  const list = doc.createNode(nodes) as YAMLSeq<YAMLMap>
+  list.commentBefore = steps.commentBefore
+  list.comment = steps.comment
+  list.items.forEach((node, index) => {
+    const step = steps.items[index] as Node
+    if (!isMap(step)) return
+    moveComments(step, node)
+    step.commentBefore = null
+    step.comment = null
+    step.spaceBefore = false
+    node.set('step', step)
+  })
+  ;(pair.key as Scalar).value = 'nodes'
+  pair.value = list
+}
+
 function applyAST(doc: Document, ast: PipelineAST): void {
   const root = doc.contents as YAMLMap | null
   if (root == null) return
@@ -112,6 +137,8 @@ function applyAST(doc: Document, ast: PipelineAST): void {
     return { pipelineName, nodes, edges, entryPoints }
   })
 
+  const before = extractAST(doc).pipelines
+
   let pipelinesNode = root.get('pipelines', true) as unknown as YAMLMap | null
   if (!(pipelinesNode instanceof YAMLMap)) {
     pipelinesNode = doc.createNode({})
@@ -128,10 +155,26 @@ function applyAST(doc: Document, ast: PipelineAST): void {
     // Always write graph-shaped YAML (nodes/edges/entryPoints), migrating
     // from `steps` first if the in-memory AST hasn't been migrated yet —
     // this is what makes saving a flat pipeline produce valid graph YAML.
+    const old = before[pipelineName]
+    if (old?.nodes == null || hasSharedParts(pipelineNode)) {
+      pipelineNode.delete('steps')
+      pipelineNode.set('nodes', doc.createNode(nodes))
+      pipelineNode.set('edges', doc.createNode(edges))
+      pipelineNode.set('entryPoints', doc.createNode(entryPoints))
+      continue
+    }
+
+    // Only what changed is written, so that comments and layout stay (ADR-003).
+    stepsToNodes(doc, pipelineNode, old.nodes)
     pipelineNode.delete('steps')
-    pipelineNode.set('nodes', doc.createNode(nodes))
-    pipelineNode.set('edges', doc.createNode(edges))
-    pipelineNode.set('entryPoints', doc.createNode(entryPoints))
+    const written = (key: 'nodes' | 'edges' | 'entryPoints'): object =>
+      pipelineNode?.has(key) === true ? { [key]: old[key] } : {}
+    mergeIntoMap(
+      doc,
+      pipelineNode,
+      { ...written('nodes'), ...written('edges'), ...written('entryPoints') },
+      { nodes, edges, entryPoints }
+    )
   }
 
   // Remove pipelines deleted from the AST
@@ -246,17 +289,28 @@ export class AstService {
     const known = new Set(parseShopfloorYaml(before).errors.map((e) => e.message))
     const error = parseShopfloorYaml(after).errors.find((e) => !known.has(e.message))
     if (error != null) {
-      // The parser says line 1 when it has no position.
-      return { ok: false, message: error.message, ...(error.line > 1 ? { line: error.line } : {}) }
+      return { ok: false, message: error.message, line: error.line }
     }
 
     const doc = parseDocument(after, { keepSourceTokens: true })
     try {
       const ast = extractAST(doc)
-      for (const { nodes = [], edges = [] } of Object.values(ast.pipelines)) {
-        validateGraphEdges(nodes, edges)
-        const ruleErrors = validateGraphRules(nodes)
-        if (ruleErrors.length > 0) return { ok: false, message: ruleErrors[0] }
+      for (const [name, { nodes = [], edges = [] }] of Object.entries(ast.pipelines)) {
+        for (const [index, edge] of edges.entries()) {
+          try {
+            validateGraphEdges(nodes, [edge])
+          } catch (err) {
+            const line = lineAt(after, doc, ['pipelines', name, 'edges', index])
+            return { ok: false, message: err instanceof Error ? err.message : String(err), line }
+          }
+        }
+        for (const [index, node] of nodes.entries()) {
+          for (const [ruleIndex, rule] of node.rules.entries()) {
+            const [message] = validateRule(rule)
+            if (message == null) continue
+            return { ok: false, message, line: lineAt(after, doc, ['pipelines', name, 'nodes', index, 'rules', ruleIndex]) }
+          }
+        }
       }
       writeFileSync(this.yamlPath, after, 'utf8')
       this.knownContent = after
