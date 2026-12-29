@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, statSync } from 'fs'
 import { rm } from 'fs/promises'
 import { createRequire } from 'module'
 import { tmpdir } from 'os'
@@ -68,6 +68,10 @@ async function start({ command, limits, cwd, env = {}, input = '', onOutput, sig
   const folders = limitFolders(limits, cwd)
   const gone = [...folders.read, ...folders.write].find((folder) => !existsSync(folder))
   if (gone != null) throw new Error(`${gone} is in the limits of the run space, but it doesn't exist.`)
+
+  // sandbox-runtime closes this folder in the one it runs in, and can't when it has to make it first
+  const git = join(process.cwd(), '.git')
+  if (statSync(git, { throwIfNoEntry: false })?.isDirectory() === true) mkdirSync(join(git, 'hooks'), { recursive: true })
 
   // It makes its sockets here, so that the rest of the temporary folder can stay hidden
   process.env['TMPDIR'] = sockets

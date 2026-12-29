@@ -101,8 +101,28 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
         summary: 'Passes when the command ends with the expected exit code and tried nothing outside the limits of the project. It reads the text it receives from its input.',
         options: [
           { name: 'command', kind: 'text', required: true, summary: 'The command to run, such as npm test.' },
-          { name: 'exit-code', kind: 'number', summary: 'The exit code it should end with. 0 when left out.' }
+          { name: 'exit-code', kind: 'number', summary: 'The exit code it should end with. 0 when left out.' },
+          { name: 'reset', kind: 'flag', summary: 'Undo every change to files when it does not pass.' }
         ]
+      },
+      {
+        id: 'save-snapshot',
+        name: 'Save a snapshot',
+        summary: 'Saves all files that a command in the run space can change, so that you can go back to them.',
+        options: [{ name: 'name', kind: 'text', required: true, summary: 'A name for the snapshot.' }]
+      },
+      { id: 'list-snapshots', name: 'List the snapshots', summary: 'Shows the snapshots of this project or run.' },
+      {
+        id: 'restore-snapshot',
+        name: 'Go back to a snapshot',
+        summary: 'Removes every change to files made since the snapshot, also your own.',
+        options: [{ name: 'name', kind: 'text', required: true, summary: 'The name of the snapshot.' }]
+      },
+      {
+        id: 'delete-snapshot',
+        name: 'Delete a snapshot',
+        summary: 'Deletes a snapshot and frees the space it took. Your files stay as they are.',
+        options: [{ name: 'name', kind: 'text', required: true, summary: 'The name of the snapshot.' }]
       }
     ]
   },

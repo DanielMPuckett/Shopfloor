@@ -3,6 +3,7 @@ import type { TaskItem } from '../../shared/item-types'
 import type { ToolActionOutcome } from '../../shared/tools'
 import type { AuthorizedNetwork } from '../authorized/network'
 import { run as runIsolated } from './isolated-run-space/run'
+import { list, remove, restore, save } from './isolated-run-space/snapshots'
 import { checkReady } from './work-board/check-ready'
 
 export type OptionValues = Record<string, string | number | boolean | undefined>
@@ -26,6 +27,10 @@ export type RunToolAction = (input: ToolActionInput) => ToolActionOutcome | Prom
 /** What runs each action in src/shared/tools.ts, by `tool/action`. Must not load Electron: the command runs without it. */
 export const TOOL_ACTIONS: Readonly<Record<string, RunToolAction>> = {
   'isolated-run-space/run': runIsolated,
+  'isolated-run-space/save-snapshot': save,
+  'isolated-run-space/list-snapshots': list,
+  'isolated-run-space/restore-snapshot': restore,
+  'isolated-run-space/delete-snapshot': remove,
   'work-board-and-backlog/check-ready': checkReady
 }
 

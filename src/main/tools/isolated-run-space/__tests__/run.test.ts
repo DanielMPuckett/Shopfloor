@@ -1,18 +1,20 @@
-import { execFileSync, spawn } from 'child_process'
+import { execFileSync } from 'child_process'
 import { createHash } from 'crypto'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { homedir, tmpdir } from 'os'
 import { join } from 'path'
 import { build } from 'esbuild'
 import { afterAll, beforeAll, expect, it, describe } from 'vitest'
 import type { PortItem } from '../../../../shared/pipeline-types'
 import type { ToolResult } from '../../../../shared/tools'
+import { killTree, spawnTree } from '../../../process-tree'
 import { runToolCommand } from '../../command'
 
 let project: string
 beforeAll(() => {
   project = realpathSync.native(mkdtempSync(join(tmpdir(), 'run-tool-test-')))
-  mkdirSync(join(project, '.git'))
+  // Without the usual hooks folder, as some set up Git
+  execFileSync('git', ['init', '-q', '--template=', project])
   writeFileSync(join(project, 'shopfloor.yaml'), 'run_space:\n  minutes: 1\n')
 })
 afterAll(() => rmSync(project, { recursive: true, force: true }))
@@ -32,12 +34,16 @@ async function run(...args: string[]): Promise<{ code: number; answer: Answer; l
 }
 
 describe.runIf(process.platform === 'linux')('the Isolated run space', () => {
+  // In here, so that it finds the packages it needs
+  const cli = join(process.cwd(), 'node_modules/.cache/run-test/cli.mjs')
+  beforeAll(() => build({ entryPoints: ['src/main/cli.ts'], bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: cli, logLevel: 'error' }))
+
   it('passes when the command ends as expected and tried nothing else', async () => {
     const input = join(project, 'in.json')
     writeFileSync(input, JSON.stringify([{ type: 'text', value: 'hello' }]))
     const { code, answer, live } = await run('--command=cat; exit 3', '--exit-code=3', `--input=${input}`)
     expect(code).toBe(0)
-    expect(answer).toMatchObject({ passed: true, summary: 'Ended with code 3. It tried nothing outside its limits.' })
+    expect(answer).toMatchObject({ passed: true, summary: 'Ended with code 3. It tried nothing outside its limits' })
     expect(live).toBe('stderr:hello')
   })
 
@@ -67,15 +73,50 @@ describe.runIf(process.platform === 'linux')('the Isolated run space', () => {
     }
   })
 
+  it('undoes the changes of a command that fails, and keeps those of one that passes', async () => {
+    writeFileSync(join(project, 'kept.txt'), 'before')
+    const failed = await run('--reset', '--command=echo bad > kept.txt; echo x > new.txt; exit 1')
+    expect(failed.answer.summary).toBe('Ended with code 1. It tried nothing outside its limits. All its changes to files are undone.')
+    expect(readFileSync(join(project, 'kept.txt'), 'utf8')).toBe('before')
+    expect(existsSync(join(project, 'new.txt'))).toBe(false)
+    expect((await run('--reset', '--command=echo good > kept.txt')).code).toBe(0)
+    expect(readFileSync(join(project, 'kept.txt'), 'utf8')).toBe('good\n')
+  })
+
+  it('ends when it is asked to, and first undoes the changes', async () => {
+    writeFileSync(join(project, 'kept.txt'), 'before')
+    const child = spawnTree(process.execPath, [cli, 'tool', 'isolated-run-space', 'run', '--reset', '--command=echo x > kept.txt; echo began; sleep 60'], { cwd: project })
+    await new Promise<void>((resolve) => child.stdout?.on('data', (text) => String(text).includes('began') && resolve()))
+    child.kill('SIGTERM')
+    expect(await new Promise((resolve) => child.once('exit', resolve))).toBe(2)
+    expect(readFileSync(join(project, 'kept.txt'), 'utf8')).toBe('before')
+  }, 20_000)
+
   it('stops everything it started when Shopfloor’s command is stopped', async () => {
-    // In here, so that it finds the packages it needs
-    const cli = join(process.cwd(), 'node_modules/.cache/run-test/cli.mjs')
-    await build({ entryPoints: ['src/main/cli.ts'], bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: cli, logLevel: 'error' })
     const mark = `32${process.pid}`
-    const child = spawn(process.execPath, [cli, 'tool', 'isolated-run-space', 'run', `--command=sleep ${mark}`], { cwd: project })
+    const child = spawnTree(process.execPath, [cli, 'tool', 'isolated-run-space', 'run', `--command=sleep ${mark}`], { cwd: project })
+    let error = ''
+    child.stderr?.on('data', (text) => (error += String(text)))
     const running = (): string => execFileSync('ps', ['-eo', 'args'], { encoding: 'utf8' })
-    await expect.poll(running, { timeout: 10_000 }).toContain(`\nsleep ${mark}`)
-    child.kill('SIGKILL')
+    await expect.poll(() => error + running().includes(`\nsleep ${mark}`), { timeout: 10_000 }).toBe('true')
+    killTree(child)
     await expect.poll(running, { timeout: 5000 }).not.toContain(`\nsleep ${mark}`)
   }, 20_000)
+})
+
+it('saves, lists, restores and deletes snapshots', async () => {
+  const snapshots = async (action: string, ...args: string[]): Promise<{ code: number; printed: string }> => {
+    let printed = ''
+    const add = (line: string): void => void (printed += `${line}\n`)
+    const code = await runToolCommand(['isolated-run-space', action, ...args], { env: {}, cwd: project, print: add, printError: add })
+    return { code, printed }
+  }
+  writeFileSync(join(project, 'state.txt'), 'first')
+  expect((await snapshots('save-snapshot', '--name=First try')).printed).toContain('Saved the snapshot "First try"')
+  expect((await snapshots('list-snapshots')).printed).toContain('- First try: ')
+  writeFileSync(join(project, 'state.txt'), 'second')
+  expect((await snapshots('restore-snapshot', '--name=First try')).printed).toContain('Put back as they were: 1')
+  expect(readFileSync(join(project, 'state.txt'), 'utf8')).toBe('first')
+  expect((await snapshots('delete-snapshot', '--name=First try')).code).toBe(0)
+  expect(await snapshots('restore-snapshot', '--name=First try')).toEqual({ code: 2, printed: 'There is no snapshot named "First try".\n' })
 })

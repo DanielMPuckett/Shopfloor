@@ -5,7 +5,11 @@ import type { ToolMeasure } from '../../../shared/tools'
 import { saveDataFile } from '../../data-files'
 import { readLimits } from '../../run-space/limits'
 import { runInSpace } from '../../run-space/run-space'
+import { deleteSnapshot, restoreSnapshot, saveSnapshot } from '../../run-space/snapshots'
 import type { RunToolAction } from '../actions'
+
+/** Such as Ctrl+C. Otherwise the command would go on by itself. */
+const ASKED_TO_STOP = ['SIGINT', 'SIGTERM'] as const
 
 /** Runs a command with the project's limits, and passes on what it tried outside them. */
 export const run: RunToolAction = async ({ items, options, cwd, onOutput }) => {
@@ -13,8 +17,24 @@ export const run: RunToolAction = async ({ items, options, cwd, onOutput }) => {
   const expected = Number(options['exit-code'] ?? 0)
   const limits = readLimits(cwd)
   const input = items.flatMap(({ type, value }) => (type === 'text' ? [String(value)] : [])).join('\n')
+  const before = options['reset'] === true ? `Before a run, ${randomBytes(4).toString('hex')}` : null
+  if (before != null) await saveSnapshot({ cwd, limits }, before)
+  const stopped = new AbortController()
+  const stop = (): void => stopped.abort(new Error('The command was stopped.'))
+  for (const ask of ASKED_TO_STOP) process.once(ask, stop)
   const began = new Date()
-  const result = await runInSpace({ command, limits, cwd, input, onOutput: (text) => onOutput?.(text) })
+  let passed = false
+  let result: RunSpaceResult
+  try {
+    result = await runInSpace({ command, limits, cwd, input, signal: stopped.signal, onOutput: (text) => onOutput?.(text) })
+    passed = result.stoppedBy == null && result.exitCode === expected && result.blocked.length === 0
+  } finally {
+    for (const ask of ASKED_TO_STOP) process.off(ask, stop)
+    if (before != null) {
+      if (!passed) await restoreSnapshot({ cwd, limits }, before)
+      await deleteSnapshot(cwd, before)
+    }
+  }
 
   const { exitCode, stoppedBy, blocked, moreBlocked, seconds, peakMemoryMb } = result
   const endedWell = stoppedBy == null && exitCode === expected
@@ -30,8 +50,8 @@ export const run: RunToolAction = async ({ items, options, cwd, onOutput }) => {
     memory: `Stopped, because it used more than ${limits.memory_mb} MB`,
     time: `Stopped after ${limits.minutes} ${limits.minutes === 1 ? 'minute' : 'minutes'}`
   }
-  const summary = `${stoppedBy != null ? end[stoppedBy] : `Ended with code ${exitCode ?? 'none'}`}. ${tried === 0 ? 'It tried nothing outside its limits.' : `Attempts blocked: ${tried}`}`
-  return { passed: endedWell && tried === 0, summary, measures, items: await recordOf(command, limits, result, began, cwd) }
+  const summary = `${stoppedBy != null ? end[stoppedBy] : `Ended with code ${exitCode ?? 'none'}`}. ${tried === 0 ? 'It tried nothing outside its limits' : `Attempts blocked: ${tried}`}${before != null && !passed ? '. All its changes to files are undone.' : ''}`
+  return { passed, summary, measures, items: await recordOf(command, limits, result, began, cwd) }
 }
 
 const whatHappened = ({ detail, program, times }: BlockedAttempt): string => `${detail}${program != null ? `, by ${program}` : ''}${times > 1 ? `, ${times} times` : ''}`

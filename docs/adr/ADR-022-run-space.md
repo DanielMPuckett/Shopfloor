@@ -36,6 +36,12 @@ account and firewall rules on Windows. Its version is pinned, because it is stil
 - **One run space per process.** The library keeps one set of walls at a time. `shopfloor tool` starts a
   process for each run already.
 
+- **Snapshots hold every file a command can change**, ignored files and packages too, so a reset leaves
+  nothing behind. They are Shopfloor's own copies in `.shopfloor/snapshots`, not Git commits, which leave
+  out ignored files. Each different file is kept once. `snapshots_mb` limits them all together; the
+  oldest are deleted first. In the project itself, the history (`.git`) can't be changed from a run space
+  and isn't in a snapshot, so going back never removes a commit.
+
 ```yaml
 run_space:
   read: [~/datasets]
@@ -43,6 +49,7 @@ run_space:
   network: [registry.npmjs.org, '*.example.com:443']
   memory_mb: 2048
   minutes: 10
+  snapshots_mb: 5000
 ```
 
 Without `run_space`, a command can change the project (or the run's copy), has no network, 2 GB of
@@ -55,6 +62,8 @@ memory and 10 minutes.
 - The system's own folders, such as `/etc`, can be read. They hold no passwords that a normal user can see.
 - Watching costs time: a command that opens many files takes two to three times as long to start.
 - A command can't use a debugger or `strace` itself.
+- sandbox-runtime itself also refuses changes to files that other programs would later run or obey, such
+  as `.vscode`, `.mcp.json` and `.bashrc` in the project.
 - A program can use more than its memory for up to a quarter of a second.
 - A program that ignores the proxy variables can't connect at all, not even to a listed address.
 - `git` in a run's copy can't see the repository, which is outside that copy.

@@ -103,7 +103,7 @@ export class Trace {
         return
       }
       const socket = /sun_path="((?:[^"\\]|\\.)*)"/.exec(args)?.[1]
-      if (socket != null && !done) this.check(decode(socket), false, false, (target) => found('file', target, 'Tried to connect to it'))
+      if (socket != null && !done) this.check(decode(socket), false, false, false, (target) => found('file', target, 'Tried to connect to it'))
       return
     }
 
@@ -118,10 +118,10 @@ export class Trace {
     if (call.startsWith('symlink')) paths = paths.slice(1)
     else if (!/^(rename|link)/.test(call)) paths = paths.slice(0, 1)
     if (done ? !change : !REFUSED.test(after)) return
-    for (const path of paths) this.check(path, change, ON_LINK.test(`${call}(${args}`), (target) => found('file', target, change ? 'Tried to change it' : 'Tried to read it'))
+    for (const path of paths) this.check(path, change, change && / EROFS /.test(after), ON_LINK.test(`${call}(${args}`), (target) => found('file', target, change ? 'Tried to change it' : 'Tried to read it'))
   }
 
-  private check(path: string, change: boolean, onLink: boolean, found: (target: string) => void): void {
+  private check(path: string, change: boolean, refused: boolean, onLink: boolean, found: (target: string) => void): void {
     const key = `${change ? 'w' : 'r'}${onLink ? 'l' : ''}${path}`
     if (this.allowed.has(key)) return
     const { visible, writable, locked } = this.walls
@@ -129,7 +129,7 @@ export class Trace {
     const blocked =
       !SYSTEM_INFO.some((folder) => within(path, folder)) &&
       (change
-        ? !writable.some((folder) => within(real, folder)) || locked.some((folder) => within(real, folder))
+        ? refused || !writable.some((folder) => within(real, folder)) || locked.some((folder) => within(real, folder))
         : isThere(real) && ![...visible, ...writable].some((folder) => within(real, folder)))
     if (blocked) found(real)
     else if (this.allowed.size < 100_000) this.allowed.add(key)

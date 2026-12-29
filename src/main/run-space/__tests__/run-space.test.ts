@@ -25,7 +25,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 describe('the limits', () => {
   it('start with the project only, and no network', () => {
-    expect(parseRunSpace(undefined)).toEqual({ read: [], write: ['.'], network: [], memory_mb: 2048, minutes: 10 })
+    expect(parseRunSpace(undefined)).toEqual({ read: [], write: ['.'], network: [], memory_mb: 2048, minutes: 10, snapshots_mb: 5000 })
   })
 
   it.each([

@@ -23,7 +23,9 @@ export const runSpaceLimits = z.strictObject({
     )
     .default([]),
   memory_mb: z.number().int().min(16).default(2048),
-  minutes: z.number().positive().max(24 * 60).default(10)
+  minutes: z.number().positive().max(24 * 60).default(10),
+  /** What all snapshots of the project may take together. The oldest are deleted first. */
+  snapshots_mb: z.number().int().min(1).default(5000)
 })
 
 export type RunSpaceLimits = z.infer<typeof runSpaceLimits>
@@ -52,6 +54,25 @@ export interface RunSpaceResult {
   seconds: number
   /** The most memory that all its programs used together. */
   peakMemoryMb: number
+}
+
+/** The files a command can change, as they were at one moment. */
+export interface SnapshotInfo {
+  id: string
+  name: string
+  at: string
+  /** The project, or the run's copy of it. */
+  folder: string
+  files: number
+  bytes: number
+}
+
+/** What going back to a snapshot does, as full paths. */
+export interface SnapshotChanges {
+  /** Made since then. A folder stands for all that is in it. */
+  deleted: string[]
+  /** Changed or deleted since then. */
+  restored: string[]
 }
 
 /** Reads `run_space` from the pipeline file. Throws in words for the person when it is wrong. */
