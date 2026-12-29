@@ -2,10 +2,8 @@ import type { DimensionGradeHistory } from '@shared/ipc-types'
 
 // Post-milestone-5 rule-override display ticket, AC #3 ("counted in
 // scores"). Pure helpers behind GradeHistory.tsx's override indicator +
-// page-level summary line — kept in their own plain .ts module (rather than
-// defined inline in the .tsx page) so they can be unit-tested directly.
-// This repo's vitest setup has no RTL/jsdom (see assistantGate.test.ts's
-// own note), so testing the component itself isn't an option here.
+// page-level summary line, in a module of their own so they can be tested
+// without rendering the page.
 
 // True when any point in a dimension's history has a recorded override —
 // drives the small indicator next to that dimension's sparkline.
