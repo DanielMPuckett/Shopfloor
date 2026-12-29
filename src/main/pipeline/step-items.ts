@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import type { GraphNode, Port, PortItem } from '../../shared/pipeline-types'
+import { canBeText, itemProblem } from '../../shared/item-types'
 import { arePortTypesCompatible } from '../../shared/pipeline-graph'
 import type { RunContextImage } from '../../shared/provider-types'
 
@@ -24,7 +25,7 @@ export interface StepInputs {
 
 export type StepOutput =
   /** The step's own words: an agent's reply or what a command printed. */
-  | { kind: 'text'; text: string }
+  | { kind: 'text'; text: string; failed?: boolean }
   /** Items the step didn't make itself, such as those a human gate let through. */
   | { kind: 'items'; items: PortItem[] }
   /**
@@ -39,12 +40,15 @@ export function itemsOnPort(output: StepOutput, portId: string, port: Port | und
   if (output.kind === 'ports') {
     const items = output.ports[portId] ?? []
     if (items.length > 0 || output.failure == null) return items
-    return itemsOnPort({ kind: 'text', text: output.failure }, portId, port)
+    return itemsOnPort({ kind: 'text', text: output.failure, failed: true }, portId, port)
   }
   if (output.kind === 'text') {
     // The port's declared type is the author saying what the step's text is,
     // for example `pr` for a command that prints a pull request's address.
-    return [{ type: port == null || port.type === 'any' ? 'text' : port.type, value: output.text }]
+    const type = port == null || port.type === 'any' ? 'text' : port.type
+    if (canBeText(type)) return [{ type, value: output.text }]
+    // What went wrong must reach the step that handles it, whatever the port was for.
+    return output.failed === true || port?.allowsMixedTypes === true ? [{ type: 'text', value: output.text }] : []
   }
   if (port == null || port.allowsMixedTypes) return output.items
   const matching = output.items.filter((item) => arePortTypesCompatible(item.type, port.type))
@@ -57,6 +61,16 @@ export function allItems(output: StepOutput, node: GraphNode): PortItem[] {
   if (output.kind === 'ports') return Object.values(output.ports).flat()
   if (output.kind === 'items') return output.items
   return itemsOnPort(output, node.outputPorts[0]?.id ?? '', node.outputPorts[0])
+}
+
+/**
+ * Throws when a step only has words to return, and none of its ports can hold
+ * them: a circuit can't be made out of an agent's reply.
+ */
+export function refuseTextForOtherTypes(output: StepOutput, node: GraphNode): void {
+  if (output.kind !== 'text' || node.outputPorts.length === 0 || node.outputPorts.some((p) => p.allowsMixedTypes || canBeText(p.type))) return
+  const types = [...new Set(node.outputPorts.map((p) => p.type))].join(' or ')
+  throw new Error(`Step "${node.name}" should return ${types} items, but it only returned text.`)
 }
 
 /** The input port that suits an item best: its own type, then any type, then the first one. */
@@ -147,7 +161,14 @@ export function parseReturnedItems(raw: string, node: GraphNode): Record<string,
       if (!port.allowsMixedTypes && !arePortTypesCompatible(type, port.type)) {
         return fail(`port "${portId}" takes "${port.type}" items, not "${type}".`)
       }
-      return { type, value: entry['value'] }
+      const version = entry['version']
+      if (version !== undefined && !(Number.isInteger(version) && (version as number) > 0)) {
+        return fail(`an item on port "${portId}" has a "version" that is not a whole number.`)
+      }
+      const item: PortItem = { type, value: entry['value'], ...(version !== undefined ? { version: version as number } : {}) }
+      const problem = itemProblem(item)
+      if (problem != null) return fail(`on port "${portId}", ${problem}`)
+      return item
     })
   }
   return ports

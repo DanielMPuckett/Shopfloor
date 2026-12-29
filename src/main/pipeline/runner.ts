@@ -75,6 +75,7 @@ import { createTerminalExecTool } from '../mcp/terminal-tool'
 import { getDatabase } from '../db/database'
 import { ensureProjectRow } from '../db/project-row'
 import { parseShopfloorYaml } from '../yaml/parser'
+import { itemProblem } from '../../shared/item-types'
 import { recordRuleOverride } from './rule-override-service'
 import {
   allItems,
@@ -83,6 +84,7 @@ import {
   itemsOnPort,
   passOn,
   portForItem,
+  refuseTextForOtherTypes,
   type StepInputs,
   type StepOutput
 } from './step-items'
@@ -685,7 +687,7 @@ async function runCommandWithItems(
       const text = `${error.message}\n${output.log}`.trim()
       throw new CommandFailure(
         error,
-        ports != null ? { kind: 'ports', ports, failure: text } : { kind: 'text', text },
+        ports != null ? { kind: 'ports', ports, failure: text } : { kind: 'text', text, failed: true },
         output.exitCode
       )
     }
@@ -1117,7 +1119,7 @@ async function executeStep(
 
     let runs: Promise<PortItem[]>[]
     if (plannerOutput != null) {
-      runs = dispatchPlannerOrderedRuns(plannerOutput.tasks, (task) => runFor([{ type: 'task', value: task }]))
+      runs = dispatchPlannerOrderedRuns(plannerOutput.tasks, (task) => runFor([{ type: 'task', value: { ...task, title: task.name } }]))
     } else if (inputs.items.length === 0 && !inputs.received) {
       runs = [runFor([])]
     } else {
@@ -1288,6 +1290,7 @@ async function runNode(
       waveStepId,
       inputs
     )
+    if (checkPassed !== false) refuseTextForOtherTypes(output, node)
     completeWaveStep(db, waveStepId, true, inputTokens, outputTokens)
     sendToWindow(win, IPC_CHANNELS.RUN_STEP_COMPLETED, {
       runId,
@@ -1332,7 +1335,7 @@ async function runNode(
     const hasRecoveryRule = node.rules.some((r) => r.kind !== 'judgment-call' && r.condition?.source !== 'grade')
     const error = err instanceof Error ? err : new Error(String(err))
     if (!hasRecoveryRule) throw error
-    const output: StepOutput = err instanceof CommandFailure ? err.output : { kind: 'text', text: error.message }
+    const output: StepOutput = err instanceof CommandFailure ? err.output : { kind: 'text', text: error.message, failed: true }
     const exitCode = err instanceof CommandFailure ? err.exitCode : null
     return { recorded: { kind: 'failure', exitCode, producedBy: 'agent' }, error, output }
   }
@@ -1518,7 +1521,11 @@ async function runGraph(
     if (entryPoint == null) throw new Error(`Unknown entry point "${ctx.entryPointId}"`)
     const targetNode = nodesById.get(entryPoint.targetNodeId)
     const targetPortId = entryPoint.targetPortId ?? targetNode?.inputPorts[0]?.id
-    for (const item of entryPoint.defaultInputItems ?? []) addSeedItem(entryPoint.targetNodeId, targetPortId, item)
+    for (const item of entryPoint.defaultInputItems ?? []) {
+      const problem = itemProblem(item)
+      if (problem != null) throw new Error(`The pipeline's starting items can't be used: ${problem}`)
+      addSeedItem(entryPoint.targetNodeId, targetPortId, item)
+    }
     if (targetNode != null) {
       for (const item of startItems) addSeedItem(targetNode.id, portForItem(targetNode, item)?.id, item)
     }

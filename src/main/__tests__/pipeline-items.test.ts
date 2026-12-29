@@ -165,7 +165,7 @@ const ok = { status: 'success', error: null }
 
 describe('items passed along an edge', () => {
   it('reach the next custom step unchanged, each on the port its edge leads to', async () => {
-    const circuit = { parts: [{ ref: 'R1', ohms: 4700 }], note: 'quotes " and\nnew lines' }
+    const circuit = { name: 'Sensor', parts: [{ ref: 'R1', ohms: 4700 }], nets: [], note: 'quotes " and\nnew lines' }
     const draw = script('draw', `give({ circuit: [{ value: ${JSON.stringify(circuit)} }], notes: [{ value: 'n1' }, { value: 'n2' }] })`, {
       outputPorts: [port('circuit', 'circuit'), port('notes', 'text')]
     })
@@ -190,7 +190,7 @@ describe('items passed along an edge', () => {
   })
 
   it('reach an agent in its prompt, and its reply goes on to the next step', async () => {
-    const first = script('first', "give({ out: [{ type: 'finding', value: { severity: 'high' } }] })")
+    const first = script('first', "give({ out: [{ type: 'finding', value: { title: 'Loose wire', severity: 'high' } }] })")
     const review = node('review', { type: 'invoke-model', name: 'review', model: 'ollama/x' })
     const last = script('last', '')
 
@@ -240,6 +240,31 @@ describe('items passed along an edge', () => {
   })
 })
 
+describe('a step that can only return text', () => {
+  const agentWith = (...types: string[]): GraphNode =>
+    node('draw', { type: 'invoke-model', name: 'draw', model: 'ollama/x' }, { outputPorts: types.map((type) => port(type, type)) })
+
+  it('fails when its ports hold something else', async () => {
+    const result = await run(graph([agentWith('circuit')]))
+    expect(result).toEqual({ status: 'failed', error: 'Step "draw" should return circuit items, but it only returned text.' })
+  })
+
+  it('returns it on the ports that can hold it, and nothing on the others', async () => {
+    const last = script('last', '', { inputPorts: [port('t'), port('c')] })
+    expect(await run(graph([agentWith('circuit', 'text'), last], ['draw.text>last.t', 'draw.circuit>last.c']))).toEqual(ok)
+    expect(received('last')).toEqual([{ t: [text('reply')], c: [] }])
+  })
+
+  it('still says what went wrong to the step that handles it', async () => {
+    const risky = script('risky', "console.error('no power'); process.exitCode = 1", {
+      outputPorts: [port('out', 'circuit')],
+      rules: [{ id: 'f', kind: 'fallback', tier: 'locked', governanceScope: 'both', fallbackEdgeId: 'risky.out>fix.in' }]
+    })
+    expect(await run(graph([risky, script('fix', '')], ['risky.out>fix.in']))).toEqual(ok)
+    expect(received('fix')[0]['in'][0]).toMatchObject({ type: 'text', value: expect.stringContaining('no power') as string })
+  })
+})
+
 describe('items after a failure', () => {
   const failing = (body: string): GraphNode =>
     script('risky', body, {
@@ -247,9 +272,9 @@ describe('items after a failure', () => {
     })
 
   it('are the ones the failed command returned', async () => {
-    const risky = failing("give({ out: [{ type: 'finding', value: 'bad wiring' }] }); process.exitCode = 1")
+    const risky = failing("give({ out: [{ type: 'problem', value: 'bad wiring' }] }); process.exitCode = 1")
     expect(await run(graph([risky, script('fix', '')], ['risky.out>fix.in']))).toEqual(ok)
-    expect(received('fix')).toEqual([{ in: [{ type: 'finding', value: 'bad wiring' }] }])
+    expect(received('fix')).toEqual([{ in: [{ type: 'problem', value: 'bad wiring' }] }])
   })
 
   it.each(['out: []', "other: [{ value: 'x' }]"])('are the error when it returned { %s }', async (given) => {
@@ -512,7 +537,7 @@ describe('items in a loop', () => {
       sub: graph([script('work', "give({ out: [{ value: input.in[0].value.name ?? input.in[0].value }] })")])
     }
     expect(await run(pipelines)).toEqual(ok)
-    expect(received('work').map((ports) => ports['in'][0].value)).toEqual([{ name: 'old', dependsOn: [] }, 'no plan'])
+    expect(received('work').map((ports) => ports['in'][0].value)).toEqual([{ name: 'old', title: 'old', dependsOn: [] }, 'no plan'])
   })
 
   it('bring the original input and only the latest feedback, and every step in the loop runs again', async () => {
@@ -526,7 +551,7 @@ describe('items in a loop', () => {
       script(
         'check',
         `const n = fs.readFileSync(__filename.replace('.cjs', '.log'), 'utf8').trim().split('\\n').length
-give({ out: n < 3 ? [{ type: 'finding', value: n }] : input.in })
+give({ out: n < 3 ? [{ type: 'problem', value: n }] : input.in })
 process.exitCode = n < 3 ? 1 : 0`,
         { rules: [loopRule('check.out>make.feedback')] }
       ),
@@ -538,8 +563,8 @@ process.exitCode = n < 3 ? 1 : 0`,
     const brief = [text('brief')]
     expect(received('make')).toEqual([
       { in: brief },
-      { in: brief, feedback: [{ type: 'finding', value: 1 }] },
-      { in: brief, feedback: [{ type: 'finding', value: 2 }] }
+      { in: brief, feedback: [{ type: 'problem', value: 1 }] },
+      { in: brief, feedback: [{ type: 'problem', value: 2 }] }
     ])
     expect(received('check')).toEqual([{ in: [text('draft 2')] }, { in: [text('draft 3')] }, { in: [text('draft 4')] }])
     expect(received('last')).toEqual([{ in: [text('draft 4')] }])
@@ -610,7 +635,10 @@ describe('items at a per-item step', () => {
       sub: graph([script('work', '')])
     }
     expect(await run(pipelines)).toEqual(ok)
-    expect(received('work')).toEqual([{ in: [{ type: 'task', value: tasks[1] }] }, { in: [{ type: 'task', value: tasks[0] }] }])
+    expect(received('work')).toEqual([
+      { in: [{ type: 'task', value: { ...tasks[1], title: 'a' } }] },
+      { in: [{ type: 'task', value: { ...tasks[0], title: 'b' } }] }
+    ])
   })
 
   it('can be missing: a step that starts the pipeline runs once, and again on a retry', async () => {
@@ -672,6 +700,12 @@ describe('items at a per-item step', () => {
 })
 
 describe('items a run starts with', () => {
+  it('must have the right format', async () => {
+    const entryPoints = [{ id: 'ep', kind: 'manual' as const, targetNodeId: 'first', defaultInputItems: [{ type: 'secret-ref', value: 'hunter2' }] }]
+    const result = await run(graph([script('first', '')], [], { entryPoints }), { entryPointId: 'ep' })
+    expect(result.error).toMatch(/starting items can't be used: a secret-ref item has the wrong format/)
+  })
+
   it('go to the port that suits each one', async () => {
     const first = script('first', '', { inputPorts: [port('any'), port('pr', 'pr')] })
     const inputItems = [{ type: 'pr', value: 1 }, text('hi')]
@@ -726,9 +760,9 @@ describe('parseReturnedItems', () => {
   const target = node('n', { type: 'custom', name: 'n', exec: '' }, { outputPorts: [port('a', 'text'), port('b')] })
 
   it('uses the port’s type for items without one', () => {
-    expect(parseReturnedItems('\uFEFF{"a":[{"value":""}],"b":[{"type":"pr","value":null}]}', target)).toEqual({
+    expect(parseReturnedItems('\uFEFF{"a":[{"value":""}],"b":[{"type":"pr","value":3}]}', target)).toEqual({
       a: [text('')],
-      b: [{ type: 'pr', value: null }]
+      b: [{ type: 'pr', value: 3 }]
     })
   })
 
@@ -738,7 +772,10 @@ describe('parseReturnedItems', () => {
     ['{"a":{}}', /must hold a list/],
     ['{"a":["x"]}', /needs a "value"/],
     ['{"a":[{"type":1,"value":1}]}', /not text/],
-    ['{"a":[{"type":"image","value":1}]}', /takes "text" items, not "image"/]
+    ['{"a":[{"type":"image","value":1}]}', /takes "text" items, not "image"/],
+    ['{"b":[{"type":"finding","value":{"title":"Loose wire"}}]}', /on port "b", a finding item has the wrong format: "severity" is missing/],
+    ['{"b":[{"type":"pr","value":1,"version":2}]}', /newer Shopfloor/],
+    ['{"b":[{"type":"pr","value":1,"version":"1"}]}', /not a whole number/]
   ])('refuses %s', (raw, message) => {
     expect(() => parseReturnedItems(raw, target)).toThrow(message)
   })

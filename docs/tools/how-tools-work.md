@@ -12,42 +12,46 @@ All three use the same code and the same saved data. A person can take over an a
 
 ## What passes between tools
 
-Steps are joined through typed ports. Shopfloor refuses to join two ports whose types do not match. The type system already accepts custom type names, so new types need no change to its format. The [vision](../VISION.md) includes new types. The exact names marked New below are proposals.
+Steps are joined through typed ports. Shopfloor refuses to join two ports whose types do not match. Each type below has a version and a checked format, in [item-types.ts](../../src/shared/item-types.ts). Developers can also name types of their own, which can hold anything.
 
-| Type            | What it holds                                  | Exists today |
-| --------------- | ---------------------------------------------- | ------------ |
-| `text`          | Plain text, prompts and decoded values         | Yes          |
-| `image`         | Pictures and screenshots                       | Yes          |
-| `pr`            | A pull request or local change                 | Yes          |
-| `project-files` | Files in the project or the run's worktree     | New          |
-| `document`      | Pages, reports and filled templates            | New          |
-| `task`          | An entry for the Board                         | New          |
-| `diagram`       | Flowcharts, maps and network drawings          | New          |
-| `design`        | Screens, components and prototypes             | New          |
-| `video`         | Recordings and animations                      | New          |
-| `circuit`       | A schematic with its parts and connections     | New          |
-| `part`          | A reusable part: symbol, footprint and model   | New          |
-| `board`         | A circuit board layout                         | New          |
-| `logic-design`  | Gates or hardware code                         | New          |
-| `firmware`      | A built file for a chip or device              | New          |
-| `waveform`      | Signals over time or frequency                 | New          |
-| `capture`       | Recorded network, web or bus traffic           | New          |
-| `service`       | A running app or server with its address       | New          |
-| `host`          | A computer, phone, board or other device       | New          |
-| `log`           | Text output and events with times              | New          |
-| `metric`        | Named measurements over time                   | New          |
-| `alert`         | Something that needs attention                 | New          |
-| `test-run`      | Recorded test results                          | New          |
-| `finding`       | A problem with severity, place and proof       | New          |
-| `evidence`      | Proof with its source, time and hash           | New          |
-| `case`          | An engagement or investigation with its rules  | New          |
-| `dataset`       | Tables and structured data                     | New          |
-| `model`         | An AI or 3D model                              | New          |
-| `package`       | A library, container image or release file set | New          |
-| `app-build`     | A built app                                    | New          |
-| `binary`        | A compiled program or unknown file             | New          |
-| `infra-plan`    | Planned infrastructure changes                 | New          |
-| `secret-ref`    | The name of a secret, never its value          | New          |
+- An item with the wrong format is refused, and the message says which field is wrong.
+- Large data stays in a file. The item holds a link to it: its path in the project, or in Shopfloor's data folder with `"in": "data"`. An item over 1 MB is refused, except plain text and pictures.
+- A `secret-ref` holds only the name of a secret. Anything else in it is refused.
+
+| Type            | What it holds                                  |
+| --------------- | ---------------------------------------------- |
+| `text`          | Plain text, prompts and decoded values         |
+| `image`         | Pictures and screenshots                       |
+| `pr`            | A pull request or local change                 |
+| `project-files` | Files in the project or the run's worktree     |
+| `document`      | Pages, reports and filled templates            |
+| `task`          | An entry for the Board                         |
+| `diagram`       | Flowcharts, maps and network drawings          |
+| `design`        | Screens, components and prototypes             |
+| `video`         | Recordings and animations                      |
+| `circuit`       | A schematic with its parts and connections     |
+| `part`          | A reusable part: symbol, footprint and model   |
+| `board`         | A circuit board layout                         |
+| `logic-design`  | Gates or hardware code                         |
+| `firmware`      | A built file for a chip or device              |
+| `waveform`      | Signals over time or frequency                 |
+| `capture`       | Recorded network, web or bus traffic           |
+| `service`       | A running app or server with its address       |
+| `host`          | A computer, phone, board or other device       |
+| `log`           | Text output and events with times              |
+| `metric`        | Named measurements over time                   |
+| `alert`         | Something that needs attention                 |
+| `test-run`      | Recorded test results                          |
+| `finding`       | A problem with severity, place and proof       |
+| `evidence`      | Proof with its source, time and hash           |
+| `case`          | An engagement or investigation with its rules  |
+| `dataset`       | Tables and structured data                     |
+| `model`         | An AI or 3D model                              |
+| `package`       | A library, container image or release file set |
+| `app-build`     | A built app                                    |
+| `binary`        | A compiled program or unknown file             |
+| `infra-plan`    | Planned infrastructure changes                 |
+| `secret-ref`    | The name of a secret, never its value          |
 
 ## Every tool can work with every other tool
 

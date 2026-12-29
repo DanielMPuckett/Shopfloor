@@ -44,6 +44,10 @@ An agent is shown at most 16,000 characters of input. The longest items are cut 
 when there are too many items the last ones are left out; the prompt says so either way. That leaves
 a model with a small context, such as a local one, room to work.
 
+**Formats:** Shopfloor's own types have a version and a format (`src/shared/item-types.ts`), checked when
+a command returns an item and when a run starts with one. A step whose ports can only hold such types
+fails when all it returns is text. A type a developer names is not checked.
+
 ## Consequences
 
 - Agents in existing pipelines now see the previous step's output, so they use more tokens.

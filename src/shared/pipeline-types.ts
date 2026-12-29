@@ -126,6 +126,8 @@ export type EntryPointKind = 'manual' | 'pipeline' | 'event' | 'schedule'
 export interface PortItem {
   type: PortType
   value: unknown
+  /** The version of the type's format (item-types.ts). Version 1 when left out. */
+  version?: number
 }
 
 export interface EntryPoint {

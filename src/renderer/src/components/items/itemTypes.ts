@@ -4,6 +4,7 @@ import {
   LineChart, MessageSquareText, Monitor, Package, Puzzle, Radio, ScrollText, Server, Shapes, Type, Video, Workflow,
   type LucideIcon
 } from 'lucide-react'
+import type { KnownItemType } from '@shared/item-types'
 
 export interface ItemTypeInfo {
   label: string
@@ -47,9 +48,9 @@ export const ITEM_TYPES = {
   binary: { label: 'Program', icon: Binary },
   'infra-plan': { label: 'Infrastructure plan', icon: Cloud },
   'secret-ref': { label: 'Secret name', icon: KeyRound },
-  // Used by pipeline ports today, not part of the 32 types in docs/tools/how-tools-work.md
+  // Used by pipeline ports, but has no format of its own (src/shared/item-types.ts)
   'agent-output': { label: 'Agent output', icon: MessageSquareText }
-} satisfies Record<string, ItemTypeInfo>
+} satisfies Record<KnownItemType | 'agent-output', ItemTypeInfo>
 
 export type ItemType = keyof typeof ITEM_TYPES
 
