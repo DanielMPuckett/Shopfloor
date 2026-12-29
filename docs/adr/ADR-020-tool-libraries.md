@@ -25,6 +25,8 @@ and how the names of its design files end.
   Whether a design is behind is decided by the content, since a person may edit a file by hand.
 - **Deleting an entry that is in use is refused** with the places, until the person confirms it. The
   same goes for a project that can't be read. The designs keep their copy.
+- **What an agent makes is a draft** (`draft.madeBy` in its file) until a person approves it. No design can
+  use a draft, and a change, a copy or an export of one is still a draft.
 - **Built-in entries are part of the code** and can only be copied.
 
 ## Consequences

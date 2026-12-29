@@ -1,3 +1,4 @@
+import type { EntryRef, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '@shared/library/kinds'
 import type { McpServerDefinition } from '@shared/pipeline-types'
 import type { ToolServerTool } from '@shared/tool-servers'
 import type { ProjectFacts, ProjectSetup } from '@shared/starter-pipelines'
@@ -236,6 +237,22 @@ declare global {
         download: () => Promise<void>
         install: () => Promise<void>
         onDownloaded: (callback: () => void) => () => void
+      }
+      /** What users add to the tools (ADR-020). `projectId` is the project whose own library is meant too. */
+      toolLibrary: {
+        list: (kind: string, projectId?: string) => Promise<LibraryContents>
+        create: (projectId: string | undefined, place: OwnPlace, entry: NewEntry) => Promise<LibraryEntry>
+        change: (projectId: string | undefined, entry: LibraryEntry) => Promise<LibraryEntry>
+        /** Lets designs use an agent's draft. */
+        approve: (projectId: string | undefined, entry: LibraryEntry) => Promise<LibraryEntry>
+        copy: (projectId: string | undefined, from: EntryRef, to: OwnPlace) => Promise<LibraryEntry>
+        /** Asks for the file. Null when the person cancels. */
+        importFile: (projectId: string | undefined, kind: string, place: OwnPlace) => Promise<LibraryEntry | null>
+        exportFile: (projectId: string | undefined, entry: EntryRef) => Promise<string | null>
+        findUses: (projectId: string | undefined, entry: EntryRef) => Promise<UsesFound>
+        updateDesigns: (projectId: string | undefined, entry: EntryRef, seen: string, designs: LibraryUse[]) => Promise<void>
+        /** Null when it is deleted. Otherwise where it is used, and nothing is deleted. */
+        delete: (projectId: string | undefined, entry: EntryRef, evenIfUsed?: boolean) => Promise<UsesFound | null>
       }
       library: {
         listItems: (kind?: LibraryItemKind) => Promise<LibraryItem[]>

@@ -5,7 +5,7 @@ import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { itemProblem } from '../../../shared/item-types'
 import { entryProblem, LIBRARY_KINDS, type LibraryEntry } from '../../../shared/library/kinds'
-import { changeEntry, copyEntry, createEntry, deleteEntry, entryText, EntryInUse, findUses, getEntry, importEntry, keptEntries, libraryRoots, listEntries, updateDesign, type LibraryRoots } from '../tool-library'
+import { approveDraft, changeEntry, copyEntry, createEntry, deleteEntry, entryText, EntryInUse, findUses, getEntry, importEntry, keptEntries, libraryRoots, listEntries, updateDesign, updateDesigns, type LibraryRoots } from '../tool-library'
 
 let dir: string
 let project: string
@@ -106,22 +106,55 @@ describe('a design', () => {
     const first = createEntry(roots, 'project', sensor)
     const file = join(project, 'door.circuit.yaml')
     writeFileSync(file, design(first))
-    expect((await findUses([project], first)).uses).toEqual([{ project, file: 'door.circuit.yaml', version: 1, differs: false }])
+    expect((await findUses([project], first)).uses).toEqual([{ project, file: 'door.circuit.yaml', version: 1 }])
 
     const second = changeEntry(roots, { ...first, value: { ...sensor.value, value: 'Capacitive' } })
     expect(keptEntries(readFileSync(file, 'utf8'))).toEqual([{ kind: 'part', id: first.id, name: first.name, version: 1, value: first.value }])
-    expect((await findUses([project], second)).uses).toMatchObject([{ version: 1, differs: true }])
+    expect((await findUses([project], second)).uses).toMatchObject([{ version: 1, differs: entryText(first) }])
 
     writeFileSync(file, updateDesign(readFileSync(file, 'utf8'), second))
-    expect((await findUses([project], second)).uses).toMatchObject([{ version: 2, differs: false }])
+    expect((await findUses([project], second)).uses).toEqual([{ project, file: 'door.circuit.yaml', version: 2 }])
     const text = readFileSync(file, 'utf8')
     expect(text).toContain('# Mine\nname: Door\n')
     expect(text).toContain('parts: [] # none yet\n')
   })
 
+  it('is updated only while everything is as the person saw it', async () => {
+    const first = createEntry(roots, 'project', sensor)
+    const file = join(project, 'door.circuit.yaml')
+    writeFileSync(file, design(first))
+    const second = changeEntry(roots, { ...first, name: 'Wet sensor' })
+    const seen = await findUses([project], second)
+    const third = changeEntry(roots, { ...second, name: 'Dry sensor' })
+    await expect(updateDesigns(roots, second, [project], seen.text, seen.uses)).rejects.toThrow('changed in the meantime')
+    const now = await findUses([project], third)
+    await updateDesigns(roots, third, [project], now.text, now.uses)
+    expect(keptEntries(readFileSync(file, 'utf8'))).toMatchObject([{ name: 'Dry sensor', version: 3 }])
+    await expect(updateDesigns(roots, third, [project], now.text, now.uses)).rejects.toThrow('changed in the meantime')
+  })
+
   it('without the entry is not updated', () => {
     const entry = createEntry(roots, 'project', sensor)
     expect(() => updateDesign('name: Door\n', entry)).toThrow('doesn\'t use "Soil sensor"')
+  })
+})
+
+describe('a draft by an agent', () => {
+  it('can’t be used before a person has looked at it', () => {
+    const draft = createEntry(roots, 'project', { ...sensor, draft: { madeBy: 'Claude' } })
+    expect(getEntry(roots, 'project', 'part', draft.id)).toEqual(draft)
+    expect(() => updateDesign(design(draft), draft)).toThrow('is a draft by Claude')
+    // Neither a change nor a copy counts as a review
+    const changed = changeEntry(roots, { ...draft, name: 'Changed' })
+    expect(changed.draft).toEqual({ madeBy: 'Claude' })
+    expect(copyEntry(roots, changed, 'user').draft).toEqual({ madeBy: 'Claude' })
+    expect(importEntry(roots, 'user', 'part', entryText(changed)).draft).toEqual({ madeBy: 'Claude' })
+
+    expect(() => approveDraft(roots, draft)).toThrow('changed in the meantime')
+    const approved = approveDraft(roots, changed)
+    expect(approved.draft).toBeUndefined()
+    expect(getEntry(roots, 'project', 'part', draft.id)).toEqual(approved)
+    expect(updateDesign(design(approved), approved)).toContain('Changed')
   })
 })
 

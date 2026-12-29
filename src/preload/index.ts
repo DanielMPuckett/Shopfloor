@@ -1,3 +1,4 @@
+import type { EntryRef, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '../shared/library/kinds'
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { IPC_CHANNELS } from '../shared/ipc-types'
@@ -392,6 +393,24 @@ const shopfloorAPI = {
       ipcRenderer.on(IPC_CHANNELS.UPDATE_DOWNLOADED, listener)
       return () => ipcRenderer.removeListener(IPC_CHANNELS.UPDATE_DOWNLOADED, listener)
     }
+  },
+  toolLibrary: {
+    list: (kind: string, projectId?: string) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_LIST, kind, projectId) as Promise<LibraryContents>,
+    create: (projectId: string | undefined, place: OwnPlace, entry: NewEntry) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_CREATE, projectId, place, entry) as Promise<LibraryEntry>,
+    change: (projectId: string | undefined, entry: LibraryEntry) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_CHANGE, projectId, entry) as Promise<LibraryEntry>,
+    approve: (projectId: string | undefined, entry: LibraryEntry) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_APPROVE, projectId, entry) as Promise<LibraryEntry>,
+    copy: (projectId: string | undefined, from: EntryRef, to: OwnPlace) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_COPY, projectId, from, to) as Promise<LibraryEntry>,
+    importFile: (projectId: string | undefined, kind: string, place: OwnPlace) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_IMPORT, projectId, kind, place) as Promise<LibraryEntry | null>,
+    exportFile: (projectId: string | undefined, entry: EntryRef) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_EXPORT, projectId, entry) as Promise<string | null>,
+    findUses: (projectId: string | undefined, entry: EntryRef) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_FIND_USES, projectId, entry) as Promise<UsesFound>,
+    updateDesigns: (projectId: string | undefined, entry: EntryRef, seen: string, designs: LibraryUse[]) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_UPDATE_DESIGNS, projectId, entry, seen, designs) as Promise<void>,
+    delete: (projectId: string | undefined, entry: EntryRef, evenIfUsed?: boolean) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_DELETE, projectId, entry, evenIfUsed) as Promise<UsesFound | null>
   },
   library: {
     listItems: (kind?: LibraryItemKind) =>

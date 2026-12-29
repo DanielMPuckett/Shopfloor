@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'util'
 import { isMap, parse, parseDocument, stringify } from 'yaml'
 import { z } from 'zod'
 import { entryId } from '../../shared/item-types'
-import { entryProblem, libraryKind, type KeptEntry, type LibraryEntry, type LibraryPlace } from '../../shared/library/kinds'
+import { entryProblem, keep, libraryKind, type EntryRef, type KeptEntry, type LibraryContents, type LibraryEntry, type LibraryPlace, type LibraryUse, type OwnPlace, type UsesFound } from '../../shared/library/kinds'
 import { git } from '../git'
 
 // ---------------------------------------------------------------------------
@@ -21,8 +21,6 @@ export interface LibraryRoots {
   user: string
 }
 
-type OwnPlace = Exclude<LibraryPlace, 'built-in'>
-
 const FOLDER = 'shopfloor-library'
 
 export const libraryRoots = (projectPath?: string): LibraryRoots => ({
@@ -34,14 +32,15 @@ const entryFile = z.strictObject({
   kind: z.string(),
   name: z.string().trim().min(1),
   version: z.number().int().positive(),
+  draft: z.strictObject({ madeBy: z.string().trim().min(1) }).optional(),
   value: z.unknown()
 })
 
 const reason = (err: unknown): string => (err instanceof Error ? err.message.split('\n')[0] : String(err))
 
 /** The entry as a file to keep or to give to somebody. The same entry always gives the same text. */
-export function entryText({ kind, name, version, value }: Pick<LibraryEntry, 'kind' | 'name' | 'version' | 'value'>): string {
-  return stringify({ kind, name, version, value }, { lineWidth: 0, aliasDuplicateObjects: false })
+export function entryText({ kind, name, version, draft, value }: Omit<LibraryEntry, 'id' | 'place'>): string {
+  return stringify({ kind, name, version, ...(draft != null ? { draft } : {}), value }, { lineWidth: 0, aliasDuplicateObjects: false })
 }
 
 /** Reads an entry's file. Throws what is wrong with it. */
@@ -66,7 +65,7 @@ const fileOf = (roots: LibraryRoots, place: LibraryPlace, kindId: string, id: st
   join(folderOf(roots, place, kindId), `${entryId.parse(id)}.yaml`)
 
 /** Everything of one kind, and the files that can't be read with the reason. */
-export function listEntries(roots: LibraryRoots, kindId: string): { entries: LibraryEntry[]; problems: Array<{ file: string; problem: string }> } {
+export function listEntries(roots: LibraryRoots, kindId: string): LibraryContents {
   const entries: LibraryEntry[] = libraryKind(kindId).builtIn.map((entry) => ({ ...entry, kind: kindId, place: 'built-in' }))
   const problems: Array<{ file: string; problem: string }> = []
   for (const place of ['project', 'user'] as const) {
@@ -96,14 +95,18 @@ export function getEntry(roots: LibraryRoots, place: LibraryPlace, kindId: strin
   return existsSync(file) ? { ...readEntry(kindId, readFileSync(file, 'utf8')), id, place } : null
 }
 
+/** A file that is half written could not be read any more. */
+function replaceFile(path: string, text: string): void {
+  writeFileSync(`${path}.new`, text)
+  renameSync(`${path}.new`, path)
+}
+
 function write(roots: LibraryRoots, entry: LibraryEntry): LibraryEntry {
   const problem = entryProblem(entry.kind, entry)
   if (problem != null) throw new Error(problem)
   const file = fileOf(roots, entry.place, entry.kind, entry.id)
   mkdirSync(folderOf(roots, entry.place, entry.kind), { recursive: true })
-  // A file that is half written could not be read any more
-  writeFileSync(`${file}.new`, entryText(entry))
-  renameSync(`${file}.new`, file)
+  replaceFile(file, entryText(entry))
   return entry
 }
 
@@ -113,13 +116,13 @@ function newId(name: string): string {
   return [words, randomBytes(3).toString('hex')].filter(Boolean).join('-')
 }
 
-/** Adds an entry: one that a person filled in, a copy, or one from a file. */
-export function createEntry(roots: LibraryRoots, place: OwnPlace, entry: { kind: string; name: string; value: unknown }): LibraryEntry {
+/** Adds an entry: one that a person filled in, a copy, one from a file, or a draft by an agent. */
+export function createEntry(roots: LibraryRoots, place: OwnPlace, entry: Pick<LibraryEntry, 'kind' | 'name' | 'value' | 'draft'>): LibraryEntry {
   const name = entry.name.trim()
-  return write(roots, { kind: entry.kind, name, value: entry.value, id: newId(name), version: 1, place })
+  return write(roots, { kind: entry.kind, name, value: entry.value, id: newId(name), version: 1, place, ...(entry.draft != null ? { draft: entry.draft } : {}) })
 }
 
-export function copyEntry(roots: LibraryRoots, from: { place: LibraryPlace; kind: string; id: string }, to: OwnPlace): LibraryEntry {
+export function copyEntry(roots: LibraryRoots, from: EntryRef, to: OwnPlace): LibraryEntry {
   const entry = getEntry(roots, from.place, from.kind, from.id)
   if (entry == null) throw new Error('This is no longer in the library.')
   const names = new Set(listEntries(roots, from.kind).entries.map((e) => e.name))
@@ -144,28 +147,21 @@ export function changeEntry(roots: LibraryRoots, changed: LibraryEntry): Library
   }
   const next = { ...changed, name: changed.name.trim() }
   if (next.name === current.name && isDeepStrictEqual(next.value, current.value)) return current
-  return write(roots, { ...next, version: current.version + 1 })
+  return write(roots, { ...next, ...(current.draft != null ? { draft: current.draft } : {}), version: current.version + 1 })
+}
+
+/** A person looked at an agent's draft and wants to use it. `seen` is what they looked at. */
+export function approveDraft(roots: LibraryRoots, seen: LibraryEntry): LibraryEntry {
+  const current = getEntry(roots, seen.place, seen.kind, seen.id)
+  if (current == null) throw new Error('This is no longer in the library.')
+  if (!isDeepStrictEqual(current, seen)) throw new Error('This draft was changed in the meantime. Look at it again.')
+  const { draft: _reviewed, ...entry } = current
+  return write(roots, entry)
 }
 
 // ---------------------------------------------------------------------------
 // Designs
 // ---------------------------------------------------------------------------
-
-/** A design file that uses an entry, and the version it keeps. */
-export interface LibraryUse {
-  project: string
-  /** From the project's folder. */
-  file: string
-  version: number
-  /** Whether the design's copy differs from the entry in the library. */
-  differs: boolean
-}
-
-export interface UsesFound {
-  uses: LibraryUse[]
-  /** Projects and files that couldn't be read, where it may be used too. */
-  unread: Array<{ project: string; file?: string; problem: string }>
-}
 
 const keptPath = (kindId: string, id: string): string[] => ['library', kindId, id]
 
@@ -177,7 +173,8 @@ export function keptEntries(designText: string): KeptEntry[] {
 
 /** Which designs in these projects use an entry. */
 export async function findUses(projectPaths: string[], entry: LibraryEntry): Promise<UsesFound> {
-  const found: UsesFound = { uses: [], unread: [] }
+  const text = entryText({ ...entry, draft: undefined })
+  const found: UsesFound = { text, uses: [], unread: [] }
   const patterns = libraryKind(entry.kind).usedIn.map((ending) => `*${ending}`)
   await Promise.all(
     projectPaths.map(async (project) => {
@@ -193,7 +190,9 @@ export async function findUses(projectPaths: string[], entry: LibraryEntry): Pro
         if (!existsSync(join(project, file))) continue
         try {
           const kept = keptEntries(readFileSync(join(project, file), 'utf8')).find((k) => k.kind === entry.kind && k.id === entry.id)
-          if (kept != null) found.uses.push({ project, file, version: kept.version, differs: kept.name !== entry.name || !isDeepStrictEqual(kept.value, entry.value) })
+          if (kept == null) continue
+          const same = kept.name === entry.name && isDeepStrictEqual(kept.value, entry.value)
+          found.uses.push({ project, file, version: kept.version, ...(same ? {} : { differs: entryText(kept) }) } satisfies LibraryUse)
         } catch (err) {
           found.unread.push({ project, file, problem: reason(err) })
         }
@@ -205,12 +204,24 @@ export async function findUses(projectPaths: string[], entry: LibraryEntry): Pro
 }
 
 /** Gives a design the entry as it is in the library now. The rest of the file stays as it is. */
-export function updateDesign(designText: string, { kind, id, name, version, value }: KeptEntry): string {
+export function updateDesign(designText: string, entry: LibraryEntry): string {
+  const { kind, id, name, version, value } = keep(entry)
   const document = parseDocument(designText)
   if (document.errors.length > 0) throw new Error(reason(document.errors[0]))
   if (!isMap(document.contents) || !document.hasIn(keptPath(kind, id))) throw new Error(`This design doesn't use "${name}".`)
   document.setIn(keptPath(kind, id), document.createNode({ name, version, value }, { aliasDuplicateObjects: false }))
   return document.toString({ lineWidth: 0 })
+}
+
+/** Updates the designs a person chose, if they and the entry are still what that person saw. */
+export async function updateDesigns(roots: LibraryRoots, ref: EntryRef, projectPaths: string[], seen: UsesFound['text'], chosen: LibraryUse[]): Promise<void> {
+  const entry = getEntry(roots, ref.place, ref.kind, ref.id)
+  const found = entry != null ? await findUses(projectPaths, entry) : null
+  if (entry == null || found?.text !== seen || !chosen.every((use) => found.uses.some((now) => isDeepStrictEqual(now, use)))) {
+    throw new Error('This was changed in the meantime. Look at the changes again.')
+  }
+  const texts = chosen.map(({ project, file }) => ({ path: join(project, file), text: updateDesign(readFileSync(join(project, file), 'utf8'), entry) }))
+  for (const { path, text } of texts) replaceFile(path, text)
 }
 
 /** Refused with the places where the entry is used, until the person says to delete it anyway. */
@@ -227,7 +238,7 @@ export class EntryInUse extends Error {
 /** Designs that use the entry keep their copy. `projectPaths` are the projects that could use it. */
 export async function deleteEntry(
   roots: LibraryRoots,
-  target: { place: LibraryPlace; kind: string; id: string },
+  target: EntryRef,
   projectPaths: string[],
   evenIfUsed = false
 ): Promise<void> {

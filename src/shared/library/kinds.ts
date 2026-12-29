@@ -66,10 +66,48 @@ export interface LibraryEntry<T = unknown> {
   version: number
   value: T
   place: LibraryPlace
+  /** Set on what an agent made, until a person has looked at it. No design can use it before that. */
+  draft?: { madeBy: string }
 }
+
+/** Which entry is meant. */
+export type EntryRef = Pick<LibraryEntry, 'kind' | 'id' | 'place'>
+export type NewEntry = Pick<LibraryEntry, 'kind' | 'name' | 'value'>
+/** Where an entry can be saved. */
+export type OwnPlace = Exclude<LibraryPlace, 'built-in'>
 
 /** The copy of an entry that a design keeps, so that the design never changes by itself. */
 export type KeptEntry = Pick<LibraryEntry, 'kind' | 'id' | 'name' | 'version' | 'value'>
+
+/** The copy for a design. Refuses a draft. */
+export function keep({ kind, id, name, version, value, draft }: LibraryEntry): KeptEntry {
+  if (draft != null) throw new Error(`"${name}" is a draft by ${draft.madeBy}. Look at it in the library before you use it.`)
+  return { kind, id, name, version, value }
+}
+
+/** A design file that uses an entry, and the version it keeps. */
+export interface LibraryUse {
+  project: string
+  /** From the project's folder. */
+  file: string
+  version: number
+  /** Set when the design's copy differs from the entry in the library: the copy, as text. */
+  differs?: string
+}
+
+export interface UsesFound {
+  /** The entry as it is in the library, as text to compare a design's copy with. */
+  text: string
+  uses: LibraryUse[]
+  /** Projects and files that couldn't be read, where it may be used too. */
+  unread: Array<{ project: string; file?: string; problem: string }>
+}
+
+export interface LibraryContents {
+  entries: LibraryEntry[]
+  /** Files that can't be read, with the reason. */
+  problems: Array<{ file: string; problem: string }>
+}
 
 /** Why an entry can't be saved, or nothing when it can. */
 export function entryProblem(kindId: string, { name, value }: Pick<LibraryEntry, 'name' | 'value'>): string | null {
