@@ -15,7 +15,7 @@ needs no account, no payment and nothing to install except Git.
 | 8 | Rules for the work | give a step a rule, and answer when a run breaks it | A step has an overridable rule, and the learner let a run pass with a reason |
 | 9 | You decide | review the work of a run before it goes on | The pipeline has a step for a person, and the learner approved a run |
 | 10 | Let an AI do a step (may be skipped) | give a step to an agent, on a free model or their own account | A run with an agent in it succeeded |
-| 11 | A project of your own | plan and build a pipeline without being told each word | A second pipeline makes a guide of three lines or more, checks it and asks the learner, and a run of it succeeded |
+| 11 | A project of your own | plan and build a pipeline without being told each word, and add its work to the project | A second pipeline makes a guide of three lines or more, checks it and asks the learner, and the work of its run is in the project |
 
 ## Changing it
 

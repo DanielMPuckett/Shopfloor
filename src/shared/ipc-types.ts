@@ -415,6 +415,7 @@ export const IPC_CHANNELS = {
   RUN_LIST_FILES: 'run:list-files',
   RUN_OPEN_WORK: 'run:open-work',
   RUN_DELETE_WORK: 'run:delete-work',
+  RUN_ADD_TO_PROJECT: 'run:add-to-project',
   // M3-07b: read-only, project-scoped — every currently-active (unresolved)
   // pause across the project's runs, for the Hub's "needs you" list.
   RUN_GET_ACTIVE_PAUSES: 'run:get-active-pauses',
