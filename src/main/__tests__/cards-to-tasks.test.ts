@@ -26,6 +26,7 @@ afterEach(() => {
 
 const migrate = (): Database.Database => {
   old.close()
+  db?.close()
   return (db = getDatabase(join(dir, 'state.db')))
 }
 const addCard = (id: string, status: string, more: { description?: string; source?: string; criteria?: string; completed?: number } = {}): void => {
