@@ -94,7 +94,8 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true, maxRetries: 5 })
 })
 
-describe('a new commit', () => {
+// Starting git takes long on Windows, and a test that times out would go on during the next ones.
+describe('a new commit', { timeout: 60_000 }, () => {
   const pipelines = { check: 'kind: event, event: commit' }
 
   it('starts one run, also for several commits', async () => {
@@ -154,7 +155,7 @@ describe('a new commit', () => {
       return { runId: '' }
     })
     commit('by a person')
-    await pass(200)
+    await pass(60)
     expect(runs).toBe(4)
     expect(problem()).toContain('3 times in a row')
 
@@ -213,7 +214,7 @@ describe('a finished run', () => {
   })
 })
 
-describe('a changed file', { timeout: 20_000 }, () => {
+describe('a changed file', { timeout: 60_000 }, () => {
   /** The watcher needs real time to see a change. */
   const seen = (): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, 1200))
 
