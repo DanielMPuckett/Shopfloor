@@ -82,6 +82,7 @@ test.describe('Packaged build smoke test', () => {
       page.on('console', (message) => {
         if (/worker/i.test(message.text())) failures.push(message.text())
       })
+      page.on('pageerror', (error) => failures.push(error.message))
       await page.evaluate(async (dir) => {
         const project = await window.shopfloor.projects.register(dir)
         window.dispatchEvent(new CustomEvent('shopfloor:refresh-projects'))
@@ -89,7 +90,10 @@ test.describe('Packaged build smoke test', () => {
       }, projectDir)
       await page.getByText('notes.json', { exact: true }).click()
       await expect(page.locator('.monaco-editor').first()).toContainText('"a": 1')
-      await expect.poll(() => page.workers().length).toBeGreaterThan(0)
+      await page.getByRole('button', { name: 'Diff' }).click()
+      await expect(page.locator('.monaco-diff-editor').first()).toContainText('"a": 1')
+      // One for JSON, and the editor's own.
+      await expect.poll(() => page.workers().length).toBeGreaterThan(1)
       expect(failures).toEqual([])
       expect(requests).toEqual([])
     } finally {

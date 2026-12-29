@@ -5,7 +5,8 @@
     "src/preload/index.d.ts",
     "src/shared/**/*",
     "src/stories/**/*",
-    ".storybook/**/*"
+    ".storybook/**/*",
+    "monaco-workers.ts"
   ],
   "compilerOptions": {
     "strict": true,

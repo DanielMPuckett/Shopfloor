@@ -1,23 +1,31 @@
+/// <reference types="vite/client" />
 import { loader } from '@monaco-editor/react'
 import * as monaco from 'monaco-editor'
-import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker'
-import CssWorker from 'monaco-editor/language/css/css.worker.js?worker'
-import HtmlWorker from 'monaco-editor/language/html/html.worker.js?worker'
-import JsonWorker from 'monaco-editor/language/json/json.worker.js?worker'
-import TypeScriptWorker from 'monaco-editor/language/typescript/ts.worker.js?worker'
 
-const WORKERS: Record<string, new () => Worker> = {
-  css: CssWorker,
-  scss: CssWorker,
-  less: CssWorker,
-  html: HtmlWorker,
-  json: JsonWorker,
-  typescript: TypeScriptWorker,
-  javascript: TypeScriptWorker
+// The background workers come ready-made with the editor. Their file names hold a version, hence the pattern.
+const files = import.meta.glob<string>('../../../../../node_modules/monaco-editor/min/vs/assets/*.worker-*.js', {
+  query: '?url',
+  import: 'default',
+  eager: true
+})
+
+const WORKERS: Record<string, string> = {
+  css: 'css',
+  scss: 'css',
+  less: 'css',
+  html: 'html',
+  json: 'json',
+  typescript: 'ts',
+  javascript: 'ts'
 }
 
 self.MonacoEnvironment = {
-  getWorker: (_moduleId, label) => new (WORKERS[label] ?? EditorWorker)()
+  getWorker: (_moduleId, label) => {
+    const name = WORKERS[label] ?? 'editor'
+    const path = Object.keys(files).find((file) => file.includes(`/${name}.worker-`))
+    if (path == null) throw new Error(`The code editor has no ${name} worker`)
+    return new Worker(files[path])
+  }
 }
 
 // Without this, the package downloads the editor from a content delivery network.
