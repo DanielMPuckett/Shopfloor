@@ -364,7 +364,7 @@ describe.
 | `quest-service.ts` | Quest CRUD, status transitions (Backlog / Active / Cleared), max-one-Active enforcement, auto-clear when all linked runs succeed |
 | `wave-service.ts` | Writes `wave_steps` rows on step start/complete/fail; computes per-run and per-wave power totals and the delta against the previous wave |
 | `recommendation-engine.ts` | Pure function — `WaveStep[] + pipeline config → Recommendation[]`. Three rules: model-tier swap, output caching, context-window reduction. Requires 3+ prior waves for a step before it can fire |
-| `critic-agent.ts` | Runs after any wave with a non-empty `git diff HEAD~1`; sends the diff to the project's configured provider and parses a structured Mastery Challenge |
+| `run-exercise.ts` | Writes an optional exercise about what a run changed, when the person opens it. The run's diff goes to the model of its pipeline, and the check it writes is only kept if it accepts the solution and refuses the starting code |
 
 ### 8.2 Database additions (migration version 2)
 
@@ -386,7 +386,7 @@ level, so it lives in the global database rather than any single project's.
 | `MissionHUD` | Replaces `RunOutput` entirely. Subscribes to the existing `RUN_STEP_STARTED` / `RUN_STEP_COMPLETED` / `RUN_MESSAGE` / `RUN_COMPLETED` / `RUN_FAILED` IPC events — no changes to the event contract — plus the new `waves:get-steps` channel for historical step data |
 | `WaveSummary` | New overlay rendered by `MissionHUD` on `RUN_COMPLETED`: power totals, per-machine breakdown, delta vs. previous wave |
 | `QuestBoard` (+ Sidebar indicator) | New per-project route (`/projects/:id/quests`) and a compact sidebar progress indicator for the Active quest |
-| `MasteryChallenge` (+ `/mastery` history) | New blocking-interstitial route and a history page for completed/dismissed challenges |
+| `Exercise`, `Exercises` | The optional exercise of a run, opened from that run, and the list of all of them |
 
 ### 8.4 Token capture
 

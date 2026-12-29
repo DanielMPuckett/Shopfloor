@@ -3,10 +3,10 @@ import { mkdirSync, writeFileSync, readFileSync } from 'fs'
 import { join, basename } from 'path'
 import Database from 'better-sqlite3'
 import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, type AutomaticStart, type AutomaticStartRef,
-  RunWithTitle, type WorktreeSession, type MasteryChallenge, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type TaskChanges, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskPublishGateResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
+  RunWithTitle, type WorktreeSession, type RunExercise, type ExerciseResult, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type TaskChanges, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskPublishGateResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
 import { readStepOutputImageAsDataUrl } from '../game/step-output-images'
-import type { SaveSourceResult, PipelineAST, RuleDraft } from '@shared/pipeline-types'
+import type { InvokeModelStep, SaveSourceResult, PipelineAST, RuleDraft } from '@shared/pipeline-types'
 import { classifyRuleText } from '../pipeline/rule-authoring'
 import { generatePipelineFromDescription } from '../pipeline/pipeline-generator'
 import { getDatabase } from '../db/database'
@@ -93,13 +93,7 @@ import {
 } from '../game/rewrite-skill-proposals'
 import { getPipelineMetrics } from '../pipeline/metrics-service'
 import { runEvaluation } from '../pipeline/evaluation-service'
-import {
-  getChallengeForRun,
-  dismissChallenge,
-  listChallenges,
-  submitSolution,
-  getTotalXp
-} from '../game/critic-agent'
+import { getTotalXp, listExercises, openExercise, submitExercise } from '../game/run-exercise'
 import {
   listRecommendations,
   dismissRecommendation
@@ -972,43 +966,22 @@ export function registerHandlers(
     }
   )
 
-  // ---- mastery:get-challenge -----------------------------------------------
+  // ---- exercises ---------------------------------------------------------------
   ipcMain.handle(
-    IPC_CHANNELS.MASTERY_GET_CHALLENGE,
-    (_event, { runId }: { runId: string }): MasteryChallenge | null =>
-      getChallengeForRun(db, runId)
-  )
-
-  // ---- mastery:list --------------------------------------------------------
-  ipcMain.handle(
-    IPC_CHANNELS.MASTERY_LIST,
-    (): MasteryChallenge[] => listChallenges(db)
-  )
-
-  // ---- mastery:submit-solution --------------------------------------------
-  // M6-10 migration: `submitSolution` now runs for real in a disposable
-  // worktree (no more `vm.runInNewContext`) — async as a result.
-  ipcMain.handle(
-    IPC_CHANNELS.MASTERY_SUBMIT_SOLUTION,
-    async (
-      _event,
-      { challengeId, userCode }: { challengeId: string; userCode: string }
-    ): Promise<{ passed: boolean; feedback: string }> => submitSolution(db, challengeId, userCode)
-  )
-
-  // ---- mastery:dismiss -----------------------------------------------------
-  ipcMain.handle(
-    IPC_CHANNELS.MASTERY_DISMISS,
-    (_event, { challengeId }: { challengeId: string }): void => {
-      dismissChallenge(db, challengeId)
+    IPC_CHANNELS.EXERCISES_OPEN,
+    (_event, { projectPath, projectId, runId }: { projectPath: string; projectId: string; runId: string }): Promise<RunExercise> => {
+      const row = getProjectDb(projectPath).prepare('SELECT pipeline_name FROM runs WHERE id = ?').get(runId) as
+        | { pipeline_name: string | null }
+        | undefined
+      return openExercise(db, { id: projectId, path: projectPath }, runId, modelOf(projectPath, row?.pipeline_name))
     }
   )
-
-  // ---- mastery:get-xp ------------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.EXERCISES_LIST, (): RunExercise[] => listExercises(db))
   ipcMain.handle(
-    IPC_CHANNELS.MASTERY_GET_XP,
-    (): number => getTotalXp(db)
+    IPC_CHANNELS.EXERCISES_SUBMIT,
+    (_event, { exerciseId, code }: { exerciseId: string; code: string }): Promise<ExerciseResult> => submitExercise(db, exerciseId, code)
   )
+  ipcMain.handle(IPC_CHANNELS.EXERCISES_GET_XP, (): number => getTotalXp(db))
 
   // ---- recommendations:list -----------------------------------------------
   ipcMain.handle(
@@ -2672,6 +2645,15 @@ export function registerHandlers(
       setRealProjectForEnrollment(db, courseId, projectId)
     }
   )
+}
+
+/** The model of a project's pipeline, or else of the first one that has any. */
+function modelOf(projectPath: string, pipelineName: string | null | undefined): string | null {
+  const { config } = parseShopfloorYaml(readFileSync(join(projectPath, 'shopfloor.yaml'), 'utf8'))
+  if (config == null) return null
+  const own = pipelineName != null ? [config.pipelines[pipelineName]] : []
+  const steps = [...own, ...Object.values(config.pipelines)].flatMap((pipeline) => pipeline?.steps ?? [])
+  return steps.find((step): step is InvokeModelStep => step.type === 'invoke-model' && step.model !== '')?.model ?? null
 }
 
 /** Where sandbox-mode disposable course projects live on disk. */

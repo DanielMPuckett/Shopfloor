@@ -13,8 +13,8 @@ import { GradeHistory } from './pages/GradeHistory'
 import { ProjectPipeline } from './pages/ProjectPipeline'
 import { Metrics } from './pages/Metrics'
 import { Evaluation } from './pages/Evaluation'
-import { Mastery } from './pages/Mastery'
-import { MasteryChallengeRoute } from './pages/MasteryChallengeRoute'
+import { Exercise } from './pages/Exercise'
+import { Exercises } from './pages/Exercises'
 import { Library } from './pages/Library'
 import { Hub } from './pages/Hub'
 import { Learn } from './pages/Learn'
@@ -73,8 +73,8 @@ function App(): React.JSX.Element {
           <Route path="projects/:id/runs/:runId/code" element={<RunCode />} />
           <Route path="settings" element={<Settings />} />
           <Route path="library" element={<Library />} />
-          <Route path="mastery" element={<Mastery />} />
-          <Route path="mastery/challenge/:challengeId" element={<MasteryChallengeRoute />} />
+          <Route path="projects/:id/runs/:runId/exercise" element={<Exercise />} />
+          <Route path="exercises" element={<Exercises />} />
           {/* Fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

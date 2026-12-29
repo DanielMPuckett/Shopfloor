@@ -161,7 +161,7 @@ async function runOneModelEvaluation(
     modelOverride: model,
     // Changes-requested fix (post-M5-09 review): this is a throwaway
     // comparison run, not a real one — see `PipelineContext.isEvaluation`
-    // for exactly what this gates (branch/PR push, quest/mastery rewards,
+    // for exactly what this gates (branch/PR push,
     // recommendations, the automatic trigger orchestrator). Grading above
     // and in `runOneModelEvaluation` is untouched by this flag.
     isEvaluation: true

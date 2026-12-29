@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom'
 import { CalendarClock, Clock, GitPullRequest, AlertTriangle, PauseCircle, Plus, RefreshCw } from 'lucide-react'
 import { useAppStore } from '@stores/appStore'
 import { useHubStore, type AttentionItem, type AttentionItemKind, type ProjectActivity } from '@stores/hubStore'
-import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 import { Button } from '@components/ui/Button'
 import { StateLabel } from '@components/ui/StateLabel'
 import { StartTaskForm } from '@components/StartTaskForm'
@@ -102,7 +101,6 @@ function ProjectRow({
 
 export function Hub(): React.JSX.Element {
   const navigate = useNavigate()
-  const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
   const projects = useAppStore((s) => s.projects)
 
   const items = useHubStore((s) => s.items)
@@ -129,7 +127,7 @@ export function Hub(): React.JSX.Element {
       answerMissed(item.start, true)
       return
     }
-    guardNavigate(() => navigate(item.to))
+    navigate(item.to)
   }
 
   return (
@@ -148,7 +146,7 @@ export function Hub(): React.JSX.Element {
             <h2 id="hub-projects" className="text-base font-semibold text-text">
               Projects
             </h2>
-            <Button variant="ghost" size="sm" onClick={() => guardNavigate(() => navigate('/empty'))}>
+            <Button variant="ghost" size="sm" onClick={() => navigate('/empty')}>
               <Plus size={14} /> Add project
             </Button>
           </div>
@@ -161,7 +159,7 @@ export function Hub(): React.JSX.Element {
                   key={project.id}
                   project={project}
                   activity={activity[project.id]}
-                  onOpen={() => guardNavigate(() => navigate(`/projects/${project.id}/tasks`))}
+                  onOpen={() => navigate(`/projects/${project.id}/tasks`)}
                 />
               ))}
             </ul>

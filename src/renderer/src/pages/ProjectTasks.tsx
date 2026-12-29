@@ -381,6 +381,7 @@ export function ProjectTasks(): React.JSX.Element {
               key={`branch-${selectedRun.id}`}
               run={selectedRun}
               projectPath={project.path}
+              projectId={projectId}
               onDeleted={() => setRuns((prev) => ({ ...prev, [selectedRun.taskId]: { ...selectedRun, branchName: null } }))}
             />
           )}

@@ -424,12 +424,10 @@ export const IPC_CHANNELS = {
   WAVES_GET_SUMMARY: 'waves:get-summary',
   WAVES_GET_STEP_RUN_COUNTS: 'waves:get-step-run-counts',
   BOSSES_LIST: 'bosses:list',
-  MASTERY_CHALLENGE_READY: 'mastery:challenge-ready',
-  MASTERY_GET_CHALLENGE: 'mastery:get-challenge',
-  MASTERY_SUBMIT_SOLUTION: 'mastery:submit-solution',
-  MASTERY_DISMISS: 'mastery:dismiss',
-  MASTERY_GET_XP: 'mastery:get-xp',
-  MASTERY_LIST: 'mastery:list',
+  EXERCISES_OPEN: 'exercises:open',
+  EXERCISES_LIST: 'exercises:list',
+  EXERCISES_SUBMIT: 'exercises:submit',
+  EXERCISES_GET_XP: 'exercises:get-xp',
   RECOMMENDATIONS_READY: 'recommendations:ready',
   RECOMMENDATIONS_LIST: 'recommendations:list',
   RECOMMENDATIONS_DISMISS: 'recommendations:dismiss',
@@ -757,19 +755,26 @@ export interface WaveSummary {
   previousWave: { totalInputTokens: number | null; totalOutputTokens: number | null } | null
 }
 
-export interface MasteryChallenge {
+/** An optional exercise about the code that a run changed. */
+export interface RunExercise {
   id: string
   runId: string
   projectId: string
-  challengeType: 'implement' | 'refactor' | 'extend'
   title: string
-  contextSnippet: string
-  skeletonCode: string
-  acceptanceTest: string | null
-  xpReward: number
+  /** The part of the run's change that it is about. */
+  change: string
+  startingCode: string
+  /** Whether code can check the answer. Otherwise the person compares it with the change. */
+  hasCheck: boolean
+  xp: number
   completed: boolean
-  dismissedAt: number | null
   createdAt: number
+}
+
+export interface ExerciseResult {
+  passed: boolean
+  /** What the check said, when it did not pass. */
+  output: string
 }
 
 export type SuggestionType = 'model_swap' | 'output_caching' | 'context_window'
