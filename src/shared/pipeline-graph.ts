@@ -718,6 +718,10 @@ export function decodeEntryPoint(raw: unknown): EntryPoint {
     ...(defaultInputItems != null ? { defaultInputItems } : {}),
     ...(optStr(obj, 'task') != null ? { task: optStr(obj, 'task') } : {}),
     ...(optStr(obj, 'schedule') != null ? { schedule: optStr(obj, 'schedule') } : {}),
-    ...(optStr(obj, 'timeZone') != null ? { timeZone: optStr(obj, 'timeZone') } : {})
+    ...(optStr(obj, 'timeZone') != null ? { timeZone: optStr(obj, 'timeZone') } : {}),
+    ...(optStr(obj, 'event') != null ? { event: optStr(obj, 'event') as EntryPoint['event'] } : {}),
+    ...(optStr(obj, 'files') != null ? { files: optStr(obj, 'files') } : {}),
+    ...(optStr(obj, 'pipeline') != null ? { pipeline: optStr(obj, 'pipeline') } : {}),
+    ...(optStr(obj, 'result') != null ? { result: optStr(obj, 'result') as EntryPoint['result'] } : {})
   }
 }

@@ -6,14 +6,16 @@ import { parse } from 'yaml'
 import type { EntryPoint } from '../../shared/pipeline-types'
 import type { AutomaticStart } from '../../shared/ipc-types'
 import { decodeEntryPoint } from '../../shared/pipeline-graph'
-import { describeSchedule, startsBetween } from '../../shared/schedule'
+import { describeStart, isAutomatic } from '../../shared/automatic-start'
+import { startsBetween } from '../../shared/schedule'
 import { ensureProjectRow } from '../db/project-row'
 import { flushAstServices } from '../yaml/ast-service'
 import { parseShopfloorYaml } from '../yaml/parser'
 import { submitRun } from './runner'
+import { StartEvents, type EventStart } from './start-events'
 
 // ---------------------------------------------------------------------------
-// Starts pipelines without a person, at the times in shopfloor.yaml.
+// Starts pipelines without a person, at the times and events in shopfloor.yaml.
 //
 // The file says when; the project's database says whether, on this computer.
 // A start runs commands, so one that came with someone else's project stays
@@ -45,6 +47,14 @@ interface StartRow {
   missed_at: number | null
   missed_count: number
   problem: string | null
+}
+
+/** Why a pipeline starts. */
+interface Reason {
+  /** In words, to follow "Started by". */
+  by: string
+  chain?: string[]
+  uncommitted?: boolean
 }
 
 type Key = Pick<StartRow, 'pipeline_name' | 'entry_point_id'>
@@ -88,22 +98,32 @@ export class AutomaticStarts {
   /** Projects looked at since the window opened. The first look finds what was missed. */
   private readonly seen = new Set<string>()
   private readonly files = new Map<string, { version: string; entries: Map<string, EntryPoint[]> }>()
+  private readonly events = new StartEvents()
+  private busy = false
   private timer: ReturnType<typeof setInterval> | undefined
 
   constructor(private readonly params: AutomaticStartsParams) {}
 
   begin(): void {
-    void this.check(Date.now())
-    this.timer = setInterval(() => void this.check(Date.now()), CHECK_EVERY_MS)
+    const look = async (): Promise<void> => {
+      // git can take longer than the time between two checks.
+      if (this.busy) return
+      this.busy = true
+      await this.check(Date.now()).finally(() => (this.busy = false))
+    }
+    void look()
+    this.timer = setInterval(() => void look(), CHECK_EVERY_MS)
   }
 
   end(): void {
     clearInterval(this.timer)
+    this.events.forgetAll()
   }
 
   async check(now: number): Promise<void> {
     if (this.params.getWindow() == null) {
       this.seen.clear()
+      this.events.forgetAll()
       return
     }
     for (const project of this.params.globalDb.prepare('SELECT id, name, path FROM projects').all() as Project[]) {
@@ -125,10 +145,11 @@ export class AutomaticStarts {
     if (project == null) throw new Error(`Project not found: ${projectId}`)
     const db = this.params.getProjectDb(project.path)
     update(db, { pipeline_name: pipelineName, entry_point_id: entryPointId }, { missed_at: null, missed_count: 0, problem: null })
+    this.events.allow(keyOf(projectId, pipelineName, entryPointId))
     if (!run) return
     const entry = this.entriesOf(project)?.get(pipelineName)?.find((e) => e.id === entryPointId)
     if (entry == null) throw new Error('This start is no longer in shopfloor.yaml.')
-    await this.start(project, pipelineName, entry, `${startedBy(entry)}, after a missed start`)
+    await this.start(project, pipelineName, entry, { by: `${bySchedule(entry)}, after a missed start` })
   }
 
   private async checkProject(project: Project, now: number): Promise<void> {
@@ -138,6 +159,7 @@ export class AutomaticStarts {
     const rows = db.prepare('SELECT * FROM automatic_starts').all() as StartRow[]
     if (rows.length === 0) {
       this.seen.add(project.id)
+      this.events.forget(project.id)
       return
     }
     const entries = this.entriesOf(project)
@@ -146,10 +168,31 @@ export class AutomaticStarts {
     const firstLook = !this.seen.has(project.id)
     this.seen.add(project.id)
 
+    const byKey = new Map<string, { row: StartRow; entry: EntryPoint }>()
     for (const row of rows) {
       const entry = entries.get(row.pipeline_name)?.find((e) => e.id === row.entry_point_id)
-      if (entry?.kind !== 'schedule' || entry.schedule == null) continue
-      await this.checkSchedule(project, db, row, { ...entry, schedule: entry.schedule }, now, firstLook)
+      if (entry == null || !isAutomatic(entry)) continue
+      if (entry.kind === 'event') byKey.set(keyOf(project.id, row.pipeline_name, entry.id), { row, entry })
+      else if (entry.schedule != null) {
+        await this.checkSchedule(project, db, row, { ...entry, schedule: entry.schedule }, now, firstLook)
+      }
+    }
+
+    const onEvents = [...byKey].map(([key, { row, entry }]): EventStart => ({ key, pipelineName: row.pipeline_name, entry }))
+    for (const event of await this.events.due(project, db, onEvents, now)) {
+      const start = byKey.get(event.key)
+      if (start == null) continue
+      if ('problem' in event) update(db, start.row, { problem: event.problem })
+      else await this.tryToStart(project, db, start.row, start.entry, event)
+    }
+  }
+
+  private async tryToStart(project: Project, db: Database.Database, row: StartRow, entry: EntryPoint, reason: Reason): Promise<void> {
+    try {
+      await this.start(project, row.pipeline_name, entry, reason)
+      update(db, row, { problem: null })
+    } catch (err) {
+      update(db, row, { problem: `Could not start. ${err instanceof Error ? err.message : String(err)}` })
     }
   }
 
@@ -177,18 +220,13 @@ export class AutomaticStarts {
     // Before starting: a start that fails must not be tried again at every check.
     update(db, row, {
       handled_until: latest,
-      problem: null,
       ...(missed.length > 0 ? { missed_at: missed[missed.length - 1], missed_count: row.missed_count + missed.length } : {})
     })
     if (!onTime) return
-    try {
-      await this.start(project, row.pipeline_name, entry, startedBy(entry))
-    } catch (err) {
-      update(db, row, { problem: err instanceof Error ? err.message : String(err) })
-    }
+    await this.tryToStart(project, db, row, entry, { by: bySchedule(entry) })
   }
 
-  private async start(project: Project, pipelineName: string, entry: EntryPoint, by: string): Promise<void> {
+  private async start(project: Project, pipelineName: string, entry: EntryPoint, reason: Reason): Promise<void> {
     const db = this.params.getProjectDb(project.path)
     const waiting = db
       .prepare(
@@ -209,8 +247,8 @@ export class AutomaticStarts {
     const taskId = crypto.randomUUID()
     const now = Date.now()
     db.prepare(
-      `INSERT INTO tasks (id, project_id, title, description, status, created_at, updated_at) VALUES (?, ?, ?, '', 'pending', ?, ?)`
-    ).run(taskId, project.id, entry.task ?? pipelineName, now, now)
+      `INSERT INTO tasks (id, project_id, title, description, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'pending', ?, ?)`
+    ).run(taskId, project.id, entry.task ?? pipelineName, `Started by ${reason.by}.`, now, now)
     await submitRun({
       db,
       globalDb: this.params.globalDb,
@@ -221,7 +259,9 @@ export class AutomaticStarts {
       config,
       pipelineName,
       entryPointId: entry.id,
-      startedBy: by
+      startedBy: reason.by,
+      startChain: [...(reason.chain ?? []), keyOf(project.id, pipelineName, entry.id)],
+      uncommitted: reason.uncommitted
     })
   }
 
@@ -242,8 +282,13 @@ export class AutomaticStarts {
   }
 }
 
-function startedBy(entry: EntryPoint): string {
-  return `a schedule, ${describeSchedule(entry.schedule ?? '')}`
+function bySchedule(entry: EntryPoint): string {
+  return `a schedule, ${describeStart(entry)}`
+}
+
+/** Names one entry point among those of all projects. */
+function keyOf(projectId: string, pipelineName: string, entryPointId: string): string {
+  return `${projectId}/${pipelineName}/${entryPointId}`
 }
 
 function readEntryPoints(yaml: string): Map<string, EntryPoint[]> {

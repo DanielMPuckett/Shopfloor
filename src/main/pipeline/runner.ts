@@ -533,6 +533,9 @@ export interface PipelineContext {
   // Items the run starts with, given to its first node(s): what a handoff
   // passed on.
   inputItems?: PortItem[]
+  /** See `StoredLaunchParams`. */
+  startChain?: string[]
+  uncommitted?: boolean
   // M5-07: execution-time-only model override for this one run — applied to
   // every `invoke-model` step (including ones reached via `if-grade-below`
   // branch sub-pipelines and `per-item` sub-pipelines, since those recurse
@@ -1166,7 +1169,8 @@ async function startHandoffRun(ctx: PipelineContext, step: HandoffStep, inputIte
     config: targetConfig,
     pipelineName: step.targetPipelineName,
     entryPointId: step.targetEntryPointId,
-    inputItems
+    inputItems,
+    startChain: ctx.startChain
   })
 }
 
@@ -1773,7 +1777,8 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
       projectPath: ctx.projectPath,
       projectId: ctx.projectId,
       runId: ctx.runId,
-      config: ctx.config
+      config: ctx.config,
+      uncommitted: ctx.uncommitted
     })
 
     // 4. Build provider-level RunContext from worktree session
@@ -1922,7 +1927,11 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
           runId,
           worktreePath: handle.path,
           branchName: handle.branch,
-          config,
+          // What a person has not committed yet must not leave their computer.
+          config:
+            ctx.uncommitted === true
+              ? { ...config, project: { ...config.project, output: { ...config.project.output, mode: 'local' } } }
+              : config,
           taskTitle,
           sourceIssueNumber: taskRow?.source_issue_number ?? null
         })
@@ -2006,6 +2015,9 @@ export interface SubmitRunParams {
   entryPointId?: string
   // See `PipelineContext.inputItems`. Stored on the run row like `modelOverride`.
   inputItems?: PortItem[]
+  /** See `StoredLaunchParams`. */
+  startChain?: string[]
+  uncommitted?: boolean
   // M5-07: see `PipelineContext.modelOverride` — threaded straight through
   // into the `PipelineContext` built for this run (both the immediate-start
   // path and the queued/deferred-start path below). Stored on the run row
@@ -2074,6 +2086,8 @@ function startNextQueuedRunForProject(ctx: Pick<PipelineContext, 'db' | 'project
     pipelineName: launchParams.pipelineName,
     entryPointId: launchParams.entryPointId,
     inputItems: launchParams.inputItems,
+    startChain: launchParams.startChain,
+    uncommitted: launchParams.uncommitted,
     modelOverride: launchParams.modelOverride,
     isEvaluation: launchParams.isEvaluation
   })
@@ -2096,7 +2110,9 @@ export async function submitRun(params: SubmitRunParams): Promise<{ runId: strin
   const stored: StoredLaunchParams = {
     entryPointId: params.entryPointId,
     modelOverride: params.modelOverride,
-    inputItems: params.inputItems
+    inputItems: params.inputItems,
+    startChain: params.startChain,
+    uncommitted: params.uncommitted
   }
   const launchParamsJson = JSON.stringify(stored)
 
@@ -2125,6 +2141,8 @@ export async function submitRun(params: SubmitRunParams): Promise<{ runId: strin
     pipelineName: params.pipelineName,
     entryPointId: params.entryPointId,
     inputItems: params.inputItems,
+    startChain: params.startChain,
+    uncommitted: params.uncommitted,
     modelOverride: params.modelOverride,
     isEvaluation: params.isEvaluation
   })

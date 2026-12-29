@@ -243,7 +243,7 @@ async function loadStartItems(project: Project): Promise<AttentionItem[]> {
       const id = `${project.id}:${pipelineName}:${entryPointId}`
       return [
         ...(problem != null
-          ? [{ ...common, id: `failed-start:${id}`, kind: 'failed-start' as const, detail: `Could not start. ${problem}` }]
+          ? [{ ...common, id: `failed-start:${id}`, kind: 'failed-start' as const, detail: problem }]
           : []),
         ...(missedAt != null
           ? [{
