@@ -665,6 +665,32 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       // `quests` and `quest_runs` stay as they were. Nothing reads them any more;
       // they are the way back if a card did not come over as it should.
     ]
+  },
+  {
+    version: 23,
+    statements: [
+      // The Tech debt page: the problems of the last check, and what each check
+      // counted. `failures` lists the tools that could not run, as JSON. The
+      // `bosses` table from before stays as it was, and nothing reads it.
+      `CREATE TABLE IF NOT EXISTS debt_problems (
+        tool TEXT NOT NULL,
+        file TEXT NOT NULL,
+        rule TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        line INTEGER NOT NULL,
+        count INTEGER NOT NULL,
+        message TEXT NOT NULL,
+        since INTEGER NOT NULL,
+        PRIMARY KEY (tool, file, rule)
+      )`,
+      `CREATE TABLE IF NOT EXISTS debt_checks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        checked_at INTEGER NOT NULL,
+        errors INTEGER NOT NULL,
+        warnings INTEGER NOT NULL,
+        failures TEXT NOT NULL
+      )`
+    ]
   }
 ]
 

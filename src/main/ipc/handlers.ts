@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync, readFileSync } from 'fs'
 import { join, basename } from 'path'
 import Database from 'better-sqlite3'
 import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, type AutomaticStart, type AutomaticStartRef,
-  RunWithTitle, type WorktreeSession, type RunExercise, type ExerciseResult, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type TaskChanges, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskPublishGateResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
+  RunWithTitle, type WorktreeSession, type TechDebt, type RunExercise, type ExerciseResult, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type TaskChanges, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskPublishGateResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
 import { readStepOutputImageAsDataUrl } from '../game/step-output-images'
 import type { InvokeModelStep, SaveSourceResult, PipelineAST, RuleDraft } from '@shared/pipeline-types'
@@ -44,13 +44,8 @@ import {
 } from '../integrations/github'
 import { connectGithubRepo, createGithubRepo, getGithubProjectSetup } from '../integrations/github-project'
 import { generatePrComprehensionQuestion, checkPrComprehensionAnswer } from '../integrations/pr-comprehension'
-import { detectLanguages } from '../game/tech-debt/language-detector'
-import {
-  resolveTooling,
-  saveToolingConfig,
-  loadToolingConfig,
-  type ToolingConfig
-} from '../game/tech-debt/tooling-resolver'
+import { checkTechDebt, getTechDebt } from '../tech-debt/tech-debt'
+import { projectTools, saveToolingConfig, type ToolingConfig } from '../tech-debt/tooling-resolver'
 import {
   listActiveSessions,
   cleanupOrphanedSessions,
@@ -75,7 +70,6 @@ import { getRuleOverridesForRun } from '../pipeline/rule-override-service'
 import { getActivePausesForProject, getRunLimit, setRunLimit } from '../pipeline/run-concurrency-service'
 import { listNotifications, dismissNotification } from '../game/notifications'
 import { getWaveSteps, getWaveSummary, getActiveRunsAtOrPastStep } from '../game/wave-service'
-import { getActiveBosses, type Boss } from '../game/boss-fight-service'
 import {
   recordRunMerge,
   getRunIdForBranch,
@@ -958,14 +952,6 @@ export function registerHandlers(
     }
   )
 
-  // ---- bosses:list -----------------------------------------------------
-  ipcMain.handle(
-    IPC_CHANNELS.BOSSES_LIST,
-    async (_event, { projectPath }: { projectPath: string }): Promise<Boss[]> => {
-      return getActiveBosses(getProjectDb(projectPath))
-    }
-  )
-
   // ---- exercises ---------------------------------------------------------------
   ipcMain.handle(
     IPC_CHANNELS.EXERCISES_OPEN,
@@ -1581,21 +1567,17 @@ export function registerHandlers(
     }
   )
 
-  // ---- tech-debt:get-tooling ------------------------------------------------
-  // Returns the saved per-project tooling config, or detects + resolves (and
-  // persists) a default on first access for that project.
-  ipcMain.handle(
-    IPC_CHANNELS.TECH_DEBT_GET_TOOLING,
-    (_event, { projectPath }: { projectPath: string }): ToolingConfig => {
-      const projectDb = getProjectDb(projectPath)
-      const existing = loadToolingConfig(projectDb)
-      if (existing != null) return existing
-
-      const languages = detectLanguages(projectPath)
-      const resolved = resolveTooling(languages)
-      saveToolingConfig(projectDb, resolved)
-      return resolved
-    }
+  // ---- tech debt ----------------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.TECH_DEBT_GET, (_event, { projectPath }: { projectPath: string }): TechDebt =>
+    getTechDebt(getProjectDb(projectPath), projectPath)
+  )
+  ipcMain.handle(IPC_CHANNELS.TECH_DEBT_CHECK, async (_event, { projectPath }: { projectPath: string }): Promise<TechDebt> => {
+    const projectDb = getProjectDb(projectPath)
+    await checkTechDebt(projectDb, projectPath)
+    return getTechDebt(projectDb, projectPath)
+  })
+  ipcMain.handle(IPC_CHANNELS.TECH_DEBT_GET_TOOLING, (_event, { projectPath }: { projectPath: string }): ToolingConfig =>
+    projectTools(getProjectDb(projectPath), projectPath)
   )
 
   // ---- tech-debt:save-tooling -------------------------------------------------

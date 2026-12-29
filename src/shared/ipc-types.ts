@@ -423,7 +423,6 @@ export const IPC_CHANNELS = {
   WAVES_GET_STEPS: 'waves:get-steps',
   WAVES_GET_SUMMARY: 'waves:get-summary',
   WAVES_GET_STEP_RUN_COUNTS: 'waves:get-step-run-counts',
-  BOSSES_LIST: 'bosses:list',
   EXERCISES_OPEN: 'exercises:open',
   EXERCISES_LIST: 'exercises:list',
   EXERCISES_SUBMIT: 'exercises:submit',
@@ -491,6 +490,8 @@ export const IPC_CHANNELS = {
   // the "which pipeline produced this run" proxy caveat — a known schema gap,
   // not a bug.
   METRICS_GET_PIPELINE: 'metrics:get-pipeline',
+  TECH_DEBT_GET: 'tech-debt:get',
+  TECH_DEBT_CHECK: 'tech-debt:check',
   TECH_DEBT_GET_TOOLING: 'tech-debt:get-tooling',
   TECH_DEBT_SAVE_TOOLING: 'tech-debt:save-tooling',
   APP_GET_VERSION: 'app:get-version',
@@ -730,21 +731,31 @@ export interface StepRunCount {
   status: WaveStep['status']
 }
 
-export type BossStatus = 'active' | 'defeated'
-
-export interface Boss {
-  id: string
-  findingKey: string
+/** One rule that a file breaks, in `count` places. `line` is the first of them. */
+export interface DebtProblem {
   file: string
   rule: string
   severity: 'error' | 'warning'
-  sampleLine: number
-  findingCount: number
-  maxHp: number
-  currentHp: number
-  status: BossStatus
-  createdAt: number
-  defeatedAt: number | null
+  line: number
+  count: number
+  message: string
+  since: number
+}
+
+/** The counts are only complete when no tool failed. */
+export interface DebtCheck {
+  at: number
+  errors: number
+  warnings: number
+  failures: Array<{ command: string; reason: string }>
+}
+
+export interface TechDebt {
+  /** False when the project has no code in a language that Shopfloor has a check for. */
+  canCheck: boolean
+  problems: DebtProblem[]
+  /** Oldest first. */
+  checks: DebtCheck[]
 }
 
 export interface WaveSummary {

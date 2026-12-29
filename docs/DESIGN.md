@@ -65,7 +65,7 @@ name, a monospace for code. The app bundles them.
 - Always shown: Shopfloor (home), Hub with its count of items needing the user, All boards, Learn, and a
   "More" menu holding Library, Add project and Settings. The developer confirmed this menu is fine.
 - Inside a project: a project switcher, which also holds Project settings, followed by Board, Pipelines,
-  Review, Code, Metrics and Evaluate. Metrics leads to Grade history.
+  Review, Code, Metrics, Evaluate and Tech debt. Metrics leads to Grade history.
 
 ## Screens
 
@@ -76,6 +76,7 @@ name, a monospace for code. The app bundles them.
 | Pipelines | Toolbar, flowchart, node settings below |
 | Review | Files, diff / guided tour / preview, checks and verdict |
 | Code | File tree, editor and terminal, servers, preview and CI |
+| Tech debt | The last check, with why a tool failed; the trend; then the problems, errors first |
 | Library | List, editor, writing assistant |
 | Learn | Course list, drag-and-drop builder, course player |
 | Add project | One step at a time, starting from the user's experience |
