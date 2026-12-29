@@ -30,11 +30,12 @@ const stage = (id: string): CodeTaskStageSummary => ({
   id, stageOrder: 0, startingFilesRef: null, testPath: '', runCommand: 'node check.js', dryRunStatus: 'passed', hints: ['Think', 'Use +']
 })
 
+const setRealProject = vi.fn(async () => undefined)
 const completeLesson = vi.fn(async () => undefined)
 const submitStage = vi.fn(async (_id: string, _files?: unknown) => ({ passed: true, output: '' }))
 const gradeOpenEnded = vi.fn(async (): Promise<GradeOpenEndedQuizResponseResult> => ({ ok: false, message: 'No AI is set up.' }))
 
-async function play(blocks: LessonBlock[], stages: CodeTaskStageSummary[] = []): Promise<void> {
+async function play(blocks: LessonBlock[], stages: CodeTaskStageSummary[] = [], sandboxMode: 'sandbox' | 'real-project' = 'sandbox'): Promise<void> {
   const sidebar = (done: boolean): PlayerSidebar => ({
     courseTitle: 'Sums',
     lessons: [{ id: 'l', title: 'Adding', status: done ? 'done' : 'current', trackName: null, trackColor: null, completionKind: 'view' }],
@@ -42,11 +43,13 @@ async function play(blocks: LessonBlock[], stages: CodeTaskStageSummary[] = []):
   })
   stubApi({
     courses: {
-      get: async () => ({ id: 'c', title: 'Sums', description: null, sandboxMode: 'sandbox', defaultTutorRulesRef: null, source: 'own' }),
+      get: async () => ({ id: 'c', title: 'Sums', description: null, sandboxMode, defaultTutorRulesRef: null, source: 'own' }),
       getEnrollment: async () => ({ enrollmentId: 'e', currentTrack: null, realProjectId: null, lastSeenVersionStamp: null }),
       getSidebar: async () => sidebar(completeLesson.mock.calls.length > 0),
-      completeLesson
+      completeLesson,
+      setRealProject
     },
+    projects: { list: async () => [], createPractice: async () => ({ id: 'p', name: 'practice', path: '/practice', createdAt: 1, updatedAt: 1 }) },
     lessonContent: { listBlocks: async () => blocks, gradeOpenEnded },
     codeTask: {
       listStages: async () => stages,
@@ -122,6 +125,15 @@ describe('playing a course', () => {
     expect(completeLesson).not.toHaveBeenCalled()
     await userEvent.click(screen.getByRole('button', { name: 'Check my work' }))
     await finished()
+  })
+
+  it('makes a practice project in the lesson itself', async () => {
+    await play([CODE], [stage('s1')], 'real-project')
+    await userEvent.click(await screen.findByRole('button', { name: 'Make a practice project' }))
+    expect(await screen.findByRole('button', { name: 'Open the project' })).toBeTruthy()
+    expect(setRealProject).toHaveBeenCalledWith('c', 'p')
+    await userEvent.click(screen.getByRole('button', { name: 'Use another project' }))
+    expect(await screen.findByRole('button', { name: 'Make a practice project' })).toBeTruthy()
   })
 
   it('keeps unfinished code, and goes back to the start when asked', async () => {

@@ -426,6 +426,7 @@ export const IPC_CHANNELS = {
   SETTINGS_GET_EXPERIENCE_LEVEL: 'settings:get-experience-level',
   DIALOG_OPEN_PROJECT: 'dialog:open-project',
   PROJECTS_CLONE: 'projects:clone',
+  PROJECTS_CREATE_PRACTICE: 'projects:create-practice',
   PROJECTS_CREATE_NEW: 'projects:create-new',
   PROJECT_CREATE_YAML: 'project:create-shopfloor-yaml',
   PROJECT_FACTS: 'project:facts',

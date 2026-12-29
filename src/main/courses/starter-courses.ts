@@ -3,7 +3,8 @@ import { saveLessonGraph } from './lesson-graph-service'
 import { saveLessonBlocks } from './lesson-content-service'
 import { listStages, saveStageFiles, saveStages } from './code-task-authoring-service'
 import { createTutorRuleSet } from './tutor-rules-service'
-import { setCourseDefaultTutorRulesRef } from './course-bundle-service'
+import beginnerCourse from './beginner-course.json'
+import { installBuiltInCourse, setCourseDefaultTutorRulesRef, type CourseBundle } from './course-bundle-service'
 import { saveTrackDefinitions } from './course-settings-service'
 import { setCourseSource } from './course-player-service'
 import { setCourseSandboxMode } from './code-task-execution-service'
@@ -61,7 +62,7 @@ function saveCountTaskBrief(db: Database.Database): void {
       kind: 'text',
       textBody:
         "Let's write some real code. Finish the function below, then choose “Check my work”. " +
-        'There are two stages, and the second opens once the first passes. The check needs Node.js.'
+        'There are two stages, and the second opens once the first passes.'
     },
     { kind: 'code-task', codeTaskLessonId: COUNT_LESSON_ID }
   ])
@@ -144,6 +145,7 @@ function repairCountTask(db: Database.Database, stagesRootDir: string): void {
 
 /** Seeds the starter courses once, idempotently — safe to call on every app start. */
 export function seedStarterCourses(db: Database.Database, stagesRootDir: string): void {
+  installBuiltInCourse(db, stagesRootDir, beginnerCourse as CourseBundle)
   if (alreadySeeded(db)) {
     repairCountTask(db, stagesRootDir)
     return

@@ -156,7 +156,7 @@ describe('AnthropicProvider', () => {
   })
 
   it("execute() adds a configured key to the computer's own environment, and keeps the rest of it", async () => {
-    saveAnthropicApiKey('sk-test-123')
+    await saveAnthropicApiKey('sk-test-123')
     mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))
 
     const provider = new AnthropicProvider()
@@ -428,7 +428,7 @@ describe('AnthropicProvider', () => {
   })
 
   it('execute() keeps keys away from Claude Code when the person chose their subscription', async () => {
-    saveAnthropicApiKey('sk-saved')
+    await saveAnthropicApiKey('sk-saved')
     vi.stubEnv('ANTHROPIC_API_KEY', 'sk-of-the-computer')
     signIn = 'subscription'
     mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success' }]))
@@ -451,7 +451,7 @@ describe('AnthropicProvider', () => {
   })
 
   it('ping() only looks for a key when there is one, and remembers a sign-in it found', async () => {
-    saveAnthropicApiKey('sk-saved')
+    await saveAnthropicApiKey('sk-saved')
     expect(await new AnthropicProvider().ping()).toBe(true)
     expect(mockQuery).not.toHaveBeenCalled()
 

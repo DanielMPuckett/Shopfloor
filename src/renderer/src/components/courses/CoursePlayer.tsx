@@ -46,7 +46,17 @@ function LessonList({ lessons, openId, onOpen }: { lessons: SidebarLessonEntry[]
 /** A block the learner has to pass before the lesson is finished. */
 const isTask = (b: LessonBlock): boolean => b.kind === 'code-task' || (b.kind === 'quiz' && (b.questions ?? []).length > 0)
 
-function Lesson({ lesson, ownProject, onFinish }: { lesson: SidebarLessonEntry; ownProject: boolean; onFinish: () => void }): React.JSX.Element {
+interface LessonProps {
+  lesson: SidebarLessonEntry
+  /** The tasks are about the learner's own project, and not about files in the lesson. */
+  ownProject: boolean
+  projectId: string | null
+  onProject: (projectId: string) => void
+  onChangeProject: () => void
+  onFinish: () => void
+}
+
+function Lesson({ lesson, ownProject, projectId, onProject, onChangeProject, onFinish }: LessonProps): React.JSX.Element {
   const [blocks, setBlocks] = React.useState<LessonBlock[] | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const passed = React.useRef(new Set<string>())
@@ -77,8 +87,15 @@ function Lesson({ lesson, ownProject, onFinish }: { lesson: SidebarLessonEntry; 
             if (block.kind === 'text') return <p key={block.id} className="whitespace-pre-wrap text-sm leading-relaxed text-text">{block.textBody}</p>
             if (!isTask(block)) return null
             if (block.kind === 'quiz') return <LessonQuiz key={block.id} questions={block.questions ?? []} onPassed={() => pass(block)} />
+            if (ownProject && projectId == null) return <RealProjectPicker key={block.id} onChoose={onProject} />
             return (
-              <LessonCodeTask key={block.id} lessonId={block.codeTaskLessonId ?? lesson.id} ownProject={ownProject} onPassed={() => pass(block)} />
+              <LessonCodeTask
+                key={block.id}
+                lessonId={block.codeTaskLessonId ?? lesson.id}
+                ownProjectId={ownProject ? projectId : null}
+                onChangeProject={onChangeProject}
+                onPassed={() => pass(block)}
+              />
             )
           })}
           {lesson.status === 'done' ? (
@@ -97,7 +114,7 @@ export function CoursePlayer({ courseId }: { courseId: string }): React.JSX.Elem
   const [course, setCourse] = React.useState<CourseSummary | null>(null)
   const [sidebar, setSidebar] = React.useState<PlayerSidebar | null>(null)
   const [openId, setOpenId] = React.useState<string | null>(null)
-  const [choosingProject, setChoosingProject] = React.useState(false)
+  const [projectId, setProjectId] = React.useState<string | null>(null)
   const [error, setError] = React.useState<string | null>(null)
 
   const loadLessons = React.useCallback(async (): Promise<void> => {
@@ -114,7 +131,7 @@ export function CoursePlayer({ courseId }: { courseId: string }): React.JSX.Elem
         if (found == null) throw new Error('This course no longer exists.')
         const { realProjectId } = await window.shopfloor.courses.getEnrollment(courseId)
         await loadLessons()
-        setChoosingProject(found.sandboxMode === 'real-project' && realProjectId == null)
+        setProjectId(realProjectId)
         setCourse(found)
       } catch (err) {
         setError(errorReason(err, 'The course could not be read.'))
@@ -138,15 +155,6 @@ export function CoursePlayer({ courseId }: { courseId: string }): React.JSX.Elem
     } catch (err) {
       toast.error(errorReason(err, 'It could not be saved.'))
     }
-  }
-
-  if (choosingProject) {
-    return (
-      <RealProjectPicker
-        onChoose={(id) => void save(window.shopfloor.courses.setRealProject(courseId, id)).then(() => setChoosingProject(false))}
-        onBack={() => navigate('/learn')}
-      />
-    )
   }
 
   const open = sidebar.lessons.filter((l) => l.status !== 'locked')
@@ -177,6 +185,13 @@ export function CoursePlayer({ courseId }: { courseId: string }): React.JSX.Elem
               key={lesson.id}
               lesson={lesson}
               ownProject={course.sandboxMode === 'real-project'}
+              projectId={projectId}
+              onProject={(id) =>
+                void save(
+                  window.shopfloor.courses.setRealProject(courseId, id).then(() => setProjectId(id))
+                )
+              }
+              onChangeProject={() => setProjectId(null)}
               onFinish={() => void save(window.shopfloor.courses.completeLesson(courseId, lesson.id))}
             />
           )}

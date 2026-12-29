@@ -28,7 +28,7 @@ async function pushBranch(projectPath: string, branchName: string, asGithubAccou
   const args = ['-C', projectPath, 'push', 'origin', branchName]
   if (asGithubAccount) {
     try {
-      await execFileAsync('git', args, { env: githubGitEnv() })
+      await execFileAsync('git', args, { env: await githubGitEnv() })
       return
     } catch {
       // Falls through to git's own sign-in.

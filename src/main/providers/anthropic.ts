@@ -147,14 +147,14 @@ const PROCESS_OPTIONS: Options = {
 }
 
 /** What the person chose in Settings, or else what is there. */
-export function claudeSignIn(): ClaudeSignIn {
-  return readProvidersConfig().anthropic?.sign_in ?? (resolveApiKey() != null ? 'api_key' : 'subscription')
+export async function claudeSignIn(): Promise<ClaudeSignIn> {
+  return readProvidersConfig().anthropic?.sign_in ?? ((await resolveApiKey()) != null ? 'api_key' : 'subscription')
 }
 
 /** `env` replaces the whole environment, so the computer's own has to be in it. */
-function credentialOptions(): Options {
-  if (claudeSignIn() === 'api_key') {
-    const apiKey = resolveApiKey()
+async function credentialOptions(): Promise<Options> {
+  if ((await claudeSignIn()) === 'api_key') {
+    const apiKey = await resolveApiKey()
     if (apiKey == null) {
       throw new ProviderError(
         'Claude is set to use an API key, but none is saved',
@@ -187,7 +187,7 @@ async function isSignedIn(): Promise<boolean> {
     })(),
     options: {
       ...PROCESS_OPTIONS,
-      ...credentialOptions(),
+      ...(await credentialOptions()),
       ...TEXT_ONLY_OPTIONS,
       abortController,
       cwd: homedir(),
@@ -283,11 +283,11 @@ export const ANTHROPIC_MODELS: Record<string, string> = {
 
 export const ANTHROPIC_KEY_NAME = 'shopfloor.anthropic.api_key'
 
-export function saveAnthropicApiKey(apiKey: string): void {
-  saveCredential(ANTHROPIC_KEY_NAME, apiKey)
+export function saveAnthropicApiKey(apiKey: string): Promise<void> {
+  return saveCredential(ANTHROPIC_KEY_NAME, apiKey)
 }
 
-export function loadAnthropicApiKey(): string | null {
+export function loadAnthropicApiKey(): Promise<string | null> {
   return loadCredential(ANTHROPIC_KEY_NAME)
 }
 
@@ -295,8 +295,8 @@ export function clearAnthropicApiKey(): void {
   clearCredential(ANTHROPIC_KEY_NAME)
 }
 
-function resolveApiKey(): string | null {
-  return loadAnthropicApiKey() ?? process.env['ANTHROPIC_API_KEY'] ?? null
+async function resolveApiKey(): Promise<string | null> {
+  return (await loadAnthropicApiKey()) ?? process.env['ANTHROPIC_API_KEY'] ?? null
 }
 
 // ---------------------------------------------------------------------------
@@ -356,7 +356,7 @@ export class AnthropicProvider implements Provider {
         prompt,
         options: {
           ...PROCESS_OPTIONS,
-          ...credentialOptions(),
+          ...(await credentialOptions()),
           ...(context.canEdit === true ? agentOptions(context.worktreePath) : TEXT_ONLY_OPTIONS),
           abortController,
           model: modelId,
@@ -458,7 +458,7 @@ export class AnthropicProvider implements Provider {
   // model anything. It reports whether there is a key or a sign-in, not whether
   // Anthropic accepts it. A sign-in that was found is looked up again after a while.
   async ping(): Promise<boolean> {
-    if (claudeSignIn() === 'api_key') return resolveApiKey() != null
+    if ((await claudeSignIn()) === 'api_key') return (await resolveApiKey()) != null
     if (Date.now() < this.signedInUntil) return true
     const signedIn = await isSignedIn()
     this.signedInUntil = signedIn ? Date.now() + 5 * 60_000 : 0
@@ -477,7 +477,7 @@ export class AnthropicProvider implements Provider {
         prompt: 'ping',
         options: {
           ...PROCESS_OPTIONS,
-          ...credentialOptions(),
+          ...(await credentialOptions()),
           ...TEXT_ONLY_OPTIONS,
           model: 'claude-haiku-5-5',
           maxTurns: 1

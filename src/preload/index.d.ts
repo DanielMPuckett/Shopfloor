@@ -14,6 +14,7 @@ declare global {
         list: () => Promise<Project[]>
         openDialog: () => Promise<Project | null>
         clone: (repoUrl: string) => Promise<Project>
+        createPractice: () => Promise<Project>
         createNew: (name: string) => Promise<Project>
         getFacts: (projectPath: string) => Promise<ProjectFacts>
         createYaml: (projectPath: string, config: ProjectSetup) => Promise<void>

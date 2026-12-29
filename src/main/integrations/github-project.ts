@@ -23,7 +23,7 @@ const execFileAsync = promisify(execFile)
 
 async function git(projectPath: string, ...args: string[]): Promise<string> {
   const { stdout } = await execFileAsync('git', ['-C', projectPath, ...args], {
-    env: githubGitEnv(),
+    env: await githubGitEnv(),
     timeout: 5 * 60_000
   })
   return stdout.trim()
@@ -75,7 +75,7 @@ export async function getGithubProjectSetup(projectPath: string): Promise<Github
 }
 
 async function getAccount(): Promise<{ connected: boolean; login: string | null }> {
-  if (!isGithubConnected()) return { connected: false, login: null }
+  if (!(await isGithubConnected())) return { connected: false, login: null }
   try {
     return { connected: true, login: await getAccountLogin() }
   } catch (err) {
