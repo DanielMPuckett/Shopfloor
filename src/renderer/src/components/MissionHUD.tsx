@@ -142,7 +142,7 @@ function OptimizePanel({
 
   async function handleReviewInEditor(): Promise<void> {
     await window.shopfloor.pipeline.load(projectPath)
-    navigate(`/projects/${projectId}/pipeline?focusStep=${encodeURIComponent(stepName)}`)
+    void navigate(`/projects/${projectId}/pipeline?focusStep=${encodeURIComponent(stepName)}`)
   }
 
   React.useEffect(() => {
@@ -300,7 +300,7 @@ function MissionCard({
 
   async function handleOpenInPipeline(): Promise<void> {
     await window.shopfloor.pipeline.load(projectPath)
-    navigate(`${flowchartOf(projectId, pipelineName, runId)}&focusStep=${encodeURIComponent(card.stepName)}`)
+    void navigate(`${flowchartOf(projectId, pipelineName, runId)}&focusStep=${encodeURIComponent(card.stepName)}`)
   }
 
   return (
@@ -742,7 +742,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
       } else if (p.outputError != null) {
         toast.error('Could not create the pull request', {
           description: p.outputError.message,
-          action: { label: 'Open Settings', onClick: () => navigate('/settings') }
+          action: { label: 'Open Settings', onClick: () => void navigate('/settings') }
         })
       }
       window.shopfloor.waves.getSummary(runId, projectPath, projectId, pipelineName).then((summary) => {

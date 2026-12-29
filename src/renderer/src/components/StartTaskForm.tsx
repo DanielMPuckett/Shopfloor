@@ -48,7 +48,7 @@ export function StartTaskForm({ projects }: { projects: Project[] }): React.JSX.
       }
       await window.shopfloor.runs.submit(taskId, pipeline.name)
       pipeline.remember()
-      navigate(`/projects/${project.id}/tasks?taskId=${taskId}`)
+      void navigate(`/projects/${project.id}/tasks?taskId=${taskId}`)
     } catch (err) {
       setError(reasonOf(err))
       setStarting(false)

@@ -131,7 +131,7 @@ export function Board(): React.JSX.Element {
 
   const actions: TaskCardActions = {
     onOpen: (item) => {
-      if (item.task.started) navigate(`/projects/${item.project.id}/tasks?taskId=${item.task.id}`)
+      if (item.task.started) void navigate(`/projects/${item.project.id}/tasks?taskId=${item.task.id}`)
       else setEditing(item)
     },
     onMove: (item, stage) => {

@@ -20,6 +20,16 @@ breaking changes) and verifies that all production dependencies remain MIT/Apach
 Dev dependencies use caret ranges (`^`). This ensures reproducible builds across machines and
 CI environments.
 
+**Known security problems**: The checks run `pnpm audit --prod --audit-level high` and fail when a
+package that ships with the app has a critical or high problem. To fix one:
+1. Update the package.
+2. If another package asks for the old version, put the fixed version under `overrides` in
+   `pnpm-workspace.yaml`, with the reason.
+3. If no fixed version exists, add the problem to `auditConfig.ignoreGhsas` in the same file, and
+   list it here with the reason and what would solve it.
+
+Not fixed yet: none.
+
 **Breaking dependency upgrades**: A dependency upgrade that introduces a breaking API change
 requires a Shopfloor minor version bump (or major, if it forces a breaking change in
 `shopfloor.yaml` schema). The changelog must document the upgrade and any required developer

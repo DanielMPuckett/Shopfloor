@@ -11,3 +11,10 @@ allowBuilds:
   node-pty: true
   electron-winstaller: false
   tesseract.js: false
+# Newer versions than a package asks for, because the one it asks for has a
+# known security problem. Remove a line once the package has moved on.
+overrides:
+  # monaco-editor 0.57 and 0.58
+  dompurify: ^3.5.2
+  # electron-updater 6.8
+  electron-updater>semver: ^7.8.6

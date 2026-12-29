@@ -72,7 +72,7 @@ export function AppShell(): React.JSX.Element {
   }
 
   function handleCommandPaletteSelect(project: Project): void {
-    navigate(`/projects/${project.id}/tasks`)
+    void navigate(`/projects/${project.id}/tasks`)
   }
 
   const openProject = projects.find((p) => p.id === activeProjectId)
@@ -123,11 +123,11 @@ export function AppShell(): React.JSX.Element {
   }))
 
   function handleAddProject(): void {
-    navigate('/empty')
+    void navigate('/empty')
   }
 
   function handleSettingsClick(): void {
-    navigate('/settings')
+    void navigate('/settings')
   }
 
   return (

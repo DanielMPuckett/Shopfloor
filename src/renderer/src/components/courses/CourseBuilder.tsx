@@ -156,14 +156,14 @@ export function CourseBuilder({ courseId }: { courseId: string }): React.JSX.Ele
   }
 
   async function play(): Promise<void> {
-    if (await flush()) navigate(`/learn/${courseId}`)
+    if (await flush()) void navigate(`/learn/${courseId}`)
   }
 
   async function deleteCourse(): Promise<void> {
     await flush()
     try {
       await courses.delete(courseId)
-      navigate('/learn')
+      void navigate('/learn')
     } catch (err) {
       toast.error(errorReason(err, 'The course could not be deleted.'))
     }

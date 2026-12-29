@@ -41,7 +41,7 @@ export function RewriteSkillProposalsPanel({ projectPath, projectId }: { project
     try {
       const { tryingAgain } = await window.shopfloor.rewriteSkillProposals[how](projectPath, id)
       if (tryingAgain) {
-        toast.success('Trying the task again', { action: { label: 'Open', onClick: () => navigate(`/projects/${projectId}/tasks`) } })
+        toast.success('Trying the task again', { action: { label: 'Open', onClick: () => void navigate(`/projects/${projectId}/tasks`) } })
       }
     } catch (err) {
       setError(errorReason(err, 'Your answer could not be saved'))
