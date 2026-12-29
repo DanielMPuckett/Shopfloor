@@ -69,14 +69,14 @@ export class OllamaProvider implements Provider {
   async *execute(step: InvokeModelStep, context: RunContext): AsyncIterable<AgentMessage> {
     const modelId = step.model.startsWith('ollama/') ? step.model.slice('ollama/'.length) : step.model
 
-    const hasAttachedTools = step.mcp_servers != null && step.mcp_servers.length > 0
+    const hasAttachedTools = (step.mcp_servers?.length ?? 0) > 0 || (context.mcpTools?.size ?? 0) > 0
     const wantsTools = hasAttachedTools || context.canEdit === true
     const canUseTools = wantsTools && (await this.supportsTools(modelId))
     if (hasAttachedTools && !canUseTools) {
       throw new ProviderError(
-        `Model "${step.model}" does not support tool calling, but this step has MCP tools attached`,
+        `Model "${step.model}" does not support tool calling, but this step has tools attached`,
         'ollama',
-        'Attach tools only to a tool-calling-capable model (e.g. qwen3, llama3.1), or remove mcp_servers from this step'
+        'Attach tools only to a tool-calling-capable model (e.g. qwen3, llama3.1), or remove the tools from this step'
       )
     }
 

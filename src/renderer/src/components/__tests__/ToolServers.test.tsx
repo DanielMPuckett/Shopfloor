@@ -20,7 +20,7 @@ const toolServers = {
   test: vi.fn(async () => [{ name: 'look', description: 'Looks around' }])
 }
 const box = (name: string): HTMLElement => screen.getByRole('textbox', { name })
-const click = (name: string, role = 'button'): Promise<void> => userEvent.click(screen.getByRole(role, { name }))
+const click = (name: string | RegExp, role = 'button'): Promise<void> => userEvent.click(screen.getByRole(role, { name }))
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -79,11 +79,20 @@ describe('The tools of a step', () => {
     const onChange = open(['gone'])
     expect(within(screen.getByRole('list', { name: 'Tools of this step' })).getByText('Not in this project')).toBeTruthy()
     await click('Add tool')
-    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['files', 'Run commands', 'New tool server…'])
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['Shopfloor tool…', 'files', 'Run commands', 'New tool server…'])
     await click('files', 'menuitem')
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ mcp_servers: ['gone', 'files'] }))
     await click('Remove tool gone')
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ mcp_servers: undefined }))
+  })
+
+  it('are chosen from Shopfloor’s own, one action at a time', async () => {
+    const onChange = open()
+    await click('Add tool')
+    await click('Shopfloor tool…', 'menuitem')
+    await click(/^Work board and backlog/)
+    await click(/^Check that a task is ready/, 'checkbox')
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ tools: ['work-board-and-backlog/check-ready'] }))
   })
 
   it('get a new server as soon as it is saved', async () => {

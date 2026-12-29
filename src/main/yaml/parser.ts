@@ -63,6 +63,7 @@ export function parseStep(raw: unknown): PipelineStep {
       if (Array.isArray(obj['mcp_servers'])) {
         step.mcp_servers = obj['mcp_servers'].filter((v) => typeof v === 'string')
       }
+      if (Array.isArray(obj['tools'])) step.tools = obj['tools'].filter((v) => typeof v === 'string')
       if (Array.isArray(obj['library'])) {
         step.library = obj['library'].filter((v): v is StepLibraryItem => {
           const item = v as Partial<StepLibraryItem> | null

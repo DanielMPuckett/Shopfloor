@@ -245,8 +245,13 @@ function permissionArgs(canEdit: boolean, servers: string[], platform: NodeJS.Pl
  * reads servers from one only in a folder the person has marked as trusted.
  */
 export function agentFile(servers: Record<string, McpServerDefinition>): string {
-  const list = Object.entries(servers).map(([name, { command, args }]) => ({
-    [name]: { command, ...(args != null ? { args } : {}) }
+  const list = Object.entries(servers).map(([name, { command, args, env }]) => ({
+    [name]: {
+      command,
+      ...(args != null ? { args } : {}),
+      // A call may take 100 minutes. An agent file can't change that.
+      ...(env != null ? { env } : {})
+    }
   }))
   // The header is YAML, which JSON is a part of.
   return `---\nname: shopfloor\ndescription: Shopfloor agent step\nmcpServers: ${JSON.stringify(list)}\n---\n`

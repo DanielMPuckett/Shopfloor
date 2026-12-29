@@ -50,6 +50,8 @@ export interface ShopfloorConfig {
 export interface McpServerDefinition {
   command: string
   args?: string[]
+  /** Only for Shopfloor's own server. A project's servers get the app's environment. */
+  env?: Record<string, string>
 }
 
 export interface Pipeline {
@@ -255,6 +257,8 @@ export interface InvokeModelStep {
   // model for this step. Only invoke-model steps support tool attachment —
   // custom/human-gate/if-grade-below steps deliberately do not.
   mcp_servers?: string[]
+  // The actions of Shopfloor's own tools it may use, each as `tool/action`. It can't use any other.
+  tools?: string[]
   // The agent gets the project's copies of these (src/main/library/step-library.ts).
   library?: StepLibraryItem[]
   // M2-09: marks this step as a "planner" whose raw output is parsed as

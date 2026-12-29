@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import type { WaveStep, WaveSummary, StepRunCount } from '../../shared/ipc-types'
+import type { AgentToolUse, WaveStep, WaveSummary, StepRunCount } from '../../shared/ipc-types'
 import type { PortItem } from '../../shared/pipeline-types'
 import type { ToolResult } from '../../shared/tools'
 import { itemName } from '../../shared/item-types'
@@ -22,6 +22,7 @@ interface WaveStepRow {
   done_by: string | null
   result_json: string | null
   items_json: string | null
+  tool_uses_json: string | null
 }
 
 interface RunTokenRow {
@@ -48,7 +49,8 @@ function rowToWaveStep(row: WaveStepRow): WaveStep {
     completedAt: row.completed_at,
     doneBy: row.done_by === 'person' ? 'person' : undefined,
     result: row.result_json != null ? (JSON.parse(row.result_json) as ToolResult) : undefined,
-    items: row.items_json != null ? (JSON.parse(row.items_json) as WaveStep['items']) : undefined
+    items: row.items_json != null ? (JSON.parse(row.items_json) as WaveStep['items']) : undefined,
+    toolUses: row.tool_uses_json != null ? (JSON.parse(row.tool_uses_json) as AgentToolUse[]) : undefined
   }
 }
 
@@ -73,6 +75,11 @@ export function startWaveStep(
 /** Keeps what a tool's action measured in this step. */
 export function saveStepResult(db: Database.Database, waveStepId: string, result: ToolResult): void {
   db.prepare('UPDATE wave_steps SET result_json = ? WHERE id = ?').run(JSON.stringify(result), waveStepId)
+}
+
+/** Adds one use of a tool by the step's agent to its record. */
+export function recordToolUse(db: Database.Database, waveStepId: string, use: AgentToolUse): void {
+  db.prepare("UPDATE wave_steps SET tool_uses_json = json_insert(COALESCE(tool_uses_json, '[]'), '$[#]', json(?)) WHERE id = ?").run(JSON.stringify(use), waveStepId)
 }
 
 /** Keeps what a step returned, in short: enough to show, however large the items are. */

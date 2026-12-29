@@ -730,6 +730,13 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       // The type and name of what a step returned, as JSON. Not the items themselves.
       `ALTER TABLE wave_steps ADD COLUMN items_json TEXT`
     ]
+  },
+  {
+    version: 28,
+    statements: [
+      // Every use of a tool by the step's agent (AgentToolUse in src/shared/ipc-types.ts), as a JSON list.
+      `ALTER TABLE wave_steps ADD COLUMN tool_uses_json TEXT`
+    ]
   }
 ]
 

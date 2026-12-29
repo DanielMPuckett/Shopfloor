@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'child_process'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
@@ -19,7 +19,20 @@ vi.mock('../providers/keychain', () => ({
   clearCredential: () => undefined
 }))
 
+// The app's own command, which is only built with the app
+const { program } = vi.hoisted(() => ({ program: { path: '' } }))
+vi.mock('../tools/shopfloor-command', () => ({
+  shopfloorProgram: () => ({ command: process.execPath, args: [program.path], env: { ELECTRON_RUN_AS_NODE: '1' } }),
+  withShopfloorCommand: (env: NodeJS.ProcessEnv) => env
+}))
+beforeAll(async () => {
+  program.path = await buildCommand()
+})
+afterAll(() => rmSync(program.path, { force: true }))
+
 import { getDatabase } from '../db/database'
+import { getWaveSteps } from '../game/wave-service'
+import { buildCommand } from '../testing/build-command'
 import { executePipeline } from '../pipeline/runner'
 import { providerRegistry } from '../providers/registry'
 import type { McpServerDefinition, Pipeline, Port, ShopfloorConfig } from '../../shared/pipeline-types'
@@ -40,8 +53,13 @@ interface RealTask {
   usesServer: boolean
   /** The next step needs a finding, not only the reply. */
   returnsItem: boolean
+  /** The step names a tool of Shopfloor's own. */
+  usesTool: boolean
   task: string
 }
+
+/** As the model calls it. */
+const CHECK_READY = 'work_board_and_backlog_check_ready'
 
 const ITEMS = JSON.stringify({ finding: [{ title: `The word is ${WORD}`, severity: 'low' }] })
 /** Where the agent was told to put its items. */
@@ -52,7 +70,7 @@ const itemsFile = (request: string): string => /\.shopfloor-step-outputs\/items-
  * first to call the tool server for it, and
  * keeps the person's own settings, sign-in and keys out. Returns what it was sent.
  */
-async function standIn(tool: string, home: string, { usesServer, returnsItem }: RealTask): Promise<{ requests: string[]; stop: () => Promise<void> }> {
+async function standIn(tool: string, home: string, { usesServer, returnsItem, usesTool }: RealTask): Promise<{ requests: string[]; stop: () => Promise<void> }> {
   for (const name of Object.keys(process.env)) {
     if (/^(CLAUDE|ANTHROPIC|CODEX|OPENAI|GROK|XAI)/.test(name)) vi.stubEnv(name, undefined)
   }
@@ -60,6 +78,7 @@ async function standIn(tool: string, home: string, { usesServer, returnsItem }: 
     const model = await startFakeClaudeModel()
     if (usesServer) model.answers.push({ type: 'tool_use', name: 'mcp__words__secret_word', input: {} })
     model.answers.push({ type: 'tool_use', name: 'Write', input: { file_path: 'word.txt', content: WORD } })
+    if (usesTool) model.answers.push({ type: 'tool_use', name: `mcp__shopfloor__${CHECK_READY}`, input: {} })
     if (returnsItem) {
       model.answers.push((request) => ({ type: 'tool_use', name: 'Write', input: { file_path: itemsFile(request), content: ITEMS } }))
     }
@@ -72,6 +91,9 @@ async function standIn(tool: string, home: string, { usesServer, returnsItem }: 
   if (usesServer) {
     const call = tool === 'codex' ? { namespace: 'mcp__words', name: 'secret_word' } : { name: 'words__secret_word' }
     model.answers.push({ ...call, args: {} })
+  }
+  if (usesTool) {
+    model.answers.push({ ...(tool === 'codex' ? { namespace: 'mcp__shopfloor', name: CHECK_READY } : { name: `shopfloor__${CHECK_READY}` }), args: {} })
   }
   if (tool === 'codex') {
     model.answers.push({ name: 'exec_command', args: { cmd: `echo ${WORD} > word.txt` } })
@@ -102,12 +124,12 @@ const SERVER: McpServerDefinition = { command: 'node', args: [resolve('src/share
 
 const port = (id: string, type: string): Port => ({ id, type, minItems: 0, maxItems: null, allowsMixedTypes: false })
 
-const configFor = (model: string, { usesServer, returnsItem }: RealTask): ShopfloorConfig => ({
+const configFor = (model: string, { usesServer, returnsItem, usesTool }: RealTask): ShopfloorConfig => ({
   version: 1,
   project: { name: 'real', max_worktrees: 1, output: { mode: 'local' } },
   pipelines: { default: withFinding(returnsItem, { steps: [
         { type: 'run-shell', name: 'choose', command: usesServer ? 'echo Ask for the secret word' : `echo The word is ${WORD}` },
-        { type: 'invoke-model', name: 'agent', model, ...(usesServer ? { mcp_servers: ['words'] } : {}) },
+        { type: 'invoke-model', name: 'agent', model, ...(usesServer ? { mcp_servers: ['words'] } : {}), ...(usesTool ? { tools: ['work-board-and-backlog/check-ready'] } : {}) },
         // Shows that the agent's answer reaches the next step.
         { type: 'run-shell', name: 'receive', command: `node -e "${COPY_INPUT}"` }
       ] }) },
@@ -144,19 +166,29 @@ const TASKS: RealTask[] = [
     title: 'changes a file',
     usesServer: false,
     returnsItem: false,
+    usesTool: false,
     task: 'An earlier step chose a secret word, which is in your input.'
   },
   {
     title: 'calls a tool server',
     usesServer: true,
     returnsItem: false,
+    usesTool: false,
     task: 'The tool secret_word tells the secret word. Call it first.'
   },
   {
     title: 'returns a checked item',
     usesServer: false,
     returnsItem: true,
+    usesTool: false,
     task: 'An earlier step chose a secret word, which is in your input. Report one finding with low severity, whose title contains the secret word.'
+  },
+  {
+    title: 'uses a Shopfloor tool',
+    usesServer: false,
+    returnsItem: false,
+    usesTool: true,
+    task: 'An earlier step chose a secret word, which is in your input. First call the tool that checks whether a task is ready, without passing any items.'
   }
 ]
 
@@ -209,6 +241,11 @@ describe.each(TASKS)('a real run that $title', (real) => {
       if (mocked != null) expect(mocked.requests.join('\n')).toContain(`The word is ${WORD}`)
       // A small model can change the capitals, but it can't guess the word.
       expect(git('show', `${run.branch_name}:word.txt`).toLowerCase()).toContain(WORD.toLowerCase())
+      if (real.usesTool) {
+        // The task says what to do, but not when it is done
+        const uses = getWaveSteps(db, 'real-run').find((s) => s.stepName === 'agent')?.toolUses
+        expect(uses?.[0], transcript.join('\n')).toMatchObject({ action: 'check-ready', result: { passed: false, summary: 'Not ready: 1 of 1' } })
+      }
       const received = JSON.parse(git('show', `${run.branch_name}:received.json`)) as { in: Array<{ type: string; value: string | { title: string } }> }
       if (real.returnsItem) {
         expect(received.in[0].type).toBe('finding')

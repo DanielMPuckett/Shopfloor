@@ -221,6 +221,8 @@ export type StopGateKind =
   // touched (per `run_file_touches`) pauses here instead of writing — the
   // same stop-gate mechanism as every other pause, not a new parallel path.
   | 'file-overlap'
+  // An agent, or a tool's own step, wants to use an action that a person has to allow.
+  | 'tool-approval'
 
 export interface RunGatePendingPayload {
   runId: string
@@ -763,6 +765,20 @@ export interface WaveStep {
   result?: ToolResult
   /** What the step returned, in short. */
   items?: Array<{ type: string; name: string }>
+  /** Every use of Shopfloor's tools by the step's agent, in order. */
+  toolUses?: AgentToolUse[]
+}
+
+/** One use of a tool by an agent. */
+export interface AgentToolUse {
+  tool: string
+  action: string
+  /** What the agent asked for, as JSON. Long input is cut. */
+  input: string
+  result?: ToolResult
+  /** Why there is no result: it was refused, or the tool broke down. */
+  problem?: string
+  at: string
 }
 
 // M3-02: how many non-terminal runs of the same task are currently at or past

@@ -8,6 +8,7 @@ import type {
   EntryPoint,
   EntryPointKind,
   GraphNode,
+  InvokeModelStep,
   Pipeline,
   PipelineData,
   PipelineStep,
@@ -23,7 +24,7 @@ import type {
   RuleTier
 } from './pipeline-types'
 import { canBeText } from './item-types'
-import { findTool, joinPorts, SHARED_TYPE, toolCall, toolCallProblems, toolPorts } from './tools'
+import { findTool, joinPorts, SHARED_TYPE, toolAccessProblem, toolCall, toolCallProblems, toolPorts } from './tools'
 
 // ---------------------------------------------------------------------------
 // Migration: flat PipelineStep[] -> graph (nodes/edges/entryPoints)
@@ -559,6 +560,7 @@ export function pipelineProblems(pipeline: PipelineData, pipelineNames: string[]
     if (step.name.trim() === '') found.push('Give this step a name')
     else if (nodes.some((n) => n !== node && n.step.name === step.name)) found.push('Another step has the same name')
     if (step.type === 'invoke-model' && blank('model')) found.push('Choose a model')
+    if (step.type === 'invoke-model') found.push(...((step as InvokeModelStep).tools ?? []).flatMap((name) => toolAccessProblem(name) ?? []))
     if (step.type === 'run-shell' && blank('command')) found.push('Enter a command')
     if (step.type === 'custom' && blank('exec')) found.push('Enter a program to run')
     const call = toolCall(step)

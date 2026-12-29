@@ -6,6 +6,11 @@ import type { McpServerDefinition } from './pipeline-types'
 /** Built into Shopfloor: runs commands in the run's copy of the project. */
 export const TERMINAL_SERVER = 'shopfloor-terminal'
 
+/** Shopfloor's own tools, for the AI tools that start their servers themselves. */
+export const SHOPFLOOR_SERVER = 'shopfloor'
+/** A day: how long a tool may wait for a person to allow it. */
+export const WAIT_FOR_PERSON_S = 86_400
+
 /** Why a new server can't have this name. The AI tools put it in front of the names of its tools. */
 export function toolServerNameProblem(name: string, taken: string[]): string | null {
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(name)) return 'Use up to 40 letters, digits, - and _.'

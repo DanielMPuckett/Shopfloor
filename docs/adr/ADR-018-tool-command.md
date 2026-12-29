@@ -34,3 +34,17 @@ installed app and no Node.js.
   directly instead.
 - Outside a Shopfloor step the command isn't on the path.
 - Agents don't get this command on their path. They use tools only through the ones their step names.
+
+## Agents
+
+An agent step lists the actions it may use (`tools: [tool/action]`). The agent is told about no others.
+
+- Claude and Ollama models call them through the app. Codex and Grok Build start their tool servers
+  themselves, so they get one, `shopfloor agent-tools`, that passes every call on to the app through a
+  local socket only this person can open. Either way the action runs as the command above.
+- The app gives the action what the step received and the run's task, so the agent doesn't copy them.
+- An action with `approval` in the list pauses the run each time and shows the person what it was asked to
+  do. So does a pipeline step that runs one. A script that runs it inside a pipeline is refused, because
+  the run can't ask from there.
+- Every use is kept with the step (`wave_steps.tool_uses_json`): input, result, or why there is none.
+- Codex waits a day for an answer. Grok Build gives up after 100 minutes and goes on without the tool.

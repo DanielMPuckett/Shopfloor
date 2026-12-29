@@ -20,6 +20,11 @@ function cmd(value: string): string {
   return `"${value.replaceAll('%', '%%')}"`
 }
 
+/** The same command as a program to start without a shell. */
+export function shopfloorProgram(): { command: string; args: string[]; env: Record<string, string> } {
+  return { command: process.execPath, args: [join(__dirname, 'cli.js')], env: { ELECTRON_RUN_AS_NODE: '1' } }
+}
+
 /** The folder with the command in it. Made again if it is gone: systems clean up temporary folders. */
 export function shopfloorCommandFolder(program = process.execPath, cli = join(__dirname, 'cli.js')): string {
   const file = process.platform === 'win32' ? 'shopfloor.cmd' : 'shopfloor'

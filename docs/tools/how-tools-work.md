@@ -67,6 +67,12 @@ The lists above join tools that share a type, such as the Schematic editor and t
 - Sending an item to the [Work board](project-and-product-planning/work-board-and-backlog.md) attaches it to a task, or makes a new task for it.
 - Sending a task never skips a rule. Approvals, authorized targets and secrets work the same way as when the tool is opened directly.
 
+## Letting an agent use a tool
+
+- An agent can only use the actions that a person chose in its step.
+- An action that sends something out, costs money or can't be undone says so in its `approval`. The run then asks a person each time, for an agent and for a step of its own.
+- The step shows every use, with what the agent asked for and what the tool answered.
+
 ## Adding a tool to a pipeline
 
 Every tool can be a pipeline step. A person picks it from the list of tools, chooses one of its actions, and joins it to the steps before and after it.

@@ -8,7 +8,8 @@ import { ToolServerDialog } from '@components/ToolServers'
 import { TERMINAL_SERVER } from '@shared/tool-servers'
 import { usePipelineStore } from '@renderer/stores/pipelineStore'
 import { supportsVision } from '@shared/vision'
-import { findTool, toolCall, toolCommand } from '@shared/tools'
+import { findTool, findToolAction, toolCall, toolCommand } from '@shared/tools'
+import { AgentToolDialog } from './AgentToolDialog'
 import { FieldRow } from './FieldRow'
 import { LibraryItemsField } from './LibraryItemsField'
 import { ModelPicker } from './ModelPicker'
@@ -91,27 +92,55 @@ function ToggleField({
   )
 }
 
-/** The tool servers whose tools the model of a step may call. */
+/** What the model of a step may call: actions of Shopfloor's tools, and the project's tool servers. */
 function ToolsField({
   projectPath,
   attached,
   configured,
-  onChange
+  actions,
+  onChange,
+  onChangeActions
 }: {
   projectPath: string
   attached: string[]
   configured: Record<string, McpServerDefinition>
+  /** Shopfloor's own tools, each as `tool/action`. */
+  actions: string[]
   onChange: (names: string[]) => void
+  onChangeActions: (actions: string[]) => void
 }): React.JSX.Element {
   const [adding, setAdding] = React.useState(false)
+  const [choosing, setChoosing] = React.useState(false)
   const setToolServers = usePipelineStore((state) => state.setToolServers)
   const known = [...Object.keys(configured), TERMINAL_SERVER]
   const addable = known.filter((name) => !attached.includes(name))
 
   return (
     <FieldRow label="Tools" group>
-      {attached.length > 0 && (
+      {attached.length + actions.length > 0 && (
         <ul aria-label="Tools of this step" className="mb-2 divide-y divide-border">
+          {actions.map((name) => {
+            const found = findToolAction(name)
+            const label = found != null ? `${found.tool.name}: ${found.action.name}` : name
+            return (
+              <li key={name} className="flex items-center gap-2 py-1.5 text-sm">
+                <Wrench size={12} className="text-text-muted" aria-hidden="true" />
+                <span className="flex-1">
+                  {label}
+                  {found?.action.approval != null && <span className="block text-xs text-text-muted">Asks you each time</span>}
+                </span>
+                {found == null && <StateLabel state="failed">Not in Shopfloor</StateLabel>}
+                <button
+                  type="button"
+                  onClick={() => onChangeActions(actions.filter((other) => other !== name))}
+                  aria-label={`Remove tool ${label}`}
+                  className="text-text-muted hover:text-text"
+                >
+                  <X size={12} />
+                </button>
+              </li>
+            )
+          })}
           {attached.map((name) => (
             <li key={name} className="flex items-center gap-2 py-1.5 text-sm">
               <Wrench size={12} className="text-text-muted" aria-hidden="true" />
@@ -137,6 +166,7 @@ function ToolsField({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
+          <DropdownMenuItem onSelect={() => setChoosing(true)}>Shopfloor tool…</DropdownMenuItem>
           {addable.map((name) => (
             <DropdownMenuItem key={name} onSelect={() => onChange([...attached, name])}>{serverLabel(name)}</DropdownMenuItem>
           ))}
@@ -144,6 +174,7 @@ function ToolsField({
           <DropdownMenuItem onSelect={() => setAdding(true)}>New tool server…</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {choosing && <AgentToolDialog chosen={actions} onClose={() => setChoosing(false)} onChange={onChangeActions} />}
       {adding && (
         <ToolServerDialog
           projectPath={projectPath}
@@ -206,6 +237,8 @@ function InvokeModelEditor({
         attached={step.mcp_servers ?? []}
         configured={mcpServers ?? {}}
         onChange={(names) => onChange({ ...step, mcp_servers: names.length > 0 ? names : undefined })}
+        actions={step.tools ?? []}
+        onChangeActions={(names) => onChange({ ...step, tools: names.length > 0 ? names : undefined })}
       />
       <ToggleField
         value={step.continue_on_error}

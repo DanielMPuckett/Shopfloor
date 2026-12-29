@@ -1,3 +1,4 @@
+import { serveAgentTools } from './tools/agent-tool-server'
 import { runToolCommand } from './tools/command'
 
 // The `shopfloor` command. The app starts it as a plain program, without a
@@ -11,6 +12,10 @@ async function main([command, ...rest]: string[]): Promise<number> {
       print: (line) => process.stdout.write(`${line}\n`),
       printError: (line) => process.stderr.write(`${line}\n`)
     })
+  }
+  if (command === 'agent-tools' && rest.length === 1) {
+    await serveAgentTools(rest[0])
+    return 0
   }
   process.stderr.write('Usage: shopfloor tool <name> <action>\n"shopfloor tool list" shows every tool.\n')
   return command == null || command === '--help' ? 0 : 2

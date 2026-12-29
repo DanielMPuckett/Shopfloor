@@ -46,6 +46,7 @@ import { hasChanges, saveUnfinishedWork, writeBranchOutput } from '../output/bra
 import { findNestedWork } from '../output/nested-repos'
 import { GithubOutputError } from '../integrations/github'
 import {
+  recordToolUse,
   saveStepItems,
   saveStepResult,
   startWaveStep,
@@ -70,7 +71,7 @@ import {
   dispatchTriggerActions
 } from '../game/trigger-orchestrator'
 import { runToolLoop, type McpTool } from '../mcp/tool-loop'
-import { TERMINAL_SERVER } from '../../shared/tool-servers'
+import { SHOPFLOOR_SERVER, TERMINAL_SERVER } from '../../shared/tool-servers'
 import { readImprovedSkills } from '../game/improved-skills'
 import { startToolServers } from '../mcp/tool-server'
 import { createTerminalExecTool } from '../mcp/terminal-tool'
@@ -87,7 +88,9 @@ import {
   readAgentItems
 } from './agent-items'
 import { attachmentsOf, attachToTask, taskAsItem } from '../tasks/task-items'
-import type { ToolResult } from '../../shared/tools'
+import { findToolAction, toolCall, type ToolResult } from '../../shared/tools'
+import { agentTools } from '../tools/agent-tools'
+import { openAgentBridge } from '../tools/agent-bridge'
 import { withShopfloorCommand } from '../tools/shopfloor-command'
 import { recordRuleOverride } from './rule-override-service'
 import {
@@ -121,6 +124,8 @@ import {
 const NATIVE_TOOL_CALLING_PROVIDERS = new Set(['anthropic', 'codex', 'grok', 'ollama'])
 /** These start a project's own tool servers themselves. */
 const PROVIDERS_THAT_START_SERVERS = new Set(['anthropic', 'codex', 'grok'])
+/** Of those, the ones that also take tools that run in this process. */
+const PROVIDERS_WITH_OWN_TOOLS = new Set(['anthropic'])
 
 // ---------------------------------------------------------------------------
 // Stop gates — the one pause/resume primitive every stop point in a run goes
@@ -917,6 +922,7 @@ async function executeStep(
     const attachedServers = effectiveStep.mcp_servers ?? []
     const attachedTools = bindTools(toolsForServers(attachedServers), worktreePath, ctx.signal)
     let closeServers = async (): Promise<void> => undefined
+    const agentEnded = new AbortController()
 
     try {
       const ownServers = attachedServers.filter((name) => ![...mcpTools.values()].some((tool) => tool.serverName === name))
@@ -929,10 +935,35 @@ async function executeStep(
           for (const [name, tool] of servers.tools) attachedTools.set(name, tool)
         }
       }
+      // An agent can stop waiting for a person. Nothing may run for it after that.
+      const toolSignal = ctx.signal != null ? AbortSignal.any([ctx.signal, agentEnded.signal]) : agentEnded.signal
+      const ownTools = agentTools(effectiveStep.tools ?? [], {
+        received: [...inputs.items, ...inputs.feedback].filter((item) => item !== ctx.taskItem),
+        task: () => taskAsItem(db, ctx.taskId),
+        env: { runId, pipelineName: ctx.pipelineName, stepName: step.name, stepKey: stepKey(ctx, node) },
+        cwd: worktreePath,
+        signal: toolSignal,
+        approve: async (prompt) => (await pauseForStopGate({ ...ctx, signal: toolSignal }, step.name, 'tool-approval', { prompt, approveLabel: 'Allow', rejectLabel: 'Don’t allow' })).decision === 'approve',
+        onUse: (use) => recordToolUse(db, waveStepId, use),
+        onItems: (items) => attachToTask(db, ctx.taskId, attachmentsOf(items, ctx.taskId))
+      })
+      let agentStep = effectiveStep
+      let serverDefinitions = providerContext.mcpServerDefinitions
+      if (ownTools.size > 0 && PROVIDERS_THAT_START_SERVERS.has(providerName) && !PROVIDERS_WITH_OWN_TOOLS.has(providerName)) {
+        const bridge = await openAgentBridge(ownTools)
+        const closeOthers = closeServers
+        closeServers = async () => void (await Promise.allSettled([bridge.close(), closeOthers()]))
+        agentStep = { ...effectiveStep, mcp_servers: [...attachedServers, SHOPFLOOR_SERVER] }
+        serverDefinitions = { ...serverDefinitions, [SHOPFLOOR_SERVER]: bridge.server }
+      } else {
+        for (const [name, tool] of ownTools) attachedTools.set(name, tool)
+      }
+
       const ask = async (inputTexts: string[]): Promise<string> => {
         let reply = ''
-        const rawStream = provider.execute(effectiveStep, {
+        const rawStream = provider.execute(agentStep, {
           ...providerContext,
+          mcpServerDefinitions: serverDefinitions,
           ...(attachedTools.size > 0 ? { mcpTools: attachedTools } : {}),
           ...(inputTexts.length > 0 ? { inputText: inputTexts.join('\n\n') } : {}),
           ...(inputImages.length > 0 ? { images: [...(providerContext.images ?? []), ...inputImages] } : {})
@@ -940,7 +971,7 @@ async function executeStep(
         // Providers in this set execute attached tools themselves and already emit tool-call/tool-result
         // messages directly — wrapping their stream here would double-dispatch.
         const stream =
-          attachedServers.length > 0 && !NATIVE_TOOL_CALLING_PROVIDERS.has(providerName)
+          attachedTools.size > 0 && !NATIVE_TOOL_CALLING_PROVIDERS.has(providerName)
             ? runToolLoop(rawStream, attachedTools)
             : rawStream
         let input: number | null = null
@@ -1002,6 +1033,7 @@ async function executeStep(
       sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE, msg)
       if (rawOutput === '') rawOutput = (err as Error).message
     } finally {
+      agentEnded.abort(new Error('The agent has ended'))
       await closeServers()
     }
 
@@ -1105,6 +1137,16 @@ async function executeStep(
     if (customStep.outputs != null && customStep.outputs.length > 0) {
       env.SHOPFLOOR_OUTPUTS_PATH = outputsPath
       await mkdir(join(worktreePath, '.shopfloor-step-outputs'), { recursive: true })
+    }
+
+    const call = toolCall(customStep)
+    const toolAction = call != null ? findToolAction(`${call.tool}/${call.action}`) : undefined
+    if (toolAction?.action.approval != null) {
+      const { tool, action } = toolAction
+      const prompt = [`${tool.name}: ${action.name}.`, action.approval, ...Object.entries(call?.options ?? {}).map(([name, value]) => `${name}: ${value === true ? 'yes' : value}`)].join('\n')
+      const { decision } = await pauseForStopGate(ctx, step.name, 'tool-approval', { prompt, approveLabel: 'Allow', rejectLabel: 'Don’t allow' })
+      if (decision !== 'approve') throw new Error(`A person did not allow "${action.name}".`)
+      env.SHOPFLOOR_APPROVED = '1'
     }
 
     const { output, exitCode } = await runCommandWithItems(

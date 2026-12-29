@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -10,6 +10,8 @@ import { getDatabase } from '../db/database'
 import { getWaveSteps } from '../game/wave-service'
 import { executePipeline, requestManualTakeover, resolveGate, type PipelineContext } from '../pipeline/runner'
 import type { TaskAttachment } from '../../shared/item-types'
+import { findToolAction } from '../../shared/tools'
+import { buildCommand } from '../testing/build-command'
 import { taskAsItem } from '../tasks/task-items'
 import { listTasks } from '../tasks/task-status'
 import { describeInputs, parseReturnedItems, type StepInputs } from '../pipeline/step-items'
@@ -21,7 +23,19 @@ import { describeInputs, parseReturnedItems, type StepInputs } from '../pipeline
 // ---------------------------------------------------------------------------
 
 let dir: string
-const { agent } = vi.hoisted(() => ({ agent: vi.fn() }))
+const { agent, program } = vi.hoisted(() => ({ agent: vi.fn(), program: { path: '' } }))
+/** For an agent that does more than answer. */
+let agentTurn: ((name: string, ctx: RunContext) => Promise<string>) | null = null
+
+// The app's command, which is only built with the app
+vi.mock('../tools/shopfloor-command', () => ({
+  shopfloorProgram: () => ({ command: process.execPath, args: [program.path], env: {} }),
+  withShopfloorCommand: (env: NodeJS.ProcessEnv) => ({ ...env })
+}))
+beforeAll(async () => {
+  program.path = await buildCommand()
+})
+afterAll(() => rmSync(program.path, { force: true }))
 
 vi.mock('electron', () => ({ app: { getPath: vi.fn(() => ':memory:') } }))
 vi.mock('../worktree/manager', () => ({
@@ -38,7 +52,8 @@ vi.mock('../providers/registry', () => ({
       name: 'ollama',
       execute: (step: InvokeModelStep, ctx: RunContext) =>
         (async function* () {
-          yield { type: 'token' as const, content: agent(step.name, ctx) as string, timestamp: 0 }
+          const said = agentTurn != null ? await agentTurn(step.name, ctx) : (agent(step.name, ctx) as string)
+          yield { type: 'token' as const, content: said, timestamp: 0 }
         })()
     }))
   }
@@ -141,6 +156,7 @@ beforeEach(() => {
   db.prepare("INSERT INTO runs (id, task_id, status) VALUES (?, 't', 'pending')").run(runId)
   send.mockReset()
   agent.mockReset().mockReturnValue('reply')
+  agentTurn = null
 })
 
 afterEach(() => {
@@ -419,6 +435,104 @@ describe('an agent whose ports hold other types', () => {
     agent.mockImplementation(writes({ finding: [finding] }))
     expect(await run({ default: graph([list, each], ['list.out>each.in']), sub: graph([agentWith(both)]) })).toEqual(ok)
     expect(listTasks(db, 'p')[0].items).toHaveLength(2)
+  })
+})
+
+describe('an agent that uses Shopfloor’s tools', () => {
+  const CHECK = 'work-board-and-backlog/check-ready'
+  const NAME = 'work_board_and_backlog_check_ready'
+  const worker = (tools?: string[]): GraphNode => node('work', { type: 'invoke-model', name: 'work', model: 'ollama/x', ...(tools != null ? { tools } : {}) })
+  const lastTry = (): ReturnType<typeof getWaveSteps>[number] | undefined => getWaveSteps(db, runId).find((s) => s.stepName === 'work')
+  /** Lets the agent call its tools, one after the other. */
+  const calls = (...args: Array<Record<string, unknown>>): string[] => {
+    const answers: string[] = []
+    agentTurn = async (_name, ctx) => {
+      for (const arg of args) answers.push((await ctx.mcpTools?.get(NAME)?.call(arg))?.content ?? 'no such tool')
+      return 'Done.'
+    }
+    return answers
+  }
+  const ready = { type: 'task', value: { title: 'New', description: 'Do it', doneWhen: [{ text: 'It works' }] } }
+
+  it('is given only the actions its step names', async () => {
+    const seen: string[][] = []
+    agentTurn = async (_name, ctx) => {
+      seen.push([...(ctx.mcpTools?.keys() ?? [])])
+      return 'Done.'
+    }
+    expect(await run(graph([worker([CHECK]), worker()].map((n, i) => ({ ...n, id: `n${i}`, step: { ...n.step, name: `work${i}` } })), ['n0.out>n1.in']))).toEqual(ok)
+    expect(seen).toEqual([[NAME], []])
+  })
+
+  it('gets the tool’s answer, and the run keeps each use', async () => {
+    const answers = calls({ items: [ready] }, { items: [{ type: 'finding', value: {} }] }, { speed: 9 })
+    expect(await run(graph([worker([CHECK])]))).toEqual(ok)
+    expect(JSON.parse(answers[0])).toMatchObject({ passed: true, summary: 'Ready to start: 1' })
+    expect(answers[1]).toMatch(/^Error: Item 1: /)
+    expect(answers[2]).toBe('Error: There is no setting "speed".')
+    const uses = lastTry()?.toolUses
+    expect(uses).toMatchObject([
+      { tool: 'work-board-and-backlog', action: 'check-ready', result: { passed: true, summary: 'Ready to start: 1' } },
+      { problem: expect.stringContaining('Item 1') as string },
+      { problem: 'There is no setting "speed".' }
+    ])
+    expect(JSON.parse(uses?.[0].input ?? '')).toEqual({ items: [ready] })
+  })
+
+  it('can’t start with a tool that Shopfloor doesn’t have', async () => {
+    expect((await run(graph([worker(['work-board-and-backlog/fly'])]))).error).toContain('which Shopfloor doesn\'t have')
+    expect(agent).not.toHaveBeenCalled()
+  })
+
+  describe('that needs a person', () => {
+    const action = findToolAction(CHECK)?.action as { approval?: string }
+    beforeEach(() => (action.approval = 'It costs money.'))
+    afterEach(() => delete action.approval)
+    const pause = (): Promise<string> =>
+      vi.waitFor(() => {
+        const { context_json: context } = db.prepare('SELECT context_json FROM run_pauses WHERE resolved_at IS NULL').get() as { context_json: string }
+        return (JSON.parse(context) as { prompt: string }).prompt
+      })
+
+    it('waits, and runs once it is allowed', async () => {
+      const answers = calls({ items: [ready] })
+      const done = run(graph([worker([CHECK])]))
+      expect(await pause()).toContain('It costs money.')
+      expect(answers).toEqual([])
+      resolveGate(runId, 'work', 'approve')
+      expect(await done).toEqual(ok)
+      expect(JSON.parse(answers[0])).toMatchObject({ passed: true })
+    })
+
+    it('tells the agent when it is not allowed', async () => {
+      const answers = calls({ items: [ready] })
+      const done = run(graph([worker([CHECK])]))
+      await pause()
+      resolveGate(runId, 'work', 'reject')
+      expect(await done).toEqual(ok)
+      expect(answers[0]).toMatch(/^Error: A person did not allow this/)
+      expect(lastTry()?.toolUses).toMatchObject([{ problem: expect.stringContaining('did not allow') as string }])
+    })
+
+    it('no longer asks once the agent has given up waiting', async () => {
+      agentTurn = async (_name, ctx) => {
+        ctx.mcpTools?.get(NAME)?.call({ items: [ready] }).catch(() => undefined)
+        await pause()
+        return 'I went on without it.'
+      }
+      expect(await run(graph([worker([CHECK])]))).toEqual(ok)
+      expect(db.prepare('SELECT COUNT(*) AS n FROM run_pauses WHERE resolved_at IS NULL').get()).toEqual({ n: 0 })
+      expect(resolveGate(runId, 'work', 'approve')).toBeFalsy()
+      expect(lastTry()?.toolUses).toBeUndefined()
+    })
+
+    it('waits in a tool’s own step too, which fails when it is not allowed', async () => {
+      const step = node('check', { type: 'custom', name: 'check', exec: 'shopfloor tool work-board-and-backlog check-ready' })
+      const done = run(graph([step]))
+      expect(await pause()).toContain('Check that a task is ready')
+      resolveGate(runId, 'check', 'reject')
+      expect((await done).error).toContain('A person did not allow "Check that a task is ready"')
+    })
   })
 })
 

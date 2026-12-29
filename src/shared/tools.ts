@@ -36,6 +36,11 @@ export interface ToolAction {
   /** One sentence that says what it does and, for a check, when it passes. */
   summary: string
   options?: readonly ToolOption[]
+  /**
+   * Set when a person has to allow each use, with the reason, such as "It sends
+   * traffic to the address below." The run waits for them.
+   */
+  approval?: string
 }
 
 /** A tool that exists, with its actions. */
@@ -92,6 +97,19 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
 
 export function findTool(id: string): BuiltTool | undefined {
   return BUILT_TOOLS.find((t) => t.id === id)
+}
+
+/** The tool and action an agent step names as `tool/action`. */
+export function findToolAction(name: string): { tool: BuiltTool; action: ToolAction } | undefined {
+  const [toolId, actionId] = name.split('/')
+  const tool = findTool(toolId)
+  const action = tool?.actions.find((a) => a.id === actionId)
+  return tool != null && action != null ? { tool, action } : undefined
+}
+
+/** Why an agent step can't use what it names, or null when it can. */
+export function toolAccessProblem(name: string): string | null {
+  return findToolAction(name) != null ? null : `This agent may use "${name}", which Shopfloor doesn't have`
 }
 
 /** Characters that every system's shell passes on unchanged between double quotes. */

@@ -323,6 +323,16 @@ reply.
 **Tools.** `shopfloor tool <name> <action>` runs a tool that is built into Shopfloor, and works in every
 command step, also from the installed app ([ADR-018](adr/ADR-018-tool-command.md)).
 
+An agent step can only use the actions it names. Each use is kept with the step, and an action that needs
+approval waits for a person:
+
+```yaml
+- type: invoke-model
+  name: plan
+  model: anthropic/claude-sonnet-5-5
+  tools: [work-board-and-backlog/check-ready]
+```
+
 `run-shell` and `run-tests` steps get the same two variables.
 
 ```js

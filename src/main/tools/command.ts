@@ -70,6 +70,10 @@ async function run([toolId, actionId, ...rest]: string[], io: CommandIo): Promis
   }
 
   const { env } = io
+  // By hand, the person typing the command is the one who allows it
+  if (action.approval != null && env['SHOPFLOOR_RUN_ID'] != null && env['SHOPFLOOR_APPROVED'] !== '1') {
+    throw new Error(`A person has to allow this: ${action.approval} Use it as a step of its own, so that the run can ask.`)
+  }
   const received = await readItems(values.input ?? env['SHOPFLOOR_INPUT_ITEMS_PATH'])
   const { items, tasks } = openTasks(received, await readTask(env['SHOPFLOOR_TASK_PATH']))
   const outcome = await runAction({ items, tasks, options: readOptions(action, values), cwd: io.cwd })

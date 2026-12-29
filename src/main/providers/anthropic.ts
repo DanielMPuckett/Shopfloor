@@ -333,7 +333,7 @@ export class AnthropicProvider implements Provider {
         : promptText
 
     const attachedTools =
-      step.mcp_servers != null && step.mcp_servers.length > 0 && context.mcpTools != null && context.mcpTools.size > 0
+      context.mcpTools != null && context.mcpTools.size > 0
         ? context.mcpTools
         : null
 
