@@ -17,6 +17,7 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.DIALOG_OPEN_PROJECT) as Promise<Project | null>,
     clone: (repoUrl: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_CLONE, repoUrl) as Promise<Project>,
+    createPractice: () => ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_CREATE_PRACTICE) as Promise<Project>,
     createNew: (name: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_CREATE_NEW, name) as Promise<Project>,
     getFacts: (projectPath: string) =>
@@ -76,6 +77,8 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.RUN_OPEN_WORK, { runId, projectPath }) as Promise<void>,
     deleteWork: (runId: string, projectPath: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.RUN_DELETE_WORK, { runId, projectPath }) as Promise<void>,
+    addToProject: (runId: string, projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RUN_ADD_TO_PROJECT, { runId, projectPath }) as Promise<string>,
     getMessages: (runId: string, projectPath: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.RUN_GET_MESSAGES, { runId, projectPath }) as Promise<AgentMessage[]>,
     getLatest: (projectId: string, projectPath: string, pipelineName: string, runId?: string) =>
@@ -371,7 +374,8 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.TECH_DEBT_SAVE_TOOLING, { projectPath, config }) as Promise<void>
   },
   app: {
-    getVersion: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_VERSION) as Promise<string>
+    getVersion: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_VERSION) as Promise<string>,
+    getSystem: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_SYSTEM) as Promise<string>
   },
   rules: {
     draftFromText: (nodeId: string, sentence: string) =>
@@ -574,6 +578,7 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.COURSES_GET_ENROLLMENT, { courseId }) as Promise<EnrollmentState>,
     setRealProject: (courseId: string, projectId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.COURSES_SET_REAL_PROJECT, { courseId, projectId }) as Promise<void>,
+    openExportDialog: (title: string) => ipcRenderer.invoke(IPC_CHANNELS.DIALOG_SAVE_COURSE_FILE, { title }) as Promise<string | null>,
     openImportDialog: () => ipcRenderer.invoke(IPC_CHANNELS.DIALOG_OPEN_COURSE_FILE) as Promise<string | null>
   },
   tutorRules: {

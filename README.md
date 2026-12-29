@@ -10,6 +10,20 @@ isolated git worktrees, managing ports and environment setup, collecting the out
 optionally grading the result and improving agent skill files for the next run. All of this
 happens on your machine. No data leaves without your explicit opt-in.
 
+> **This is an early preview. It is not finished**, and parts of it can still change or break. Keep
+> your projects in Git. To tell us about a problem, open Settings, About, and choose **Report a
+> problem**.
+
+**What works**
+- Projects, tasks and boards, new or from a folder or GitHub
+- Pipelines that run Claude Code, Codex, Grok Build and Ollama on a copy of your project
+- Checks, rules and approvals in a pipeline
+- Review of the changes, and pull requests on GitHub
+- Courses, and a builder to make your own
+
+**Not there yet**: the [tools](docs/tools/README.md) for electrical engineering, security, IT and
+mobile development.
+
 ---
 
 ## Platforms
@@ -23,9 +37,14 @@ happens on your machine. No data leaves without your explicit opt-in.
 ## Supported Providers
 
 - **Ollama** — local models via REST API
-- **Anthropic / Claude Code** — via the Claude Agent SDK
+- **Anthropic / Claude Code** — via the Claude Agent SDK, with your own Claude account or API key
 - **Codex CLI** — via `codex exec`
 - **Grok Build** (formerly Cursor) — via `grok --prompt-file`
+
+For Claude, either add an API key in **Settings → Providers → Claude**, or sign in to your own account
+with Claude Code: [install it](https://code.claude.com/docs/en/setup), then run `claude auth login` in a
+terminal. Shopfloor never sees that sign-in. Why it works this way is in
+[ADR-019](docs/adr/ADR-019-claude-sign-in.md).
 
 Agents work in the run's own copy of the project. What each one can do there, and what it can't, is
 in [ADR-016](docs/adr/ADR-016-agent-permissions.md).
@@ -34,17 +53,25 @@ in [ADR-016](docs/adr/ADR-016-agent-permissions.md).
 
 ## Quick Start
 
-There are no packaged releases yet, so run Shopfloor from source. You need Git, Node.js 22.12 or
-newer, pnpm 10, and the build tools for native Node modules (a C++ compiler and Python).
+You need [Git](https://git-scm.com/downloads), and at least one of the AI tools above.
 
-**1. Get and start Shopfloor**
+**1. Install Shopfloor**
 
-```bash
-git clone https://github.com/DanielMPuckett/Shopfloor.git
-cd Shopfloor
-pnpm install
-pnpm dev
-```
+There is no release yet. Until there is one, [run it from source](#run-from-source). After that, get
+the file for your system from [Releases](https://github.com/DanielMPuckett/Shopfloor/releases):
+
+- **Windows**: open `Shopfloor-Setup-<version>.exe` and follow the steps.
+- **macOS**: open `Shopfloor-<version>-arm64.dmg` on a Mac with an Apple chip, or
+  `Shopfloor-<version>.dmg` on one with an Intel chip. Drag Shopfloor to Applications.
+- **Linux**: make `Shopfloor-<version>.AppImage` executable, then open it:
+
+  ```bash
+  chmod +x Shopfloor-*.AppImage
+  ./Shopfloor-*.AppImage
+  ```
+
+  If it says that `libfuse.so.2` is missing, install `libfuse2t64` (Ubuntu 24.04), `libfuse2` (older
+  Ubuntu) or `fuse-libs` (Fedora).
 
 **2. Add a project**
 
@@ -58,6 +85,18 @@ Shopfloor creates a worktree, runs the pipeline, and shows each step as it happe
 
 To review pull requests, open the project's Review page. It connects your GitHub account, and creates a
 repository for the project if it has none.
+
+### Run from source
+
+You also need Node.js 22.12 or newer, pnpm 10, and on Linux the build tools for native Node modules
+(a C++ compiler and Python).
+
+```bash
+git clone https://github.com/DanielMPuckett/Shopfloor.git
+cd Shopfloor
+pnpm install
+pnpm dev
+```
 
 ---
 

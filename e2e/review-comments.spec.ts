@@ -48,7 +48,7 @@ test('comments on the lines of a pull request', async ({ page, electronApp }) =>
 
     // It is still there after the app was somewhere else.
     await page.getByRole('button', { name: 'Metrics' }).click()
-    await page.getByRole('button', { name: 'Review' }).click()
+    await page.getByRole('button', { name: 'Review', exact: true }).click()
     await page.getByTestId('pr-list-item-7').click()
     await expect(page.getByRole('textbox', { name: 'Comment on line 3' })).toHaveValue('One of these is enough')
     refuse = false

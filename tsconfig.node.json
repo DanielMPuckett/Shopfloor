@@ -5,7 +5,9 @@
     "vitest.config.*",
     "vitest.real.config.*",
     "monaco-workers.ts",
+    "licenses.ts",
     "src/main/**/*",
+    "src/main/courses/beginner-course.json",
     "src/preload/**/*",
     "src/shared/**/*"
   ],

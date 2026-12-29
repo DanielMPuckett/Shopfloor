@@ -44,11 +44,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
-      # A known critical or high problem in a package that people install with
-      # the app. docs/MAINTENANCE.md says what to do about one.
+      # A known critical or high problem in a package, also in the tools for building and testing.
+      # docs/MAINTENANCE.md says what to do about one.
       - name: Dependency problems
         if: runner.os == 'Linux'
-        run: pnpm audit --prod --audit-level high
+        run: pnpm audit --audit-level high
 
       - name: Lint
         run: pnpm lint
@@ -80,3 +80,8 @@ jobs:
       - name: E2E tests (non-Linux)
         if: runner.os != 'Linux'
         run: pnpm test:e2e
+
+      - name: Show what the page looked like when an E2E test failed
+        if: failure()
+        shell: bash
+        run: find test-results -name error-context.md -print -exec cat {} + || true

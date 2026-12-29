@@ -176,6 +176,13 @@ Cool slate surfaces and off-white ink, with five state colours that are the only
 
 **The Name Beside It Rule.** State never depends on colour alone: show it with `ui/StateLabel`.
 
+## App icon
+
+`build/icon.svg` is the source: a stencil S in three parts, one after the other like the steps of a
+pipeline, in `floor` on `needs-you`, the colours of the name in the top bar. It has its own
+background, so it reads the same on light and dark. Its edges sit on a grid of 64, which keeps it
+sharp at 16 pixels. After a change, run `node scripts/make-icons.mjs` and commit the files it writes.
+
 ## Typography
 
 **Interface:** Barlow Semi Condensed. **Code and paths:** Geist Mono. **Brand name only:** Big Shoulders Stencil Display.

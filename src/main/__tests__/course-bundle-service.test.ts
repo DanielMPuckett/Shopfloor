@@ -49,6 +49,9 @@ function seedCourse(db: ReturnType<typeof makeDb>, courseId: string, lessonIds: 
   saveLessonBlocks(db, lessonIds[0], [{ kind: 'text', textBody: 'Hello world' }])
 }
 
+// Kept by nobody: these courses have no files.
+const stagesDir = join(tmpdir(), 'shopfloor-course-stages')
+
 describe('exportCourse / importCourseBundle — round trip', () => {
   it('exports a course to a self-contained bundle and re-imports it cleanly', () => {
     const exportDb = makeDb()
@@ -66,7 +69,7 @@ describe('exportCourse / importCourseBundle — round trip', () => {
 
     // Re-import into a brand-new, empty database.
     const importDb = makeDb()
-    const result = importCourseBundle(importDb, bundle)
+    const result = importCourseBundle(importDb, stagesDir, bundle)
 
     expect(result.courseId).toBe(courseId)
     expect(result.reconciliation).toEqual({ droppedLessonTitles: [], addedLessonCount: 2 })
@@ -101,7 +104,7 @@ describe('exportCourse / importCourseBundle — round trip', () => {
     expect(parsed.course.id).toBe(courseId)
 
     const importDb = makeDb()
-    const result = importCourseFromFile(importDb, filePath)
+    const result = importCourseFromFile(importDb, stagesDir, filePath)
     expect(result.courseId).toBe(courseId)
 
     db.close()
@@ -160,7 +163,7 @@ describe('importCourseBundle — version-update reconciliation (keep/drop by les
       edges: []
     }
 
-    const result = importCourseBundle(db, updatedBundle)
+    const result = importCourseBundle(db, stagesDir, updatedBundle)
 
     expect(result.reconciliation.droppedLessonTitles).toEqual(['Bonus: Deep dive'])
     expect(result.reconciliation.addedLessonCount).toBe(1)

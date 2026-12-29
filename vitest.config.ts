@@ -1,7 +1,10 @@
 import { defineConfig } from 'vitest/config'
 import { resolve } from 'path'
+import react from '@vitejs/plugin-react'
+import { licenseList } from './licenses'
 
 export default defineConfig({
+  plugins: [react(), licenseList()],
   test: {
     environment: 'node',
     // 'threads' instead of the default 'forks': this Windows dev box hits a

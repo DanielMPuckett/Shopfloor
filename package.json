@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Local-first Agentic Code Factory — orchestrate AI coding agents across your projects",
   "main": "./out/main/index.js",
+  "desktopName": "shopfloor.desktop",
   "homepage": "https://github.com/DanielMPuckett/Shopfloor",
   "repository": {
     "type": "git",
@@ -21,9 +22,24 @@
       "output": "release"
     },
     "files": [
-      "out/**/*",
+      "out/{main,preload,renderer}/**/*",
       "package.json",
-      "!**/node_modules/@tesseract.js-data/eng/4.0.0/**"
+      "!**/*.{map,d.mts,d.cts}",
+      "!**/node_modules/{@dnd-kit,@floating-ui,@fontsource,@monaco-editor,@radix-ui}/**",
+      "!**/node_modules/{dompurify,lucide-react,marked,monaco-editor,react-dom,react-router,react-router-dom,sonner,tailwind-merge}/**",
+      "!**/node_modules/@anthropic-ai/claude-agent-sdk-!(${platform}-${arch})/**",
+      "!**/node_modules/@anthropic-ai/sdk/{src,CHANGELOG.md}/**",
+      "!**/node_modules/@tesseract.js-data/eng/4.0.0/**",
+      "!**/node_modules/better-sqlite3/{deps,src}/**",
+      "!**/node_modules/better-sqlite3/prebuilds/!(${platform}-${arch}).node",
+      "!**/node_modules/node-pty/prebuilds/!(${platform}-${arch})/**",
+      "!**/node_modules/tesseract.js-core/*.wasm.js",
+      "!**/node_modules/tesseract.js-core/*-lstm.*",
+      "!**/node_modules/zod/src/**"
+    ],
+    "electronLanguages": [
+      "en-US",
+      "en"
     ],
     "asarUnpack": [
       "**/*.node",
@@ -48,7 +64,17 @@
             "x64"
           ]
         }
-      ]
+      ],
+      "signExts": [
+        "!claude.exe"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "artifactName": "${productName}-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-portable.${ext}"
     },
     "mac": {
       "target": [
@@ -61,7 +87,11 @@
         }
       ],
       "category": "public.app-category.developer-tools",
-      "identity": null
+      "identity": null,
+      "signIgnore": [
+        "/claude-agent-sdk-[^/]+/claude$"
+      ],
+      "icon": "build/icon-mac.png"
     },
     "linux": {
       "target": [
@@ -72,11 +102,13 @@
           ]
         }
       ],
-      "category": "Development"
+      "category": "Development",
+      "icon": "build/icon.png",
+      "syncDesktopName": true
     }
   },
   "scripts": {
-    "postinstall": "install-electron --no",
+    "postinstall": "install-electron --no && node scripts/terminal-helper.mjs",
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
@@ -95,9 +127,6 @@
     "package:mac": "pnpm run prepackage && electron-builder --mac",
     "package:linux": "pnpm run prepackage && electron-builder --linux",
     "package:all": "pnpm run prepackage && electron-builder --win --mac --linux",
-    "release:win": "pnpm run prepackage && electron-builder --win --publish always",
-    "release:mac": "pnpm run prepackage && electron-builder --mac --publish always",
-    "release:linux": "pnpm run prepackage && electron-builder --linux --publish always",
     "smoke:packaged": "playwright test e2e/packaged-smoke.spec.ts"
   },
   "dependencies": {
@@ -169,22 +198,23 @@
     "@types/react-dom": "^18.3.5",
     "@typescript-eslint/eslint-plugin": "^8.73.0",
     "@typescript-eslint/parser": "^8.73.0",
-    "@vitejs/plugin-react": "^4.3.4",
+    "@vitejs/plugin-react": "^6.4.0",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "electron": "45.8.2",
     "electron-builder": "^26.18.0",
-    "electron-vite": "^2.3.0",
+    "electron-vite": "^6.0.0",
     "eslint": "^9.16.0",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-storybook": "10.6.11",
-    "happy-dom": "^20.14.0",
+    "happy-dom": "^21.0.4",
     "playwright": "^1.49.0",
     "prettier": "^3.4.2",
     "storybook": "10.6.11",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.8"
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   }
 }

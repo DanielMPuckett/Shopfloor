@@ -14,6 +14,7 @@ declare global {
         list: () => Promise<Project[]>
         openDialog: () => Promise<Project | null>
         clone: (repoUrl: string) => Promise<Project>
+        createPractice: () => Promise<Project>
         createNew: (name: string) => Promise<Project>
         getFacts: (projectPath: string) => Promise<ProjectFacts>
         createYaml: (projectPath: string, config: ProjectSetup) => Promise<void>
@@ -56,6 +57,8 @@ declare global {
         listFiles: (runId: string, projectPath: string) => Promise<RunFile[]>
         openWork: (runId: string, projectPath: string) => Promise<void>
         deleteWork: (runId: string, projectPath: string) => Promise<void>
+        /** Merges a finished run's work into the project. Resolves to the branch it was added to. */
+        addToProject: (runId: string, projectPath: string) => Promise<string>
         /** The pipeline's run that is going, or else its latest. With `runId`, that run. */
         /** What the steps of a run reported, oldest first. */
         getMessages: (runId: string, projectPath: string) => Promise<AgentMessage[]>
@@ -222,6 +225,7 @@ declare global {
       }
       app: {
         getVersion: () => Promise<string>
+        getSystem: () => Promise<string>
       }
       rules: {
         draftFromText: (nodeId: string, sentence: string) => Promise<RuleDraft>
@@ -322,6 +326,7 @@ declare global {
         completeLesson: (courseId: string, lessonId: string) => Promise<void>
         getEnrollment: (courseId: string) => Promise<EnrollmentState>
         setRealProject: (courseId: string, projectId: string) => Promise<void>
+        openExportDialog: (title: string) => Promise<string | null>
         openImportDialog: () => Promise<string | null>
       }
       tutorRules: {

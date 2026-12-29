@@ -87,9 +87,10 @@ export async function fakeGithub(app: ElectronApplication, home: string): Promis
   await app.evaluate(
     ({ safeStorage }, { home, gitConfig, port }) => {
       Object.assign(process.env, { HOME: home, USERPROFILE: home, GIT_CONFIG_GLOBAL: gitConfig })
-      safeStorage.isEncryptionAvailable = () => true
-      safeStorage.encryptString = (text) => Buffer.from(text)
-      safeStorage.decryptString = (data) => data.toString()
+      safeStorage.getSelectedStorageBackend = () => 'gnome_libsecret'
+      safeStorage.isAsyncEncryptionAvailable = async () => true
+      safeStorage.encryptStringAsync = async (text) => Buffer.from(text)
+      safeStorage.decryptStringAsync = async (data) => ({ result: data.toString(), shouldReEncrypt: false })
       const realFetch = globalThis.fetch
       globalThis.fetch = (input, init) => realFetch(String(input).replace('https://api.github.com', `http://127.0.0.1:${port}`), init)
     },

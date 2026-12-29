@@ -92,7 +92,7 @@ export async function pollDeviceFlow(deviceCode: string): Promise<DeviceFlowPoll
   const data = (await response.json()) as AccessTokenResponse
 
   if (data.access_token) {
-    saveGithubToken(data.access_token)
+    await saveGithubToken(data.access_token)
     return { status: 'success' }
   }
 
@@ -112,11 +112,11 @@ export async function pollDeviceFlow(deviceCode: string): Promise<DeviceFlowPoll
 // Token storage — same keychain mechanism every other credential uses
 // ---------------------------------------------------------------------------
 
-export function saveGithubToken(token: string): void {
-  saveCredential(GITHUB_TOKEN_KEY, token)
+export function saveGithubToken(token: string): Promise<void> {
+  return saveCredential(GITHUB_TOKEN_KEY, token)
 }
 
-export function loadGithubToken(): string | null {
+export function loadGithubToken(): Promise<string | null> {
   return loadCredential(GITHUB_TOKEN_KEY)
 }
 
@@ -124,8 +124,8 @@ export function clearGithubToken(): void {
   clearCredential(GITHUB_TOKEN_KEY)
 }
 
-export function isGithubConnected(): boolean {
-  return loadGithubToken() !== null
+export async function isGithubConnected(): Promise<boolean> {
+  return (await loadGithubToken()) !== null
 }
 
 // ---------------------------------------------------------------------------
@@ -164,7 +164,7 @@ export interface CreatePullRequestResult {
 }
 
 export async function createPullRequest(params: CreatePullRequestParams): Promise<CreatePullRequestResult> {
-  const token = loadGithubToken()
+  const token = await loadGithubToken()
   if (token == null) {
     throw new GithubOutputError(
       'GitHub is not connected. Connect your GitHub account in Settings to create pull requests.',
@@ -213,7 +213,7 @@ interface IssueResponse {
 
 /** The newest open issues, only those with the text and the label when there are any. At most 50. */
 export async function listOpenIssues(repo: string, { text = '', label = '' }: GithubIssueFilter = {}): Promise<GithubIssueSummary[]> {
-  const token = requireGithubToken('browse issues')
+  const token = await requireGithubToken('browse issues')
   // A colon would make GitHub read a word as a filter, such as another repository
   const words = text.replaceAll(/[:"]/g, ' ').trim()
   const query = new URLSearchParams({ per_page: '50' })
@@ -242,7 +242,7 @@ export async function listOpenIssues(repo: string, { text = '', label = '' }: Gi
 }
 
 export async function listIssueLabels(repo: string): Promise<string[]> {
-  const token = requireGithubToken('browse issues')
+  const token = await requireGithubToken('browse issues')
   const labels = await getAllPages<{ name: string }>(`repos/${repo}/labels`, token, 'label list')
   return labels.map((label) => label.name)
 }
@@ -257,8 +257,8 @@ export async function listIssueLabels(repo: string): Promise<string[]> {
 // ---------------------------------------------------------------------------
 
 /** Loads the stored token or throws the same `not_connected` error every other call here throws. */
-function requireGithubToken(actionDescription: string): string {
-  const token = loadGithubToken()
+async function requireGithubToken(actionDescription: string): Promise<string> {
+  const token = await loadGithubToken()
   if (token == null) {
     throw new GithubOutputError(
       `GitHub is not connected. Connect your GitHub account in Settings to ${actionDescription}.`,
@@ -318,7 +318,7 @@ export interface GithubPullRequestSummary {
 }
 
 export async function listOpenPullRequests(repo: string): Promise<GithubPullRequestSummary[]> {
-  const token = requireGithubToken('browse pull requests')
+  const token = await requireGithubToken('browse pull requests')
 
   const response = await fetch(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=50`, {
     headers: GITHUB_API_HEADERS(token)
@@ -391,7 +391,7 @@ export interface GithubPullRequestFile {
 // diff viewer, line-by-line commenting) needs — a single raw diff blob would
 // just have to be re-split into the same shape downstream.
 export async function getPullRequestDiff(repo: string, prNumber: number): Promise<GithubPullRequestFile[]> {
-  const token = requireGithubToken('read pull request diffs')
+  const token = await requireGithubToken('read pull request diffs')
 
   const data = await getAllPages<{
     filename: string
@@ -442,7 +442,7 @@ function toReviewComment(comment: ReviewCommentResponse): GithubReviewComment {
 
 /** The comments on lines of a pull request, with their replies, oldest first. */
 export async function listPullRequestReviewComments(repo: string, prNumber: number): Promise<GithubReviewComment[]> {
-  const token = requireGithubToken('read pull request comments')
+  const token = await requireGithubToken('read pull request comments')
   const comments = await getAllPages<ReviewCommentResponse>(`repos/${repo}/pulls/${prNumber}/comments`, token, `pull request #${prNumber} comments`)
   return comments.map(toReviewComment)
 }
@@ -452,7 +452,7 @@ export async function postPullRequestReviewComment(
   prNumber: number,
   { place, body }: PostReviewCommentParams
 ): Promise<GithubReviewComment> {
-  const token = requireGithubToken('comment on a pull request')
+  const token = await requireGithubToken('comment on a pull request')
   const comments = `https://api.github.com/repos/${repo}/pulls/${prNumber}/comments`
   const response = await fetch('replyTo' in place ? `${comments}/${place.replyTo}/replies` : comments, {
     method: 'POST',
@@ -491,7 +491,7 @@ export async function submitPullRequestReview(
   prNumber: number,
   params: SubmitPullRequestReviewParams
 ): Promise<GithubReviewResult> {
-  const token = requireGithubToken('review a pull request')
+  const token = await requireGithubToken('review a pull request')
 
   const response = await fetch(`https://api.github.com/repos/${repo}/pulls/${prNumber}/reviews`, {
     method: 'POST',
@@ -519,7 +519,7 @@ export async function mergePullRequest(
   prNumber: number,
   params: MergePullRequestParams = {}
 ): Promise<GithubMergeResult> {
-  const token = requireGithubToken('merge a pull request')
+  const token = await requireGithubToken('merge a pull request')
 
   const response = await fetch(`https://api.github.com/repos/${repo}/pulls/${prNumber}/merge`, {
     method: 'PUT',
@@ -556,11 +556,11 @@ export async function connectWithToken(token: string): Promise<void> {
   // A header can't hold anything else, and fetch would put the token in its error.
   if (!/^[\w-]+$/.test(trimmed)) throw new GithubOutputError("GitHub doesn't accept this token.", 'invalid_token')
   await fetchLogin(trimmed)
-  saveGithubToken(trimmed)
+  await saveGithubToken(trimmed)
 }
 
 export async function getAccountLogin(): Promise<string> {
-  return fetchLogin(requireGithubToken('use your account'))
+  return fetchLogin(await requireGithubToken('use your account'))
 }
 
 export interface GithubRepository {
@@ -575,7 +575,7 @@ async function readRepository(response: Response): Promise<GithubRepository> {
 }
 
 export async function getRepository(repo: string): Promise<GithubRepository> {
-  const token = requireGithubToken('use a repository')
+  const token = await requireGithubToken('use a repository')
   const response = await fetch(`https://api.github.com/repos/${repo}`, { headers: GITHUB_API_HEADERS(token) })
   if (response.status === 404) {
     throw new GithubOutputError(`GitHub has no ${repo} that your account can open.`, 'not_found')
@@ -585,7 +585,7 @@ export async function getRepository(repo: string): Promise<GithubRepository> {
 }
 
 export async function hasBranches(repo: string): Promise<boolean> {
-  const token = requireGithubToken('use a repository')
+  const token = await requireGithubToken('use a repository')
   const response = await fetch(`https://api.github.com/repos/${repo}/branches?per_page=1`, {
     headers: GITHUB_API_HEADERS(token)
   })
@@ -594,7 +594,7 @@ export async function hasBranches(repo: string): Promise<boolean> {
 }
 
 export async function createRepository(name: string, isPrivate: boolean): Promise<GithubRepository> {
-  const token = requireGithubToken('create a repository')
+  const token = await requireGithubToken('create a repository')
   const response = await fetch('https://api.github.com/user/repos', {
     method: 'POST',
     headers: GITHUB_API_HEADERS(token),
@@ -615,9 +615,9 @@ export async function createRepository(name: string, isPrivate: boolean): Promis
  * connected account. The token goes in the environment, where the process list
  * doesn't show it, and git sends it to github.com only.
  */
-export function githubGitEnv(): NodeJS.ProcessEnv {
+export async function githubGitEnv(): Promise<NodeJS.ProcessEnv> {
   const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
-  const token = loadGithubToken()
+  const token = await loadGithubToken()
   if (token == null) return env
   const count = Number(process.env['GIT_CONFIG_COUNT'] ?? 0)
   return {
@@ -650,7 +650,7 @@ export interface GithubCheckRun {
 }
 
 export async function getCommitCheckRuns(repo: string, ref: string): Promise<GithubCheckRun[]> {
-  const token = requireGithubToken('read check runs for a commit')
+  const token = await requireGithubToken('read check runs for a commit')
 
   const response = await fetch(`https://api.github.com/repos/${repo}/commits/${ref}/check-runs?per_page=100`, {
     headers: GITHUB_API_HEADERS(token)
@@ -672,7 +672,7 @@ export interface GithubDeploymentStatus {
 }
 
 export async function getDeploymentStatuses(repo: string, ref: string): Promise<GithubDeploymentStatus[]> {
-  const token = requireGithubToken('read deployment statuses for a commit')
+  const token = await requireGithubToken('read deployment statuses for a commit')
 
   const deploymentsResponse = await fetch(
     `https://api.github.com/repos/${repo}/deployments?ref=${encodeURIComponent(ref)}&per_page=50`,
@@ -725,7 +725,7 @@ export async function getPullRequestChecksSummary(
   repo: string,
   prNumber: number
 ): Promise<GithubPullRequestChecksSummary> {
-  const token = requireGithubToken('read CI and deploy status for a pull request')
+  const token = await requireGithubToken('read CI and deploy status for a pull request')
   const pr = await getPullRequest(repo, prNumber, token)
   const headSha = pr.head.sha
 

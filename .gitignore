@@ -5,6 +5,7 @@
 out/
 dist/
 release/
+older/
 storybook-static/
 
 # Dependencies

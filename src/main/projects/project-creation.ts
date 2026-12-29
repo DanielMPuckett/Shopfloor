@@ -4,6 +4,7 @@ import { promisify } from 'util'
 import { app } from 'electron'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
+import { withGraph } from '../../shared/pipeline-graph'
 import { starterPipeline, type ProjectSetup } from '../../shared/starter-pipelines'
 
 const execFileAsync = promisify(execFile)
@@ -219,4 +220,17 @@ integrations:
   linear:
     team_id: null
 `
+}
+
+/** A small project to learn in. Its pipeline has one command, so it needs no AI and no account. */
+export function scaffoldPracticeProject(): ScaffoldedProject & { files: string[] } {
+  const taken = (name: string): boolean => existsSync(join(getProjectsRoot(), name))
+  let name = 'practice'
+  for (let number = 2; taken(name); number++) name = `practice-${number}`
+  const project = scaffoldNewProject(name)
+  const { steps: _steps, ...pipeline } = withGraph({ steps: [{ type: 'run-shell', name: 'greet', command: 'echo Hello from Shopfloor > greeting.txt' }] })
+  const setup = { version: 1, project: { name, max_worktrees: 1, output: { mode: 'local' } }, pipelines: { default: pipeline } }
+  writeFileSync(join(project.path, 'shopfloor.yaml'), stringify(setup, { lineWidth: 0 }), 'utf8')
+  writeFileSync(join(project.path, 'about-me.txt'), 'My name is ...\n', 'utf8')
+  return { ...project, files: ['about-me.txt'] }
 }

@@ -372,6 +372,7 @@ export const IPC_CHANNELS = {
   RUN_LIST_FILES: 'run:list-files',
   RUN_OPEN_WORK: 'run:open-work',
   RUN_DELETE_WORK: 'run:delete-work',
+  RUN_ADD_TO_PROJECT: 'run:add-to-project',
   // M3-07b: read-only, project-scoped — every currently-active (unresolved)
   // pause across the project's runs, for the Hub's "needs you" list.
   RUN_GET_ACTIVE_PAUSES: 'run:get-active-pauses',
@@ -390,6 +391,7 @@ export const IPC_CHANNELS = {
   SETTINGS_GET_EXPERIENCE_LEVEL: 'settings:get-experience-level',
   DIALOG_OPEN_PROJECT: 'dialog:open-project',
   PROJECTS_CLONE: 'projects:clone',
+  PROJECTS_CREATE_PRACTICE: 'projects:create-practice',
   PROJECTS_CREATE_NEW: 'projects:create-new',
   PROJECT_CREATE_YAML: 'project:create-shopfloor-yaml',
   PROJECT_FACTS: 'project:facts',
@@ -504,6 +506,7 @@ export const IPC_CHANNELS = {
   TECH_DEBT_GET_TOOLING: 'tech-debt:get-tooling',
   TECH_DEBT_SAVE_TOOLING: 'tech-debt:save-tooling',
   APP_GET_VERSION: 'app:get-version',
+  APP_GET_SYSTEM: 'app:get-system',
   UPDATE_CHECK: 'update:check',
   UPDATE_DOWNLOAD: 'update:download',
   UPDATE_INSTALL: 'update:install',
@@ -648,6 +651,7 @@ export const IPC_CHANNELS = {
   // A single-file picker for "Import a course file…" (CourseList.stories.tsx)
   // — no prior M6 phase needed a FILE (as opposed to directory) picker
   // dialog, so none existed yet.
+  DIALOG_SAVE_COURSE_FILE: 'dialog:save-course-file',
   DIALOG_OPEN_COURSE_FILE: 'dialog:open-course-file'
 } as const
 
@@ -1222,6 +1226,8 @@ export interface CourseCommand {
   stageId: string
   lessonTitle: string
   command: string
+  /** What the command finds next to it, which it can run too. */
+  files: CodeTaskFile[]
 }
 
 export interface CourseExportResult {

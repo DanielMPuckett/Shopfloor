@@ -160,6 +160,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           list: async () => [sampleProject],
           openDialog: async () => sampleProject,
           clone: async () => sampleProject,
+          createPractice: async () => sampleProject,
           createNew: async () => sampleProject,
           getFacts: async () => ({ hasPipelines: false, testCommand: 'npm test', hasRemote: true }),
           createYaml: async () => undefined
@@ -204,6 +205,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           listFiles: () => Promise.resolve([{ path: 'hello.txt', change: 'added', empty: false }]),
           openWork: () => Promise.resolve(),
           deleteWork: () => Promise.resolve(),
+          addToProject: () => Promise.resolve('main'),
       resolveGate: async () => true,
           getLatest: async () => null,
           manualTakeover: async () => undefined,
@@ -362,7 +364,8 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           saveTooling: async () => undefined
         },
         app: {
-          getVersion: async () => '0.1.0'
+          getVersion: async () => '0.1.0',
+          getSystem: async () => 'Ubuntu 24.04, x64'
         },
         library: {
           listItems: async () => [],
@@ -497,6 +500,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
             lastSeenVersionStamp: null
           }),
           setRealProject: async () => undefined,
+          openExportDialog: async () => null,
           openImportDialog: async () => null
         },
         tutorRules: {

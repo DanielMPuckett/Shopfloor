@@ -113,10 +113,12 @@ export function CodeTaskEditor({ lessonId, ownProject, autosave }: CodeTaskEdito
       const id = crypto.randomUUID()
       setStageId(id)
       saveStages([...before, { id, runCommand: 'node check.js', hints: [], tested: 'not_run' }])
-      setFiles((f) => ({ ...f, [id]: NEW_FILES }))
-      queue(`lesson:${lessonId}:files:${id}`, () => window.shopfloor.codeTask.saveFiles(id, NEW_FILES))
+      // In the learner's own project nothing is put next to the check.
+      const newFiles = ownProject ? { ...NEW_FILES, starting: [], solution: [] } : NEW_FILES
+      setFiles((f) => ({ ...f, [id]: newFiles }))
+      queue(`lesson:${lessonId}:files:${id}`, () => window.shopfloor.codeTask.saveFiles(id, newFiles))
     },
-    [lessonId, queue, saveStages]
+    [lessonId, ownProject, queue, saveStages]
   )
 
   React.useEffect(() => {

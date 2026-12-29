@@ -162,7 +162,10 @@ export function getEnrollmentState(db: Database.Database, courseId: string): Enr
   const enrollmentId = ensureEnrollment(db, courseId)
   const row = db
     .prepare(
-      `SELECT current_track, real_project_id, last_seen_version_stamp FROM course_enrollments WHERE id = ?`
+      // A project that was removed from Shopfloor is not chosen any more.
+      `SELECT current_track, last_seen_version_stamp,
+              (SELECT id FROM projects WHERE id = real_project_id) AS real_project_id
+       FROM course_enrollments WHERE id = ?`
     )
     .get(enrollmentId) as { current_track: string | null; real_project_id: string | null; last_seen_version_stamp: string | null }
   return {
@@ -390,12 +393,16 @@ export function getPlayerSidebar(db: Database.Database, courseId: string): Playe
 // `course-bundle-service.ts`'s own return shape (see `CourseImportResult.isReimport`'s comment).
 // ---------------------------------------------------------------------------
 
-export function importCourseFromFileWithNotice(db: Database.Database, filePath: string): CourseImportResult {
+export function importCourseFromFileWithNotice(
+  db: Database.Database,
+  stagesRootDir: string,
+  filePath: string
+): CourseImportResult {
   const raw = readFileSync(filePath, 'utf8')
   const bundle = JSON.parse(raw) as CourseBundle
   const existedBefore = Boolean(
     db.prepare(`SELECT id FROM courses WHERE id = ?`).get(bundle.course.id)
   )
-  const result = importCourseBundle(db, bundle)
+  const result = importCourseBundle(db, stagesRootDir, bundle)
   return { ...result, isReimport: existedBefore }
 }

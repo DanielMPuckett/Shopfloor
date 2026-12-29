@@ -1,12 +1,14 @@
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { initHandlers } from './ipc/handlers'
 import { recoverRunsAfterRestart } from './pipeline/run-recovery'
 import { configureAutoUpdater } from './updater'
+import { openLink } from './open-link'
 import { providerRegistry } from './providers/registry'
 import { closeAllSessions } from './terminal/interactive-session'
 import { flushAstServices } from './yaml/ast-service'
+import icon from '../../build/icon.png?asset'
 
 // Enable Chromium DevTools Protocol for Playwright E2E tests.
 // When pnpm hoisting is active, this call may go through the compatibility
@@ -26,6 +28,8 @@ function createWindow(): BrowserWindow {
     show: false,
     autoHideMenuBar: true,
     title: 'Shopfloor',
+    // Windows and macOS take it from the installed program.
+    ...(process.platform === 'linux' && { icon }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -39,7 +43,7 @@ function createWindow(): BrowserWindow {
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
-    void shell.openExternal(details.url)
+    openLink(details.url)
     return { action: 'deny' }
   })
 
