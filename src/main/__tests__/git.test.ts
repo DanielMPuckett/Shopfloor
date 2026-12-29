@@ -29,4 +29,25 @@ describe('git', () => {
     await replacing
     expect(new Set(read)).toEqual(new Set(['refs/heads/main\n']))
   })
+
+  it('adds and removes many worktrees at once', async () => {
+    execFileSync('git', ['-C', dir, '-c', 'user.name=a', '-c', 'user.email=a@a', 'commit', '-q', '--allow-empty', '-m', 'start'])
+    await Promise.all(
+      Array.from({ length: 12 }, async (_, i) => {
+        const folder = join(dir, 'worktrees', String(i))
+        await git(dir, 'worktree', 'add', folder, '-b', `run-${i}`)
+        await git(dir, 'worktree', 'remove', '--force', folder)
+        await git(dir, 'branch', '-D', `run-${i}`)
+      })
+    )
+    expect(await git(dir, 'branch', '--format=%(refname:short)')).toBe('main\n')
+    expect((await git(dir, 'worktree', 'list')).trim().split('\n')).toHaveLength(1)
+  })
+
+  it('goes on after a change that failed', async () => {
+    const failed = git(dir, 'branch', '-D', 'nothing')
+    const after = git(dir, 'worktree', 'list')
+    await expect(failed).rejects.toThrow('nothing')
+    expect(await after).not.toBe('')
+  })
 })
