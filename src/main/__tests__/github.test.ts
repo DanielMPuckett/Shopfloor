@@ -222,8 +222,24 @@ describe('github integration', () => {
 
       const issues = await listOpenIssues('owner/repo')
       expect(issues).toEqual([
-        { number: 1, title: 'Bug report', body: 'Steps to reproduce', url: 'https://github.com/o/r/issues/1' }
+        { number: 1, title: 'Bug report', body: 'Steps to reproduce', url: 'https://github.com/o/r/issues/1', labels: [] }
       ])
+    })
+
+    it('searches by text and label', async () => {
+      saveGithubToken('gho_abc123')
+      const found = { number: 3, title: 'Crash', body: null, html_url: 'u', labels: [{ name: 'bug' }] }
+      const fetchMock = vi.fn().mockImplementation(async (url: string) => ({ ok: true, json: async () => (url.includes('/search/') ? { items: [found] } : [found]) }))
+      vi.stubGlobal('fetch', fetchMock)
+      const asked = (): URL => new URL(fetchMock.mock.lastCall?.[0] as string)
+
+      expect(await listOpenIssues('o/r', { text: ' crash repo:else ', label: 'good first' })).toEqual([{ number: 3, title: 'Crash', body: '', url: 'u', labels: ['bug'] }])
+      expect(asked().pathname).toBe('/search/issues')
+      expect(asked().searchParams.get('q')).toBe('repo:o/r is:issue is:open label:"good first" crash repo else')
+
+      expect(await listOpenIssues('o/r', { text: ' ', label: 'bug' })).toHaveLength(1)
+      expect(asked().pathname).toBe('/repos/o/r/issues')
+      expect(Object.fromEntries(asked().searchParams)).toEqual({ per_page: '50', state: 'open', labels: 'bug' })
     })
   })
 

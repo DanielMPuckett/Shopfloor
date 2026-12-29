@@ -44,6 +44,12 @@ export interface GithubIssueSummary {
   title: string
   body: string
   url: string
+  labels: string[]
+}
+
+export interface GithubIssueFilter {
+  text?: string
+  label?: string
 }
 
 // How much Shopfloor explains itself to the developer — asked once, during the
@@ -446,6 +452,7 @@ export const IPC_CHANNELS = {
   GITHUB_CONNECT_REPO: 'github:connect-repo',
   GITHUB_CREATE_REPO: 'github:create-repo',
   GITHUB_LIST_ISSUES: 'github:list-issues',
+  GITHUB_LIST_LABELS: 'github:list-labels',
   GITHUB_LIST_PULL_REQUESTS: 'github:list-pull-requests',
   GITHUB_GET_PULL_REQUEST_DIFF: 'github:get-pull-request-diff',
   GITHUB_LIST_REVIEW_COMMENTS: 'github:list-review-comments',
