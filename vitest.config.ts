@@ -1,7 +1,9 @@
 import { defineConfig } from 'vitest/config'
 import { resolve } from 'path'
+import { licenseList } from './licenses'
 
 export default defineConfig({
+  plugins: [licenseList()],
   test: {
     environment: 'node',
     // 'threads' instead of the default 'forks': this Windows dev box hits a

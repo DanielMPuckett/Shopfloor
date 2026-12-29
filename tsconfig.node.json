@@ -5,6 +5,7 @@
     "vitest.config.*",
     "vitest.real.config.*",
     "monaco-workers.ts",
+    "licenses.ts",
     "src/main/**/*",
     "src/preload/**/*",
     "src/shared/**/*"

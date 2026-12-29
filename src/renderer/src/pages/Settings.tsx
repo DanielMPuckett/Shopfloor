@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { Server, Info, Sparkles } from 'lucide-react'
 import { savedMotion, setMotion, type Motion } from '@renderer/lib/motion'
+import { LicensesDialog } from '@components/settings/LicensesDialog'
 import { ProviderSettings } from '@components/settings/ProviderSettings'
 import { Button } from '@components/ui/Button'
 import type { UpdateCheckResult } from '@shared/ipc-types'
@@ -57,6 +58,7 @@ function AboutSection(): React.JSX.Element {
   const [updateState, setUpdateState] = React.useState<UpdateState>('idle')
   const [updateResult, setUpdateResult] = React.useState<UpdateCheckResult | null>(null)
   const [updateError, setUpdateError] = React.useState<string | null>(null)
+  const [showLicenses, setShowLicenses] = React.useState(false)
 
   React.useEffect(() => {
     void window.shopfloor.app.getVersion().then(setVersion)
@@ -95,7 +97,7 @@ function AboutSection(): React.JSX.Element {
       <div className="p-6 border-b" style={{ borderColor: 'var(--color-border)' }}>
         <h2 className="text-sm font-semibold text-text">About</h2>
         <p className="text-xs mt-1" style={{ color: 'var(--color-text-muted)' }}>
-          Version info, licenses, and release notes.
+          The version, updates and licenses.
         </p>
       </div>
       <div className="flex-1 flex flex-col items-center justify-center gap-3">
@@ -146,6 +148,11 @@ function AboutSection(): React.JSX.Element {
             {updateError}
           </p>
         )}
+
+        <Button variant="ghost" size="sm" onClick={() => setShowLicenses(true)}>
+          Licenses
+        </Button>
+        {showLicenses && <LicensesDialog onClose={() => setShowLicenses(false)} />}
       </div>
     </div>
   )
