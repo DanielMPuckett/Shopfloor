@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-Shopfloor needs to run on Windows 10+, Linux (Ubuntu 20.04+, Fedora 36+), and macOS 12+
+Shopfloor needs to run on Windows 10+, Linux (Ubuntu 20.04+, Fedora 36+), and macOS 13+
 from a single codebase. Beyond rendering a UI, it must:
 
 - Spawn and manage CLI subprocesses, including interactive tools that require a full PTY

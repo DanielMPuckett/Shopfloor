@@ -5,8 +5,8 @@ packages:
 shamefullyHoist: true
 # Packages that may run a script when they are installed
 allowBuilds:
-  better-sqlite3: true
-  electron: true
+  better-sqlite3: false
+  electron: false
   esbuild: true
   node-pty: true
   electron-winstaller: false

@@ -17,7 +17,7 @@ happens on your machine. No data leaves without your explicit opt-in.
 | Platform | Versions |
 |----------|----------|
 | Windows  | 10+      |
-| macOS    | 12+      |
+| macOS    | 13+      |
 | Linux    | Ubuntu 20.04+, Fedora 36+ |
 
 ## Supported Providers
@@ -34,7 +34,7 @@ in [ADR-016](docs/adr/ADR-016-agent-permissions.md).
 
 ## Quick Start
 
-There are no packaged releases yet, so run Shopfloor from source. You need Git, Node.js 20 or
+There are no packaged releases yet, so run Shopfloor from source. You need Git, Node.js 22.12 or
 newer, pnpm 10, and the build tools for native Node modules (a C++ compiler and Python).
 
 **1. Get and start Shopfloor**
