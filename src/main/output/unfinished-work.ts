@@ -2,6 +2,7 @@ import { existsSync } from 'fs'
 import { join } from 'path'
 import type Database from 'better-sqlite3'
 import type { RunFile } from '../../shared/ipc-types'
+import { recordRunMerge } from '../game/held-after-merge'
 import { git } from '../git'
 
 /** Where a run's copy of the project was, and where its kept work is opened. */
@@ -74,3 +75,56 @@ export async function deleteUnfinishedWork(db: Database.Database, projectPath: s
   await git(projectPath, 'branch', '-D', branch)
   db.prepare('UPDATE runs SET branch_name = NULL WHERE id = ?').run(runId)
 }
+
+/**
+ * Merges the work of a finished run into the branch that the project is on, and
+ * returns that branch's name. Either all of it is added or nothing changes, and
+ * files that the person has not committed yet are never touched.
+ */
+export async function addRunToProject(db: Database.Database, projectPath: string, runId: string): Promise<string> {
+  const { status, branch } = savedWork(db, runId)
+  if (status !== 'success') throw new Error('Only the work of a finished run can be added.')
+  const current = (await git(projectPath, 'branch', '--show-current')).trim()
+  if (current === '') throw new Error('Your project is not on a branch now, so the work would get lost. Switch to a branch first.')
+  if (await isMerging(projectPath)) throw new Error('Your project is in the middle of another merge. Finish that one first.')
+
+  const own = await uncommittedFiles(projectPath)
+  const both = (await listRunFiles(db, projectPath, runId)).map((file) => file.path).filter((path) => own.has(path))
+  if (both.length > 0) {
+    throw new Error(`You changed ${listed(both)} too, and have not committed that yet. Commit or undo your change first.`)
+  }
+
+  const commit = await lastCommitOf(projectPath, branch)
+  try {
+    // The person's own git settings may ask for something else than a plain merge.
+    await git(projectPath, 'merge', '--ff', '--no-squash', '--commit', '--no-edit', '--no-autostash', '-m', `Add ${branch}`, commit)
+  } catch (err) {
+    const conflicts = (await git(projectPath, 'diff', '--name-only', '--diff-filter=U', '-z')).split('\0').filter((path) => path !== '')
+    if (await isMerging(projectPath)) await git(projectPath, 'merge', '--abort')
+    if (conflicts.length > 0) {
+      throw new Error(
+        `Your project changed ${listed(conflicts)} in the same place since this run started, so nothing was added. Run the task again to start from your project as it is now.`
+      )
+    }
+    const said = String((err as { stderr?: unknown }).stderr ?? '').trim()
+    throw new Error(`Git could not add the work, so nothing changed. ${said !== '' ? said : String(err)}`)
+  }
+  // The run's own commit, because that is the one git names for each of its lines.
+  recordRunMerge(db, runId, commit)
+  return current
+}
+
+const isMerging = (projectPath: string): Promise<boolean> =>
+  git(projectPath, 'rev-parse', '--verify', '--quiet', 'MERGE_HEAD').then(
+    () => true,
+    () => false
+  )
+
+/** Files that differ from the last commit, and new ones. */
+async function uncommittedFiles(projectPath: string): Promise<Set<string>> {
+  const stdout = await git(projectPath, 'status', '--porcelain', '--no-renames', '--untracked-files=all', '-z')
+  return new Set(stdout.split('\0').map((entry) => entry.slice(3)))
+}
+
+const listed = (paths: string[]): string =>
+  paths.length > 3 ? `${paths.slice(0, 3).join(', ')} and ${paths.length - 3} more` : paths.join(', ')

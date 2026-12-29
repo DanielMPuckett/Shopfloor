@@ -77,6 +77,8 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.RUN_OPEN_WORK, { runId, projectPath }) as Promise<void>,
     deleteWork: (runId: string, projectPath: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.RUN_DELETE_WORK, { runId, projectPath }) as Promise<void>,
+    addToProject: (runId: string, projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.RUN_ADD_TO_PROJECT, { runId, projectPath }) as Promise<string>,
     getMessages: (runId: string, projectPath: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.RUN_GET_MESSAGES, { runId, projectPath }) as Promise<AgentMessage[]>,
     getLatest: (projectId: string, projectPath: string, pipelineName: string, runId?: string) =>

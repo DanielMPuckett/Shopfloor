@@ -57,6 +57,8 @@ declare global {
         listFiles: (runId: string, projectPath: string) => Promise<RunFile[]>
         openWork: (runId: string, projectPath: string) => Promise<void>
         deleteWork: (runId: string, projectPath: string) => Promise<void>
+        /** Merges a finished run's work into the project. Resolves to the branch it was added to. */
+        addToProject: (runId: string, projectPath: string) => Promise<string>
         /** The pipeline's run that is going, or else its latest. With `runId`, that run. */
         /** What the steps of a run reported, oldest first. */
         getMessages: (runId: string, projectPath: string) => Promise<AgentMessage[]>

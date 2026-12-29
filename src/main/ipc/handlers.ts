@@ -75,7 +75,7 @@ import {
   getGradeHistory,
   recordTriggerAction
 } from '../game/grading-engine'
-import { checkOutRunWork, deleteUnfinishedWork, listRunFiles } from '../output/unfinished-work'
+import { addRunToProject, checkOutRunWork, deleteUnfinishedWork, listRunFiles } from '../output/unfinished-work'
 import { resolveGate, stopRun, submitRun, tryAgain, requestManualTakeover } from '../pipeline/runner'
 import { getRuleOverridesForRun } from '../pipeline/rule-override-service'
 import { getActivePausesForProject, getRunLimit, setRunLimit } from '../pipeline/run-concurrency-service'
@@ -1644,6 +1644,13 @@ export function registerHandlers(
     IPC_CHANNELS.RUN_DELETE_WORK,
     (_event, { runId, projectPath }: { runId: string; projectPath: string }): Promise<void> =>
       deleteUnfinishedWork(getProjectDb(projectPath), projectPath, runId)
+  )
+
+  // ---- run:add-to-project ----------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.RUN_ADD_TO_PROJECT,
+    (_event, { runId, projectPath }: { runId: string; projectPath: string }): Promise<string> =>
+      addRunToProject(getProjectDb(projectPath), projectPath, runId)
   )
 
   // ---- run:get-active-pauses (M3-07b) --------------------------------------

@@ -144,7 +144,7 @@ export function ProjectTasks(): React.JSX.Element {
       })
   }
 
-  function handleRunAgain(taskId: string): void {
+  function rereadTask(taskId: string): void {
     if (projectId === undefined) return
     Promise.all([window.shopfloor.tasks.list(projectId), window.shopfloor.runs.get(taskId)])
       .then(([fetched, run]) => {
@@ -153,7 +153,7 @@ export function ProjectTasks(): React.JSX.Element {
         setTasks(fetched)
       })
       .catch(() => {
-        // The run has started; the page shows it the next time it is opened.
+        // The page shows the change the next time it is opened.
       })
   }
 
@@ -326,7 +326,7 @@ export function ProjectTasks(): React.JSX.Element {
               lastPipeline={selectedRun.pipelineName}
               projectId={projectId}
               projectPath={project.path}
-              onStarted={() => handleRunAgain(selectedRun.taskId)}
+              onStarted={() => rereadTask(selectedRun.taskId)}
             />
           )}
           {selectedTaskId != null && tasks.some((t) => t.id === selectedTaskId && !t.started) && (
@@ -335,7 +335,7 @@ export function ProjectTasks(): React.JSX.Element {
               taskId={selectedTaskId}
               projectId={projectId}
               projectPath={project.path}
-              onStarted={() => handleRunAgain(selectedTaskId)}
+              onStarted={() => rereadTask(selectedTaskId)}
             />
           )}
           {selectedTaskId != null && <TaskImages key={selectedTaskId} taskId={selectedTaskId} />}
@@ -374,6 +374,7 @@ export function ProjectTasks(): React.JSX.Element {
               run={selectedRun}
               projectPath={project.path}
               projectId={projectId}
+              onAdded={() => rereadTask(selectedRun.taskId)}
               onDeleted={() => setRuns((prev) => ({ ...prev, [selectedRun.taskId]: { ...selectedRun, branchName: null } }))}
             />
           )}
