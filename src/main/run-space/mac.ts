@@ -1,0 +1,146 @@
+import { execFile, spawn } from 'child_process'
+import { randomBytes } from 'crypto'
+import { existsSync } from 'fs'
+import { createInterface } from 'readline'
+import type { Duplex } from 'stream'
+import { promisify } from 'util'
+import { ownPrograms, type Attempt, type SpaceSystem } from './system'
+
+const run = promisify(execFile)
+
+const PROGRAMS = [
+  '/usr', '/bin', '/sbin', '/System', '/opt', '/nix', '/dev', '/Applications/Xcode.app',
+  '/Library/Apple', '/Library/Developer', '/Library/Frameworks', '/Library/Java', '/Library/Preferences/Logging',
+  '/private/etc', '/private/var/select', '/private/var/db/dyld', '/private/var/db/timezone', '/private/var/db/xcode_select_link'
+]
+/** These are links, which have to be seen to be followed. */
+const LINKS = ['/etc', '/tmp', '/var']
+
+/**
+ * Starts it with a guard beside it that waits for descriptor 3 to close. That
+ * happens when the command has ended, or when Shopfloor is stopped, and then
+ * the guard ends the whole group. Nothing on macOS does that by itself.
+ */
+const GUARDED = '{ cat <&3; kill -KILL 0; } >/dev/null 2>&1 & exec 3<&-; exec "$@"'
+
+export const mac: SpaceSystem = {
+  hidden: ['/'],
+  programFolders: (env) => [...PROGRAMS, ...LINKS, ...ownPrograms(env)].filter((path) => existsSync(path)),
+  readable: (read, write) => [...read, ...write],
+  problem: async () => (existsSync('/usr/bin/sandbox-exec') ? null : 'This Mac has no sandbox-exec, which an isolated run space needs.'),
+  start: ({ argv }) => ({ program: '/bin/sh', args: ['-c', GUARDED, 'sh', ...argv] }),
+  watch: async ({ argv }, _walls, onAttempt) => {
+    // Every rule has this mark, and the system puts it in its log with each attempt it blocks
+    const mark = /CMD64_\S+?_SBX/.exec(argv.join(' '))?.[0]
+    if (mark == null) throw new Error('The run space has no mark to follow it by.')
+    const last = `${mark}_${randomBytes(6).toString('hex')}`
+    const log = spawn('/usr/bin/log', ['stream', '--style', 'ndjson', '--predicate', `sender == "Sandbox" AND eventMessage CONTAINS "${mark}"`], { stdio: ['ignore', 'pipe', 'pipe'] })
+    let problem = ''
+    log.stderr.setEncoding('utf8').on('data', (text: string) => (problem += text))
+    const ended = new Promise<never>((_, reject) => {
+      log.once('error', reject)
+      log.once('exit', () => reject(new Error(`macOS doesn't let this account read what it blocks, so there would be no record of it. ${problem.trim()}`)))
+    })
+    ended.catch(() => undefined)
+    let seenLast: () => void
+    const complete = new Promise<void>((resolve) => (seenLast = resolve))
+    await Promise.race([
+      ended,
+      new Promise<void>((resolve) => {
+        createInterface({ input: log.stdout }).on('line', (line) => {
+          if (!line.startsWith('{')) return resolve()
+          const { eventMessage = '', timestamp = '' } = JSON.parse(line) as { eventMessage?: string; timestamp?: string }
+          if (eventMessage.includes(last)) seenLast()
+          else readLog(eventMessage, timestamp).forEach(onAttempt)
+        })
+      })
+    ])
+
+    let guard: Duplex | null = null
+    return {
+      attach: (channel) => {
+        guard = channel as Duplex | null
+        guard?.on('error', () => undefined)
+      },
+      ended: () => void guard?.destroy(),
+      finish: async () => {
+        // The log is in order. So when this shows up in it, everything before has too.
+        const rule = `(version 1)(allow default)(deny file-read-data (literal "/private/etc/hosts") (with message "${last}"))`
+        const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('macOS took too long to say what it blocked.')), 10_000).unref())
+        try {
+          await run('/usr/bin/sandbox-exec', ['-p', rule, '/bin/cat', '/private/etc/hosts']).catch(() => undefined)
+          await Promise.race([complete, ended, timeout])
+        } finally {
+          log.kill()
+        }
+      },
+      programAt: () => undefined
+    }
+  },
+  startProblem: () => null,
+  follow: (pid, onMemory) => {
+    // A program can leave the group and the program that started it, so each one is remembered once seen
+    const known = new Map<number, string>()
+    let ended = false
+    const look = async (): Promise<Process[]> => {
+      const all = readProcesses((await run('/bin/ps', ['-axo', 'pid=,ppid=,rss=,lstart='], { maxBuffer: 2 ** 26 })).stdout)
+      const own = familyOf(pid, known, all)
+      for (const p of own) known.set(p.pid, p.started)
+      return own
+    }
+    void (async () => {
+      while (!ended) {
+        await look().then((own) => onMemory(own.reduce((sum, p) => sum + p.kb, 0) / 1024), () => undefined)
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      }
+    })()
+    return async () => {
+      ended = true
+      for (const p of await look().catch(() => [])) {
+        try {
+          process.kill(p.pid, 'SIGKILL')
+        } catch {
+          // It ended in the meantime
+        }
+      }
+    }
+  }
+}
+
+interface Process {
+  pid: number
+  parent: number
+  kb: number
+  /** Tells it apart from a later one that gets the same number. */
+  started: string
+}
+
+export function readProcesses(text: string): Process[] {
+  return [...text.matchAll(/^ *(\d+) +(\d+) +(\d+) +(.*\S) *$/gm)].map(([, pid, parent, kb, started]) => ({ pid: Number(pid), parent: Number(parent), kb: Number(kb), started }))
+}
+
+/** The process, those known from before, and all that any of them started. */
+export function familyOf(pid: number, known: Map<number, string>, all: Process[]): Process[] {
+  const own = new Set(all.filter((p) => p.pid === pid || known.get(p.pid) === p.started).map((p) => p.pid))
+  for (const id of own) for (const p of all) if (p.parent === id) own.add(p.pid)
+  return all.filter((p) => own.has(p.pid))
+}
+
+/** Settings that the system's own libraries look for each time a program starts. */
+const SYSTEM_SETTINGS = /\/(\.CFUserTextEncoding|Preferences\/(ByHost\/)?(\.GlobalPreferences|com\.apple\.)[^/]*)$/
+
+/** From "Sandbox: cat(1412) deny(1) file-read-data /Users/me/secret.txt", which can have "3 duplicate reports for " in front. */
+export function readLog(message: string, timestamp: string): Attempt[] {
+  const [, again, program, call, target] = /^(?:(\d+) duplicate reports? for )?Sandbox: (.*?)\(\d+\) deny\(\d+\) (\S+) (.*)$/m.exec(message) ?? []
+  if (call == null || SYSTEM_SETTINGS.test(target)) return []
+  const base = { at: new Date(timestamp.replace(' ', 'T').replace(/(\d{3})\d*([+-]\d\d)(\d\d)$/, '$1$2:$3')).toISOString(), program }
+  const attempt = ((): Attempt | null => {
+    if (call.startsWith('file-write')) return { ...base, kind: 'file', target, detail: 'Tried to change it' }
+    if (call.startsWith('file-') || call.startsWith('process-exec')) return { ...base, kind: 'file', target, detail: 'Tried to read it' }
+    if (!call.startsWith('network-')) return null
+    if (target.endsWith('/mDNSResponder')) return { ...base, kind: 'network', target: 'DNS', detail: 'Looked up a name without the proxy' }
+    if (target.startsWith('/')) return { ...base, kind: 'file', target, detail: 'Tried to connect to it' }
+    return { ...base, kind: 'network', target, detail: call === 'network-outbound' ? 'Tried to connect without the proxy' : 'Tried to open a port' }
+  })()
+  return attempt == null ? [] : Array.from({ length: Number(again ?? 1) }, () => attempt)
+}

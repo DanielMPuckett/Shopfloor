@@ -10,8 +10,7 @@ import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime'
 import type { BlockedAttempt, RunSpaceLimits, RunSpaceResult } from '../../shared/run-space'
 import { killTree, killTreeOnAbort, spawnTree } from '../process-tree'
 import { limitFolders, lockedPaths } from './limits'
-import { Trace } from './linux-trace'
-import { spaceSystem } from './system'
+import { spaceSystem, type Attempt } from './system'
 
 // ---------------------------------------------------------------------------
 // Runs one command with limits that the operating system enforces on it and on
@@ -35,8 +34,6 @@ export interface SpaceRun {
 /** Variables that say how to run, and hold nothing private. */
 const PASSED_ON = /^(PATH|LANG|LANGUAGE|LC_\w+|TERM|TZ|COLORTERM|FORCE_COLOR|NO_COLOR)$/
 
-const CHECK_MS = 250
-
 let busy = false
 
 export async function runInSpace(run: SpaceRun): Promise<RunSpaceResult> {
@@ -58,8 +55,8 @@ export async function runInSpace(run: SpaceRun): Promise<RunSpaceResult> {
 }
 
 async function start({ command, limits, cwd, env = {}, input = '', onOutput, signal }: SpaceRun, own: string): Promise<RunSpaceResult> {
-  const system = spaceSystem()
-  const problem = system.problem()
+  const system = await spaceSystem()
+  const problem = await system.problem()
   if (problem != null) throw new Error(problem)
   signal?.throwIfAborted()
 
@@ -78,13 +75,13 @@ async function start({ command, limits, cwd, env = {}, input = '', onOutput, sig
   process.env['CLAUDE_CODE_TMPDIR'] = temp
   const { SandboxManager } = await import('@anthropic-ai/sandbox-runtime')
   const helpers = helperFolder()
-  const visible = [...system.programFolders(process.env), helpers, sockets, ...system.aroundWritable(folders.read, folders.write)]
+  const visible = [...system.programFolders(process.env), helpers, sockets, ...system.readable(folders.read, [home, temp, ...folders.write])]
   const writable = [home, temp, ...folders.write]
   const locked = lockedPaths(cwd)
   const walls: SandboxRuntimeConfig = {
     network: { allowedDomains: limits.network, deniedDomains: [], strictAllowlist: true },
     filesystem: {
-      denyRead: ['/'],
+      denyRead: system.hidden,
       allowRead: visible.map(literally),
       allowWrite: writable.map(literally),
       denyWrite: locked.map(literally)
@@ -94,31 +91,27 @@ async function start({ command, limits, cwd, env = {}, input = '', onOutput, sig
   }
 
   const record = new AttemptRecord()
-  const trace = system.traced != null ? new Trace({ cwd, visible, writable, locked }, (attempt) => record.add(attempt)) : null
-  // Its own reports about files aren't needed beside a trace, and would hide those calls from it
-  await SandboxManager.initialize(walls, undefined, trace == null)
+  // Its own reports about files aren't needed beside the watch, and would hide calls from it
+  await SandboxManager.initialize(walls)
   try {
     const store = SandboxManager.getSandboxViolationStore()
-    const fromWalls: Attempt[] = []
+    const fromProxy: Attempt[] = []
     let known = store.getTotalCount()
     const unsubscribe = store.subscribe((all) => {
       const more = store.getTotalCount() - known
       known += more
-      // The reports about files can be made up by the command itself, so a trace goes before them
-      if (more > 0) for (const { line, timestamp } of all.slice(-more)) {
-        const attempt = readAttempt(line, timestamp)
-        if (trace == null || attempt.kind === 'network') fromWalls.push(attempt)
-      }
+      if (more > 0) fromProxy.push(...all.slice(-more).map(({ line, timestamp }) => readRefusal(line, timestamp)))
     })
-    const wrapped = await SandboxManager.wrapWithSandbox(command, undefined, undefined, signal, { commandId: randomBytes(16).toString('base64url') })
+    const wrapped = await SandboxManager.wrapWithSandboxArgv(command, undefined, undefined, signal, cwd, { commandId: randomBytes(16).toString('base64url') })
     const passedOn = Object.fromEntries(Object.entries(process.env).filter(([name]) => PASSED_ON.test(name)))
     // Without folders it can't see, or each command would look there first
     const path = (process.env['PATH'] ?? '').split(delimiter).filter((folder) => [...visible, ...writable].some((seen) => folder === seen || folder.startsWith(seen + sep))).join(delimiter)
     const options = { cwd, env: { ...passedOn, PATH: path, HOME: home, ...env }, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] as StdioOptions }
-    const start = system.traced?.(wrapped)
-    const child = start != null ? spawnTree(start.program, start.args, options) : spawnTree(wrapped, [], { ...options, shell: true })
-    const calls = child.stdio[3] as Readable | null
-    calls?.setEncoding('utf8').on('data', (text: string) => trace?.add(text))
+    const watch = await system.watch(wrapped, { cwd, visible, writable, locked }, (attempt) => record.add(attempt))
+    const { program, args } = system.start(wrapped)
+    const child = spawnTree(program, args, options)
+    watch.attach(child.stdio[3] as Readable | null)
+    child.once('exit', () => watch.ended?.())
     killTreeOnAbort(child, signal)
     // A command that doesn't read its input closes it
     child.stdin?.on('error', () => undefined).end(input)
@@ -131,14 +124,17 @@ async function start({ command, limits, cwd, env = {}, input = '', onOutput, sig
     const began = performance.now()
     let stoppedBy: RunSpaceResult['stoppedBy']
     let peakMemoryMb = 0
+    const endAll = system.follow(child.pid ?? 0, (mb) => {
+      peakMemoryMb = Math.max(peakMemoryMb, mb)
+      if (peakMemoryMb > limits.memory_mb) stop('memory')
+    })
     const stop = (limit: 'memory' | 'time'): void => {
       stoppedBy ??= limit
       killTree(child)
+      void endAll()
     }
-    const watch = setInterval(() => {
-      peakMemoryMb = Math.max(peakMemoryMb, child.pid != null ? system.memoryOf(child.pid) : 0)
-      if (peakMemoryMb > limits.memory_mb) stop('memory')
-    }, CHECK_MS)
+    const onAbort = (): void => void endAll()
+    signal?.addEventListener('abort', onAbort, { once: true })
     const timer = setTimeout(() => stop('time'), limits.minutes * 60_000)
     let exitCode: number | null
     try {
@@ -147,25 +143,23 @@ async function start({ command, limits, cwd, env = {}, input = '', onOutput, sig
         child.once('close', resolve)
       })
     } finally {
-      clearInterval(watch)
       clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+      await endAll()
+      await watch.finish()
     }
     signal?.throwIfAborted()
     const notStarted = exitCode !== 0 ? system.startProblem(firstErrors) : null
     if (notStarted != null) throw new Error(notStarted)
     const seconds = Math.round((performance.now() - began) / 100) / 10
-    // The last ones can still be on their way
-    await new Promise((resolve) => setTimeout(resolve, 100))
     unsubscribe()
-    for (const attempt of fromWalls) record.add({ ...attempt, program: trace?.programAt(attempt.at) })
+    for (const attempt of fromProxy) record.add({ ...attempt, program: watch.programAt(attempt.at) })
     return { exitCode: stoppedBy != null ? null : exitCode, ...(stoppedBy != null ? { stoppedBy } : {}), ...record.result(), seconds, peakMemoryMb: Math.round(peakMemoryMb) }
   } finally {
     SandboxManager.cleanupAfterCommand()
     await SandboxManager.reset()
   }
 }
-
-type Attempt = Omit<BlockedAttempt, 'times'>
 
 const MOST_LISTED = 1000
 
@@ -197,10 +191,8 @@ function helperFolder(): string {
   return realpathSync.native(folder)
 }
 
-/** From "deny openat /etc/passwd" or "deny network-outbound example.com:80 (host is not on the allow list)". */
-export function readAttempt(line: string, at: Date): Attempt {
-  const [, what = '', rest = line] = /^deny (\S+) (.*)$/s.exec(line) ?? []
-  const network = what.startsWith('network')
-  const [, target = rest, reason] = (network ? /^(\S+)(?: \((.*)\))?$/.exec(rest) : null) ?? []
-  return { at: at.toISOString(), kind: network ? 'network' : 'file', target, detail: network ? (reason ?? 'Not allowed') : 'Tried to change it' }
+/** From "deny network-outbound example.com:80 (host is not on the allow list)", as the proxy says it. */
+export function readRefusal(line: string, at: Date): Attempt {
+  const [, target = line, detail = 'Not allowed'] = /^deny \S+ (\S+)(?: \((.*)\))?$/s.exec(line) ?? []
+  return { at: at.toISOString(), kind: 'network', target, detail }
 }
