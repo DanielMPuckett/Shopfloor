@@ -190,8 +190,8 @@ export function Board(): React.JSX.Element {
           onDragEnd={onDragEnd}
           onDragCancel={() => setDragged(null)}
         >
-          <div className="flex min-h-0 flex-1">
-            <div className="flex min-w-0 flex-1 overflow-x-auto">
+          <div className="flex min-h-0 flex-1 max-lg:flex-col">
+            <div className="flex min-h-0 min-w-0 flex-1 overflow-x-auto">
               {STAGES.map(({ stage, label }) => (
                 <Column
                   key={stage}
