@@ -602,7 +602,8 @@ async function waitForItemRuns(ctx: PipelineContext, itemRuns: Set<ItemRun>): Pr
   for (const { stepName, item } of itemRuns) byStep.set(stepName, [...(byStep.get(stepName) ?? []), item])
   for (const [stepName, items] of byStep) {
     const text = `Every other step is done. "${stepName}" is still working on: ${items.join(', ')}`
-    ctx.win.webContents.send(
+    sendToWindow(
+      ctx.win,
       IPC_CHANNELS.RUN_MESSAGE,
       insertMessage(ctx.db, ctx.projectPath, ctx.runId, stepName, 'system', 'info', text)
     )
