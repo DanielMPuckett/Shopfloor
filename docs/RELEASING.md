@@ -53,21 +53,17 @@ pre-release.
 The release is a **draft**. It is not visible to users, and the auto-updater will not offer it, until
 a maintainer publishes it in step 4.
 
-## 3. Required: verify data persists across the update
+## 3. Data survives the update
 
-**This step is mandatory for every release, not a one-time manual check.** The
-auto-updater (`src/main/updater.ts`) replaces the application binary/resources but
-must never touch the user's data. Perform this before publishing the draft release:
+`installers.yml` checks this on Windows, macOS and Linux, and nothing is published when it fails. It
+installs the newest release, adds a project, runs a task, installs the new version over it, and checks
+that the project, the task, the run and `shopfloor.yaml` are all still there (`e2e/update.spec.ts`).
+Until there is a release, the older version is the same code with a lower number, so this does not test
+changes to the database yet. The unit tests of the migrations do.
 
-1. Install the **previous** released version (the one users are currently running).
-2. Register a project, create a task, and run it so a run/wave/grade history exists.
-3. Note the project's registration and the task's title for comparison.
-4. Install the **new** version over it (same install location — do not uninstall
-   first; this reproduces what the auto-updater does).
-5. Launch the new version and confirm:
-   - The project registered in step 2 is still listed.
-   - The task and its run history from step 2 are still present.
-   - `shopfloor.yaml` in the project's own directory is unchanged.
+It starts the installers itself. **Do the last part by hand**, on one computer that has the previous
+version, after step 4: take the update that the app offers, and check that your projects are still
+there. The automatic check can't do that, because the updater only sees published releases.
 
 This works by construction, not by luck: the global database
 (`app.getPath('userData')/shopfloor.db`, holding project registrations) and every
@@ -78,13 +74,12 @@ bundle itself — `src/main/__tests__/updater-persistence.test.ts` asserts the g
 database path resolves under `userData`, not under the app's own install directory,
 as an automated guard against that regression between manual release checks.
 
-If data does not survive, **do not publish the draft release** — this is a release
-blocker per MAINTENANCE.md §2's platform-support policy.
+If data does not survive, don't publish the release, and take it back if it is already out. This is
+a release blocker per MAINTENANCE.md §2's platform-support policy.
 
 ## 4. Publish the release
 
-Once the persistence check passes on at least one platform (repeat on others when
-feasible), publish the draft GitHub Release. The auto-updater will then start
+Read the draft, then publish it. The auto-updater will then start
 offering it to installed clients.
 
 ## 5. Post-release

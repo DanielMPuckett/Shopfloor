@@ -1,6 +1,7 @@
 name: Installers
 
-# Builds the installers on each system, and tests the app that is inside them.
+# Builds the installers on each system, tests the app that is inside them, and
+# installs it over an older version to see that no work is lost.
 # release.yml publishes exactly these files, and only when every system passes.
 on:
   workflow_call:
@@ -11,6 +12,8 @@ on:
       - 'scripts/app-size.mjs'
       - 'e2e/packaged-smoke.spec.ts'
       - 'e2e/fixtures/packaged-electron.ts'
+      - 'e2e/update.spec.ts'
+      - 'src/main/db/**'
       - 'src/main/index.ts'
       - 'electron.vite.config.ts'
       - 'package.json'
@@ -24,7 +27,10 @@ jobs:
   installers:
     name: Installer (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      OLD_INSTALLERS: older
+      NEW_INSTALLERS: release
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
@@ -51,6 +57,30 @@ jobs:
       - name: Test the packaged app
         if: runner.os != 'Linux'
         run: pnpm run smoke:packaged
+      # The older version is the newest release. Until there is one, it is this
+      # version with a lower number.
+      - name: Get an older version to update from
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows) files='*Setup*.exe' ;;
+            macOS) files='*arm64.dmg' ;;
+            Linux) files='*.AppImage' ;;
+          esac
+          tag=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // ""')
+          if [ -n "$tag" ]; then
+            gh release download "$tag" --dir older --pattern "$files"
+          else
+            pnpm exec electron-builder --publish never -c.extraMetadata.version=0.0.1 -c.directories.output=older
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Update from the older version (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum pnpm exec playwright test e2e/update.spec.ts --reporter list
+      - name: Update from the older version
+        if: runner.os != 'Linux'
+        run: pnpm exec playwright test e2e/update.spec.ts --reporter list
       - uses: actions/upload-artifact@v4
         with:
           name: installers-${{ runner.os }}
