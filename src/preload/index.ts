@@ -1,3 +1,4 @@
+import type { AuthorizedTargets, AuthorizedTargetsInput, AuthorizedTargetsState } from '../shared/authorized-targets'
 import type { EntryRef, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '../shared/library/kinds'
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
@@ -393,6 +394,10 @@ const shopfloorAPI = {
       ipcRenderer.on(IPC_CHANNELS.UPDATE_DOWNLOADED, listener)
       return () => ipcRenderer.removeListener(IPC_CHANNELS.UPDATE_DOWNLOADED, listener)
     }
+  },
+  authorizedTargets: {
+    get: (projectId: string) => ipcRenderer.invoke(IPC_CHANNELS.AUTHORIZED_TARGETS_GET, projectId) as Promise<AuthorizedTargetsState>,
+    save: (projectId: string, list: AuthorizedTargetsInput) => ipcRenderer.invoke(IPC_CHANNELS.AUTHORIZED_TARGETS_SAVE, projectId, list) as Promise<AuthorizedTargets>
   },
   toolLibrary: {
     list: (kind: string, projectId?: string) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_LIST, kind, projectId) as Promise<LibraryContents>,

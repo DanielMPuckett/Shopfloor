@@ -368,6 +368,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           getVersion: async () => '0.1.0',
           getSystem: async () => 'Ubuntu 24.04, x64'
         },
+        authorizedTargets: { get: async () => ({ list: null, refused: [] }), save: async () => { throw new Error('Not available in Storybook') } },
         toolLibrary: {
           list: async () => ({ entries: [], problems: [] }),
           create: async () => { throw new Error('Not available in Storybook') },

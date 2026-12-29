@@ -146,7 +146,7 @@ A step gets its items by itself. By hand, `--input` and `--output` name files wi
 - It is Shopfloor's own version under the MIT license. No GPL code, artwork, manual text or brand name is copied in.
 - Agents work in their own worktree, never on a person's open files.
 - Anything that cannot be undone pauses for a person. That includes production changes, sending messages, real hardware and public releases.
-- Security tools work only on systems the user is authorized to test. Each engagement has a locked list of authorized targets, and a step aimed anywhere else does not run.
+- Security tools work only on systems the user is authorized to test. A person records the authorized targets, dates and rules in the project's settings, and an action aimed anywhere else does not run. An action that works on another system names its `target` option in `src/shared/tools.ts` and reaches it only through the `network` it is given ([ADR-021](../adr/ADR-021-authorized-targets.md)).
 - Remote-control implants, hidden tunnels, login capture and copied exploit code are not built.
 - Existing engines with a permissive license may be reused under Shopfloor's own screens. Each file lists possible ones, and each license is checked before use.
 - Every tool can be used by keyboard, and its data can be exported.

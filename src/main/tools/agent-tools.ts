@@ -6,6 +6,8 @@ import type { McpTool, McpToolInputSchema } from '../../shared/provider-types'
 import type { AgentToolUse } from '../../shared/ipc-types'
 import { isKnownItemType, itemFormat, itemProblem } from '../../shared/item-types'
 import { findToolAction, toolAccessProblem, type BuiltTool, type ToolAction, type ToolOption } from '../../shared/tools'
+import type { AuthorizedTarget } from '../../shared/authorized-targets'
+import { findTargetsFolder, readTargets } from '../authorized/store'
 import { runTool } from './run-tool'
 
 // ---------------------------------------------------------------------------
@@ -55,7 +57,7 @@ export function agentTools(names: readonly string[], context: AgentToolContext):
     const { tool, action } = found
     tools.set(agentToolName(tool, action), {
       name: agentToolName(tool, action),
-      description: describe(tool, action),
+      description: describe(tool, action, context.cwd),
       inputSchema: inputSchema(tool, action),
       call: (args) => {
         const turn = last.then(async () => ({ content: await use(tool, action, args, context, ++count) }))
@@ -131,10 +133,24 @@ function readItems(items: unknown): PortItem[] | string {
   return items as PortItem[]
 }
 
-function describe(tool: BuiltTool, action: ToolAction): string {
+/** What a person allowed, so that the agent doesn't have to find out by being refused. */
+function targetsInWords(cwd: string): string {
+  const folder = findTargetsFolder(cwd)
+  const list = folder != null ? readTargets(folder) : null
+  if (list == null) return 'It is refused for now: a person has to name the authorized targets in the project settings first.'
+  const names = (entries: AuthorizedTarget[]): string => entries.map((e) => e.target).join(', ')
+  return [
+    `It only works on what a person authorized, from ${list.from} to ${list.to}: ${names(list.targets)}.`,
+    ...(list.except.length > 0 ? [`Leave alone: ${names(list.except)}.`] : []),
+    ...(list.rules !== '' ? [`Rules: ${list.rules}`] : [])
+  ].join(' ')
+}
+
+function describe(tool: BuiltTool, action: ToolAction, cwd: string): string {
   return [
     `${tool.name}: ${action.name}. ${action.summary}`,
     'It gets what this step received and the task, so only pass items you made yourself.',
+    ...(action.target != null ? [targetsInWords(cwd)] : []),
     ...(action.approval != null ? ['A person has to allow each use, which can take long.'] : [])
   ].join(' ')
 }

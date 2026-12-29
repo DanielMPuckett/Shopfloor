@@ -1,6 +1,7 @@
 import type { PortItem } from '../../shared/pipeline-types'
 import type { TaskItem } from '../../shared/item-types'
 import type { ToolActionOutcome } from '../../shared/tools'
+import type { AuthorizedNetwork } from '../authorized/network'
 import { checkReady } from './work-board/check-ready'
 
 export type OptionValues = Record<string, string | number | boolean | undefined>
@@ -13,6 +14,8 @@ export interface ToolActionInput {
   options: OptionValues
   /** The project folder, or the run's copy of it. */
   cwd: string
+  /** The only way to another system. Given to an action with a `target`, once that is on the project's list. */
+  network?: AuthorizedNetwork
 }
 
 export type RunToolAction = (input: ToolActionInput) => ToolActionOutcome | Promise<ToolActionOutcome>

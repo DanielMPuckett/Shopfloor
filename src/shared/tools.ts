@@ -41,6 +41,12 @@ export interface ToolAction {
    * traffic to the address below." The run waits for them.
    */
   approval?: string
+  /**
+   * Set when it works on another system: the required option that says which.
+   * It then only runs on the project's authorized targets, and gets `network`
+   * to reach them with (ADR-021).
+   */
+  target?: string
 }
 
 /** A tool that exists, with its actions. */

@@ -4,6 +4,7 @@ import { parseArgs } from 'util'
 import type { Port, PortItem } from '../../shared/pipeline-types'
 import { itemName, itemProblem, type AttachedFrom, type TaskAttachment, type TaskItem } from '../../shared/item-types'
 import { BUILT_TOOLS, findTool, toolCommand, type BuiltTool, type ToolAction, type ToolResult } from '../../shared/tools'
+import { openNetwork, type AuthorizedNetwork } from '../authorized/network'
 import { TOOL_ACTIONS, type OptionValues } from './actions'
 
 // ---------------------------------------------------------------------------
@@ -76,7 +77,9 @@ async function run([toolId, actionId, ...rest]: string[], io: CommandIo): Promis
   }
   const received = await readItems(values.input ?? env['SHOPFLOOR_INPUT_ITEMS_PATH'])
   const { items, tasks } = openTasks(received, await readTask(env['SHOPFLOOR_TASK_PATH']))
-  const outcome = await runAction({ items, tasks, options: readOptions(action, values), cwd: io.cwd })
+  const options = readOptions(action, values)
+  const network = action.target != null ? await authorize(tool, action, String(options[action.target] ?? ''), io) : undefined
+  const outcome = await runAction({ items, tasks, options, cwd: io.cwd, network })
   const made = outcome.items ?? []
   for (const item of made) {
     const problem = itemProblem(item)
@@ -109,6 +112,14 @@ async function run([toolId, actionId, ...rest]: string[], io: CommandIo): Promis
     for (const m of result.measures) io.print(`  ${m.ok === false ? '✗' : m.ok === true ? '✓' : '-'} ${m.name}: ${m.value}`)
   }
   return result.passed ? 0 : 1
+}
+
+/** Stops here, before the action starts, when it is aimed at something that isn't on the project's list. */
+async function authorize(tool: BuiltTool, action: ToolAction, aim: string, { cwd, env }: CommandIo): Promise<AuthorizedNetwork> {
+  const { SHOPFLOOR_PIPELINE: pipeline, SHOPFLOOR_STEP: step, SHOPFLOOR_RUN_ID: runId } = env
+  const network = openNetwork(cwd, { tool: tool.name, action: action.name, pipeline, step, runId }, aim)
+  await network.checkAim(aim)
+  return network
 }
 
 function describeTool(tool: BuiltTool): string[] {

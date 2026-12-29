@@ -554,6 +554,8 @@ export const IPC_CHANNELS = {
   RUN_GET_MESSAGES: 'run:get-messages',
   RULES_DRAFT_FROM_TEXT: 'rules:draft-from-text',
   RUN_MANUAL_TAKEOVER: 'run:manual-takeover',
+  AUTHORIZED_TARGETS_GET: 'authorized-targets:get',
+  AUTHORIZED_TARGETS_SAVE: 'authorized-targets:save',
   TOOL_LIBRARY_LIST: 'tool-library:list',
   TOOL_LIBRARY_CREATE: 'tool-library:create',
   TOOL_LIBRARY_CHANGE: 'tool-library:change',

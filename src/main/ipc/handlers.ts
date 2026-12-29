@@ -5,6 +5,7 @@ import { join, basename, sep } from 'path'
 import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type AttachItemInput, type OpenedItem, type Run, type RunFile, RunWithTitle, type WorktreeSession, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type LibraryItemInProject, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseCommand, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState, type AutomaticStart, type AutomaticStartRef, type AgentMessage, type GithubIssueFilter, type GithubIssueSummary, type TechDebt, type RunExercise, type ExerciseResult, type TaskChanges, type CodeTaskFiles } from '@shared/ipc-types'
 import { sendToWindow } from '../send-to-window'
 import { pickPath, pickSavePath } from '../open-dialog'
+import { registerAuthorizedTargetsHandlers } from './authorized-targets-handlers'
 import { registerToolLibraryHandlers } from './tool-library-handlers'
 import { systemName } from '../system-name'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
@@ -1804,7 +1805,9 @@ export function registerHandlers(
     }
   )
 
-  registerToolLibraryHandlers(() => db.prepare('SELECT id, path FROM projects').all() as Array<{ id: string; path: string }>)
+  const listProjects = (): Array<{ id: string; path: string }> => db.prepare('SELECT id, path FROM projects').all() as Array<{ id: string; path: string }>
+  registerToolLibraryHandlers(listProjects)
+  registerAuthorizedTargetsHandlers(listProjects)
 
   // ---- library:list-items --------------------------------------------------
   // Global library (skills/rules/prompts/personas/tools) — reads the app-level

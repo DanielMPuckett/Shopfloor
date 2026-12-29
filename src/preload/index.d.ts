@@ -1,3 +1,4 @@
+import type { AuthorizedTargets, AuthorizedTargetsInput, AuthorizedTargetsState } from '@shared/authorized-targets'
 import type { EntryRef, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '@shared/library/kinds'
 import type { McpServerDefinition } from '@shared/pipeline-types'
 import type { ToolServerTool } from '@shared/tool-servers'
@@ -239,6 +240,11 @@ declare global {
         onDownloaded: (callback: () => void) => () => void
       }
       /** What users add to the tools (ADR-020). `projectId` is the project whose own library is meant too. */
+      /** What the project's security tools may work on. */
+      authorizedTargets: {
+        get: (projectId: string) => Promise<AuthorizedTargetsState>
+        save: (projectId: string, list: AuthorizedTargetsInput) => Promise<AuthorizedTargets>
+      }
       toolLibrary: {
         list: (kind: string, projectId?: string) => Promise<LibraryContents>
         create: (projectId: string | undefined, place: OwnPlace, entry: NewEntry) => Promise<LibraryEntry>
