@@ -162,7 +162,10 @@ export function getEnrollmentState(db: Database.Database, courseId: string): Enr
   const enrollmentId = ensureEnrollment(db, courseId)
   const row = db
     .prepare(
-      `SELECT current_track, real_project_id, last_seen_version_stamp FROM course_enrollments WHERE id = ?`
+      // A project that was removed from Shopfloor is not chosen any more.
+      `SELECT current_track, last_seen_version_stamp,
+              (SELECT id FROM projects WHERE id = real_project_id) AS real_project_id
+       FROM course_enrollments WHERE id = ?`
     )
     .get(enrollmentId) as { current_track: string | null; real_project_id: string | null; last_seen_version_stamp: string | null }
   return {

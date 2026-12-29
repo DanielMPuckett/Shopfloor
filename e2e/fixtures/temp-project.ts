@@ -1,3 +1,4 @@
+import { realpathSync } from 'fs'
 import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
@@ -9,7 +10,9 @@ export interface TempProject {
 }
 
 export async function createTempProject(): Promise<TempProject> {
-  const projectDir = await fs.mkdtemp(path.join(os.tmpdir(), 'shopfloor-test-'))
+  // `native` turns Windows' short names, such as RUNNER~1, into the full ones.
+  // Claude Code wants a person's approval for every path with a short name.
+  const projectDir = realpathSync.native(await fs.mkdtemp(path.join(os.tmpdir(), 'shopfloor-test-')))
 
   // Init git repo
   execSync('git init', { cwd: projectDir, stdio: 'pipe' })

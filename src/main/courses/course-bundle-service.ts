@@ -325,6 +325,27 @@ export function exportCourseToFile(db: Database.Database, courseId: string, file
  * empty (`droppedLessonTitles: []`) for a brand-new course.
  */
 export function importCourseBundle(db: Database.Database, stagesRootDir: string, bundle: CourseBundle): CourseImportResult {
+  return applyBundle(db, stagesRootDir, bundle, false)
+}
+
+/**
+ * Puts a course that comes with Shopfloor in place, or brings it up to date. It is ours, so its
+ * commands run without asking. What the learner finished stays finished.
+ */
+export function installBuiltInCourse(db: Database.Database, stagesRootDir: string, bundle: CourseBundle): void {
+  const now = db.prepare(`SELECT version_stamp, source FROM courses WHERE id = ?`).get(bundle.course.id) as
+    | Pick<CourseRow, 'version_stamp' | 'source'>
+    | undefined
+  if (now?.source === 'set' && now.version_stamp === bundle.versionStamp) return
+  applyBundle(db, stagesRootDir, bundle, true)
+}
+
+function applyBundle(
+  db: Database.Database,
+  stagesRootDir: string,
+  bundle: CourseBundle,
+  builtIn: boolean
+): CourseImportResult {
   if (bundle.formatVersion !== BUNDLE_FORMAT_VERSION) {
     throw new Error(`Unsupported course bundle format version: ${bundle.formatVersion}`)
   }
@@ -337,7 +358,7 @@ export function importCourseBundle(db: Database.Database, stagesRootDir: string,
       | Pick<CourseRow, 'source' | 'sandbox_mode'>
       | undefined
     // Its commands run without asking, so nothing from a file may end up in one.
-    if (existingCourse?.source === 'set') throw new Error('it would replace a course that comes with Shopfloor.')
+    if (existingCourse?.source === 'set' && !builtIn) throw new Error('it would replace a course that comes with Shopfloor.')
 
     // Materialize this import's tutor rule sets as fresh rows — self-
     // contained bundles carry rule CONTENT, not a ref id the importing DB
@@ -414,6 +435,14 @@ export function importCourseBundle(db: Database.Database, stagesRootDir: string,
         now,
         bundle.course.id
       )
+    }
+
+    if (builtIn) {
+      // Before the other courses in Learn, because a new person starts with it.
+      db.prepare(`UPDATE courses SET source = 'set', made_here = 0, created_at = 0 WHERE id = ?`).run(bundle.course.id)
+      db.prepare(
+        `UPDATE code_task_stages SET command_allowed = 1 WHERE lesson_id IN (SELECT id FROM lessons WHERE course_id = ?)`
+      ).run(bundle.course.id)
     }
 
     // Last, because files stay when the rows above are refused and rolled back.

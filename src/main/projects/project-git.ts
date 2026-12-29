@@ -11,7 +11,7 @@ async function git(projectPath: string, ...args: string[]): Promise<string> {
 }
 
 /** Every run works on its own copy, made from a commit, so a new project needs a repository with one. */
-export async function startRepository(projectPath: string): Promise<void> {
+export async function startRepository(projectPath: string, otherFiles: string[] = []): Promise<void> {
   // Shopfloor's own records and the copies that runs work on don't belong in the history.
   writeFileSync(join(projectPath, '.gitignore'), '.shopfloor/state.db*\n.shopfloor/worktrees/\n', 'utf8')
   await git(projectPath, 'init', '-q')
@@ -19,14 +19,15 @@ export async function startRepository(projectPath: string): Promise<void> {
   for (const [key, value] of [['user.name', 'Shopfloor'], ['user.email', 'shopfloor@localhost']]) {
     await git(projectPath, 'config', key).catch(() => git(projectPath, 'config', key, value))
   }
-  await commitSetup(projectPath, 'Start project')
+  await commitSetup(projectPath, 'Start project', otherFiles)
 }
 
 /** Commits only the files that Shopfloor writes when it sets a project up. */
-export async function commitSetup(projectPath: string, message: string): Promise<void> {
-  await git(projectPath, 'add', '.gitignore', 'shopfloor.yaml')
-  if ((await git(projectPath, 'status', '--porcelain', '--', '.gitignore', 'shopfloor.yaml')) === '') return
-  await git(projectPath, 'commit', '-q', '-m', message, '--', '.gitignore', 'shopfloor.yaml')
+export async function commitSetup(projectPath: string, message: string, otherFiles: string[] = []): Promise<void> {
+  const files = ['.gitignore', 'shopfloor.yaml', ...otherFiles]
+  await git(projectPath, 'add', '--', ...files)
+  if ((await git(projectPath, 'status', '--porcelain', '--', ...files)) === '') return
+  await git(projectPath, 'commit', '-q', '-m', message, '--', ...files)
 }
 
 export async function hasRemote(projectPath: string): Promise<boolean> {

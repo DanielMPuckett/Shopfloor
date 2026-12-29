@@ -18,3 +18,5 @@ overrides:
   dompurify: ^3.5.2
   # electron-updater 6.8
   electron-updater>semver: ^7.8.6
+  # electron-builder 26, which packs the installers
+  tar: ^8.2.3

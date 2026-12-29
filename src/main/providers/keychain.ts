@@ -23,23 +23,35 @@ function writeAll(creds: CredentialsMap): void {
   writeFileSync(credentialsPath(), JSON.stringify(creds, null, 2), 'utf8')
 }
 
-export function saveCredential(key: string, value: string): void {
-  if (!safeStorage.isEncryptionAvailable()) {
-    throw new Error('OS encryption not available — cannot store credential securely')
-  }
-  const hex = safeStorage.encryptString(value).toString('hex')
-  const creds = readAll()
-  creds[key] = hex
-  writeAll(creds)
+/** Without a keyring on Linux, Electron would "encrypt" with a password that everybody knows. */
+async function isProtected(): Promise<boolean> {
+  if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text') return false
+  return safeStorage.isAsyncEncryptionAvailable()
 }
 
-export function loadCredential(key: string): string | null {
-  if (!safeStorage.isEncryptionAvailable()) return null
-  const creds = readAll()
-  const hex = creds[key]
+async function store(key: string, value: string): Promise<void> {
+  const hex = (await safeStorage.encryptStringAsync(value)).toString('hex')
+  // Read only now, so that nothing saved in the meantime is lost.
+  writeAll({ ...readAll(), [key]: hex })
+}
+
+export async function saveCredential(key: string, value: string): Promise<void> {
+  if (!(await isProtected())) {
+    throw new Error('OS encryption not available — cannot store credential securely')
+  }
+  await store(key, value)
+}
+
+/** Also reads what earlier versions saved with Electron's older, synchronous functions. */
+export async function loadCredential(key: string): Promise<string | null> {
+  const hex = readAll()[key]
   if (hex == null) return null
   try {
-    return safeStorage.decryptString(Buffer.from(hex, 'hex'))
+    if (!(await isProtected())) return null
+    const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(Buffer.from(hex, 'hex'))
+    // The system has a newer key. Unless the credential was changed or removed just now.
+    if (shouldReEncrypt && readAll()[key] === hex) await store(key, result).catch(() => undefined)
+    return result
   } catch {
     return null
   }
