@@ -59,7 +59,6 @@ function start(steps: PipelineStep[], extra: { isEvaluation?: boolean } = {}, mo
     version: 1,
     project: { name: 'P', max_worktrees: 2, output: { mode } },
     pipelines: { default: { steps } },
-    gates: {},
     environment: { ports: [] },
     improvement_loop: { dimensions: [], triggers: { manual: true } }
   } as unknown as ShopfloorConfig

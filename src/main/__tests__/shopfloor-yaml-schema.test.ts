@@ -28,7 +28,6 @@ pipelines:
         model: anthropic/claude-sonnet-5-5
       - type: run-tests
         name: verify
-gates: {}
 environment:
   ports: []
 improvement_loop:
@@ -99,7 +98,6 @@ pipelines:
       - id: entry-manual
         kind: manual
         targetNodeId: n1
-gates: {}
 environment:
   ports: []
 improvement_loop:
@@ -132,7 +130,6 @@ pipelines:
             governanceScope: both
     edges: []
     entryPoints: []
-gates: {}
 environment:
   ports: []
 improvement_loop:
@@ -153,7 +150,6 @@ pipelines:
       - type: run-shell
         name: build
         command: npm run build
-gates: {}
 environment:
   ports:
     - name: web
@@ -181,7 +177,6 @@ pipelines:
       - type: run-shell
         name: build
         command: npm run build
-gates: {}
 environment:
   ports:
     - name: web
@@ -202,7 +197,6 @@ improvement_loop:
       version: 1,
       project: { name: 'x' },
       pipelines: { default: {} },
-      gates: {},
       environment: { ports: [] },
       improvement_loop: { dimensions: [], triggers: {} }
     }

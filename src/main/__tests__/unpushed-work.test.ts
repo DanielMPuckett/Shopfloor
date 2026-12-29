@@ -57,7 +57,6 @@ async function run(mode: 'local' | 'branch' | 'pr', command = WRITE_FILE): Promi
     version: 1,
     project: { name: 'test', max_worktrees: 1, output: { mode } },
     pipelines: { default: { steps: [{ type: 'run-shell', name: 'work', command }] } },
-    gates: {},
     environment: { ports: [] },
     improvement_loop: { dimensions: [], triggers: { manual: true } },
     integrations: { github: { repo: 'owner/repo' } }
