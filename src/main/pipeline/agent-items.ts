@@ -46,7 +46,7 @@ export function itemsQuestion(types: readonly KnownItemType[]): { question: stri
   return {
     question: [
       `Now give the items that the next step needs from your work, as JSON with a list for each type: ${types.join(', ')}.`,
-      'Use an empty list for a type when there is nothing to report. For a linked file, give only its path from the project folder.'
+      'Copy names, words and numbers in full, exactly as you found them. Use an empty list for a type when there is nothing to report. For a linked file, give only its path from the project folder.'
     ].join('\n'),
     schema: {
       type: 'object',
