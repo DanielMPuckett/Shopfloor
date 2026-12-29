@@ -95,6 +95,8 @@ A tool that comes with a library lets users add to it. This works the same way i
 - Deleting an entry that is in use lists where it is used, and asks first.
 - Entries can be exported and shared as files.
 
+The storage and these rules are built once, in [`tool-library.ts`](../../src/main/library/tool-library.ts). A tool adds its kind of entry to [`kinds.ts`](../../src/shared/library/kinds.ts). [ADR-020](../adr/ADR-020-tool-libraries.md) says how the files look.
+
 An electronic part is one `part` item with a symbol, a footprint and a simulation model. The user can fill these in at different times. Each tool says what is missing when it needs it, so a new part can be drawn into a schematic before it has a footprint.
 
 | Tool                                                                         | What users can make                     |

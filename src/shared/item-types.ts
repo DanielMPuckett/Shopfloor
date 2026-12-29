@@ -38,12 +38,17 @@ function needs<T extends z.ZodObject>(schema: T, ...fields: Array<keyof z.infer<
   })
 }
 
+/** The name of an entry in a tool's library, which is also the name of its file. */
+export const entryId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/, 'must be small letters, digits and "-"')
+
 const pin = z.object({
   number: z.string().min(1),
   name: z.string(),
   /** What the pin does to its wire, which is what a wiring check goes by. */
   kind: z.enum(['input', 'output', 'bidirectional', 'tri-state', 'passive', 'power-in', 'power-out', 'open-collector', 'open-emitter', 'not-connected', 'free', 'unspecified'])
 })
+
+export type PartPin = z.infer<typeof pin>
 
 const itemOrigin = z.object({
   /** The tool or step it came from, as people see it. */
@@ -154,10 +159,12 @@ const SCHEMAS = {
   circuit,
   // Filled in at different times: a part can be drawn before it has a footprint
   part: z.object({
-    id: name,
+    id: entryId,
     version: z.number().int().positive(),
     name,
     value: z.string().optional(),
+    /** The letters in front of its number in a drawing, such as U in U4. */
+    prefix: z.string().regex(/^[A-Za-z]{1,4}$/, 'must be 1 to 4 letters').optional(),
     pins: z.array(pin),
     symbol: z.unknown().optional(),
     footprint: z.unknown().optional(),
@@ -244,6 +251,10 @@ export type ItemValue<T extends KnownItemType> = z.infer<(typeof SCHEMAS)[T]>
 export const ITEM_VERSIONS = Object.fromEntries(Object.keys(SCHEMAS).map((type) => [type, 1])) as Record<KnownItemType, number>
 
 export const KNOWN_ITEM_TYPES = Object.keys(SCHEMAS) as KnownItemType[]
+
+/** What a person can fill in about a part. Its id, version and name belong to its library entry. */
+export const partValue = SCHEMAS.part.omit({ id: true, version: true, name: true }).strict()
+export type PartValue = z.infer<typeof partValue>
 
 export function isKnownItemType(type: string): type is KnownItemType {
   return Object.hasOwn(SCHEMAS, type)
