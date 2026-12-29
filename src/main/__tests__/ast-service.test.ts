@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import { AstService, type AstEvent } from '../yaml/ast-service'
-import type { PipelineAST, PipelineData, PipelineStep } from '@shared/pipeline-types'
+import type { PipelineAST, PipelineData } from '@shared/pipeline-types'
 import { replaceStep } from '@shared/pipeline-graph'
 import { defined } from '../../shared/testing/defined'
 
