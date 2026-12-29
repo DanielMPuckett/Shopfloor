@@ -433,8 +433,15 @@ describe('OllamaProvider', () => {
       }
     )
 
-    it('fails on an empty answer, but not after the model used its tools', async () => {
-      stubOllama(['tools'], [{ content: '' }])
+    it('asks once more after an empty answer', async () => {
+      const chats = stubOllama(['tools'], [{ content: '' }, { content: 'Done' }])
+      expect((await run()).map((message) => message.content).join('')).toBe('Done')
+      expect(chats).toHaveLength(2)
+      expect(JSON.stringify(chats[1])).toContain('You gave no answer')
+    })
+
+    it('fails on a second empty answer, but not after the model used its tools', async () => {
+      stubOllama(['tools'], [{ content: '' }, { content: '' }])
       await expect(run()).rejects.toThrow(/empty answer/)
       stubOllama(['tools'], [callTo('write_file', {}), { content: '' }])
       await expect(run()).resolves.toBeDefined()

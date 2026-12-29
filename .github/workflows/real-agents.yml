@@ -45,8 +45,10 @@ jobs:
       - name: Install Ollama and a small model
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
-          # The installer starts Ollama only where systemd runs, and not every runner has it.
-          ollama list || nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          # Where systemd runs, the installer starts Ollama. Its context is too small there for a model
+          # that thinks for long, and Shopfloor tells people to raise it too.
+          sudo systemctl stop ollama || true
+          OLLAMA_CONTEXT_LENGTH=16384 nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
           timeout 60 sh -c 'until ollama list; do sleep 1; done'
           ollama pull qwen3:4b
       - run: pnpm test:real providers -t "$TESTS"
