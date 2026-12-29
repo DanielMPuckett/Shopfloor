@@ -26,6 +26,9 @@ export async function startToolServer(
   let printed = ''
   transport.stderr?.on('data', (chunk: Buffer) => (printed = (printed + chunk.toString()).slice(-2000)))
   const client = new Client({ name: 'shopfloor', version: '1.0.0' })
+  // Windows only says that a program does not exist after it seemed to start
+  let missing = false
+  client.onerror = (err) => (missing ||= isMissing(err))
   const close = (): Promise<void> => client.close()
 
   try {
@@ -51,12 +54,13 @@ export async function startToolServer(
   } catch (err) {
     await close().catch(() => undefined)
     signal?.throwIfAborted()
-    throw new Error(`The tool server "${name}" did not start (${commandToText(definition)}). ${reasonOf(err, printed)}`, { cause: err })
+    throw new Error(`The tool server "${name}" did not start (${commandToText(definition)}). ${missing || isMissing(err) ? 'The program was not found on this computer.' : reasonOf(err, printed)}`, { cause: err })
   }
 }
 
+const isMissing = (err: unknown): boolean => (err as { code?: unknown }).code === 'ENOENT'
+
 function reasonOf(err: unknown, printed: string): string {
-  if ((err as { code?: unknown }).code === 'ENOENT') return 'The program was not found on this computer.'
   const lastWords = printed.trim().split('\n').slice(-5).join('\n')
   return lastWords !== '' ? lastWords : err instanceof Error ? err.message : String(err)
 }
