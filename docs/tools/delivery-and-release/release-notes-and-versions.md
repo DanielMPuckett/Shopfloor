@@ -37,7 +37,7 @@ The pipeline drafts notes from merged work, a person edits them, and the tag is 
   exec: shopfloor tool release-notes-and-versions draft
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

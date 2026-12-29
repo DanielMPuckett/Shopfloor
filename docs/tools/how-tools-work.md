@@ -74,7 +74,7 @@ Every tool can be a pipeline step. A person picks it from the list of tools, cho
 - No input is required on its own. A step that needs something it did not get fails and says what is missing.
 - The user's own scripts can be steps too, with ports they name themselves.
 
-Steps already pass items to each other: [ADR-015](../adr/ADR-015-items-between-steps.md) has the rules, and [Custom Steps](../ARCHITECTURE.md#62-custom-steps) has the file format a tool's action reads and writes. **Still to build:** the `shopfloor tool` command, and giving a run's task to its first step as a `task` item.
+Steps already pass items to each other: [ADR-015](../adr/ADR-015-items-between-steps.md) has the rules, and [Custom Steps](../ARCHITECTURE.md#62-custom-steps) has the file format a tool's action reads and writes. **Still to build:** giving a run's task to its first step as a `task` item.
 
 ## Parts and other things users make
 
@@ -112,7 +112,9 @@ A pipeline rule may read only a recorded result: a grade, an exit code or a chec
 
 Rules can branch to another step, loop back with a maximum number of tries, take a fallback path, or ask a person. A rule can be locked, overridable or recommended.
 
-The example in each file uses the `custom` step, which exists today. The `shopfloor tool <name> <action>` command it calls is a proposal. The action names are proposals too.
+The example in each file uses the `custom` step with the `shopfloor tool <name> <action>` command. The command finds only tools that are built: `shopfloor tool list` shows them with their actions, from [the one list](../../src/shared/tools.ts) that the app and agents use too. The action names of the other tools are proposals.
+
+A step gets its items by itself. By hand, `--input` and `--output` name files with items, and `--json` prints the result. Exit code 1 means the check failed, and 2 that it could not be done, for example because an item was missing.
 
 ## Where things are saved
 

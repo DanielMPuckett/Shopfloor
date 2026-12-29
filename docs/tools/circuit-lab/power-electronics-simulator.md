@@ -37,7 +37,7 @@ A pipeline tests a charger design across its full input range and reports the wo
   exec: shopfloor tool power-electronics-simulator simulate
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

@@ -37,7 +37,7 @@ A run pauses at a human step, opens the exact file, and continues with the perso
   exec: shopfloor tool code-editor check-files
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

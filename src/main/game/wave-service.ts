@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3'
 import type { WaveStep, WaveSummary, StepRunCount } from '../../shared/ipc-types'
+import type { ToolResult } from '../../shared/tools'
 
 // ---------------------------------------------------------------------------
 // Row types
@@ -17,6 +18,7 @@ interface WaveStepRow {
   started_at: number | null
   completed_at: number | null
   done_by: string | null
+  result_json: string | null
 }
 
 interface RunTokenRow {
@@ -41,7 +43,8 @@ function rowToWaveStep(row: WaveStepRow): WaveStep {
     durationMs: row.duration_ms,
     startedAt: row.started_at,
     completedAt: row.completed_at,
-    doneBy: row.done_by === 'person' ? 'person' : undefined
+    doneBy: row.done_by === 'person' ? 'person' : undefined,
+    result: row.result_json != null ? (JSON.parse(row.result_json) as ToolResult) : undefined
   }
 }
 
@@ -61,6 +64,11 @@ export function startWaveStep(
      VALUES (?, ?, ?, ?, 'running', ?)`
   ).run(id, runId, stepName, stepType, Date.now())
   return id
+}
+
+/** Keeps what a tool's action measured in this step. */
+export function saveStepResult(db: Database.Database, waveStepId: string, result: ToolResult): void {
+  db.prepare('UPDATE wave_steps SET result_json = ? WHERE id = ?').run(JSON.stringify(result), waveStepId)
 }
 
 export function completeWaveStep(

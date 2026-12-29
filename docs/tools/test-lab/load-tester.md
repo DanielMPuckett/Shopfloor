@@ -37,7 +37,7 @@ Before a release, the pipeline starts the app, runs ten minutes of load and comp
   exec: shopfloor tool load-tester load
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

@@ -37,7 +37,7 @@ A pipeline starts the network, applies a proposed router change, tests every rou
   exec: shopfloor tool network-simulator test
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

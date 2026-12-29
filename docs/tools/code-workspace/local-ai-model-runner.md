@@ -37,7 +37,7 @@ A pipeline uses a local model for private files and a cloud provider for the res
   exec: shopfloor tool local-ai-model-runner serve
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

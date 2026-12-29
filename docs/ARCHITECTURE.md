@@ -314,6 +314,9 @@ Both hold a JSON object with a list of items for each port:
 - Large data stays in a file in the project folder, with its path in the item, such as
   `"file": { "path": "captures/login.pcap" }`.
 
+**Tools.** `shopfloor tool <name> <action>` runs a tool that is built into Shopfloor, and works in every
+command step, also from the installed app ([ADR-018](adr/ADR-018-tool-command.md)).
+
 `run-shell` and `run-tests` steps get the same two variables.
 
 ```js

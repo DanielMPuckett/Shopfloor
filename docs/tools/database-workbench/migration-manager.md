@@ -37,7 +37,7 @@ An agent writes a migration, the pipeline runs it forward and back on a copy wit
   exec: shopfloor tool migration-manager test
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

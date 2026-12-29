@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test'
 import type { ClaudeAnswer } from '../src/shared/testing/fake-claude-model'
 import { test, expect } from './fixtures/packaged-electron'
 import { createTempProject } from './fixtures/temp-project'
+import { runToolSteps } from './fixtures/tool-steps'
 
 const releaseDirExists = existsSync(path.join(process.cwd(), 'release'))
 
@@ -136,6 +137,19 @@ test.describe('Packaged build smoke test', () => {
       ])
       // The requests are too long to show when this fails.
       expect(claudeModel.requests.some((request) => request.includes('Payment failed: card expired'))).toBe(true)
+    } finally {
+      await electronApp.close()
+      await cleanup()
+    }
+  })
+
+  // The installed app itself runs the command, since the computer may have no Node.js.
+  test('a pipeline step runs one of the tools', async ({ page, electronApp }) => {
+    const { projectDir, cleanup } = await createTempProject()
+    try {
+      const run = await runToolSteps(page, projectDir, 'It reads 21')
+      expect(run.steps.find((s) => s.stepName === 'check')?.result).toMatchObject({ passed: true })
+      expect(run.status).toBe('success')
     } finally {
       await electronApp.close()
       await cleanup()

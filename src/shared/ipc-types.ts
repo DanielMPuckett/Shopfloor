@@ -1,6 +1,7 @@
 // Shared IPC types — used by both main process and renderer via preload bridge
 
 import type { PipelineData } from './pipeline-types'
+import type { ToolResult } from './tools'
 
 export interface Project {
   id: string
@@ -747,6 +748,8 @@ export interface WaveStep {
   completedAt: number | null
   /** 'person' when a person took the step over and did it themselves. */
   doneBy?: 'person'
+  /** What the tool of this step measured, when it ran one. */
+  result?: ToolResult
 }
 
 // M3-02: how many non-terminal runs of the same task are currently at or past

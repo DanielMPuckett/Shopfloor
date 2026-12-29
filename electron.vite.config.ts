@@ -8,6 +8,12 @@ import { skipMonacoWorkers } from './monaco-workers'
 export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin()],
+    build: {
+      rollupOptions: {
+        // The app, and the `shopfloor` command that its pipeline steps use
+        input: { index: resolve('src/main/index.ts'), cli: resolve('src/main/cli.ts') }
+      }
+    },
     resolve: {
       alias: {
         '@shared': resolve('src/shared')

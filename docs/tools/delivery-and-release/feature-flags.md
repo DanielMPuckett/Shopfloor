@@ -38,7 +38,7 @@ A release turns a flag on for 10 percent, waits, checks errors and either contin
   exec: shopfloor tool feature-flags check
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

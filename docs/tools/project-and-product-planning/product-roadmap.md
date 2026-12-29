@@ -37,7 +37,7 @@ New feedback is matched to ideas by an agent, and a person reviews the matches o
   exec: shopfloor tool product-roadmap check
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

@@ -37,7 +37,7 @@ An uptime alert starts the tests in order and adds the likely cause to the task.
   exec: shopfloor tool network-troubleshooting-kit diagnose
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

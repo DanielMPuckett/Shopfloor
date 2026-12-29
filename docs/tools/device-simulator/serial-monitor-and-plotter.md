@@ -37,7 +37,7 @@ The hardware test step sends commands to the board, records the replies and comp
   exec: shopfloor tool serial-monitor-and-plotter expect
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

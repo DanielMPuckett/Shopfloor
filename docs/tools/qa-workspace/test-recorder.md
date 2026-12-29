@@ -37,7 +37,7 @@ A tester records a flow once, and the pipeline runs it on every change in the ch
   exec: shopfloor tool test-recorder replay
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

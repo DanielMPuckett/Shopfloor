@@ -37,7 +37,7 @@ The pipeline runs the short suite on every change and the full device grid befor
   exec: shopfloor tool browser-and-device-testing run-grid
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

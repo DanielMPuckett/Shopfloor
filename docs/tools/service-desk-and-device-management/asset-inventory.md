@@ -37,7 +37,7 @@ A monthly scan is compared with the list, and missing or unknown items become ta
   exec: shopfloor tool asset-inventory compare
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

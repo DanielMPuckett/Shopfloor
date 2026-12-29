@@ -37,7 +37,7 @@ After simulation passes, the pipeline builds the chip file and checks speed and 
   exec: shopfloor tool fpga-builder build
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

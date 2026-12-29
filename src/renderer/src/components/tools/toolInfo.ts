@@ -1,19 +1,7 @@
 import type { GraphNode, Port } from '@shared/pipeline-types'
+import type { ToolInfo } from '@shared/tools'
 
-export interface ToolInfo {
-  id: string
-  name: string
-  /** Item types this tool can receive. `any` accepts everything. Every tool also accepts a `task`. */
-  accepts: readonly string[]
-  /** Item types this tool can make. Every tool also returns the `task` it worked on. */
-  produces?: readonly string[]
-  /** Ids of the tools a person most often goes to next. */
-  worksWith?: readonly string[]
-  group?: string
-  summary?: string
-  /** The command a pipeline step runs, for example `shopfloor tool schematic-editor check-wiring`. */
-  command?: string
-}
+export type { ToolInfo }
 
 /**
  * The type every tool receives and returns. A task carries the items attached to

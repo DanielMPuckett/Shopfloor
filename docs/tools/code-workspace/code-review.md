@@ -37,7 +37,7 @@ An agent reviews the change against the project's rules first. A person then see
   exec: shopfloor tool code-review status
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

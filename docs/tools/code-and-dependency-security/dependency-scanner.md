@@ -37,7 +37,7 @@ Once a week an agent applies the smallest safe updates, the tests run, and a pul
   exec: shopfloor tool dependency-scanner scan
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

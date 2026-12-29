@@ -37,7 +37,7 @@ An alert starts a pipeline that collects the process details and compares them w
   exec: shopfloor tool endpoint-monitor compare-baseline
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

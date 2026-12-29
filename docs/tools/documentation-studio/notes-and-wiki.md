@@ -37,7 +37,7 @@ A finished run writes a decision page with the reason and links, and later agent
   exec: shopfloor tool notes-and-wiki check-links
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

@@ -37,7 +37,7 @@ When code changes, a pipeline finds the pages that mention it, an agent updates 
   exec: shopfloor tool documentation-site-builder build
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

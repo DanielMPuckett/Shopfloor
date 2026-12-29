@@ -1,10 +1,20 @@
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import { z } from 'zod'
 import type { GraphNode, Port, PortItem } from '../../shared/pipeline-types'
 import { canBeText, itemProblem } from '../../shared/item-types'
 import { arePortTypesCompatible } from '../../shared/pipeline-graph'
 import type { RunContextImage } from '../../shared/provider-types'
+import type { ToolResult } from '../../shared/tools'
+
+const toolResult = z.object({
+  tool: z.string(),
+  action: z.string(),
+  passed: z.boolean(),
+  summary: z.string(),
+  measures: z.array(z.object({ name: z.string(), value: z.union([z.string(), z.number()]), ok: z.boolean().optional() }))
+}) satisfies z.ZodType<ToolResult>
 
 // ---------------------------------------------------------------------------
 // The items a pipeline step receives and returns (ADR-015). `runGraph` in
@@ -95,9 +105,11 @@ export function passOn(inputs: StepInputs, text: string): StepOutput {
 // ---------------------------------------------------------------------------
 
 export interface ItemFiles {
-  env: { SHOPFLOOR_INPUT_ITEMS_PATH: string; SHOPFLOOR_OUTPUT_ITEMS_PATH: string }
+  env: Record<string, string>
   /** The items the command returned, or undefined if it wrote no file. Throws if the file is wrong. */
   read(): Promise<Record<string, PortItem[]> | undefined>
+  /** What a `shopfloor tool` command measured, or undefined if the command wrote no such thing. */
+  readResult(): Promise<ToolResult | undefined>
   remove(): Promise<void>
 }
 
@@ -105,10 +117,17 @@ export async function createItemFiles(node: GraphNode, inputs: StepInputs): Prom
   const dir = await mkdtemp(join(tmpdir(), 'shopfloor-items-'))
   const inputPath = join(dir, 'input.json')
   const outputPath = join(dir, 'output.json')
+  const resultPath = join(dir, 'result.json')
   await writeFile(inputPath, JSON.stringify(inputs.ports))
 
   return {
-    env: { SHOPFLOOR_INPUT_ITEMS_PATH: inputPath, SHOPFLOOR_OUTPUT_ITEMS_PATH: outputPath },
+    env: {
+      SHOPFLOOR_INPUT_ITEMS_PATH: inputPath,
+      SHOPFLOOR_OUTPUT_ITEMS_PATH: outputPath,
+      SHOPFLOOR_RESULT_PATH: resultPath,
+      // A tool doesn't know the step it runs in, so it is told where its items can go
+      SHOPFLOOR_OUTPUT_PORTS: JSON.stringify(node.outputPorts.map(({ id, type, allowsMixedTypes }) => ({ id, type, allowsMixedTypes })))
+    },
     async read() {
       let raw: string
       try {
@@ -120,6 +139,16 @@ export async function createItemFiles(node: GraphNode, inputs: StepInputs): Prom
         throw err
       }
       return parseReturnedItems(raw, node)
+    },
+    async readResult() {
+      const raw = await readFile(resultPath, 'utf8').catch(() => null)
+      if (raw == null) return undefined
+      try {
+        return toolResult.parse(JSON.parse(raw))
+      } catch {
+        // The step's exit code and items still count
+        return undefined
+      }
     },
     async remove() {
       // A leftover temp folder is harmless; failing a finished step is not.

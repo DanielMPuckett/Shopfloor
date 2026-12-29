@@ -37,7 +37,7 @@ A pipeline is marked to run on the server. The desktop sends the approved versio
   exec: shopfloor tool optional-self-hosted-server health
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

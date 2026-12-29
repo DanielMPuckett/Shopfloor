@@ -37,7 +37,7 @@ A production deploy creates its change record, waits for approval, and closes it
   exec: shopfloor tool change-and-incident-records check-change
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

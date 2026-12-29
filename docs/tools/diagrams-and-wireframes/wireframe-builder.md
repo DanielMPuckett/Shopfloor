@@ -38,7 +38,7 @@ A wireframe starts a pipeline. An agent builds the screens, the browser tests fo
   exec: shopfloor tool wireframe-builder check-links
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

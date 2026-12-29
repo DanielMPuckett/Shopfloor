@@ -37,7 +37,7 @@ After the virtual test passes, the pipeline waits for a person to connect the bo
   exec: shopfloor tool device-flasher-and-debugger flash
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

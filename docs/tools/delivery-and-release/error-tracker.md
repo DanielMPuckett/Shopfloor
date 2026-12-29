@@ -38,7 +38,7 @@ A new error starts a pipeline that writes a failing test, fixes the code and lin
   exec: shopfloor tool error-tracker check-release
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

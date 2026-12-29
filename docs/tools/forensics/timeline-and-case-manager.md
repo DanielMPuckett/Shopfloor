@@ -37,7 +37,7 @@ Each examining step adds events to the timeline, and a person writes the conclus
   exec: shopfloor tool timeline-and-case-manager verify-chain
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

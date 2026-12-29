@@ -37,7 +37,7 @@ After the weekly tests, the pipeline updates the map and opens tasks for techniq
   exec: shopfloor tool coverage-map compare
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

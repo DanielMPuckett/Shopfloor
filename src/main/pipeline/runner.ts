@@ -46,6 +46,7 @@ import { hasChanges, saveUnfinishedWork, writeBranchOutput } from '../output/bra
 import { findNestedWork } from '../output/nested-repos'
 import { GithubOutputError } from '../integrations/github'
 import {
+  saveStepResult,
   startWaveStep,
   completeWaveStep,
   interruptWaveStep,
@@ -76,6 +77,8 @@ import { getDatabase } from '../db/database'
 import { ensureProjectRow } from '../db/project-row'
 import { parseShopfloorYaml } from '../yaml/parser'
 import { itemProblem } from '../../shared/item-types'
+import type { ToolResult } from '../../shared/tools'
+import { withShopfloorCommand } from '../tools/shopfloor-command'
 import { recordRuleOverride } from './rule-override-service'
 import {
   allItems,
@@ -673,13 +676,19 @@ async function runCommandWithItems(
   node: GraphNode,
   inputs: StepInputs,
   onItemsError: (message: string) => void,
+  onResult: (result: ToolResult) => void,
   run: (itemEnv: Record<string, string>, output: CommandOutput) => Promise<void>
 ): Promise<{ output: StepOutput; exitCode: number | null }> {
   const files = await createItemFiles(node, inputs)
   const output: CommandOutput = { stdout: '', log: '', exitCode: null }
   try {
     try {
-      await run(files.env, output)
+      try {
+        await run(files.env, output)
+      } finally {
+        const result = await files.readResult()
+        if (result != null) onResult(result)
+      }
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err))
       // The command's own failure matters more than a file it left half done.
@@ -837,6 +846,7 @@ async function executeStep(
     const msg = insertMessage(db, projectPath, runId, step.name, 'system', 'error', message)
     sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE, msg)
   }
+  const saveResult = (result: ToolResult): void => saveStepResult(db, waveStepId, result)
 
   if (step.type === 'invoke-model') {
     const invokeStep = step as InvokeModelStep
@@ -1011,7 +1021,7 @@ async function executeStep(
       await guardFileOverlap(ctx, step.name, filePath)
     }
 
-    const env: Record<string, string> = { ...process.env } as Record<string, string>
+    const env = withShopfloorCommand(process.env)
     for (const inputName of customStep.inputs ?? []) {
       const value = process.env[inputName]
       if (value != null) env[inputName.toUpperCase()] = value
@@ -1025,6 +1035,7 @@ async function executeStep(
       node,
       inputs,
       reportItemsError,
+      saveResult,
       (itemEnv, printed) =>
         runCommand(ctx, customStep, customStep.exec, {
           cwd: worktreePath,
@@ -1064,10 +1075,11 @@ async function executeStep(
       node,
       inputs,
       reportItemsError,
+      saveResult,
       (itemEnv, printed) =>
         runCommand(ctx, step as RunShellStep | RunTestsStep, command, {
           cwd: worktreePath,
-          env: { ...process.env, ...itemEnv },
+          env: { ...withShopfloorCommand(process.env), ...itemEnv },
           printed,
           label: 'Command',
           goodCodes: goodExitCodes(node)

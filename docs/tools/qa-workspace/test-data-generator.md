@@ -37,7 +37,7 @@ Each run fills a fresh database from a recipe before the tests start, so runs ca
   exec: shopfloor tool test-data-generator generate
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

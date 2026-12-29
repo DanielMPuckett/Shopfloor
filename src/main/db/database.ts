@@ -700,6 +700,13 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       `ALTER TABLE rewrite_skill_proposals ADD COLUMN run_id TEXT`,
       `ALTER TABLE rewrite_skill_proposals ADD COLUMN retry INTEGER NOT NULL DEFAULT 0`
     ]
+  },
+  {
+    version: 25,
+    statements: [
+      // What a tool's action measured (ToolResult in src/shared/tools.ts), as JSON.
+      `ALTER TABLE wave_steps ADD COLUMN result_json TEXT`
+    ]
   }
 ]
 
