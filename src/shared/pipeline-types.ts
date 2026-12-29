@@ -373,7 +373,7 @@ export interface HandoffStep {
 //
 // `waitForAll: false` fires this node's own output immediately after
 // dispatching every per-item run, without waiting for any of them to
-// finish — documented explicitly (not "doesn't crash" ambiguous) because the
+// finish (the pipeline run itself does wait for them before it ends) — documented explicitly (not "doesn't crash" ambiguous) because the
 // ticket calls out that the non-waiting behavior must be a deliberate,
 // stated choice. This mirrors the existing fire-and-forget idiom
 // `startHandoffRun`/`submitRun` already use elsewhere in runner.ts for

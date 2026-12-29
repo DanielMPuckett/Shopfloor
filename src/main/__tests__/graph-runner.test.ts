@@ -1690,9 +1690,6 @@ describe('per-item node (M2-08)', () => {
     const row = db.prepare('SELECT status FROM runs WHERE id = ?').get(runId) as { status: string }
     expect(row.status).toBe('success')
 
-    // Let the background dispatched runs finish before the test tears down
-    // its db/mocks, so a failure there can't bleed into the next test.
-    await new Promise((resolve) => setTimeout(resolve, 60))
   })
 
   it('(waitForAll: false) a dispatched background run failing never fails the dispatching node or the overall run', async () => {
@@ -1715,8 +1712,6 @@ describe('per-item node (M2-08)', () => {
     expect(startedNamesFor(win)).toContain('after')
     const row = db.prepare('SELECT status FROM runs WHERE id = ?').get(runId) as { status: string }
     expect(row.status).toBe('success')
-
-    await new Promise((resolve) => setTimeout(resolve, 40))
   })
 
   it('references to an unknown sub-pipeline fail the node rather than silently doing nothing', async () => {

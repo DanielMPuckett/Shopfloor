@@ -562,7 +562,59 @@ export interface PipelineContext {
   isEvaluation?: boolean
   /** Aborted when the person stops the run. Set by `executePipeline`. */
   signal?: AbortSignal
+  /** The work of per-item steps that is still going. Set by `executePipeline`. */
+  itemRuns?: Set<ItemRun>
 }
+
+interface ItemRun {
+  /** The per-item step, and which of its items this is. */
+  stepName: string
+  item: string
+  /** Settles when the work ends, however it ends. Never rejects. */
+  ended: Promise<void>
+}
+
+function trackItemRun(ctx: PipelineContext, stepName: string, item: string, work: Promise<unknown>): void {
+  const entry: ItemRun = {
+    stepName,
+    item,
+    ended: work.then(
+      () => undefined,
+      () => undefined
+    )
+  }
+  ctx.itemRuns?.add(entry)
+  void entry.ended.then(() => ctx.itemRuns?.delete(entry))
+}
+
+/** A short name for an item in a message: a name it has, or else its place in the list. */
+function nameOfItem(value: unknown, index: number): string {
+  const named = value != null && typeof value === 'object' ? value : {}
+  const name = typeof value === 'string' ? value : 'name' in named ? named.name : 'title' in named ? named.title : null
+  const line = typeof name === 'string' ? name.trim().split('\n')[0] : ''
+  return line === '' ? `item ${index + 1}` : line.length > 60 ? `${line.slice(0, 60)}…` : line
+}
+
+/**
+ * Steps that don't wait for their items can leave some going when the last step
+ * ends. They work in the run's folder, so the run isn't over before they are.
+ */
+async function waitForItemRuns(ctx: PipelineContext, itemRuns: Set<ItemRun>): Promise<void> {
+  const byStep = new Map<string, string[]>()
+  for (const { stepName, item } of itemRuns) byStep.set(stepName, [...(byStep.get(stepName) ?? []), item])
+  for (const [stepName, items] of byStep) {
+    const text = `Every other step is done. "${stepName}" is still working on: ${items.join(', ')}`
+    ctx.win.webContents.send(
+      IPC_CHANNELS.RUN_MESSAGE,
+      insertMessage(ctx.db, ctx.projectPath, ctx.runId, stepName, 'system', 'info', text)
+    )
+  }
+  // An item can start more of them itself.
+  while (itemRuns.size > 0) await Promise.all([...itemRuns].map((run) => run.ended))
+}
+
+/** How long stopped work gets to end before what it made so far is saved. */
+const STOP_GRACE_MS = 10_000
 
 // Backward-compatible alias kept for any existing callers
 export type RunContext = PipelineContext
@@ -1043,6 +1095,8 @@ async function executeStep(
     } else {
       runs = inputs.items.map((item) => runFor([item]))
     }
+    const values: unknown[] = plannerOutput?.tasks ?? inputs.items.map((item) => item.value)
+    runs.forEach((run, i) => trackItemRun(ctx, step.name, nameOfItem(values[i], i), run))
 
     if (perItemStep.waitForAll) {
       // Join semantics (M2-08 AC): this node's own output never fires until
@@ -1738,7 +1792,8 @@ export function stopRun(db: Database.Database, runId: string): boolean {
 
 export async function executePipeline(params: PipelineContext): Promise<void> {
   const controller = new AbortController()
-  const ctx: PipelineContext = { ...params, signal: controller.signal }
+  const itemRuns = new Set<ItemRun>()
+  const ctx: PipelineContext = { ...params, signal: controller.signal, itemRuns }
   const { db, win, runId, pipelineName, config } = ctx
   activeRuns.set(runId, controller)
 
@@ -1814,6 +1869,7 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
 
     // 5. Execute each step sequentially
     await runGraph(pipeline, ctx, handle.path, providerContext)
+    await waitForItemRuns(ctx, itemRuns)
     controller.signal.throwIfAborted()
     activeRuns.delete(runId)
 
@@ -1965,6 +2021,12 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
     // Ends whatever else the run started, such as other per-item runs, before
     // its work is saved.
     controller.abort(err)
+    if (itemRuns.size > 0) {
+      let timer: NodeJS.Timeout | undefined
+      const tooLong = new Promise<void>((resolve) => (timer = setTimeout(resolve, STOP_GRACE_MS)))
+      await Promise.race([Promise.all([...itemRuns].map((run) => run.ended)), tooLong])
+      clearTimeout(timer)
+    }
 
     let keep: 'branch' | 'worktree' | undefined
     if (handle != null && !ctx.isEvaluation) {
