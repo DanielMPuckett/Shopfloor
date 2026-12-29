@@ -172,9 +172,7 @@ For the tools planned for Shopfloor, none of them built yet, see [`docs/tools/`]
 Contributions are welcome. Before opening a pull request, run `pnpm lint`, `pnpm typecheck` and
 `pnpm test`. For bugs and feature requests, open a GitHub Issue.
 
-For security vulnerabilities, do not open a public issue — use a
-[GitHub Security Advisory](https://github.com/DanielMPuckett/Shopfloor/security/advisories/new)
-instead.
+Found a security problem? Please report it privately, as [SECURITY.md](SECURITY.md) says.
 
 ---
 
