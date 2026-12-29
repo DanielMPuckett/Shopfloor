@@ -337,7 +337,7 @@ describe('a step that can only return text', () => {
 
 describe('an agent whose ports hold other types', () => {
   const agentWith = (outputPorts: Port[], step: Partial<InvokeModelStep> = {}): GraphNode =>
-    node('look', { type: 'invoke-model', name: 'look', model: 'ollama/x', ...step }, { outputPorts })
+    node('look', { type: 'invoke-model', name: 'look', model: 'claude-x', ...step }, { outputPorts })
   const last = (): GraphNode => script('last', '', { inputPorts: [port('t'), port('f')] })
   const both = [port('text', 'text'), port('found', 'finding')]
   const edges = ['look.text>last.t', 'look.found>last.f']
@@ -365,6 +365,18 @@ describe('an agent whose ports hold other types', () => {
     ])
     // Not part of the work
     expect(readdirSync(join(dir, '.shopfloor-step-outputs'))).toEqual([])
+  })
+
+  it('in Ollama is held to the format after its work', async () => {
+    agent.mockReturnValue(block({ finding: [finding] }))
+    expect(await run(graph([agentWith([port('found', 'finding')], { model: 'ollama/x' }), last()], ['look.found>last.f']))).toEqual(ok)
+    const { inputText, endWith } = agent.mock.calls[0][1] as RunContext
+    expect(inputText).not.toContain('JSON Schema')
+    expect(endWith?.question).toContain('finding')
+    const { finding: list } = endWith?.schema['properties'] as Record<string, { type: string; items: { required: string[]; properties: Record<string, unknown> } }>
+    expect(list).toMatchObject({ type: 'array', items: { required: ['title', 'severity'], properties: { title: { type: 'string' }, severity: { enum: ['info', 'low', 'medium', 'high', 'critical'] } } } })
+    // Not every program that writes to a format knows these
+    expect(JSON.stringify(endWith?.schema)).not.toMatch(/"(pattern|minLength|maximum|minimum|exclusiveMinimum)":/)
   })
 
   it('can end its reply with the items when it has no file tools', async () => {
