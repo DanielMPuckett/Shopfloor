@@ -11,3 +11,14 @@ export function visibleCommand(command: string): string {
       return c === '\n' ? `${code}\n` : code
     })
 }
+
+/** The same for a file, whose lines and indents are normal. */
+export function visibleFile(content: string): string {
+  return content
+    .split(/\r?\n/)
+    .map((line) => {
+      const indent = /^[ \t]*/.exec(line)?.[0] ?? ''
+      return indent + visibleCommand(line.slice(indent.length))
+    })
+    .join('\n')
+}

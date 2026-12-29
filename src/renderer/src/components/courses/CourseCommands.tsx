@@ -4,7 +4,7 @@ import { Button } from '@components/ui/Button'
 import { Dialog, DialogContent } from '@components/ui/Dialog'
 import { toast } from '@components/ui/Toast'
 import { errorReason } from '@renderer/lib/error-reason'
-import { visibleCommand } from '@renderer/lib/visible-command'
+import { visibleCommand, visibleFile } from '@renderer/lib/visible-command'
 
 /** Shows every command that an imported course wants to run. */
 export function CourseCommandsDialog({ commands, onAnswer }: { commands: CourseCommand[]; onAnswer: (allow: boolean) => void }): React.JSX.Element {
@@ -12,7 +12,7 @@ export function CourseCommandsDialog({ commands, onAnswer }: { commands: CourseC
     <Dialog open onOpenChange={() => onAnswer(false)}>
       <DialogContent
         title="Allow this course to run commands?"
-        description="It checks your work with these commands. They run on your computer and can do anything you can, so allow them only if you trust who made the course."
+        description="It checks your work with these commands. They run on your computer, with the files below them, and can do anything you can, so allow them only if you trust who made the course."
         footer={
           <>
             <Button variant="outline" onClick={() => onAnswer(false)}>Not now</Button>
@@ -21,10 +21,16 @@ export function CourseCommandsDialog({ commands, onAnswer }: { commands: CourseC
         }
       >
         <ul aria-label="Commands" className="flex flex-col gap-4">
-          {commands.map(({ stageId, lessonTitle, command }) => (
+          {commands.map(({ stageId, lessonTitle, command, files }) => (
             <li key={stageId} className="flex flex-col gap-1">
               <span className="text-sm text-text-muted">{lessonTitle}</span>
               <code className="whitespace-pre-wrap break-all bg-floor p-3 font-mono text-xs text-text">{visibleCommand(command)}</code>
+              {files.map(({ path, content }) => (
+                <details key={path} className="text-sm">
+                  <summary className="cursor-pointer text-text-muted">{visibleCommand(path)}</summary>
+                  <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all bg-floor p-3 font-mono text-xs text-text">{visibleFile(content)}</pre>
+                </details>
+              ))}
             </li>
           ))}
         </ul>

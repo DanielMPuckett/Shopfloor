@@ -390,12 +390,16 @@ export function getPlayerSidebar(db: Database.Database, courseId: string): Playe
 // `course-bundle-service.ts`'s own return shape (see `CourseImportResult.isReimport`'s comment).
 // ---------------------------------------------------------------------------
 
-export function importCourseFromFileWithNotice(db: Database.Database, filePath: string): CourseImportResult {
+export function importCourseFromFileWithNotice(
+  db: Database.Database,
+  stagesRootDir: string,
+  filePath: string
+): CourseImportResult {
   const raw = readFileSync(filePath, 'utf8')
   const bundle = JSON.parse(raw) as CourseBundle
   const existedBefore = Boolean(
     db.prepare(`SELECT id FROM courses WHERE id = ?`).get(bundle.course.id)
   )
-  const result = importCourseBundle(db, bundle)
+  const result = importCourseBundle(db, stagesRootDir, bundle)
   return { ...result, isReimport: existedBefore }
 }

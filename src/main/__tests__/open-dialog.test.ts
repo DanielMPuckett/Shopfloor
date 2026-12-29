@@ -1,10 +1,10 @@
 import { join } from 'path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const showOpenDialog = vi.hoisted(() => vi.fn())
-vi.mock('electron', () => ({ dialog: { showOpenDialog } }))
+const { showOpenDialog, showSaveDialog } = vi.hoisted(() => ({ showOpenDialog: vi.fn(), showSaveDialog: vi.fn() }))
+vi.mock('electron', () => ({ dialog: { showOpenDialog, showSaveDialog } }))
 
-import { pickPath } from '../open-dialog'
+import { pickPath, pickSavePath } from '../open-dialog'
 
 describe('pickPath', () => {
   beforeEach(() => showOpenDialog.mockReset())
@@ -22,5 +22,14 @@ describe('pickPath', () => {
         properties: ['openFile']
       })
     }
+  })
+})
+
+describe('pickSavePath', () => {
+  it('suggests a name that every system allows', async () => {
+    showSaveDialog.mockResolvedValue({ canceled: true, filePath: '' })
+    expect(await pickSavePath('What is 1/2? A "start".sfcourse', {})).toBeNull()
+    const [{ defaultPath }] = showSaveDialog.mock.calls[0] as [{ defaultPath: string }]
+    expect(defaultPath.endsWith('What is 1 2 A start .sfcourse')).toBe(true)
   })
 })

@@ -1,5 +1,9 @@
 import type Database from 'better-sqlite3'
 import { writeFileSync, readFileSync } from 'fs'
+import { join } from 'path'
+import type { CodeTaskFiles } from '../../shared/ipc-types'
+import { resolveScoped } from '../files/file-service'
+import { readStageFiles, saveStageFiles } from './code-task-authoring-service'
 import {
   createTutorRuleSet,
   getTutorRuleSet,
@@ -25,9 +29,8 @@ import {
 // schema carries (`default_tutor_rules_ref`/`tutor_rules_ref`)
 // is resolved to its actual content and embedded in the bundle at export
 // time, not left as a dangling id that would require the importing database
-// to already have a matching row. The exception is `starting_files_ref`, a
-// folder on the exporting computer: the bundle doesn't carry its files yet
-// (issue #405), and an import ignores the reference.
+// to already have a matching row. The same goes for `starting_files_ref`, a
+// folder on this computer: the bundle has the files that are in it.
 //
 // Reconciliation (grill decision #27): re-importing over an existing course
 // (same `courses.id`, different `version_stamp`) keeps progress by matching
@@ -50,7 +53,7 @@ interface BundleHint {
 interface BundleStage {
   id: string
   stageOrder: number
-  startingFilesRef: string | null
+  files: CodeTaskFiles
   testPath: string
   runCommand: string
   dryRunStatus: string
@@ -248,7 +251,7 @@ export function exportCourse(db: Database.Database, courseId: string): CourseBun
       return {
         id: stageRow.id,
         stageOrder: stageRow.stage_order,
-        startingFilesRef: stageRow.starting_files_ref,
+        files: readStageFiles(stageRow.starting_files_ref),
         testPath: stageRow.test_path,
         runCommand: stageRow.run_command,
         dryRunStatus: stageRow.dry_run_status,
@@ -321,11 +324,12 @@ export function exportCourseToFile(db: Database.Database, courseId: string, file
  * (see this module's header comment). Returns the reconciliation summary —
  * empty (`droppedLessonTitles: []`) for a brand-new course.
  */
-export function importCourseBundle(db: Database.Database, bundle: CourseBundle): CourseImportResult {
+export function importCourseBundle(db: Database.Database, stagesRootDir: string, bundle: CourseBundle): CourseImportResult {
   if (bundle.formatVersion !== BUNDLE_FORMAT_VERSION) {
     throw new Error(`Unsupported course bundle format version: ${bundle.formatVersion}`)
   }
   checkIds(bundle)
+  checkFiles(bundle, stagesRootDir)
 
   const result = db.transaction((): CourseImportResult => {
     const now = Date.now()
@@ -412,6 +416,14 @@ export function importCourseBundle(db: Database.Database, bundle: CourseBundle):
       )
     }
 
+    // Last, because files stay when the rows above are refused and rolled back.
+    for (const { stages } of bundle.lessons) {
+      for (const { id, files, dryRunStatus } of stages) {
+        saveStageFiles(db, stagesRootDir, id, files)
+        db.prepare(`UPDATE code_task_stages SET dry_run_status = ? WHERE id = ?`).run(dryRunStatus, id)
+      }
+    }
+
     return {
       courseId: bundle.course.id,
       reconciliation: { droppedLessonTitles, addedLessonCount }
@@ -422,10 +434,10 @@ export function importCourseBundle(db: Database.Database, bundle: CourseBundle):
 }
 
 /** Reads a bundle file from disk and applies it. See `importCourseBundle`. */
-export function importCourseFromFile(db: Database.Database, filePath: string): CourseImportResult {
+export function importCourseFromFile(db: Database.Database, stagesRootDir: string, filePath: string): CourseImportResult {
   const raw = readFileSync(filePath, 'utf8')
   const bundle = JSON.parse(raw) as CourseBundle
-  return importCourseBundle(db, bundle)
+  return importCourseBundle(db, stagesRootDir, bundle)
 }
 
 // ---------------------------------------------------------------------------
@@ -439,6 +451,26 @@ function checkIds({ course, lessons }: CourseBundle): void {
     throw new Error('it has an id that is not valid.')
   }
 }
+
+/** Every file has to be text, inside the folder of its stage. */
+function checkFiles({ lessons }: CourseBundle, stagesRootDir: string): void {
+  for (const { id: lessonId, stages } of lessons) {
+    for (const { id, files } of stages) {
+      for (const kind of ['starting', 'check', 'solution'] as const) {
+        const list: unknown = (files as CodeTaskFiles | undefined)?.[kind]
+        if (!Array.isArray(list)) throw new Error('the files of a code task are missing.')
+        for (const { path, content } of list as Array<{ path: unknown; content: unknown }>) {
+          if (typeof path !== 'string' || typeof content !== 'string') throw new Error('it has a file that is not valid.')
+          resolveScoped(join(stagesRootDir, lessonId, id, kind), path)
+        }
+      }
+    }
+  }
+}
+
+/** What a command runs besides itself. The solution never runs when the course is taken. */
+const sameFiles = (a: CodeTaskFiles, b: CodeTaskFiles): boolean =>
+  JSON.stringify([a.starting, a.check]) === JSON.stringify([b.starting, b.check])
 
 function lessonTutorRulesRef(db: Database.Database, lesson: BundleLesson): string | null {
   return lesson.tutorRules != null ? createTutorRuleSet(db, lesson.tutorRules) : null
@@ -532,13 +564,14 @@ function writeLessonStagesAndBlocks(
 
   for (const stage of lesson.stages) {
     const old = before.find((s) => s.id === stage.id)
-    const sameCommand = old?.run_command === stage.runCommand
+    const sameCommand =
+      old?.run_command === stage.runCommand && sameFiles(readStageFiles(old.starting_files_ref), stage.files)
     insertStage.run({
       id: stage.id,
       lesson_id: lesson.id,
       stage_order: stage.stageOrder,
-      // A folder on this computer, so never one that the file names.
-      starting_files_ref: old?.starting_files_ref ?? null,
+      // `saveStageFiles` sets it, with the files.
+      starting_files_ref: null,
       test_path: stage.testPath,
       run_command: stage.runCommand,
       dry_run_status: stage.dryRunStatus,

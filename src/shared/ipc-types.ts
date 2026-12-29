@@ -649,6 +649,7 @@ export const IPC_CHANNELS = {
   // A single-file picker for "Import a course file…" (CourseList.stories.tsx)
   // — no prior M6 phase needed a FILE (as opposed to directory) picker
   // dialog, so none existed yet.
+  DIALOG_SAVE_COURSE_FILE: 'dialog:save-course-file',
   DIALOG_OPEN_COURSE_FILE: 'dialog:open-course-file'
 } as const
 
@@ -1223,6 +1224,8 @@ export interface CourseCommand {
   stageId: string
   lessonTitle: string
   command: string
+  /** What the command finds next to it, which it can run too. */
+  files: CodeTaskFile[]
 }
 
 export interface CourseExportResult {

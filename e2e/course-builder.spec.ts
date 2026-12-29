@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import { expect, type Page } from '@playwright/test'
 import { test } from './fixtures/electron'
 
@@ -83,4 +86,38 @@ test('a built-in course is copied, and only the copy is changed', async ({ page 
   await expect(page.getByRole('listitem', { name: 'My loops' })).toBeVisible()
   await expect(builtIn).toBeVisible()
   if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/list.png` })
+})
+
+test('an exported course can be imported and finished', async ({ page, electronApp }) => {
+  test.setTimeout(120_000)
+  const folder = mkdtempSync(join(tmpdir(), 'shopfloor-export-'))
+  const file = join(folder, 'double.sfcourse')
+  try {
+    await electronApp.evaluate(({ dialog }, path) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: path })
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
+    }, file)
+    await page.getByRole('button', { name: 'Learn' }).click()
+    await page.getByRole('button', { name: 'New course' }).click()
+    await page.getByLabel('Course title').fill('Double it')
+    await page.getByRole('button', { name: 'Add lesson' }).click()
+    await page.getByRole('button', { name: 'Add code task' }).click()
+    await page.getByRole('button', { name: 'Check', exact: true }).click()
+    await writeCode(page, "process.exit(require('./main.js')(2) === 4 ? 0 : 1)")
+    await page.getByRole('button', { name: 'Export' }).click()
+    await expect(page.getByText('The course was exported.', { exact: false })).toBeVisible()
+
+    await page.evaluate(async () => {
+      for (const { id, source } of await window.shopfloor.courses.list()) if (source === 'own') await window.shopfloor.courses.delete(id)
+    })
+    await page.getByRole('button', { name: 'All courses' }).click()
+    await expect(page.getByRole('listitem', { name: 'Double it' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Import course' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Allow this command' }).click()
+    await writeCode(page, 'module.exports = (n) => n * 2')
+    await page.getByRole('button', { name: 'Check my work' }).click()
+    await expect(page.getByText('Course finished')).toBeVisible({ timeout: 30_000 })
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
 })

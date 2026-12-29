@@ -498,6 +498,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
             lastSeenVersionStamp: null
           }),
           setRealProject: async () => undefined,
+          openExportDialog: async () => null,
           openImportDialog: async () => null
         },
         tutorRules: {

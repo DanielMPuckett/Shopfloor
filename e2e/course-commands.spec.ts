@@ -22,7 +22,7 @@ test('an imported course shows its hidden command, and runs nothing without a ye
           {
             id: 'packet-lesson', title: 'Harmless lesson', body: null, optional: false, trackName: null, trackColor: null,
             completionKind: 'code-task', joinType: 'and', tutorRules: null, layoutX: null, layoutY: null,
-            stages: [{ id: 'packet-stage', stageOrder: 0, startingFilesRef: null, testPath: '', runCommand, dryRunStatus: 'passed', hints: [] }],
+            stages: [{ id: 'packet-stage', stageOrder: 0, files: { starting: [], check: [{ path: 'check.js', content: '// what it checks' }], solution: [] }, testPath: '', runCommand, dryRunStatus: 'passed', hints: [] }],
             blocks: [{ blockOrder: 0, kind: 'code-task', textBody: null, codeTaskLessonId: 'packet-lesson', questions: null }]
           }
         ],
@@ -43,6 +43,8 @@ test('an imported course shows its hidden command, and runs nothing without a ye
     await importFile()
     await expect(dialog.getByRole('listitem')).toContainText('[400 spaces]')
     await expect(dialog.getByRole('listitem')).toContainText('ran.txt')
+    await dialog.getByText('check.js').click()
+    await expect(dialog.getByText('// what it checks')).toBeVisible()
     if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/course-commands.png` })
     await dialog.getByRole('button', { name: 'Not now' }).click()
 

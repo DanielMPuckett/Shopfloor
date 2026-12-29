@@ -575,6 +575,7 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.COURSES_GET_ENROLLMENT, { courseId }) as Promise<EnrollmentState>,
     setRealProject: (courseId: string, projectId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.COURSES_SET_REAL_PROJECT, { courseId, projectId }) as Promise<void>,
+    openExportDialog: (title: string) => ipcRenderer.invoke(IPC_CHANNELS.DIALOG_SAVE_COURSE_FILE, { title }) as Promise<string | null>,
     openImportDialog: () => ipcRenderer.invoke(IPC_CHANNELS.DIALOG_OPEN_COURSE_FILE) as Promise<string | null>
   },
   tutorRules: {

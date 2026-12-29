@@ -79,6 +79,9 @@ function insertEdge(from: string, to: string): void {
   )
 }
 
+// Kept by nobody: these courses have no files.
+const stagesDir = join(tmpdir(), 'shopfloor-course-stages')
+
 describe('getPlayerSidebar — AND/OR joins, optional lessons, ordering', () => {
   it('a simple linear course: done -> current -> available -> locked (AND-join of one)', () => {
     const courseId = 'c1'
@@ -279,12 +282,12 @@ describe('importCourseFromFileWithNotice — isReimport detection', () => {
       edges: []
     }
     writeFileSync(filePath, JSON.stringify(freshBundleRemapped))
-    const freshResult = importCourseFromFileWithNotice(db, filePath)
+    const freshResult = importCourseFromFileWithNotice(db, stagesDir, filePath)
     expect(freshResult.isReimport).toBe(false)
 
     // Re-importing over the SAME course id (c12) is a true reimport.
     exportCourseToFile(db, courseId, filePath)
-    const reimportResult = importCourseFromFileWithNotice(db, filePath)
+    const reimportResult = importCourseFromFileWithNotice(db, stagesDir, filePath)
     expect(reimportResult.isReimport).toBe(true)
     expect(reimportResult.courseId).toBe(courseId)
   })
