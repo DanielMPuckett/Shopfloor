@@ -1,0 +1,445 @@
+{
+  "formatVersion": 1,
+  "versionStamp": "1",
+  "course": {
+    "id": "shopfloor-first-pipeline",
+    "title": "Your first pipeline",
+    "description": "Start here if you have never programmed or used an AI agent. You need no account.",
+    "sandboxMode": "real-project"
+  },
+  "defaultTutorRules": null,
+  "lessons": [
+    {
+      "id": "first-pipeline-1",
+      "title": "What Shopfloor is for",
+      "body": null,
+      "optional": false,
+      "trackName": null,
+      "trackColor": null,
+      "completionKind": "quiz",
+      "joinType": "and",
+      "tutorRules": null,
+      "layoutX": null,
+      "layoutY": null,
+      "stages": [],
+      "blocks": [
+        {
+          "blockOrder": 0,
+          "kind": "text",
+          "textBody": "Software is made in many small jobs: write something, check it, fix it, check it again. Shopfloor does such a row of jobs for you, and shows you what happened.\n\nFive words are enough to start:\n\n•  A project is a folder with files that belong together.\n•  A task is something you want done in a project, such as \"Add a greeting\".\n•  A pipeline is the row of steps that does the task.\n•  A step is one job in the pipeline. An AI agent can do it, a command can do it, or you can.\n•  A run is one time that the pipeline does a task.\n\nAn AI agent is a program that reads your task in plain words, and then reads and changes files to do it. In this course you begin with commands. They cost nothing, they always do the same, and everything you learn about them is also true for agents.",
+          "codeTaskLessonId": null,
+          "questions": null
+        },
+        {
+          "blockOrder": 1,
+          "kind": "quiz",
+          "textBody": null,
+          "codeTaskLessonId": null,
+          "questions": [
+            {
+              "questionType": "multiple-choice",
+              "prompt": "You ask Shopfloor to \"Add a greeting\". What is that?",
+              "options": [
+                {
+                  "id": "9f1c0f89-1ab1-4366-b585-3c815a9bff2f",
+                  "text": "A task"
+                },
+                {
+                  "id": "6b209909-9e40-499c-8527-4facd3c8f0d8",
+                  "text": "A step"
+                },
+                {
+                  "id": "13a0638b-404c-4786-b848-eb40eeebc878",
+                  "text": "A project"
+                }
+              ],
+              "correctOptionId": "9f1c0f89-1ab1-4366-b585-3c815a9bff2f",
+              "expectedAnswer": null
+            },
+            {
+              "questionType": "multiple-choice",
+              "prompt": "A pipeline did the same task twice. How many runs is that?",
+              "options": [
+                {
+                  "id": "24799967-8beb-4c05-b67e-3a21b56c75ca",
+                  "text": "One"
+                },
+                {
+                  "id": "abf3262c-b0c3-4134-894c-8e373cf8ae6b",
+                  "text": "Two"
+                }
+              ],
+              "correctOptionId": "abf3262c-b0c3-4134-894c-8e373cf8ae6b",
+              "expectedAnswer": null
+            },
+            {
+              "questionType": "multiple-choice",
+              "prompt": "Who can do a step?",
+              "options": [
+                {
+                  "id": "97faf3c5-8fee-461c-b0bf-ba0d2cd1d6cf",
+                  "text": "Only an AI agent"
+                },
+                {
+                  "id": "cabe180a-fa32-4670-b2ec-a171a5ea3427",
+                  "text": "An AI agent, a command or a person"
+                }
+              ],
+              "correctOptionId": "cabe180a-fa32-4670-b2ec-a171a5ea3427",
+              "expectedAnswer": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "first-pipeline-2",
+      "title": "Your practice project",
+      "body": null,
+      "optional": false,
+      "trackName": null,
+      "trackColor": null,
+      "completionKind": "code-task",
+      "joinType": "and",
+      "tutorRules": null,
+      "layoutX": null,
+      "layoutY": null,
+      "stages": [
+        {
+          "id": "first-pipeline-2-check",
+          "stageOrder": 0,
+          "files": {
+            "starting": [],
+            "check": [
+              {
+                "path": "check.js",
+                "content": "// Checks what you did in your project. You don't need to read this file.\nconst { existsSync, readFileSync, statSync } = require('fs')\nconst { join } = require('path')\nconst { execFileSync } = require('child_process')\n\nconst project = process.env.SHOPFLOOR_PROJECT\nconst runs = JSON.parse(process.env.SHOPFLOOR_RUNS)\nconst read = (file) => (existsSync(join(project, file)) ? readFileSync(join(project, file), 'utf8') : '')\nfunction notYet(message) {\n  console.log(message)\n  process.exit(1)\n}\n\nconst text = read('about-me.txt')\nif (text === '') notYet('There is no about-me.txt with text in this project. Make it in Code, and write \"My name is\" and your name in it.')\nif (text.includes('...')) notYet('The three dots are still in about-me.txt. Replace them with your name, and choose Save.')\nconsole.log('You changed a file in your project: ' + text.trim())\n"
+              }
+            ],
+            "solution": []
+          },
+          "testPath": "check.js",
+          "runCommand": "node check.js",
+          "dryRunStatus": "not_run",
+          "hints": [
+            {
+              "order": 0,
+              "body": "The Save button is above the text of the file. It is gray when there is nothing to save."
+            },
+            {
+              "order": 1,
+              "body": "To come back here, choose Learn at the top right, then \"Your first pipeline\"."
+            }
+          ]
+        }
+      ],
+      "blocks": [
+        {
+          "blockOrder": 0,
+          "kind": "text",
+          "textBody": "Everything in this course happens in a project of your own.\n\n1.  Below, choose \"Make a practice project\". Shopfloor makes a folder named practice, in the Shopfloor folder of your documents, and puts a few small files in it.\n2.  Choose \"Open the project\". The row at the top now has the pages of your project, such as Board, Pipelines and Code.\n3.  Choose \"Code\" in that row. On the left are the files of your project.\n4.  Choose about-me.txt. Replace the three dots with your name, then choose \"Save\".\n5.  Choose \"Learn\" at the top right, open this course again, and choose \"Check my work\".\n\nIf making the project fails because of Git, install it from git-scm.com and start Shopfloor again. Git is a free program that remembers every version of your files. Shopfloor uses it all the time.",
+          "codeTaskLessonId": null,
+          "questions": null
+        },
+        {
+          "blockOrder": 1,
+          "kind": "code-task",
+          "textBody": null,
+          "codeTaskLessonId": "first-pipeline-2",
+          "questions": null
+        }
+      ]
+    },
+    {
+      "id": "first-pipeline-3",
+      "title": "Change what a step does",
+      "body": null,
+      "optional": false,
+      "trackName": null,
+      "trackColor": null,
+      "completionKind": "code-task",
+      "joinType": "and",
+      "tutorRules": null,
+      "layoutX": null,
+      "layoutY": null,
+      "stages": [
+        {
+          "id": "first-pipeline-3-check",
+          "stageOrder": 0,
+          "files": {
+            "starting": [],
+            "check": [
+              {
+                "path": "check.js",
+                "content": "// Checks what you did in your project. You don't need to read this file.\nconst { existsSync, readFileSync, statSync } = require('fs')\nconst { join } = require('path')\nconst { execFileSync } = require('child_process')\n\nconst project = process.env.SHOPFLOOR_PROJECT\nconst runs = JSON.parse(process.env.SHOPFLOOR_RUNS)\nconst read = (file) => (existsSync(join(project, file)) ? readFileSync(join(project, file), 'utf8') : '')\nfunction notYet(message) {\n  console.log(message)\n  process.exit(1)\n}\n\nconst commands = [...read('shopfloor.yaml').matchAll(/command: *(.+)/g)].map((m) => m[1])\nconst greet = commands.find((c) => /> *greeting\\.txt/.test(c))\nif (greet == null) notYet('No step puts something in greeting.txt. The command should look like this: echo Good morning > greeting.txt')\nif (/echo +Hello from Shopfloor *>/.test(greet)) notYet('The command still says \"Hello from Shopfloor\". Change it to a greeting of your own.')\nif (!/echo +[^ >].*>/.test(greet)) notYet('The command should begin with echo and your greeting.')\nconsole.log('Your step will now do this: ' + greet)\n"
+              }
+            ],
+            "solution": []
+          },
+          "testPath": "check.js",
+          "runCommand": "node check.js",
+          "dryRunStatus": "not_run",
+          "hints": [
+            {
+              "order": 0,
+              "body": "Leave \"echo\" at the start and \"> greeting.txt\" at the end as they are."
+            },
+            {
+              "order": 1,
+              "body": "A good one is: echo Good morning > greeting.txt"
+            }
+          ]
+        }
+      ],
+      "blocks": [
+        {
+          "blockOrder": 0,
+          "kind": "text",
+          "textBody": "Your project already has a pipeline with one step, named greet. A command does it.\n\nA command is a line of text that tells your computer to do one thing. This one is:\n\n    echo Hello from Shopfloor > greeting.txt\n\n\"echo\" means: say this again. The > means: put it in this file. So the step makes a file named greeting.txt with the words \"Hello from Shopfloor\" in it.\n\n1.  Open the project and choose \"Pipelines\". You see the step as a box.\n2.  Choose the box. Its settings open below it.\n3.  In \"Command\", change the words between echo and > to a greeting of your own. Use only letters and spaces, because some other characters mean something special in a command.\n4.  It saves by itself. Come back and check your work.\n\nNothing has happened to your files yet. You only changed what the step will do.",
+          "codeTaskLessonId": null,
+          "questions": null
+        },
+        {
+          "blockOrder": 1,
+          "kind": "code-task",
+          "textBody": null,
+          "codeTaskLessonId": "first-pipeline-3",
+          "questions": null
+        }
+      ]
+    },
+    {
+      "id": "first-pipeline-4",
+      "title": "Start your first run",
+      "body": null,
+      "optional": false,
+      "trackName": null,
+      "trackColor": null,
+      "completionKind": "code-task",
+      "joinType": "and",
+      "tutorRules": null,
+      "layoutX": null,
+      "layoutY": null,
+      "stages": [
+        {
+          "id": "first-pipeline-4-check",
+          "stageOrder": 0,
+          "files": {
+            "starting": [],
+            "check": [
+              {
+                "path": "check.js",
+                "content": "// Checks what you did in your project. You don't need to read this file.\nconst { existsSync, readFileSync, statSync } = require('fs')\nconst { join } = require('path')\nconst { execFileSync } = require('child_process')\n\nconst project = process.env.SHOPFLOOR_PROJECT\nconst runs = JSON.parse(process.env.SHOPFLOOR_RUNS)\nconst read = (file) => (existsSync(join(project, file)) ? readFileSync(join(project, file), 'utf8') : '')\nfunction notYet(message) {\n  console.log(message)\n  process.exit(1)\n}\n\nif (runs.length === 0) notYet('There is no run yet. Open the project, write a task and choose \"Submit task\".')\nconst run = runs.find((r) => r.status === 'success' && r.branch != null)\nif (run == null) {\n  if (runs[0].status === 'failed') notYet('Your last run failed. Open the task and read what the red step says. Often a character in the greeting is the reason: use only letters and spaces.')\n  notYet('Your run is not finished yet. Try again when it is.')\n}\nlet greeting = ''\ntry {\n  greeting = execFileSync('git', ['show', run.branch + ':greeting.txt'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })\n} catch {\n  notYet('Your run worked, but it made no greeting.txt. Look at the command of the step again, then start another run.')\n}\nconsole.log('Your run \"' + run.task + '\" made greeting.txt. In it is: ' + greeting.trim())\n"
+              }
+            ],
+            "solution": []
+          },
+          "testPath": "check.js",
+          "runCommand": "node check.js",
+          "dryRunStatus": "not_run",
+          "hints": [
+            {
+              "order": 0,
+              "body": "Both the title and the description need some text before you can submit the task."
+            }
+          ]
+        }
+      ],
+      "blocks": [
+        {
+          "blockOrder": 0,
+          "kind": "text",
+          "textBody": "Now the pipeline does its work.\n\n1.  Choose \"Open the project\" below. It takes you to the tasks of the project.\n2.  Under \"New task\", write a title, such as \"Say hello\", and a description, such as \"Greet the reader\". A command doesn't read them, but an agent would: this is where you tell it what you want.\n3.  Choose \"Submit task\".\n\nThe run starts at once. It has only one step, so it is finished before you can blink. \"Run complete\" means that every step went well. Choose \"Return to workspace\" to see the run itself.",
+          "codeTaskLessonId": null,
+          "questions": null
+        },
+        {
+          "blockOrder": 1,
+          "kind": "code-task",
+          "textBody": null,
+          "codeTaskLessonId": "first-pipeline-4",
+          "questions": null
+        }
+      ]
+    },
+    {
+      "id": "first-pipeline-5",
+      "title": "See what the run made",
+      "body": null,
+      "optional": false,
+      "trackName": null,
+      "trackColor": null,
+      "completionKind": "quiz",
+      "joinType": "and",
+      "tutorRules": null,
+      "layoutX": null,
+      "layoutY": null,
+      "stages": [],
+      "blocks": [
+        {
+          "blockOrder": 0,
+          "kind": "text",
+          "textBody": "Open your project and choose the task you just ran. Look at three things.\n\nFirst, the line at the top of the run. It says that the work is \"not in your project folder\". Every run works in a copy of your project, so it can never damage your own files. The copy starts from the last version that Git remembers.\n\nSecond, the end of the same line. It lists the files that the run added or changed.\n\nThird, choose \"Open code\". You see the files in the copy. Then choose \"Code\" in the row at the top. Those are your own files.\n\nNow answer from what you saw.",
+          "codeTaskLessonId": null,
+          "questions": null
+        },
+        {
+          "blockOrder": 1,
+          "kind": "quiz",
+          "textBody": null,
+          "codeTaskLessonId": null,
+          "questions": [
+            {
+              "questionType": "multiple-choice",
+              "prompt": "Which file did your run add?",
+              "options": [
+                {
+                  "id": "ef45be26-3454-43d1-baed-4fb5be2e7d60",
+                  "text": "about-me.txt"
+                },
+                {
+                  "id": "01e07534-2a54-4526-8aa1-7ee4988f9601",
+                  "text": "greeting.txt"
+                },
+                {
+                  "id": "fe9386d3-0608-41c4-8fda-d82efe83b1f2",
+                  "text": "shopfloor.yaml"
+                }
+              ],
+              "correctOptionId": "01e07534-2a54-4526-8aa1-7ee4988f9601",
+              "expectedAnswer": null
+            },
+            {
+              "questionType": "multiple-choice",
+              "prompt": "Is that file in your own project folder too?",
+              "options": [
+                {
+                  "id": "eec6eabe-8669-47eb-9c1f-16609e1ceb78",
+                  "text": "No, only in the copy of the run"
+                },
+                {
+                  "id": "2d515a9d-e707-48da-ba7f-4bd1ede07c6d",
+                  "text": "Yes, in both places"
+                }
+              ],
+              "correctOptionId": "eec6eabe-8669-47eb-9c1f-16609e1ceb78",
+              "expectedAnswer": null
+            },
+            {
+              "questionType": "multiple-choice",
+              "prompt": "A run makes a mess of the files. What happens to your own files?",
+              "options": [
+                {
+                  "id": "c286f0c3-ead5-4436-9cd3-1e3bbb5e3ac0",
+                  "text": "They are a mess too"
+                },
+                {
+                  "id": "0c5f253e-abcd-45ff-8b43-daa717e2261c",
+                  "text": "Nothing"
+                }
+              ],
+              "correctOptionId": "0c5f253e-abcd-45ff-8b43-daa717e2261c",
+              "expectedAnswer": null
+            },
+            {
+              "questionType": "multiple-choice",
+              "prompt": "Where does the work of a run stay until you want it?",
+              "options": [
+                {
+                  "id": "910df47b-195b-40e8-bf40-973216c42f26",
+                  "text": "In the trash"
+                },
+                {
+                  "id": "b30f2bb1-d8f1-4a2f-be8e-fe86bf43ef4a",
+                  "text": "On a branch, which is a separate version of the project"
+                }
+              ],
+              "correctOptionId": "b30f2bb1-d8f1-4a2f-be8e-fe86bf43ef4a",
+              "expectedAnswer": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "first-pipeline-6",
+      "title": "Let the pipeline check itself",
+      "body": null,
+      "optional": false,
+      "trackName": null,
+      "trackColor": null,
+      "completionKind": "code-task",
+      "joinType": "and",
+      "tutorRules": null,
+      "layoutX": null,
+      "layoutY": null,
+      "stages": [
+        {
+          "id": "first-pipeline-6-check",
+          "stageOrder": 0,
+          "files": {
+            "starting": [],
+            "check": [
+              {
+                "path": "check.js",
+                "content": "// Checks what you did in your project. You don't need to read this file.\nconst { existsSync, readFileSync, statSync } = require('fs')\nconst { join } = require('path')\nconst { execFileSync } = require('child_process')\n\nconst project = process.env.SHOPFLOOR_PROJECT\nconst runs = JSON.parse(process.env.SHOPFLOOR_RUNS)\nconst read = (file) => (existsSync(join(project, file)) ? readFileSync(join(project, file), 'utf8') : '')\nfunction notYet(message) {\n  console.log(message)\n  process.exit(1)\n}\n\nconst commands = [...read('shopfloor.yaml').matchAll(/command: *(.+)/g)].map((m) => m[1])\nif (commands.length < 2) notYet('Your pipeline has one step. Add another one: choose \"Add step\", then \"Command\".')\nif (!commands.some((c) => /git +grep .*greeting\\.txt/.test(c))) notYet('The new step does not look in greeting.txt yet. Its command should look like this: git grep --no-index -i Hello greeting.txt')\n\nconst changed = statSync(join(project, 'shopfloor.yaml')).mtimeMs\nconst run = runs.find((r) => r.startedAt >= changed)\nif (run == null) notYet('Good change. Now start a new run, so that the pipeline does it.')\nif (run.status === 'failed') notYet('Your last run failed. The step that failed is red. Look at its command again, change it, and start a new run.')\nif (run.status !== 'success') notYet('Your run is not finished yet. Try again when it is.')\n\nconsole.log('Your pipeline made a greeting and checked it. Well done!')\n"
+              }
+            ],
+            "solution": []
+          },
+          "testPath": "check.js",
+          "runCommand": "node check.js",
+          "dryRunStatus": "not_run",
+          "hints": [
+            {
+              "order": 0,
+              "body": "The word has to be in your greeting. If your greeting is \"Good morning\", look for morning."
+            },
+            {
+              "order": 1,
+              "body": "If the step named check fails, it found nothing. So the word is not in greeting.txt. Change the command and run again."
+            }
+          ]
+        }
+      ],
+      "blocks": [
+        {
+          "blockOrder": 0,
+          "kind": "text",
+          "textBody": "A pipeline that only makes something is half a pipeline. The other half checks what was made. That matters most with AI agents, because they can be wrong and sound sure.\n\nYou will add a second step, which looks for a word in greeting.txt.\n\n1.  Open the project, choose \"Pipelines\", then \"Add step\", then \"Command\". The new step comes after greet.\n2.  As its name, write: check\n3.  As its command, write this, with a word from your own greeting instead of Hello:\n\n    git grep --no-index -i Hello greeting.txt\n\nIt means: find this word in greeting.txt, and don't mind capitals. When the word isn't there, the command says that it failed, and then the run fails too.\n\n4.  Start a run. This time you can do it right here: choose \"Run\" at the top right, write what it should do, such as \"Greet and check\", and choose \"Run\" again.\n5.  Watch the steps on the page. Green means that a step went well. Red means that it failed.\n\nYou have now built a pipeline that does work and checks it. That is what all of Shopfloor is about.",
+          "codeTaskLessonId": null,
+          "questions": null
+        },
+        {
+          "blockOrder": 1,
+          "kind": "code-task",
+          "textBody": null,
+          "codeTaskLessonId": "first-pipeline-6",
+          "questions": null
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "fromLessonId": "first-pipeline-1",
+      "toLessonId": "first-pipeline-2"
+    },
+    {
+      "fromLessonId": "first-pipeline-4",
+      "toLessonId": "first-pipeline-5"
+    },
+    {
+      "fromLessonId": "first-pipeline-3",
+      "toLessonId": "first-pipeline-4"
+    },
+    {
+      "fromLessonId": "first-pipeline-5",
+      "toLessonId": "first-pipeline-6"
+    },
+    {
+      "fromLessonId": "first-pipeline-2",
+      "toLessonId": "first-pipeline-3"
+    }
+  ]
+}

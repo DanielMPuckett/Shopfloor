@@ -220,7 +220,8 @@ export async function gradeStage(
     opts.mode === 'submit' ? (opts.learnerFiles ?? readStageFiles(stage.starting_files_ref).starting) : undefined
   )
   const projectDb = opts.getProjectDb(project.projectPath)
-  const result = await runCheckInWorktree(projectDb, project.projectId, project.projectPath, stage.run_command, files)
+  const env = course.sandboxMode === 'real-project' ? aboutProject(projectDb, project.projectPath) : undefined
+  const result = await runCheckInWorktree(projectDb, project.projectId, project.projectPath, stage.run_command, files, { env })
 
   const now = Date.now()
   if (opts.mode === 'dry-run') {
@@ -241,6 +242,21 @@ export async function gradeStage(
   }
 
   return result
+}
+
+/**
+ * What a check may want to know about the learner's own project. It runs in a copy of the last
+ * commit, so what isn't committed yet is only in the folder of the project itself.
+ */
+function aboutProject(projectDb: Database.Database, projectPath: string): Record<string, string> {
+  const runs = projectDb
+    .prepare(
+      `SELECT tasks.title AS task, runs.pipeline_name AS pipeline, runs.status, runs.branch_name AS branch, runs.started_at AS startedAt
+       FROM runs JOIN tasks ON tasks.id = runs.task_id
+       WHERE tasks.is_evaluation = 0 ORDER BY runs.started_at DESC, runs.rowid DESC LIMIT 20`
+    )
+    .all()
+  return { SHOPFLOOR_PROJECT: projectPath, SHOPFLOOR_RUNS: JSON.stringify(runs) }
 }
 
 function requireRealProject(project: ExecutionProject | undefined): ExecutionProject {

@@ -6,6 +6,7 @@ import { killTree, spawnTree } from '../process-tree'
 import { getDatabase } from '../db/database'
 import { ensureProjectRow } from '../db/project-row'
 import { resolveScoped } from '../files/file-service'
+import { withNode } from './check-node'
 import type { ShopfloorConfig } from '../../shared/pipeline-types'
 
 // ---------------------------------------------------------------------------
@@ -69,7 +70,7 @@ export async function runCheckInWorktree(
   projectPath: string,
   runCommand: string,
   files: ExecutionFile[],
-  { timeoutMs }: { timeoutMs?: number } = {}
+  { timeoutMs, env }: { timeoutMs?: number; env?: Record<string, string> } = {}
 ): Promise<CheckRunResult> {
   const runId = crypto.randomUUID()
   const taskId = crypto.randomUUID()
@@ -120,7 +121,7 @@ export async function runCheckInWorktree(
         resolve(r)
       }
       try {
-        const child = spawnTree(runCommand, [], { shell: true, cwd: handle.path })
+        const child = spawnTree(runCommand, [], { shell: true, cwd: handle.path, env: withNode({ ...process.env, ...env }) })
         if (timeoutMs != null) {
           const timer = setTimeout(() => {
             output += `\nStopped after ${timeoutMs / 1000} seconds without an answer.`

@@ -173,5 +173,5 @@ it('a course with tracks is finished without the optional lessons and the other 
   expect(getPlayerSidebar(db, STARTER)).toMatchObject({ totalLessons: 7, completedLessons: 6, courseComplete: false })
   finish('l7-capstone')
   expect(getPlayerSidebar(db, STARTER).courseComplete).toBe(true)
-  expect(listCoursesForLearner(db)[0]).toMatchObject({ totalLessons: 7, completedLessons: 7 })
+  expect(listCoursesForLearner(db).find((course) => course.id === STARTER)).toMatchObject({ totalLessons: 7, completedLessons: 7 })
 })

@@ -60,7 +60,7 @@ import {
   getWorktreeSessionById
 } from '../worktree/manager'
 import { DB_PATH_ENV_VAR, dbPathForWorktree } from '../worktree/env-conventions'
-import { cloneProject, newProjectYaml, scaffoldNewProject } from '../projects/project-creation'
+import { cloneProject, newProjectYaml, scaffoldNewProject, scaffoldPracticeProject, type ScaffoldedProject } from '../projects/project-creation'
 import { readProjectFacts } from '../projects/project-facts'
 import { commitSetup, startRepository } from '../projects/project-git'
 import type { ProjectFacts, ProjectSetup } from '@shared/starter-pipelines'
@@ -633,17 +633,23 @@ export function registerHandlers(
   // Scaffolds a brand-new, empty project directory (minimal .shopfloor/ +
   // shopfloor.yaml with zero pipelines) and registers it.
   const createdHere = new Set<string>()
-  ipcMain.handle(IPC_CHANNELS.PROJECTS_CREATE_NEW, async (_event, name: string): Promise<Project> => {
-    const { path, name: dirName } = scaffoldNewProject(name)
+  async function startProject({ path, name }: ScaffoldedProject, files?: string[]): Promise<Project> {
     try {
-      await startRepository(path)
+      await startRepository(path, files)
     } catch (err) {
       // The folder was made just now, so nothing of the person's is in it.
       rmSync(path, { recursive: true, force: true })
       throw new Error(`Could not start a git repository for the project: ${err instanceof Error ? err.message : String(err)}`)
     }
     createdHere.add(path)
-    return registerNewProjectRow(path, dirName)
+    return registerNewProjectRow(path, name)
+  }
+  ipcMain.handle(IPC_CHANNELS.PROJECTS_CREATE_NEW, async (_event, name: string): Promise<Project> => startProject(scaffoldNewProject(name)))
+
+  // ---- projects:create-practice ---------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.PROJECTS_CREATE_PRACTICE, async (): Promise<Project> => {
+    const { files, ...project } = scaffoldPracticeProject()
+    return startProject(project, files)
   })
 
   // ---- project:facts --------------------------------------------------------
