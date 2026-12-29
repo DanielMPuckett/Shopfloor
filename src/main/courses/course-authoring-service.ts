@@ -105,7 +105,13 @@ export function copyCourse(db: Database.Database, stagesRootDir: string, courseI
         stagesRootDir,
         stages.map(({ testPath, runCommand, hints }) => ({ testPath, runCommand, hints }))
       )
-      stages.forEach((stage, i) => saveStageFiles(db, stagesRootDir, copies[i].id, getStageFiles(db, stage.id)))
+      stages.forEach((stage, i) => {
+        saveStageFiles(db, stagesRootDir, copies[i].id, getStageFiles(db, stage.id))
+        // A copy is no way around agreeing to the commands of an imported course.
+        db.prepare(
+          `UPDATE code_task_stages SET command_allowed = (SELECT command_allowed FROM code_task_stages WHERE id = ?) WHERE id = ?`
+        ).run(stage.id, copies[i].id)
+      })
     }
     return copyId
   })()

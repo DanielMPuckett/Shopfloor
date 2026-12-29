@@ -2,7 +2,7 @@ import { ipcMain, app, shell, BrowserWindow } from 'electron'
 import Database from 'better-sqlite3'
 import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'fs'
 import { join, basename, sep } from 'path'
-import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, RunWithTitle, type WorktreeSession, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type LibraryItemInProject, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState, type AutomaticStart, type AutomaticStartRef, type AgentMessage, type GithubIssueFilter, type GithubIssueSummary, type TechDebt, type RunExercise, type ExerciseResult, type TaskChanges, type CodeTaskFiles } from '@shared/ipc-types'
+import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, RunWithTitle, type WorktreeSession, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type LibraryItemInProject, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseCommand, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState, type AutomaticStart, type AutomaticStartRef, type AgentMessage, type GithubIssueFilter, type GithubIssueSummary, type TechDebt, type RunExercise, type ExerciseResult, type TaskChanges, type CodeTaskFiles } from '@shared/ipc-types'
 import { sendToWindow } from '../send-to-window'
 import { pickPath } from '../open-dialog'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
@@ -167,6 +167,7 @@ import {
   setRealProjectForEnrollment,
   importCourseFromFileWithNotice
 } from '../courses/course-player-service'
+import { allowCommands, listCommandsToAllow } from '../courses/course-commands'
 import { seedStarterCourses } from '../courses/starter-courses'
 import { openSession, writeToSession, resizeSession, closeSession } from '../terminal/interactive-session'
 import {
@@ -2356,6 +2357,19 @@ export function registerHandlers(
     (_event, { filePath }: { filePath: string }): CourseImportResult => {
       assertNonEmptyString(filePath, 'filePath')
       return importCourseFromFileWithNotice(db, filePath)
+    }
+  )
+
+  // ---- courses:commands-to-allow / allow-commands ----------------------------
+  ipcMain.handle(IPC_CHANNELS.COURSES_COMMANDS_TO_ALLOW, (_event, { courseId }: { courseId: string }): CourseCommand[] => {
+    assertNonEmptyString(courseId, 'courseId')
+    return listCommandsToAllow(db, courseId)
+  })
+  ipcMain.handle(
+    IPC_CHANNELS.COURSES_ALLOW_COMMANDS,
+    (_event, { courseId, commands }: { courseId: string; commands: CourseCommand[] }): void => {
+      assertNonEmptyString(courseId, 'courseId')
+      allowCommands(db, courseId, commands)
     }
   )
 

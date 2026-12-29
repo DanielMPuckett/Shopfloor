@@ -22,15 +22,12 @@ import {
 // here to a course instead of a single library item.
 //
 // "Self-contained" specifically means: every opaque TEXT reference this
-// schema carries (`default_tutor_rules_ref`/`tutor_rules_ref`,
-// `starting_files_ref`) is resolved to its actual content and embedded in
-// the bundle at export time, not left as a dangling id that would require
-// the importing database to already have a matching row. `starting_files_ref`
-// itself is carried verbatim as an opaque string (M6-02 deferred the actual
-// bundle format for code-task starting files to this ticket; since nothing
-// yet produces real file content behind that reference — M6-09 is a later
-// phase — carrying the string through unchanged already satisfies
-// self-containment at this phase's level).
+// schema carries (`default_tutor_rules_ref`/`tutor_rules_ref`)
+// is resolved to its actual content and embedded in the bundle at export
+// time, not left as a dangling id that would require the importing database
+// to already have a matching row. The exception is `starting_files_ref`, a
+// folder on the exporting computer: the bundle doesn't carry its files yet
+// (issue #405), and an import ignores the reference.
 //
 // Reconciliation (grill decision #27): re-importing over an existing course
 // (same `courses.id`, different `version_stamp`) keeps progress by matching
@@ -162,6 +159,7 @@ interface StageRow {
   test_path: string
   run_command: string
   dry_run_status: string
+  command_allowed: number
 }
 
 interface HintRow {
@@ -327,12 +325,15 @@ export function importCourseBundle(db: Database.Database, bundle: CourseBundle):
   if (bundle.formatVersion !== BUNDLE_FORMAT_VERSION) {
     throw new Error(`Unsupported course bundle format version: ${bundle.formatVersion}`)
   }
+  checkIds(bundle)
 
   const result = db.transaction((): CourseImportResult => {
     const now = Date.now()
-    const existingCourse = db.prepare(`SELECT id FROM courses WHERE id = ?`).get(bundle.course.id) as
-      | { id: string }
+    const existingCourse = db.prepare(`SELECT source, sandbox_mode FROM courses WHERE id = ?`).get(bundle.course.id) as
+      | Pick<CourseRow, 'source' | 'sandbox_mode'>
       | undefined
+    // Its commands run without asking, so nothing from a file may end up in one.
+    if (existingCourse?.source === 'set') throw new Error('it would replace a course that comes with Shopfloor.')
 
     // Materialize this import's tutor rule sets as fresh rows — self-
     // contained bundles carry rule CONTENT, not a ref id the importing DB
@@ -390,7 +391,7 @@ export function importCourseBundle(db: Database.Database, bundle: CourseBundle):
 
       for (const lesson of bundle.lessons) {
         if (existingLessonIds.has(lesson.id)) {
-          updateLesson(db, lesson)
+          updateLesson(db, lesson, existingCourse.sandbox_mode === bundle.course.sandboxMode)
         } else {
           insertLesson(db, bundle.course.id, lesson)
         }
@@ -431,6 +432,14 @@ export function importCourseFromFile(db: Database.Database, filePath: string): C
 // Internal helpers
 // ---------------------------------------------------------------------------
 
+/** Ids become names of folders that are written to and deleted, so a path in one is refused. */
+function checkIds({ course, lessons }: CourseBundle): void {
+  const ids: unknown[] = [course.id, ...lessons.flatMap((l) => [l.id, ...l.stages.map((s) => s.id)])]
+  if (!ids.every((id) => typeof id === 'string' && /^[\w-]{1,100}$/.test(id))) {
+    throw new Error('it has an id that is not valid.')
+  }
+}
+
 function lessonTutorRulesRef(db: Database.Database, lesson: BundleLesson): string | null {
   return lesson.tutorRules != null ? createTutorRuleSet(db, lesson.tutorRules) : null
 }
@@ -457,15 +466,16 @@ function insertLesson(db: Database.Database, courseId: string, lesson: BundleLes
     created_at: now,
     updated_at: now
   })
-  writeLessonStagesAndBlocks(db, lesson)
+  writeLessonStagesAndBlocks(db, lesson, [], false)
 }
 
 /**
  * UPDATEs an existing lesson row in place — never delete+reinsert — so this
  * lesson's `lesson_progress`/`code_task_stage_progress` rows are never
  * touched by the cascade that only fires on an actual row DELETE.
+ * `samePlace`: the course's commands still run where they did before.
  */
-function updateLesson(db: Database.Database, lesson: BundleLesson): void {
+function updateLesson(db: Database.Database, lesson: BundleLesson, samePlace: boolean): void {
   db.prepare(
     `UPDATE lessons SET
        title = @title, body = @body, optional = @optional, track_name = @track_name,
@@ -497,16 +507,23 @@ function updateLesson(db: Database.Database, lesson: BundleLesson): void {
   // existing stage-level progress for this lesson) does not violate the
   // ticket's AC. Flagged as a gap a later phase may want to revisit if
   // stage-level progress across versions turns out to matter.
+  const before = db.prepare(`SELECT * FROM code_task_stages WHERE lesson_id = ?`).all(lesson.id) as StageRow[]
   db.prepare(`DELETE FROM code_task_stages WHERE lesson_id = ?`).run(lesson.id)
   db.prepare(`DELETE FROM lesson_content_blocks WHERE lesson_id = ?`).run(lesson.id)
-  writeLessonStagesAndBlocks(db, lesson)
+  writeLessonStagesAndBlocks(db, lesson, before, samePlace)
 }
 
-function writeLessonStagesAndBlocks(db: Database.Database, lesson: BundleLesson): void {
+/** `before` holds the lesson's stages from before this import. */
+function writeLessonStagesAndBlocks(
+  db: Database.Database,
+  lesson: BundleLesson,
+  before: StageRow[],
+  samePlace: boolean
+): void {
   const now = Date.now()
   const insertStage = db.prepare(
-    `INSERT INTO code_task_stages (id, lesson_id, stage_order, starting_files_ref, test_path, run_command, dry_run_status, created_at, updated_at)
-     VALUES (@id, @lesson_id, @stage_order, @starting_files_ref, @test_path, @run_command, @dry_run_status, @created_at, @updated_at)`
+    `INSERT INTO code_task_stages (id, lesson_id, stage_order, starting_files_ref, test_path, run_command, dry_run_status, command_allowed, created_at, updated_at)
+     VALUES (@id, @lesson_id, @stage_order, @starting_files_ref, @test_path, @run_command, @dry_run_status, @command_allowed, @created_at, @updated_at)`
   )
   const insertHint = db.prepare(
     `INSERT INTO code_task_stage_hints (id, stage_id, hint_order, body, created_at)
@@ -514,14 +531,18 @@ function writeLessonStagesAndBlocks(db: Database.Database, lesson: BundleLesson)
   )
 
   for (const stage of lesson.stages) {
+    const old = before.find((s) => s.id === stage.id)
+    const sameCommand = old?.run_command === stage.runCommand
     insertStage.run({
       id: stage.id,
       lesson_id: lesson.id,
       stage_order: stage.stageOrder,
-      starting_files_ref: stage.startingFilesRef,
+      // A folder on this computer, so never one that the file names.
+      starting_files_ref: old?.starting_files_ref ?? null,
       test_path: stage.testPath,
       run_command: stage.runCommand,
       dry_run_status: stage.dryRunStatus,
+      command_allowed: sameCommand && samePlace ? old.command_allowed : 0,
       created_at: now,
       updated_at: now
     })

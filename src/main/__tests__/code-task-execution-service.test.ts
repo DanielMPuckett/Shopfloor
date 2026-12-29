@@ -57,8 +57,8 @@ function seedCourseLessonStage(
     `INSERT INTO lessons (id, course_id, title, created_at, updated_at) VALUES (?, ?, 'L', ?, ?)`
   ).run(lessonId, courseId, now, now)
   db.prepare(
-    `INSERT INTO code_task_stages (id, lesson_id, stage_order, test_path, run_command, created_at, updated_at)
-     VALUES (?, ?, 0, 'noop.spec.js', ?, ?, ?)`
+    `INSERT INTO code_task_stages (id, lesson_id, stage_order, test_path, run_command, command_allowed, created_at, updated_at)
+     VALUES (?, ?, 0, 'noop.spec.js', ?, 1, ?, ?)`
   ).run(stageId, lessonId, opts.runCommand, now, now)
   return { courseId, lessonId, stageId }
 }

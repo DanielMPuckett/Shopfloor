@@ -107,7 +107,8 @@ export function listStages(db: Database.Database, lessonId: string): StageSummar
  * Upsert-by-id save of a lesson's whole stage list (see this module's
  * header comment for why this is upsert, not full-replace). A new command
  * resets `dry_run_status` to `'not_run'`, since it isn't what was tested;
- * hints and the order of the stages don't.
+ * hints and the order of the stages don't. A command written here is allowed
+ * to run; an unchanged one from an imported course stays as it was.
  */
 export function saveStages(
   db: Database.Database,
@@ -138,14 +139,15 @@ export function saveStages(
           `UPDATE code_task_stages
            SET stage_order = ?, test_path = COALESCE(?, test_path),
                dry_run_status = CASE WHEN run_command = ? THEN dry_run_status ELSE 'not_run' END,
+               command_allowed = CASE WHEN run_command = ? THEN command_allowed ELSE 1 END,
                run_command = ?, updated_at = ?
            WHERE id = ?`
-        ).run(index, stage.testPath ?? null, stage.runCommand, stage.runCommand, now, stageId)
+        ).run(index, stage.testPath ?? null, stage.runCommand, stage.runCommand, stage.runCommand, now, stageId)
       } else {
         db.prepare(
           `INSERT INTO code_task_stages
-             (id, lesson_id, stage_order, starting_files_ref, test_path, run_command, dry_run_status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, 'not_run', ?, ?)`
+             (id, lesson_id, stage_order, starting_files_ref, test_path, run_command, dry_run_status, command_allowed, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'not_run', 1, ?, ?)`
         ).run(stageId, lessonId, index, dirs.stageDir, stage.testPath ?? '', stage.runCommand, now, now)
       }
 

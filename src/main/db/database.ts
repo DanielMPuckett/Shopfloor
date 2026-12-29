@@ -1276,6 +1276,16 @@ const GLOBAL_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       // SQLite can't widen the CHECK on `source` without rebuilding the table.
       `ALTER TABLE courses ADD COLUMN made_here INTEGER NOT NULL DEFAULT 0`
     ]
+  },
+  {
+    version: 13,
+    statements: [
+      // Whether the person agreed to run a code task's command. See course-commands.ts.
+      `ALTER TABLE code_task_stages ADD COLUMN command_allowed INTEGER NOT NULL DEFAULT 0`,
+      `UPDATE code_task_stages SET command_allowed = 1 WHERE lesson_id IN (
+         SELECT lessons.id FROM lessons JOIN courses ON courses.id = lessons.course_id
+         WHERE courses.source = 'set' OR courses.made_here = 1)`
+    ]
   }
 ]
 

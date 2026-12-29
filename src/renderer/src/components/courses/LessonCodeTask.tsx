@@ -5,6 +5,7 @@ import { Button } from '@components/ui/Button'
 import { StateLabel } from '@components/ui/StateLabel'
 import { errorReason } from '@renderer/lib/error-reason'
 import { CodeFiles } from './CodeFiles'
+import { useAllowCommands } from './CourseCommands'
 
 type Check = { kind: 'idle' } | { kind: 'running' } | { kind: 'passed' | 'failed'; output: string } | { kind: 'error'; reason: string }
 
@@ -56,6 +57,7 @@ export function LessonCodeTask({ lessonId, ownProject, onPassed }: LessonCodeTas
   const [hintsShown, setHintsShown] = React.useState(0)
   const [error, setError] = React.useState<string | null>(null)
   const [resets, setResets] = React.useState(0)
+  const allowCommands = useAllowCommands()
 
   React.useEffect(() => {
     let showing = true
@@ -85,6 +87,7 @@ export function LessonCodeTask({ lessonId, ownProject, onPassed }: LessonCodeTas
   async function checkWork(id: string): Promise<void> {
     setCheck({ kind: 'running' })
     try {
+      if (!(await allowCommands())) return setCheck({ kind: 'idle' })
       const result = await window.shopfloor.codeTask.submitStage(id, ownProject ? [] : work.files)
       setCheck({ kind: result.passed ? 'passed' : 'failed', output: result.output.trim() })
       if (!result.passed) return
