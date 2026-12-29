@@ -318,10 +318,20 @@ export function ProjectTasks(): React.JSX.Element {
           {selectedRun != null && ['success', 'failed'].includes(selectedRun.status) && (
             <RunAgainBar
               key={`again-${selectedRun.id}`}
-              run={selectedRun}
+              taskId={selectedRun.taskId}
+              lastPipeline={selectedRun.pipelineName}
               projectId={projectId}
               projectPath={project.path}
               onStarted={() => handleRunAgain(selectedRun.taskId)}
+            />
+          )}
+          {selectedTaskId != null && tasks.some((t) => t.id === selectedTaskId && !t.started) && (
+            <RunAgainBar
+              key={`start-${selectedTaskId}`}
+              taskId={selectedTaskId}
+              projectId={projectId}
+              projectPath={project.path}
+              onStarted={() => handleRunAgain(selectedTaskId)}
             />
           )}
           {selectedRun?.startedBy != null && (

@@ -7,7 +7,7 @@ import { EmptyState } from './pages/EmptyState'
 import { ProjectTasks } from './pages/ProjectTasks'
 import { ProjectSettings } from './pages/ProjectSettings'
 import { Settings } from './pages/Settings'
-import { QuestBoard } from './pages/QuestBoard'
+import { Board } from './pages/Board'
 import { BossFights } from './pages/BossFights'
 import { GradeHistory } from './pages/GradeHistory'
 import { ProjectPipeline } from './pages/ProjectPipeline'
@@ -17,7 +17,6 @@ import { Mastery } from './pages/Mastery'
 import { MasteryChallengeRoute } from './pages/MasteryChallengeRoute'
 import { Library } from './pages/Library'
 import { Hub } from './pages/Hub'
-import { CrossProjectBoard } from './pages/CrossProjectBoard'
 import { Learn } from './pages/Learn'
 import { LearnCourse } from './pages/LearnCourse'
 import { ProjectReview } from './pages/ProjectReview'
@@ -54,15 +53,12 @@ function App(): React.JSX.Element {
           {/* App-wide cross-project view (M3-08) — entry point is a new
               TopBar link, separate from Hub (M3-07's cross-project "needs
               you" aggregation); see TopBar.tsx. */}
-          <Route path="board" element={<CrossProjectBoard />} />
+          <Route path="board" element={<Board />} />
           <Route path="learn" element={<Learn />} />
           <Route path="learn/:courseId" element={<LearnCourse />} />
           <Route path="projects/:id/tasks" element={<ProjectTasks />} />
           <Route path="projects/:id/settings" element={<ProjectSettings />} />
-          {/* "Board" (M3-06 rename) — URL kept as /quests; QuestBoard.tsx's
-              kanban content is unchanged, only the nav label/position moved
-              into ProjectBar. See .context/implementations/backend-engineer-m3-phase-b2.md */}
-          <Route path="projects/:id/quests" element={<QuestBoard />} />
+          <Route path="projects/:id/board" element={<Board />} />
           <Route path="projects/:id/bosses" element={<BossFights />} />
           <Route path="projects/:id/improvement" element={<GradeHistory />} />
           <Route path="projects/:id/pipeline" element={<ProjectPipeline />} />

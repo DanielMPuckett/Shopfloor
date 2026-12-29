@@ -134,7 +134,7 @@ export function BossFights(): React.JSX.Element {
           </p>
         </div>
         <button
-          onClick={() => navigate(`/projects/${projectId}/quests`)}
+          onClick={() => navigate(`/projects/${projectId}/board`)}
           className="text-xs text-text-muted hover:text-text transition-colors"
         >
           ← Back to the board

@@ -19,7 +19,6 @@ const {
   mockSpawn,
   mockExecFile,
   mockWriteBranchOutput,
-  mockCheckAndAutoClearQuestsForRun,
   mockGenerateChallenge,
   mockSyncBossesForProject
 } = vi.hoisted(() => ({
@@ -33,7 +32,6 @@ const {
     branchUrl: null,
     prUrl: null
   }),
-  mockCheckAndAutoClearQuestsForRun: vi.fn(),
   mockGenerateChallenge: vi.fn().mockResolvedValue(null),
   mockSyncBossesForProject: vi.fn()
 }))
@@ -88,14 +86,11 @@ vi.mock('../output/branch-output', () => ({
 }))
 
 // ---------------------------------------------------------------------------
-// Mock quest-service / critic-agent — M5-09 changes-requested fix: these must
+// Mock critic-agent — M5-09 changes-requested fix: these must
 // NOT fire for an evaluation run (see `isEvaluation` gating tests below), and
 // spying on them (rather than letting the real implementations run against
 // the in-memory db) is what lets the regression test assert zero calls.
 // ---------------------------------------------------------------------------
-vi.mock('../game/quest-service', () => ({
-  checkAndAutoClearQuestsForRun: (...args: unknown[]) => mockCheckAndAutoClearQuestsForRun(...args)
-}))
 vi.mock('../game/critic-agent', () => ({
   generateChallenge: (...args: unknown[]) => mockGenerateChallenge(...args)
 }))
@@ -247,7 +242,6 @@ describe('executePipeline', () => {
       branchUrl: null,
       prUrl: null
     })
-    mockCheckAndAutoClearQuestsForRun.mockReset()
     mockGenerateChallenge.mockReset().mockResolvedValue(null)
     mockSyncBossesForProject.mockReset()
     mockExecFile.mockReset()
@@ -280,10 +274,10 @@ describe('executePipeline', () => {
   })
 
   // M5-09 changes-requested fix: evaluation runs must not trigger real-world
-  // side effects (branch/PR push, quest XP, mastery challenge). Regression
+  // side effects (branch/PR push, mastery challenge). Regression
   // check in both directions — see the companion 'isEvaluation: false' test
   // right below for the normal-run side.
-  it('does NOT call writeBranchOutput/checkAndAutoClearQuestsForRun/generateChallenge for an evaluation run', async () => {
+  it('does NOT call writeBranchOutput/generateChallenge for an evaluation run', async () => {
     await executePipeline({
       db,
       globalDb: db,
@@ -301,11 +295,10 @@ describe('executePipeline', () => {
     expect(row.status).toBe('success')
 
     expect(mockWriteBranchOutput).not.toHaveBeenCalled()
-    expect(mockCheckAndAutoClearQuestsForRun).not.toHaveBeenCalled()
     expect(mockGenerateChallenge).not.toHaveBeenCalled()
   })
 
-  it('still calls writeBranchOutput/checkAndAutoClearQuestsForRun/generateChallenge for a normal (non-evaluation) run', async () => {
+  it('still calls writeBranchOutput/generateChallenge for a normal (non-evaluation) run', async () => {
     await executePipeline({
       db,
       globalDb: db,
@@ -323,7 +316,6 @@ describe('executePipeline', () => {
     expect(row.status).toBe('success')
 
     expect(mockWriteBranchOutput).toHaveBeenCalledOnce()
-    expect(mockCheckAndAutoClearQuestsForRun).toHaveBeenCalledOnce()
     expect(mockGenerateChallenge).toHaveBeenCalledOnce()
   })
 

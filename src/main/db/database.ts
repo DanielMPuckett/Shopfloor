@@ -628,6 +628,43 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       // runs.started_by: what started the run, in words. NULL when a person did.
       `ALTER TABLE runs ADD COLUMN started_by TEXT`
     ]
+  },
+  {
+    version: 22,
+    statements: [
+      // tasks.placed_stage: the board column a person put the task in, and when.
+      // It holds until a run of the task changes something after that; see
+      // src/main/tasks/task-status.ts.
+      `ALTER TABLE tasks ADD COLUMN placed_stage TEXT
+        CHECK (placed_stage IN ('backlog', 'needs-you', 'in-review', 'done'))`,
+      `ALTER TABLE tasks ADD COLUMN placed_at INTEGER`,
+
+      // Board cards used to be quests, which were separate from tasks. Each one
+      // becomes a task. A card never needed its project to be known here, while
+      // a task does: ensureProjectRow fills these rows in.
+      `INSERT OR IGNORE INTO projects (id, name, path, created_at, updated_at)
+        SELECT DISTINCT project_id, project_id, project_id, 0, 0 FROM quests
+        WHERE project_id NOT IN (SELECT id FROM projects)`,
+      // An 'active' card was one a person had in hand, and no run of its own was
+      // going, so it comes under "Needs you". What had a field of its own goes
+      // into the description, which the agent reads.
+      `INSERT INTO tasks (id, project_id, title, description, created_at, updated_at, placed_stage, placed_at)
+        SELECT q.id, q.project_id, q.title,
+          TRIM(COALESCE(q.description, '')
+            || COALESCE(char(10, 10) || 'Finished when: ' || NULLIF(TRIM(q.criteria), ''), '')
+            || COALESCE(char(10, 10) || 'Source: ' || NULLIF(TRIM(q.source), ''), '')
+            || COALESCE(char(10, 10) || 'Linked tasks: ' || (
+              SELECT GROUP_CONCAT(title, '; ') FROM (
+                SELECT DISTINCT t.id, t.title FROM quest_runs qr
+                JOIN runs r ON r.id = qr.run_id JOIN tasks t ON t.id = r.task_id
+                WHERE qr.quest_id = q.id)), ''), char(10) || ' '),
+          q.created_at, COALESCE(q.completed_at, q.created_at),
+          CASE q.status WHEN 'active' THEN 'needs-you' WHEN 'cleared' THEN 'done' ELSE 'backlog' END,
+          COALESCE(q.completed_at, q.created_at)
+        FROM quests q`
+      // `quests` and `quest_runs` stay as they were. Nothing reads them any more;
+      // they are the way back if a card did not come over as it should.
+    ]
   }
 ]
 
