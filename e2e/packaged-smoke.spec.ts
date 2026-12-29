@@ -2,6 +2,7 @@ import { execSync } from 'child_process'
 import { existsSync, readFileSync, writeFileSync } from 'fs'
 import path from 'path'
 import type { Page } from '@playwright/test'
+import type { ClaudeAnswer } from '../src/shared/testing/fake-claude-model'
 import { test, expect } from './fixtures/packaged-electron'
 import { createTempProject } from './fixtures/temp-project'
 
@@ -16,6 +17,12 @@ const releaseDirExists = existsSync(path.join(process.cwd(), 'release'))
 // `release/` build to exist first (`pnpm run package:win` etc.). Run via
 // `pnpm run smoke:packaged`.
 // ---------------------------------------------------------------------------
+
+// Windows has no sandbox for commands, so there Shopfloor refuses this one.
+const writeHello: ClaudeAnswer =
+  process.platform === 'win32'
+    ? { type: 'tool_use', name: 'Write', input: { file_path: 'hello.txt', content: 'hello' } }
+    : { type: 'tool_use', name: 'Bash', input: { command: 'echo hello > hello.txt', description: 'Write a file' } }
 
 test.describe('Packaged build smoke test', () => {
   test.skip(!releaseDirExists, 'No release/ build found — run "pnpm run package:win" (or :mac / :linux) first')
@@ -107,11 +114,7 @@ test.describe('Packaged build smoke test', () => {
   // be started there at all. Only its model is a stand-in here.
   test('Claude starts and changes a file', async ({ page, electronApp, claudeModel }) => {
     const { projectDir, cleanup } = await createTempProject()
-    claudeModel.answers.push({
-      type: 'tool_use',
-      name: 'Bash',
-      input: { command: 'echo hello > hello.txt', description: 'Write a file' }
-    })
+    claudeModel.answers.push(writeHello)
     try {
       const branchName = await runClaude(page, projectDir, 'claude-sonnet-5-5')
       expect(execSync(`git show ${branchName}:hello.txt`, { cwd: projectDir, encoding: 'utf8' })).toContain('hello')
@@ -126,11 +129,7 @@ test.describe('Packaged build smoke test', () => {
   test('text in an attached image reaches a model that can\'t see images', async ({ page, electronApp, claudeModel }) => {
     const { projectDir, cleanup } = await createTempProject()
     const image = readFileSync(path.join(__dirname, '../src/main/__tests__/fixtures/ocr-sample.png'))
-    claudeModel.answers.push({
-      type: 'tool_use',
-      name: 'Bash',
-      input: { command: 'echo hello > hello.txt', description: 'Write a file' }
-    })
+    claudeModel.answers.push(writeHello)
     try {
       await runClaude(page, projectDir, 'claude-without-vision', [
         { name: 'error.png', dataUrl: `data:image/png;base64,${image.toString('base64')}` }
