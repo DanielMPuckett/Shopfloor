@@ -760,7 +760,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
       // The summary celebrates finished work, and there is none.
       if (p.noChanges === true) return
 
-      if (p.outputError?.reason === 'save_failed') {
+      if (p.outputError?.reason === 'save_failed' || p.outputError?.reason === 'nested_repository') {
         toast.error("Could not save this run's work to a branch", { description: p.outputError.message })
       } else if (p.outputError != null) {
         toast.error('Could not create the pull request', {

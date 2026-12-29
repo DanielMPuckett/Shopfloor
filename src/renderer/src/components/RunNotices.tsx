@@ -108,6 +108,13 @@ export function RunBranchBar({
           >
             Open folder
           </Button>
+          {run.branchUrl != null && (
+            <Button variant="outline" size="sm" asChild>
+              <a href={run.branchUrl} target="_blank" rel="noreferrer">
+                {/\/pull\/\d+$/.test(run.branchUrl) ? 'Open pull request' : 'Open branch'}
+              </a>
+            </Button>
+          )}
           {!unfinished && (
             <Button variant="outline" size="sm" onClick={() => navigate(`/projects/${projectId}/runs/${run.id}/exercise`)}>
               Exercise
