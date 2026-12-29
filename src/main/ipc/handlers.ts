@@ -1,9 +1,10 @@
-import { ipcMain, app, dialog, shell, BrowserWindow } from 'electron'
+import { ipcMain, app, shell, BrowserWindow } from 'electron'
 import Database from 'better-sqlite3'
 import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'fs'
 import { join, basename, sep } from 'path'
 import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, RunWithTitle, type WorktreeSession, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type LibraryItemInProject, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState, type AutomaticStart, type AutomaticStartRef, type AgentMessage, type GithubIssueFilter, type GithubIssueSummary, type TechDebt, type RunExercise, type ExerciseResult, type TaskChanges, type CodeTaskFiles } from '@shared/ipc-types'
 import { sendToWindow } from '../send-to-window'
+import { pickPath } from '../open-dialog'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
 import { getRunMessages } from '../pipeline/run-messages'
 import { startToolServer } from '../mcp/tool-server'
@@ -548,20 +549,17 @@ export function registerHandlers(
   // explicit steps, same shape as `dialog:open-project` above does for
   // project registration).
   ipcMain.handle(IPC_CHANNELS.DIALOG_OPEN_COURSE_FILE, async (): Promise<string | null> => {
-    const result = await dialog.showOpenDialog({
+    return pickPath({
       properties: ['openFile'],
       filters: [{ name: 'Shopfloor course packet', extensions: ['json', 'sfcourse'] }]
     })
-    if (result.canceled || result.filePaths.length === 0) return null
-    return result.filePaths[0]
   })
 
   // ---- dialog:open-project ------------------------------------------------
   ipcMain.handle(IPC_CHANNELS.DIALOG_OPEN_PROJECT, async (): Promise<Project | null> => {
-    const result = await dialog.showOpenDialog({ properties: ['openDirectory'] })
-    if (result.canceled || result.filePaths.length === 0) return null
+    const projectPath = await pickPath({ properties: ['openDirectory'] })
+    if (projectPath == null) return null
 
-    const projectPath = result.filePaths[0]
     const shopfloorDir = join(projectPath, '.shopfloor')
     mkdirSync(shopfloorDir, { recursive: true })
 
@@ -1911,9 +1909,7 @@ export function registerHandlers(
   // dialog:open-project, this never registers a Project row. Just returns
   // the chosen path, or null if the dialog was cancelled.
   ipcMain.handle(IPC_CHANNELS.LIBRARY_PICK_IMPORT_DIRECTORY, async (): Promise<string | null> => {
-    const result = await dialog.showOpenDialog({ properties: ['openDirectory'] })
-    if (result.canceled || result.filePaths.length === 0) return null
-    return result.filePaths[0]
+    return pickPath({ properties: ['openDirectory'] })
   })
 
   // ---- library:import-claude-directory --------------------------------------

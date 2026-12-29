@@ -36,11 +36,11 @@ audit on every PR.
 | Platform            | Version            | Support Level   | CI Tested |
 |---------------------|--------------------|-----------------|-----------|
 | Windows             | 10, 11             | Active          | Yes       |
-| macOS               | 12 (Monterey)+     | Active          | Yes       |
+| macOS               | 13 (Ventura)+      | Active          | Yes       |
 | Ubuntu              | 20.04 LTS, 22.04 LTS, 24.04 LTS | Active | Yes |
 | Fedora              | 36+                | Active          | Yes       |
 | Other Linux (Debian, Arch, etc.) | Current | Best-effort | No |
-| macOS < 12          | —                  | Not supported   | No        |
+| macOS < 13          | —                  | Not supported   | No        |
 | Windows < 10        | —                  | Not supported   | No        |
 
 **Active support**: Bugs on these platforms are treated as release blockers.
@@ -150,13 +150,29 @@ minor release of deprecation notice before removal.
 Shopfloor bundles its own Electron runtime (and therefore its own Chromium and Node.js).
 The host machine does not need Node.js installed.
 
-**Electron major version adoption**:
-- Shopfloor targets upgrading to a new Electron major version within **4 months** of its
-  stable release.
-- The upgrade timeline is shortened to **immediately** (or within 2 weeks) for releases that
-  address a critical security CVE in Chromium or Node.js.
-- Electron major upgrades are shipped as Shopfloor minor versions unless they require
-  breaking changes in Shopfloor's IPC contract.
+**How often to update Electron**: Electron releases a new major version about every two months
+and supports only the latest three.
+- **Weekly**: take the newest release of the major version in use. It carries Chromium's and
+  Node.js's security fixes.
+- **Within 4 months** of a new major version's stable release: move to it, or to a newer one.
+- **Within 2 weeks**, or sooner, when a release fixes a critical security problem.
+
+The support dates are on [endoflife.date/electron](https://endoflife.date/electron). Before a
+major update, read Electron's
+[breaking changes](https://www.electronjs.org/docs/latest/breaking-changes) for every version in
+between, and update the supported systems in section 2, because Electron stops supporting old ones.
+Shopfloor ships a major update as a minor version unless Shopfloor's IPC contract has to break.
+
+| Electron in use | Released         | Support ends   |
+|-----------------|------------------|----------------|
+| 45              | October 20, 2026 | April 27, 2027 |
+
+Electron 46 removes the `safeStorage` functions that `src/main/providers/keychain.ts` uses to
+protect saved keys. Move that file to the asynchronous ones first.
+
+**Native parts**: `better-sqlite3` and `node-pty` ship ready-made files that work in every
+Electron and Node.js version (Node-API), so nothing is rebuilt for Electron. On Linux, `node-pty`
+is built once when it is installed.
 
 **Supported Node.js version**:
 - Shopfloor does not enforce a minimum Node.js version on the host machine (the app is
