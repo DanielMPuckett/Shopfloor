@@ -436,7 +436,8 @@ improvement_loop:
       { filePath: 'src/app.ts', messages: [{ line: 1, severity: 2, ruleId: 'rule-m', message: 'm issue' }] },
       { filePath: 'src/other.ts', messages: [{ line: 1, severity: 2, ruleId: 'rule-n', message: 'n issue' }] }
     ])
-    mockSpawn.mockReturnValue(makeFakeChild([eslintOutput]))
+    // Made when the app starts it. Made here, it could end before the app listens.
+    mockSpawn.mockImplementation(() => makeFakeChild([eslintOutput]))
 
     // A third real run whose completion fires the real post-run
     // static-analysis scan (`checkTechDebt` ->
