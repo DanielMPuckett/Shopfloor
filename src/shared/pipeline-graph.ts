@@ -715,6 +715,9 @@ export function decodeEntryPoint(raw: unknown): EntryPoint {
     kind: (optStr(obj, 'kind') ?? 'manual') as EntryPointKind,
     targetNodeId: str(obj, 'targetNodeId'),
     ...(optStr(obj, 'targetPortId') != null ? { targetPortId: optStr(obj, 'targetPortId') } : {}),
-    ...(defaultInputItems != null ? { defaultInputItems } : {})
+    ...(defaultInputItems != null ? { defaultInputItems } : {}),
+    ...(optStr(obj, 'task') != null ? { task: optStr(obj, 'task') } : {}),
+    ...(optStr(obj, 'schedule') != null ? { schedule: optStr(obj, 'schedule') } : {}),
+    ...(optStr(obj, 'timeZone') != null ? { timeZone: optStr(obj, 'timeZone') } : {})
   }
 }

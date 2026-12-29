@@ -2016,6 +2016,8 @@ export interface SubmitRunParams {
   // threaded the same way as `modelOverride` above, through both the
   // immediate-start and queued/deferred-start paths.
   isEvaluation?: boolean
+  /** What started the run, in words, when no person did. */
+  startedBy?: string
 }
 
 // M3-02: a queued run's full launch params, kept in-process until a freed
@@ -2102,15 +2104,15 @@ export async function submitRun(params: SubmitRunParams): Promise<{ runId: strin
   const activeCount = countActiveRunsForProject(params.db, params.projectId)
   if (activeCount >= limit) {
     params.db
-      .prepare("INSERT INTO runs (id, task_id, status, pipeline_name, launch_params) VALUES (?, ?, 'queued', ?, ?)")
-      .run(runId, params.taskId, params.pipelineName, launchParamsJson)
+      .prepare("INSERT INTO runs (id, task_id, status, pipeline_name, launch_params, started_by) VALUES (?, ?, 'queued', ?, ?, ?)")
+      .run(runId, params.taskId, params.pipelineName, launchParamsJson, params.startedBy ?? null)
     queuedRunLaunchParams.set(runId, params)
     return { runId }
   }
 
   params.db
-    .prepare("INSERT INTO runs (id, task_id, status, pipeline_name, launch_params) VALUES (?, ?, 'pending', ?, ?)")
-    .run(runId, params.taskId, params.pipelineName, launchParamsJson)
+    .prepare("INSERT INTO runs (id, task_id, status, pipeline_name, launch_params, started_by) VALUES (?, ?, 'pending', ?, ?, ?)")
+    .run(runId, params.taskId, params.pipelineName, launchParamsJson, params.startedBy ?? null)
   void executePipeline({
     db: params.db,
     globalDb: params.globalDb,

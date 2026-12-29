@@ -2,7 +2,7 @@ import { ipcMain, app, dialog, shell, BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync, readFileSync } from 'fs'
 import { join, basename } from 'path'
 import Database from 'better-sqlite3'
-import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile,
+import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, type AutomaticStart, type AutomaticStartRef,
   RunWithTitle, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskPublishGateResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
 import { readStepOutputImageAsDataUrl } from '../game/step-output-images'
@@ -13,6 +13,12 @@ import { getDatabase } from '../db/database'
 import { ensureProjectRow } from '../db/project-row'
 import { parseShopfloorYaml } from '../yaml/parser'
 import { flushAstServices, getAstService } from '../yaml/ast-service'
+import {
+  AutomaticStarts,
+  listAutomaticStarts,
+  renameAutomaticStarts,
+  setAutomaticStartOn
+} from '../pipeline/automatic-starts'
 import { missingProviderMessage } from '../providers/missing-provider'
 import { providerRegistry } from '../providers/registry'
 import { OllamaProvider } from '../providers/ollama'
@@ -236,6 +242,7 @@ interface RunRow {
   stopped: number
   no_changes: number
   pipeline_name: string | null
+  started_by: string | null
 }
 
 // ---------------------------------------------------------------------------
@@ -264,7 +271,8 @@ function rowToRun(row: RunRow): Run {
     error: row.error,
     stopped: row.stopped === 1,
     noChanges: row.no_changes === 1,
-    pipelineName: row.pipeline_name
+    pipelineName: row.pipeline_name,
+    startedBy: row.started_by
   }
 }
 
@@ -374,7 +382,8 @@ function buildEvaluationModelEntries(
  */
 export function registerHandlers(
   db: Database.Database,
-  getProjectDb: (projectPath: string) => Database.Database = () => db
+  getProjectDb: (projectPath: string) => Database.Database = () => db,
+  automaticStarts = new AutomaticStarts({ globalDb: db, getProjectDb, getWindow: () => BrowserWindow.getAllWindows()[0] })
 ): void {
   // ---- projects:register --------------------------------------------------
   ipcMain.handle(IPC_CHANNELS.PROJECTS_REGISTER, (_event, projectPath: string): Project => {
@@ -1641,6 +1650,28 @@ export function registerHandlers(
     }
   )
 
+  // ---- starts ---------------------------------------------------------------
+  // Pipelines that start without a person. See pipeline/automatic-starts.ts.
+  const dbOfProject = (projectId: string): Database.Database => {
+    const row = db.prepare('SELECT path FROM projects WHERE id = ?').get(projectId) as { path: string } | undefined
+    if (row == null) throw new Error(`Project not found: ${projectId}`)
+    return getProjectDb(row.path)
+  }
+  ipcMain.handle(IPC_CHANNELS.STARTS_LIST, (_event, projectId: string): AutomaticStart[] =>
+    listAutomaticStarts(dbOfProject(projectId))
+  )
+  ipcMain.handle(IPC_CHANNELS.STARTS_SET_ON, (_event, start: AutomaticStartRef, on: boolean): void =>
+    setAutomaticStartOn(dbOfProject(start.projectId), start.pipelineName, start.entryPointId, on)
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.STARTS_ANSWER,
+    (_event, start: AutomaticStartRef, run: boolean): Promise<void> =>
+      automaticStarts.answer(start.projectId, start.pipelineName, start.entryPointId, run)
+  )
+  ipcMain.handle(IPC_CHANNELS.STARTS_RENAME_PIPELINE, (_event, projectId: string, from: string, to: string): void =>
+    renameAutomaticStarts(dbOfProject(projectId), from, to)
+  )
+
   // ---- runs:get-limit ---------------------------------------------------
   // M3 Phase G: pure wiring over run-concurrency-service's getRunLimit — no
   // new business logic here (see that module for the storage/default logic).
@@ -2737,6 +2768,7 @@ function stageAuthoringRootDir(): string {
 // ---------------------------------------------------------------------------
 
 export function initHandlers(): {
+  automaticStarts: AutomaticStarts
   globalDb: Database.Database
   getProjectDb: (projectPath: string) => Database.Database
 } {
@@ -2759,6 +2791,11 @@ export function initHandlers(): {
   }
   // Per-project data (tasks, runs, worktree_sessions, agent_messages) lives in
   // <projectDir>/.shopfloor/state.db, opened on demand by getOrOpenProjectDb.
-  registerHandlers(db, getOrOpenProjectDb)
-  return { globalDb: db, getProjectDb: getOrOpenProjectDb }
+  const automaticStarts = new AutomaticStarts({
+    globalDb: db,
+    getProjectDb: getOrOpenProjectDb,
+    getWindow: () => BrowserWindow.getAllWindows()[0]
+  })
+  registerHandlers(db, getOrOpenProjectDb, automaticStarts)
+  return { automaticStarts, globalDb: db, getProjectDb: getOrOpenProjectDb }
 }
