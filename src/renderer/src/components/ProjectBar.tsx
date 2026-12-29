@@ -1,7 +1,7 @@
 import * as React from 'react'
 import * as RadixDropdown from '@radix-ui/react-dropdown-menu'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { FolderOpen, ChevronDown, Check } from 'lucide-react'
+import { FolderOpen, ChevronDown, Check, Settings } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
 import { useAppStore } from '@stores/appStore'
 import { useChallengeGuardStore } from '@stores/challengeGuardStore'
@@ -42,7 +42,7 @@ function ProjectSwitcher({ projectId, projectName }: { projectId: string; projec
             <RadixDropdown.Item
               key={p.id}
               onSelect={() => guardNavigate(() => navigate(`/projects/${p.id}/tasks`))}
-              className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm rounded-sm outline-none cursor-pointer hover:bg-bg-raised"
+              className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm rounded-sm outline-none cursor-pointer hover:bg-bg-raised focus:bg-bg-raised"
               style={{ color: 'var(--color-text)' }}
             >
               <span className="flex items-center gap-2 truncate">
@@ -51,6 +51,14 @@ function ProjectSwitcher({ projectId, projectName }: { projectId: string; projec
               {p.id === projectId && <Check size={14} style={{ color: 'var(--color-accent)' }} />}
             </RadixDropdown.Item>
           ))}
+          <RadixDropdown.Separator className="my-1 h-px" style={{ background: 'var(--color-border)' }} />
+          <RadixDropdown.Item
+            onSelect={() => guardNavigate(() => navigate(`/projects/${projectId}/settings`))}
+            className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-sm outline-none cursor-pointer hover:bg-bg-raised focus:bg-bg-raised"
+            style={{ color: 'var(--color-text)' }}
+          >
+            <Settings size={14} /> Project settings
+          </RadixDropdown.Item>
         </RadixDropdown.Content>
       </RadixDropdown.Portal>
     </RadixDropdown.Root>
@@ -97,7 +105,8 @@ export function ProjectBar({ projectId }: ProjectBarProps): React.JSX.Element | 
   const isPipelines = location.pathname.includes('/pipeline')
   const isReview = location.pathname.includes('/review')
   const isCode = location.pathname.includes('/code')
-  const isMetrics = location.pathname.includes('/metrics')
+  // Grade history is opened from Metrics.
+  const isMetrics = location.pathname.includes('/metrics') || location.pathname.includes('/improvement')
   const isEvaluation = location.pathname.includes('/evaluation')
 
   function go(path: string): void {

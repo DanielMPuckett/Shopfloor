@@ -2,6 +2,8 @@ import * as React from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useAppStore } from '@stores/appStore'
 import type { DimensionGradeHistory, ImprovementNotification } from '@shared/ipc-types'
+import { Button } from '@components/ui/Button'
+import { errorReason } from '@renderer/lib/error-reason'
 import { RewriteSkillProposalsPanel } from '@components/RewriteSkillProposalsPanel'
 import { hasAnyOverride, computeTotalOverrideCount } from './grade-history-overrides'
 
@@ -19,7 +21,7 @@ function gradeColor(grade: string | undefined): string {
 
 // ---------------------------------------------------------------------------
 // Sparkline — one hue, thin line mark, direct end labels (no legend needed
-// since each dimension card is its own single-series chart).
+// since each dimension is its own single-series chart).
 // ---------------------------------------------------------------------------
 
 function Sparkline({ points }: { points: DimensionGradeHistory['points'] }): React.JSX.Element {
@@ -62,19 +64,16 @@ function Sparkline({ points }: { points: DimensionGradeHistory['points'] }): Rea
 }
 
 // ---------------------------------------------------------------------------
-// Dimension card
+// One dimension
 // ---------------------------------------------------------------------------
 
-function DimensionCard({ history }: { history: DimensionGradeHistory }): React.JSX.Element {
+function DimensionRow({ history }: { history: DimensionGradeHistory }): React.JSX.Element {
   const latest = history.points[history.points.length - 1]
   const overridden = hasAnyOverride(history.points)
 
   return (
-    <div
-      className="rounded-md p-4 border"
-      style={{ borderColor: 'var(--color-border)', background: 'var(--color-bg-raised)' }}
-    >
-      <div className="flex items-center justify-between mb-2">
+    <li className="border-b border-border py-3">
+      <div className="mb-2 flex items-center justify-between">
         <span className="text-sm font-medium text-text">{history.dimension}</span>
         <div className="flex items-center gap-1.5">
           {overridden && (
@@ -102,7 +101,7 @@ function DimensionCard({ history }: { history: DimensionGradeHistory }): React.J
       ) : (
         <Sparkline points={history.points} />
       )}
-    </div>
+    </li>
   )
 }
 
@@ -150,6 +149,7 @@ export function GradeHistory(): React.JSX.Element {
 
   const [history, setHistory] = React.useState<DimensionGradeHistory[]>([])
   const [notifications, setNotifications] = React.useState<ImprovementNotification[]>([])
+  const [loading, setLoading] = React.useState(true)
   const [loadError, setLoadError] = React.useState<string | null>(null)
 
   const totalOverrideCount = React.useMemo(() => computeTotalOverrideCount(history), [history])
@@ -166,8 +166,9 @@ export function GradeHistory(): React.JSX.Element {
         setNotifications(n)
       })
       .catch((err: unknown) => {
-        setLoadError(err instanceof Error ? err.message : 'Failed to load grade history')
+        setLoadError(errorReason(err, 'Failed to load grade history'))
       })
+      .finally(() => setLoading(false))
   }, [project, projectId])
 
   React.useEffect(() => {
@@ -203,12 +204,14 @@ export function GradeHistory(): React.JSX.Element {
           <h1 className="text-lg font-bold text-text">Grade History</h1>
           <p className="text-xs text-text-muted mt-0.5">{project.name}</p>
         </div>
-        <button
-          onClick={() => navigate(`/projects/${projectId}/tasks`)}
-          className="text-xs text-text-muted hover:text-text transition-colors"
-        >
-          ← Back to tasks
-        </button>
+        <div className="flex gap-2">
+          <Button variant="ghost" size="sm" onClick={() => navigate(`/projects/${projectId}/metrics`)}>
+            Back to Metrics
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => navigate(`/projects/${projectId}/settings`)}>
+            Project settings
+          </Button>
+        </div>
       </div>
 
       {loadError && (
@@ -223,16 +226,18 @@ export function GradeHistory(): React.JSX.Element {
             {totalOverrideCount} rule override{totalOverrideCount === 1 ? '' : 's'} across graded runs
           </p>
         )}
-        {history.length === 0 ? (
+        {loadError == null && loading ? (
+          <p className="text-sm text-text-muted">Loading grades…</p>
+        ) : history.length === 0 && loadError == null ? (
           <p className="text-sm text-text-muted" data-testid="grade-history-empty">
-            No runs graded yet. Run the self-improvement loop from Project Settings to get started.
+            No runs graded yet. Project settings has the button that grades the latest one.
           </p>
         ) : (
-          <div className="grid grid-cols-2 gap-3" data-testid="grade-history-grid">
+          <ul role="list" className="max-w-2xl" data-testid="grade-history-grid">
             {history.map((h) => (
-              <DimensionCard key={h.dimension} history={h} />
+              <DimensionRow key={h.dimension} history={h} />
             ))}
-          </div>
+          </ul>
         )}
 
         {notifications.length > 0 && (
