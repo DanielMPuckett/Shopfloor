@@ -4,6 +4,7 @@ import { readFile, mkdir } from 'fs/promises'
 import { join, basename } from 'path'
 import type Database from 'better-sqlite3'
 import type { BrowserWindow } from 'electron'
+import { sendToWindow } from '../send-to-window'
 import type {
   ShopfloorConfig,
   Pipeline,
@@ -303,7 +304,7 @@ async function pauseForStopGate(
   extraPayload: Record<string, unknown> = {}
 ): Promise<{ decision: GateDecision } & GateResolutionExtra> {
   const { db, win, runId } = ctx
-  win.webContents.send(IPC_CHANNELS.RUN_GATE_PENDING, { runId, stepName, kind, ...extraPayload })
+  sendToWindow(win, IPC_CHANNELS.RUN_GATE_PENDING, { runId, stepName, kind, ...extraPayload })
   recordPauseStart(db, runId, stepName, kind, extraPayload)
   const { signal } = ctx
   return new Promise((resolve, reject) => {
@@ -347,7 +348,7 @@ function emitRuleWarning(ctx: PipelineContext, node: GraphNode, message: string)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     )
     .run(id, ctx.projectId, ctx.runId, dimension, 'recommended', message, now)
-  ctx.win.webContents.send(IPC_CHANNELS.IMPROVEMENT_NOTIFICATION_CREATED, {
+  sendToWindow(ctx.win, IPC_CHANNELS.IMPROVEMENT_NOTIFICATION_CREATED, {
     id,
     runId: ctx.runId,
     dimension,
@@ -602,7 +603,8 @@ async function waitForItemRuns(ctx: PipelineContext, itemRuns: Set<ItemRun>): Pr
   for (const { stepName, item } of itemRuns) byStep.set(stepName, [...(byStep.get(stepName) ?? []), item])
   for (const [stepName, items] of byStep) {
     const text = `Every other step is done. "${stepName}" is still working on: ${items.join(', ')}`
-    ctx.win.webContents.send(
+    sendToWindow(
+      ctx.win,
       IPC_CHANNELS.RUN_MESSAGE,
       insertMessage(ctx.db, ctx.projectPath, ctx.runId, stepName, 'system', 'info', text)
     )
@@ -757,8 +759,7 @@ function runCommand(
     const showLines = (input: NodeJS.ReadableStream | null, type: 'shell-stdout' | 'shell-stderr'): void => {
       if (input == null) return
       createInterface({ input }).on('line', (line) => {
-        win.webContents.send(
-          IPC_CHANNELS.RUN_MESSAGE,
+        sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE,
           insertMessage(db, projectPath, runId, step.name, 'tool', type, line)
         )
       })
@@ -817,8 +818,7 @@ async function gradeForRules(node: GraphNode, rules: Rule[], ctx: PipelineContex
   const missing = dimensions.filter((d) => !grades.some((g) => g.dimension === d))
   if (missing.length > 0) throw new Error(`"${node.name}" could not be graded on ${missing.join(', ')}.`)
   const text = `Graded ${grades.map((g) => `${g.dimension}: ${g.grade}`).join(', ')}`
-  win.webContents.send(
-    IPC_CHANNELS.RUN_MESSAGE,
+  sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE,
     insertMessage(db, projectPath, runId, node.step.name, 'system', 'info', text)
   )
   return { kind: 'grade', grades, producedBy: 'agent' }
@@ -851,7 +851,7 @@ async function executeStep(
   const step: PipelineStep = node.step
   const reportItemsError = (message: string): void => {
     const msg = insertMessage(db, projectPath, runId, step.name, 'system', 'error', message)
-    win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
+    sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE, msg)
   }
 
   if (step.type === 'invoke-model') {
@@ -875,8 +875,7 @@ async function executeStep(
     const provider = providerRegistry.get(providerName)
     if (!provider) throw new Error(missingProviderMessage(providerName))
     if (libraryItems.length > 0) {
-      win.webContents.send(
-        IPC_CHANNELS.RUN_MESSAGE,
+      sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE,
         insertMessage(db, projectPath, runId, step.name, 'system', 'info', describeLibraryItems(libraryItems))
       )
     }
@@ -919,7 +918,7 @@ async function executeStep(
         const role: AgentMessage['role'] =
           agentMsg.type === 'error' ? 'system' : agentMsg.type === 'tool-result' ? 'tool' : 'assistant'
         const msg = insertMessage(db, projectPath, runId, step.name, role, dbType, agentMsg.content, agentMsg.images)
-        win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
+        sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE, msg)
       }
     } catch (err) {
       if (!step.continue_on_error || ctx.signal?.aborted === true) throw err
@@ -932,7 +931,7 @@ async function executeStep(
         'error',
         (err as Error).message
       )
-      win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
+      sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE, msg)
       if (rawOutput === '') rawOutput = (err as Error).message
     }
 
@@ -963,7 +962,7 @@ async function executeStep(
       'info',
       `Human gate ${decision === 'approve' ? 'approved' : 'rejected'}`
     )
-    win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
+    sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE, msg)
 
     if (decision === 'reject' && !step.continue_on_error) {
       throw new Error(`Human gate "${step.name}" was rejected`)
@@ -1189,7 +1188,7 @@ async function executeStep(
       'info',
       `Skipping unknown step type: ${step.type}`
     )
-    win.webContents.send(IPC_CHANNELS.RUN_MESSAGE, msg)
+    sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE, msg)
     return { inputTokens: null, outputTokens: null, output: passOn(inputs, `"${step.name}" was skipped`) }
   }
 }
@@ -1281,7 +1280,7 @@ async function runNode(
   const { db, win, runId } = ctx
   const step = node.step
   const waveStepId = startWaveStep(db, runId, step.name, step.type)
-  win.webContents.send(IPC_CHANNELS.RUN_STEP_STARTED, { runId, stepName: step.name, stepType: step.type })
+  sendToWindow(win, IPC_CHANNELS.RUN_STEP_STARTED, { runId, stepName: step.name, stepType: step.type })
 
   try {
     const { inputTokens, outputTokens, checkPassed, exitCode, output } = await executeStep(
@@ -1293,7 +1292,7 @@ async function runNode(
       inputs
     )
     completeWaveStep(db, waveStepId, true, inputTokens, outputTokens)
-    win.webContents.send(IPC_CHANNELS.RUN_STEP_COMPLETED, {
+    sendToWindow(win, IPC_CHANNELS.RUN_STEP_COMPLETED, {
       runId,
       stepName: step.name,
       success: true,
@@ -1321,7 +1320,7 @@ async function runNode(
       throw err
     }
     completeWaveStep(db, waveStepId, false, null, null)
-    win.webContents.send(IPC_CHANNELS.RUN_STEP_COMPLETED, {
+    sendToWindow(win, IPC_CHANNELS.RUN_STEP_COMPLETED, {
       runId,
       stepName: step.name,
       success: false
@@ -1582,7 +1581,7 @@ async function runGraph(
           producedBy: 'human'
         }
         recordPersonStep(ctx.db, runId, node.step.name, node.step.type, humanProducedResult.passed, takenOverAt)
-        ctx.win.webContents.send(IPC_CHANNELS.RUN_STEP_COMPLETED, {
+        sendToWindow(ctx.win, IPC_CHANNELS.RUN_STEP_COMPLETED, {
           runId,
           stepName: node.step.name,
           success: humanProducedResult.passed,
@@ -1960,7 +1959,7 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
           const recs = getRecommendations(recentSteps, pipeline)
           const added = recs.filter((rec) => insertRecommendationIfNew(db, ctx.projectId, rec))
           if (added.length > 0) {
-            win.webContents.send(IPC_CHANNELS.RECOMMENDATIONS_READY, { projectId: ctx.projectId })
+            sendToWindow(win, IPC_CHANNELS.RECOMMENDATIONS_READY, { projectId: ctx.projectId })
           }
         }
       } catch {
@@ -2031,7 +2030,7 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
       outputError ??= { message: nested, reason: 'nested_repository' }
     }
 
-    win.webContents.send(IPC_CHANNELS.RUN_COMPLETED, { runId, branchUrl, prUrl, outputError, noChanges })
+    sendToWindow(win, IPC_CHANNELS.RUN_COMPLETED, { runId, branchUrl, prUrl, outputError, noChanges })
 
     // 8. Cleanup worktree. The run has already succeeded and handed its slot to
     // the next queued run, so a failure here must not reach the catch below:
@@ -2077,7 +2076,7 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
     db.prepare(
       `UPDATE runs SET status = 'failed', error = ?, completed_at = ?, stopped = ? WHERE id = ?`
     ).run(error, Date.now(), stopped ? 1 : 0, runId)
-    win.webContents.send(IPC_CHANNELS.RUN_FAILED, { runId, error, stopped })
+    sendToWindow(win, IPC_CHANNELS.RUN_FAILED, { runId, error, stopped })
 
     // M3-02: this run just freed a concurrency slot too — a failed run must
     // free its slot exactly like a successful one.

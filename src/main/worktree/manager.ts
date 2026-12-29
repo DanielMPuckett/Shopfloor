@@ -6,6 +6,7 @@ import { join, resolve } from 'path'
 import type Database from 'better-sqlite3'
 import type { WorktreeSession } from '../../shared/ipc-types'
 import type { ShopfloorConfig } from '../../shared/pipeline-types'
+import { git } from '../git'
 import { assignPorts } from './port-assigner'
 import { dbPathForWorktree, DB_PATH_ENV_VAR } from './env-conventions'
 import { stopDevServer } from './dev-server'
@@ -91,17 +92,17 @@ async function commitOfFiles(projectPath: string): Promise<string> {
       GIT_COMMITTER_NAME: 'Shopfloor',
       GIT_COMMITTER_EMAIL: 'shopfloor@localhost'
     }
-    const git = async (...args: string[]): Promise<string> =>
+    const gitWithIndex = async (...args: string[]): Promise<string> =>
       (await execFileAsync('git', ['-C', projectPath, ...args], { env, maxBuffer: 64 * 1024 * 1024 })).stdout.trim()
     // With a copy of the project's index, git only reads the files that changed.
-    const { stdout: own } = await execFileAsync('git', ['-C', projectPath, 'rev-parse', '--git-path', 'index'])
-    await copyFile(resolve(projectPath, own.trim()), index).catch(() => git('read-tree', 'HEAD'))
-    await git('add', '-A')
+    const own = await git(projectPath, 'rev-parse', '--git-path', 'index')
+    await copyFile(resolve(projectPath, own.trim()), index).catch(() => gitWithIndex('read-tree', 'HEAD'))
+    await gitWithIndex('add', '-A')
     // Shopfloor's own folder, where git doesn't ignore it. Leaving it out of `add` fails where git does.
-    await git('reset', '-q', '--', '.shopfloor')
-    const tree = await git('write-tree')
-    if (tree === (await git('rev-parse', 'HEAD^{tree}'))) return await git('rev-parse', 'HEAD')
-    return await git('commit-tree', tree, '-p', 'HEAD', '-m', 'Files that were not committed yet')
+    await gitWithIndex('reset', '-q', '--', '.shopfloor')
+    const tree = await gitWithIndex('write-tree')
+    if (tree === (await gitWithIndex('rev-parse', 'HEAD^{tree}'))) return await gitWithIndex('rev-parse', 'HEAD')
+    return await gitWithIndex('commit-tree', tree, '-p', 'HEAD', '-m', 'Files that were not committed yet')
   } finally {
     await rm(folder, { recursive: true, force: true })
   }
@@ -116,9 +117,9 @@ export async function createWorktree(opts: WorktreeOptions): Promise<WorktreeHan
 
   // 2. Create the git worktree
   const start = opts.uncommitted === true ? [await commitOfFiles(projectPath)] : []
-  await execFileAsync('git', ['-C', projectPath, 'worktree', 'add', worktreePath, '-b', branchName, ...start])
+  await git(projectPath, 'worktree', 'add', worktreePath, '-b', branchName, ...start)
 
-  const { stdout: baseCommit } = await execFileAsync('git', ['-C', worktreePath, 'rev-parse', 'HEAD'])
+  const baseCommit = await git(worktreePath, 'rev-parse', 'HEAD')
 
   // 3. Count existing active sessions to pick a sessionIndex for port assignment
   const activeCount = (
@@ -203,17 +204,10 @@ export async function createWorktree(opts: WorktreeOptions): Promise<WorktreeHan
     }
 
     if (keep !== 'worktree') {
-      await execFileAsync('git', [
-        '-C',
-        projectPath,
-        'worktree',
-        'remove',
-        '--force',
-        worktreePath
-      ])
+      await git(projectPath, 'worktree', 'remove', '--force', worktreePath)
     }
     if (keep == null) {
-      await execFileAsync('git', ['-C', projectPath, 'branch', '-D', branchName])
+      await git(projectPath, 'branch', '-D', branchName)
     }
 
     db.prepare(
@@ -285,13 +279,7 @@ export async function cleanupOrphanedSessions(
   projectPath: string
 ): Promise<void> {
   // Get the worktree list from git
-  const { stdout } = await execFileAsync('git', [
-    '-C',
-    projectPath,
-    'worktree',
-    'list',
-    '--porcelain'
-  ])
+  const stdout = await git(projectPath, 'worktree', 'list', '--porcelain')
 
   // Each worktree block starts with "worktree <path>"
   const existingPaths = new Set<string>()
