@@ -69,6 +69,7 @@ function DraftDialog({ onDraft, onClose }: { onDraft: (blocks: LessonBlockInput[
 }
 
 export interface LessonBlocksProps {
+  courseId: string
   lessonId: string
   ownProject: boolean
   autosave: Autosave
@@ -76,7 +77,7 @@ export interface LessonBlocksProps {
 }
 
 /** What is in a lesson, from top to bottom. */
-export function LessonBlocks({ lessonId, ownProject, autosave, onChange }: LessonBlocksProps): React.JSX.Element {
+export function LessonBlocks({ courseId, lessonId, ownProject, autosave, onChange }: LessonBlocksProps): React.JSX.Element {
   const [blocks, setBlocks] = React.useState<Block[] | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const [drafting, setDrafting] = React.useState(false)
@@ -188,7 +189,7 @@ export function LessonBlocks({ lessonId, ownProject, autosave, onChange }: Lesso
                   onChange={(questions) => change(all.map((b) => (b === block ? { ...b, questions } : b)))}
                 />
               )}
-              {block.kind === 'code-task' && <CodeTaskEditor lessonId={lessonId} ownProject={ownProject} autosave={autosave} />}
+              {block.kind === 'code-task' && <CodeTaskEditor courseId={courseId} lessonId={lessonId} ownProject={ownProject} autosave={autosave} />}
             </li>
           )
         })}

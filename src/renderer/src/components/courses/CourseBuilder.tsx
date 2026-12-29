@@ -261,6 +261,7 @@ export function CourseBuilder({ courseId }: { courseId: string }): React.JSX.Ele
               <section aria-label="Lesson content" className="min-w-0 flex-1 overflow-y-auto p-4">
                 <LessonBlocks
                   key={lesson.id}
+                  courseId={courseId}
                   lessonId={lesson.id}
                   ownProject={ownProject}
                   autosave={autosave}
