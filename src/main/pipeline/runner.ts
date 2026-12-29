@@ -42,6 +42,7 @@ import { describeRule } from '@shared/pipeline-rules'
 import { missingProviderMessage } from '../providers/missing-provider'
 import { providerRegistry } from '../providers/registry'
 import { hasChanges, saveUnfinishedWork, writeBranchOutput } from '../output/branch-output'
+import { findNestedWork } from '../output/nested-repos'
 import { GithubOutputError } from '../integrations/github'
 import {
   startWaveStep,
@@ -1827,6 +1828,14 @@ export function stopRun(db: Database.Database, runId: string): boolean {
   return true
 }
 
+/** Says where to find work that a run left in Git repositories inside the project, or null if it left none. */
+async function describeNestedWork({ path, baseCommit }: { path: string; baseCommit: string }): Promise<string | null> {
+  const repos = await findNestedWork(path, baseCommit).catch(() => [])
+  if (repos.length === 0) return null
+  const folders = repos.map((repo) => join(path, repo)).join(', ')
+  return `This run left work in ${repos.length === 1 ? 'a Git repository' : 'Git repositories'} inside the project, which its branch can't hold. It was kept in ${folders}.`
+}
+
 export async function executePipeline(params: PipelineContext): Promise<void> {
   const controller = new AbortController()
   const itemRuns = new Set<ItemRun>()
@@ -1913,7 +1922,8 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
 
     // A run that did nothing must not look like finished work. If git can't
     // tell, the work is saved as usual below, which reports what is wrong.
-    const noChanges = !(await hasChanges(handle.path, handle.baseCommit).catch(() => true))
+    const nested = ctx.isEvaluation ? null : await describeNestedWork(handle)
+    const noChanges = nested == null && !(await hasChanges(handle.path, handle.baseCommit).catch(() => true))
 
     // 6. Mark success
     db.prepare(`UPDATE runs SET status = 'success', completed_at = ?, no_changes = ? WHERE id = ?`).run(
@@ -2011,6 +2021,15 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
       }
     }
 
+    // The branch can't hold this work, so the folder stays.
+    if (nested != null) {
+      if (keep !== 'worktree') {
+        keep = 'worktree'
+        db.prepare('UPDATE runs SET error = ? WHERE id = ?').run(nested, runId)
+      }
+      outputError ??= { message: nested, reason: 'nested_repository' }
+    }
+
     sendToWindow(win, IPC_CHANNELS.RUN_COMPLETED, { runId, branchUrl, prUrl, outputError, noChanges })
 
     // 8. Cleanup worktree. The run has already succeeded and handed its slot to
@@ -2042,6 +2061,11 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
       try {
         const saved = await saveUnfinishedWork({ db, runId, worktreePath, branchName, baseCommit, taskTitle })
         if (saved) keep = 'branch'
+        const nested = await describeNestedWork(handle)
+        if (nested != null) {
+          keep = 'worktree'
+          error = `${error} ${nested}`
+        }
       } catch {
         // E.g. git has no user name. The files are still there.
         keep = 'worktree'
