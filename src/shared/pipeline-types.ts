@@ -137,6 +137,20 @@ export interface EntryPoint {
   // to the node's first input port when omitted.
   targetPortId?: string
   defaultInputItems?: PortItem[]
+  // What a run that starts by itself should do. The name of the pipeline when omitted.
+  task?: string
+  // For kind 'schedule': a cron expression with five fields, and the time zone
+  // it counts in. Without one, it follows the computer.
+  schedule?: string
+  timeZone?: string
+  // For kind 'event': what happens in the project to start the pipeline.
+  event?: 'commit' | 'file' | 'run'
+  // For a changed file: patterns such as "src/**/*.ts", separated by commas.
+  files?: string
+  // For a finished run: of which pipeline, and how it ended. Any other
+  // pipeline, and either way, when omitted.
+  pipeline?: string
+  result?: 'success' | 'failed'
 }
 
 // 'judgment-call' (M1-05): the developer's plain-English sentence couldn't be

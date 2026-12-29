@@ -22,7 +22,6 @@ function setupMocks(steps: Array<{
   const sf = (win.shopfloor ??= {})
   sf.runs = { ...(sf.runs as object), getActivePauses: async () => [] }
   sf.recommendations = { list: async () => [], onReady: () => () => {} }
-  sf.mastery = { getChallenge: async () => null }
   sf.waves = {
     getSteps: async () => steps.map((s) => ({ id: `id-${s.stepName}`, runId: 'run-1', ...s })),
     getSummary: async () => ({

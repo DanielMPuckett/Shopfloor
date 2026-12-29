@@ -11,7 +11,6 @@ import { IPC_CHANNELS } from '../../shared/ipc-types'
 import type {
   Task,
   Run,
-  Quest,
   RunPause,
   GithubPullRequestSummary,
   GithubPullRequestFile,
@@ -649,7 +648,7 @@ integrations:
           ]
         })
       }
-      if (url === 'https://api.github.com/repos/acme/acme-review/pulls/7/files?per_page=100') {
+      if (url === 'https://api.github.com/repos/acme/acme-review/pulls/7/files?per_page=100&page=1') {
         return Promise.resolve({
           ok: true,
           json: async () => [
@@ -971,51 +970,30 @@ integrations:
   })
 
   // -------------------------------------------------------------------------
-  // Step 7 (M3-08 cross-project board): quests created in two independent
+  // Step 7 (M3-08 cross-project board): tasks created in two independent
   // projects both appear in one merged, project-agnostic list —
-  // `CrossProjectBoard.tsx`'s own fan-out (quests:list per registered
+  // `Board.tsx`'s own fan-out (tasks:list per registered
   // project, merged in the renderer), reimplemented here against the real
   // handler layer for the same reason as step 6. There is no "currently
   // open project" concept in this reimplementation at all — the aggregation
   // never takes one as an argument, which is itself the property being
   // proven (independent of whichever project is "current").
   // -------------------------------------------------------------------------
-  it('a cross-project quest aggregation includes quests from multiple projects, independent of any "current" project', async () => {
+  it('a cross-project board includes tasks from multiple projects, independent of any "current" project', async () => {
     const projectA = await createProject('acme-board-a')
     const projectB = await createProject('acme-board-b')
 
-    const questInput = (projectId: string, title: string) => ({
-      projectId,
-      title,
-      description: '',
-      source: null,
-      criteria: null,
-      xpReward: 10
-    })
+    const create = async (project: { id: string }, title: string): Promise<Task> =>
+      (await invoke(IPC_CHANNELS.TASKS_CREATE, project.id, { title, description: '' })) as Task
+    const taskA = await create(projectA, 'Task in A')
+    const taskB = await create(projectB, 'Task in B')
 
-    const questA = (await invoke(IPC_CHANNELS.QUESTS_CREATE, {
-      projectPath: projectA.path,
-      projectId: projectA.id,
-      input: questInput(projectA.id, 'Quest in A')
-    })) as Quest
-    const questB = (await invoke(IPC_CHANNELS.QUESTS_CREATE, {
-      projectPath: projectB.path,
-      projectId: projectB.id,
-      input: questInput(projectB.id, 'Quest in B')
-    })) as Quest
-
-    const results = await Promise.all(
-      [projectA, projectB].map(async (project) => ({
-        project,
-        quests: (await invoke(IPC_CHANNELS.QUESTS_LIST, {
-          projectPath: project.path,
-          projectId: project.id
-        })) as Quest[]
-      }))
+    const lists = await Promise.all(
+      [projectA, projectB].map(async (project) => (await invoke(IPC_CHANNELS.TASKS_LIST, project.id)) as Task[])
     )
-    const merged = results.flatMap((r) => r.quests.map((q) => ({ questId: q.id, projectId: r.project.id })))
+    const onBoard = lists.flat().map((task) => [task.id, task.projectId, task.stage])
 
-    expect(merged).toContainEqual({ questId: questA.id, projectId: projectA.id })
-    expect(merged).toContainEqual({ questId: questB.id, projectId: projectB.id })
+    expect(onBoard).toContainEqual([taskA.id, projectA.id, 'backlog'])
+    expect(onBoard).toContainEqual([taskB.id, projectB.id, 'backlog'])
   })
 })

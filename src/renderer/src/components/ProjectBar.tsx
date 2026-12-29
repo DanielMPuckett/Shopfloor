@@ -1,10 +1,9 @@
 import * as React from 'react'
 import * as RadixDropdown from '@radix-ui/react-dropdown-menu'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { FolderOpen, ChevronDown, Check } from 'lucide-react'
+import { FolderOpen, ChevronDown, Check, Settings } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
 import { useAppStore } from '@stores/appStore'
-import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 
 // ---------------------------------------------------------------------------
 // ProjectBar: the open project's switcher and tabs, shown inside TopBar.
@@ -17,7 +16,6 @@ import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 
 function ProjectSwitcher({ projectId, projectName }: { projectId: string; projectName: string }): React.JSX.Element {
   const navigate = useNavigate()
-  const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
   const projects = useAppStore((s) => s.projects)
 
   return (
@@ -41,8 +39,8 @@ function ProjectSwitcher({ projectId, projectName }: { projectId: string; projec
           {projects.map((p) => (
             <RadixDropdown.Item
               key={p.id}
-              onSelect={() => guardNavigate(() => navigate(`/projects/${p.id}/tasks`))}
-              className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm rounded-sm outline-none cursor-pointer hover:bg-bg-raised"
+              onSelect={() => navigate(`/projects/${p.id}/tasks`)}
+              className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm rounded-sm outline-none cursor-pointer hover:bg-bg-raised focus:bg-bg-raised"
               style={{ color: 'var(--color-text)' }}
             >
               <span className="flex items-center gap-2 truncate">
@@ -51,6 +49,14 @@ function ProjectSwitcher({ projectId, projectName }: { projectId: string; projec
               {p.id === projectId && <Check size={14} style={{ color: 'var(--color-accent)' }} />}
             </RadixDropdown.Item>
           ))}
+          <RadixDropdown.Separator className="my-1 h-px" style={{ background: 'var(--color-border)' }} />
+          <RadixDropdown.Item
+            onSelect={() => navigate(`/projects/${projectId}/settings`)}
+            className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-sm outline-none cursor-pointer hover:bg-bg-raised focus:bg-bg-raised"
+            style={{ color: 'var(--color-text)' }}
+          >
+            <Settings size={14} /> Project settings
+          </RadixDropdown.Item>
         </RadixDropdown.Content>
       </RadixDropdown.Portal>
     </RadixDropdown.Root>
@@ -87,21 +93,23 @@ export interface ProjectBarProps {
 export function ProjectBar({ projectId }: ProjectBarProps): React.JSX.Element | null {
   const navigate = useNavigate()
   const location = useLocation()
-  const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
   const projects = useAppStore((s) => s.projects)
   const project = projects.find((p) => p.id === projectId)
 
   if (!project) return null
 
-  const isBoard = location.pathname.includes('/quests')
+  const isBoard = location.pathname.includes('/board')
   const isPipelines = location.pathname.includes('/pipeline')
   const isReview = location.pathname.includes('/review')
   const isCode = location.pathname.includes('/code')
-  const isMetrics = location.pathname.includes('/metrics')
+  // Grade history is opened from Metrics.
+  const isMetrics = location.pathname.includes('/metrics') || location.pathname.includes('/improvement')
   const isEvaluation = location.pathname.includes('/evaluation')
 
+  const isTechDebt = location.pathname.includes('/tech-debt')
+
   function go(path: string): void {
-    guardNavigate(() => navigate(path))
+    navigate(path)
   }
 
   return (
@@ -115,7 +123,7 @@ export function ProjectBar({ projectId }: ProjectBarProps): React.JSX.Element | 
       <ProjectTab
         label="Board"
         active={isBoard}
-        onClick={() => go(`/projects/${project.id}/quests`)}
+        onClick={() => go(`/projects/${project.id}/board`)}
       />
       <ProjectTab
         label="Pipelines"
@@ -141,6 +149,11 @@ export function ProjectBar({ projectId }: ProjectBarProps): React.JSX.Element | 
         label="Evaluate"
         active={isEvaluation}
         onClick={() => go(`/projects/${project.id}/evaluation`)}
+      />
+      <ProjectTab
+        label="Tech debt"
+        active={isTechDebt}
+        onClick={() => go(`/projects/${project.id}/tech-debt`)}
       />
     </nav>
   )

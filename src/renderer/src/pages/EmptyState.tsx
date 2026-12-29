@@ -4,7 +4,6 @@ import { Button } from '@components/ui/Button'
 import { FolderOpen, GitBranch, FilePlus } from 'lucide-react'
 import { ProjectSetupWizard, type WizardConfig } from '@components/ProjectSetupWizard'
 import { useAppStore } from '@stores/appStore'
-import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 import type { Project } from '@shared/ipc-types'
 import type { ProjectFacts } from '@shared/starter-pipelines'
 
@@ -20,7 +19,6 @@ import type { ProjectFacts } from '@shared/starter-pipelines'
 
 function ProjectPicker({ projects }: { projects: Project[] }): React.JSX.Element | null {
   const navigate = useNavigate()
-  const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
 
   if (projects.length === 0) return null
 
@@ -39,7 +37,7 @@ function ProjectPicker({ projects }: { projects: Project[] }): React.JSX.Element
             <li key={project.id}>
               <button
                 data-testid={`sidebar-project-${slug}`}
-                onClick={() => guardNavigate(() => navigate(`/projects/${project.id}/tasks`))}
+                onClick={() => navigate(`/projects/${project.id}/tasks`)}
                 className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors text-text-muted hover:text-text hover:bg-bg-raised focus-visible:outline-none focus-visible:ring-2"
               >
                 <FolderOpen size={16} className="shrink-0" />

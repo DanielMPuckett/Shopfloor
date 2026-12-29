@@ -5,6 +5,18 @@ export interface MockOllamaServer {
   stop: () => Promise<void>
 }
 
+function exerciseAbout(text: string): Record<string, string> {
+  return {
+    type: 'implement',
+    title: 'Return the greeting',
+    // Only there when it was really given the run's change
+    change: /^\+hello.*$/m.exec(text)?.[0] ?? 'no change given',
+    startingCode: 'module.exports = () => {}',
+    solution: "module.exports = () => 'hello'",
+    check: "if (require('./exercise.cjs')() !== 'hello') throw new Error('It should return hello')"
+  }
+}
+
 export async function startMockOllama(): Promise<MockOllamaServer> {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
@@ -30,10 +42,13 @@ export async function startMockOllama(): Promise<MockOllamaServer> {
         let body = ''
         req.on('data', (chunk: Buffer) => (body += chunk.toString()))
         req.on('end', () => {
-          const { messages } = JSON.parse(body) as { messages: Array<{ role: string }> }
+          const { messages } = JSON.parse(body) as { messages: Array<{ role: string; content?: string }> }
+          const text = messages.map((message) => message.content ?? '').join('\n')
           // Like a real model: writes a file, then answers once it sees the
-          // tool's result.
-          const answers = messages.some((message) => message.role === 'tool')
+          // tool's result. Asked for an exercise, it writes one about the change.
+          const answers = text.includes('Write an exercise about this change')
+            ? [{ content: JSON.stringify(exerciseAbout(text)) }]
+            : messages.some((message) => message.role === 'tool')
             ? [{ content: 'Hello' }, { content: ' world' }]
             : [{ content: '', tool_calls: [{ function: { name: 'write_file', arguments: { path: 'hello.txt', content: 'hello' } } }] }]
           res.writeHead(200, { 'Content-Type': 'application/x-ndjson' })
