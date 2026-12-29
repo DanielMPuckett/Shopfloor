@@ -7,18 +7,14 @@ policy, platform support lifecycle, security reporting, release cadence, and upg
 
 ## 1. Dependency Update Policy
 
-Shopfloor uses **Dependabot** for automated dependency PR generation. Dependabot is configured
-to open PRs for:
-- npm dependencies (weekly, grouped by ecosystem)
-- GitHub Actions (monthly)
+**Dependabot** opens pull requests every week, for npm packages and for GitHub Actions
+(`.github/dependabot.yml`):
+- Small updates (minor and patch versions) come together in one pull request.
+- Each major version comes in its own, because it can break something.
+- Electron always comes in its own, also for a small update. See section 6.
 
-**Manual sweep cadence**: Maintainers perform a manual dependency audit on the first Monday of
-each month. This catches packages that Dependabot does not auto-update (major versions with
-breaking changes) and verifies that all production dependencies remain MIT/Apache/BSD licensed.
-
-**Version pinning**: Production dependencies are pinned to exact versions in `package.json`.
-Dev dependencies use caret ranges (`^`). This ensures reproducible builds across machines and
-CI environments.
+**Versions**: `pnpm-lock.yaml` records the exact version of every package, and the checks and
+releases install exactly those. Electron is also exact in `package.json`.
 
 **Known security problems**: The checks run `pnpm audit --prod --audit-level high` and fail when a
 package that ships with the app has a critical or high problem. To fix one:
