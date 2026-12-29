@@ -8,6 +8,8 @@ test('a person learns the Work board beside the Board, from Learn', async ({ pag
     if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/lesson-${name}.png` })
   }
   try {
+    // Small enough for the lesson to go below the board, as on a small screen
+    await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(960, 640))
     await page.evaluate(async (dir) => {
       await window.shopfloor.projects.register(dir)
       window.dispatchEvent(new CustomEvent('shopfloor:refresh-projects'))
