@@ -608,6 +608,26 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       // it themselves. NULL for every step the run did.
       `ALTER TABLE wave_steps ADD COLUMN done_by TEXT`
     ]
+  },
+  {
+    version: 21,
+    statements: [
+      // What this computer knows about each start in shopfloor.yaml that needs
+      // no person. Only the ones a person turned on have a row, so a project
+      // from someone else never starts anything by itself.
+      `CREATE TABLE automatic_starts (
+        pipeline_name TEXT NOT NULL,
+        entry_point_id TEXT NOT NULL,
+        settings TEXT,
+        handled_until INTEGER,
+        missed_at INTEGER,
+        missed_count INTEGER NOT NULL DEFAULT 0,
+        problem TEXT,
+        PRIMARY KEY (pipeline_name, entry_point_id)
+      )`,
+      // runs.started_by: what started the run, in words. NULL when a person did.
+      `ALTER TABLE runs ADD COLUMN started_by TEXT`
+    ]
   }
 ]
 

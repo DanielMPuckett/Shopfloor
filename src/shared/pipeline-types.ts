@@ -143,6 +143,12 @@ export interface EntryPoint {
   // to the node's first input port when omitted.
   targetPortId?: string
   defaultInputItems?: PortItem[]
+  // What a run that starts by itself should do. The name of the pipeline when omitted.
+  task?: string
+  // For kind 'schedule': a cron expression with five fields, and the time zone
+  // it counts in. Without one, it follows the computer.
+  schedule?: string
+  timeZone?: string
 }
 
 // 'judgment-call' (M1-05): the developer's plain-English sentence couldn't be
