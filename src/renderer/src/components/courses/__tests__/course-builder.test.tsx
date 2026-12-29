@@ -11,8 +11,8 @@ import { CourseListPage } from '../CourseListPage'
 import { cleanPath } from '../CodeFiles'
 import { edgesWithout, lessonsAfter, newLesson } from '../lessonGraph'
 
-vi.mock('@monaco-editor/react', () => ({
-  default: ({ value, options, onChange }: { value: string; options: { ariaLabel: string }; onChange: (v: string) => void }) => (
+vi.mock('@components/code/MonacoEditor', () => ({
+  MonacoEditor: ({ value, options, onChange }: { value: string; options: { ariaLabel: string }; onChange: (v: string) => void }) => (
     <textarea aria-label={options.ariaLabel} value={value} onChange={(e) => onChange(e.target.value)} />
   )
 }))

@@ -161,7 +161,7 @@ export function CoursePlayer({ courseId }: { courseId: string }): React.JSX.Elem
         </Button>
         <h1 className="min-w-0 flex-1 truncate text-base font-semibold text-text">{sidebar.courseTitle}</h1>
         <span role="status" className="text-sm text-text-muted">
-          {sidebar.courseComplete ? <StateLabel state="done">Course finished</StateLabel> : `${sidebar.completedLessons} of ${sidebar.totalLessons} lessons`}
+          {sidebar.courseComplete ? <StateLabel state="done">Course finished</StateLabel> : `${sidebar.completedLessons} of ${sidebar.totalLessons} ${sidebar.totalLessons === 1 ? 'lesson' : 'lessons'}`}
         </span>
         {course.source !== 'set' && (
           <Button variant="outline" size="sm" leftIcon={<Pencil size={14} />} onClick={() => navigate(`/learn/${courseId}/edit`)}>Edit</Button>

@@ -185,6 +185,11 @@ export function CourseBuilder({ courseId }: { courseId: string }): React.JSX.Ele
             </Button>
           ))}
         </nav>
+        {tab === 'lessons' && (
+          <Button variant="outline" size="sm" leftIcon={<Plus size={14} />} onClick={addLesson}>
+            Add lesson
+          </Button>
+        )}
         <div role="status" className="ml-auto flex min-w-0 items-center gap-2 text-sm">
           {state.kind === 'failed' ? (
             <>
@@ -221,11 +226,8 @@ export function CourseBuilder({ courseId }: { courseId: string }): React.JSX.Ele
         </div>
       ) : (
         <>
-          <div className={cn('relative border-b border-border', lesson == null ? 'flex-1' : 'h-56 shrink-0')}>
+          <div className={cn('border-b border-border', lesson == null ? 'flex-1' : 'h-56 shrink-0')}>
             <LessonMap nodes={graph.nodes} edges={graph.edges} selectedId={lessonId} onSelect={setLessonId} />
-            <Button variant="secondary" size="sm" className="absolute right-3 top-3" leftIcon={<Plus size={14} />} onClick={addLesson}>
-              Add lesson
-            </Button>
           </div>
           {lesson != null && (
             <div className="flex min-h-0 flex-1">

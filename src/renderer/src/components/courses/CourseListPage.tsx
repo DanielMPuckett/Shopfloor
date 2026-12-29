@@ -20,7 +20,7 @@ function CourseRow({ course, busy, onOpen, onEdit, onCopy }: { course: LearnerCo
       </button>
       <span className="w-20 text-sm text-text-muted">{SOURCE[course.source]}</span>
       <span className="w-32 text-sm text-text-muted">
-        {finished ? <StateLabel state="done">Finished</StateLabel> : totalLessons === 0 ? 'No lessons' : `${completedLessons} of ${totalLessons} lessons`}
+        {finished ? <StateLabel state="done">Finished</StateLabel> : totalLessons === 0 ? 'No lessons' : `${completedLessons} of ${totalLessons} ${totalLessons === 1 ? 'lesson' : 'lessons'}`}
       </span>
       <span className="flex w-44 gap-1">
         <Button variant="ghost" size="sm" leftIcon={<Copy size={14} />} disabled={busy} onClick={onCopy}>Copy</Button>

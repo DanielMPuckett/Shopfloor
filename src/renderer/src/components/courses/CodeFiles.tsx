@@ -1,5 +1,5 @@
 import * as React from 'react'
-import Editor from '@monaco-editor/react'
+import { MonacoEditor } from '@components/code/MonacoEditor'
 import { FileCode, Plus, X } from 'lucide-react'
 import type { CodeTaskFile } from '@shared/ipc-types'
 import { languageForPath } from '@components/code/fileLanguage'
@@ -92,7 +92,7 @@ export function CodeFiles({ id, label, files, onChange }: CodeFilesProps): React
       </div>
       <div className="min-w-0 flex-1">
         {open != null && (
-          <Editor
+          <MonacoEditor
             height="100%"
             path={`course/${id}/${open.path}`}
             language={languageForPath(open.path)}

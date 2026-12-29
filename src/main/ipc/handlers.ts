@@ -1,6 +1,6 @@
 import { ipcMain, app, dialog, shell, BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync, readFileSync } from 'fs'
-import { join, basename } from 'path'
+import { join, basename, sep } from 'path'
 import Database from 'better-sqlite3'
 import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile,
   RunWithTitle, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskFiles, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
@@ -423,14 +423,9 @@ export function registerHandlers(
   // ---- projects:list ------------------------------------------------------
   ipcMain.handle(IPC_CHANNELS.PROJECTS_LIST, (): Project[] => {
     // Without the ones a course runs its code tasks in, which nobody added.
-    const rows = db
-      .prepare(
-        `SELECT * FROM projects
-         WHERE id NOT IN (SELECT sandbox_project_id FROM course_enrollments WHERE sandbox_project_id IS NOT NULL)
-         ORDER BY created_at DESC`
-      )
-      .all() as ProjectRow[]
-    return rows.map(rowToProject)
+    const courseProjects = courseSandboxRootDir() + sep
+    const rows = db.prepare('SELECT * FROM projects ORDER BY created_at DESC').all() as ProjectRow[]
+    return rows.filter((row) => !row.path.startsWith(courseProjects)).map(rowToProject)
   })
 
   // ---- tasks:create -------------------------------------------------------
