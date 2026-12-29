@@ -54,12 +54,11 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true, maxRetries: 5 })
 })
 
-function start(steps: PipelineStep[], extra: { isEvaluation?: boolean } = {}, mode = 'local'): Promise<void> {
+function start(steps: PipelineStep[], extra: { isEvaluation?: boolean; uncommitted?: boolean } = {}, mode = 'local'): Promise<void> {
   const config = {
     version: 1,
     project: { name: 'P', max_worktrees: 2, output: { mode } },
     pipelines: { default: { steps } },
-    gates: {},
     environment: { ports: [] },
     improvement_loop: { dimensions: [], triggers: { manual: true } }
   } as unknown as ShopfloorConfig
@@ -86,6 +85,64 @@ const sent = (channel: string): Record<string, unknown> | undefined =>
 const worktree = (): string => join(project, '.shopfloor', 'worktrees', runId)
 const onBranch = (file: string): string => git('show', `${branch}:${file}`)
 const branchExists = (): boolean => git('branch', '--list', branch) !== ''
+
+describe('a run on files that are not committed', () => {
+  beforeEach(() => {
+    writeFileSync(join(project, 'readme.txt'), 'edited\n')
+    writeFileSync(join(project, 'new.txt'), 'new\n')
+    writeFileSync(join(project, 'staged.txt'), 'staged\n')
+    git('add', 'staged.txt')
+    // As in every project that has been open in the app.
+    mkdirSync(join(project, '.shopfloor'))
+    writeFileSync(join(project, '.shopfloor', 'state.db'), '')
+  })
+
+  it('works on them, and leaves the project as it was', async () => {
+    const before = [git('status', '--porcelain'), git('rev-parse', 'HEAD')]
+    await start([shell(process.platform === 'win32' ? 'type readme.txt new.txt staged.txt > seen.txt' : 'cat readme.txt new.txt staged.txt > seen.txt')], {
+      uncommitted: true
+    })
+    expect(row()).toMatchObject({ status: 'success', error: null, no_changes: 0 })
+    for (const text of ['edited', 'new', 'staged']) expect(onBranch('seen.txt')).toContain(text)
+    expect([git('status', '--porcelain'), git('rev-parse', 'HEAD')]).toEqual(before)
+  })
+
+  it('leaves out Shopfloor’s own folder where git does not ignore it', async () => {
+    writeFileSync(join(project, '.gitignore'), '')
+    await start([shell('echo made > made.txt')], { uncommitted: true })
+    expect(git('ls-tree', '-r', '--name-only', branch).split('\n')).toEqual([
+      '.gitignore',
+      'made.txt',
+      'new.txt',
+      'readme.txt',
+      'staged.txt'
+    ])
+  })
+
+  it('leaves no branch when it changed nothing', async () => {
+    await start([shell('echo hello')], { uncommitted: true })
+    expect(row()).toMatchObject({ status: 'success', no_changes: 1 })
+    expect(branchExists()).toBe(false)
+  })
+
+  it('never pushes them', async () => {
+    const origin = `${project}-origin`
+    git('init', '-q', '--bare', origin)
+    git('remote', 'add', 'origin', origin)
+    try {
+      await start([shell('echo made > made.txt')], { uncommitted: true }, 'branch')
+      expect(row()).toMatchObject({ status: 'success', branch_name: branch })
+      expect(git('ls-remote', 'origin')).toBe('')
+    } finally {
+      rmSync(origin, { recursive: true, force: true, maxRetries: 5 })
+    }
+  })
+
+  it('does not see them otherwise', async () => {
+    await start([shell(process.platform === 'win32' ? 'if exist new.txt exit 1' : 'test ! -e new.txt')])
+    expect(row().status).toBe('success')
+  })
+})
 
 describe('a run that changed nothing', () => {
   it('is flagged, and leaves no branch behind', async () => {

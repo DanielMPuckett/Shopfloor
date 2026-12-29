@@ -1,4 +1,6 @@
+import { existsSync } from 'fs'
 import type Database from 'better-sqlite3'
+import type { LibraryItemInProject } from '../../shared/ipc-types'
 
 // ---------------------------------------------------------------------------
 // Library storage (M2-02) — storage only. Two physically separate tables in
@@ -148,6 +150,24 @@ export function listLibraryItems(globalDb: Database.Database, kind?: LibraryItem
   return rows.map(rowToLibraryItem)
 }
 
+/**
+ * Changes a library item, which makes a new version of it. Projects keep the
+ * copy they have (ADR-012). `version` is the one that was changed.
+ */
+export function updateLibraryItem(globalDb: Database.Database, id: string, content: string, version: number): LibraryItem {
+  const item = getLibraryItem(globalDb, id)
+  if (!item) throw new Error('This item is no longer in the library.')
+  if (item.version !== version) {
+    throw new Error(`"${item.name}" was changed to version ${item.version} in the meantime. Open it again before you change it.`)
+  }
+  if (item.content === content) return item
+  const next = { ...item, content, version: version + 1, updatedAt: Date.now() }
+  globalDb
+    .prepare(`UPDATE library_items SET content = ?, version = ?, updated_at = ? WHERE id = ?`)
+    .run(next.content, next.version, next.updatedAt, id)
+  return next
+}
+
 // ---------------------------------------------------------------------------
 // Project-local copies
 // ---------------------------------------------------------------------------
@@ -270,7 +290,7 @@ export function publishLocalCopyBack(
   if (copy.originVersion !== origin.version) {
     throw new Error(
       `Cannot publish: global item "${origin.name}" has moved to version ${origin.version} since this ` +
-        `copy was last synced at version ${copy.originVersion}. Re-sync the local copy before publishing.`
+        `copy was last synced at version ${copy.originVersion}. Take the new version into the project first, on the item's page in the Library.`
     )
   }
 
@@ -289,4 +309,51 @@ export function publishLocalCopyBack(
     item: { ...origin, content: copy.content, version: nextVersion, updatedAt: now },
     copy: { ...copy, originVersion: nextVersion, isDirty: false, updatedAt: now }
   }
+}
+
+/** The copy of an item that a project's runs use. */
+export function newestCopy(projectDb: Database.Database, itemId: string): LocalLibraryCopy | undefined {
+  return listLocalCopiesForOrigin(projectDb, itemId).sort((a, b) => b.updatedAt - a.updatedAt).at(0)
+}
+
+/** Every project, with its copy of an item. One that can't be read says why and doesn't stop the others. */
+export function listProjectsWithItem(
+  projects: Array<{ id: string; name: string; path: string }>,
+  itemId: string,
+  getProjectDb: (projectPath: string) => Database.Database
+): LibraryItemInProject[] {
+  return projects.map(({ id, name, path }) => {
+    const project = { projectId: id, projectName: name, projectPath: path }
+    // Opening the database of a folder that is gone would make the folder again
+    if (!existsSync(path)) return { ...project, copy: null, problem: 'The folder of this project is not there.' }
+    try {
+      return { ...project, copy: newestCopy(getProjectDb(path), itemId) ?? null }
+    } catch (err) {
+      return { ...project, copy: null, problem: err instanceof Error ? err.message : String(err) }
+    }
+  })
+}
+
+/**
+ * Replaces a project's copy with what is in the library now. The person saw the
+ * changes between `seen` and `version`, so anything else is refused.
+ */
+export function takeNewVersion(
+  globalDb: Database.Database,
+  projectDb: Database.Database,
+  seen: LocalLibraryCopy,
+  version: number
+): LocalLibraryCopy {
+  const copy = getLocalCopy(projectDb, seen.id)
+  if (!copy) throw new Error('This project no longer has a copy.')
+  const item = getLibraryItem(globalDb, copy.originItemId)
+  if (!item) throw new Error('This item is no longer in the library.')
+  if (item.version !== version || copy.content !== seen.content) {
+    throw new Error('This was changed in the meantime. Look at the changes again.')
+  }
+  const updatedAt = Date.now()
+  projectDb
+    .prepare(`UPDATE library_item_copies SET content = ?, origin_version = ?, is_dirty = 0, updated_at = ? WHERE id = ?`)
+    .run(item.content, item.version, updatedAt, copy.id)
+  return { ...copy, content: item.content, originVersion: item.version, isDirty: false, updatedAt }
 }

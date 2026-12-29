@@ -53,6 +53,7 @@ function withMockShopfloor(overrides: {
           register: async (path: string) => ({ id: 'p1', name: 'Demo', path, createdAt: now, updatedAt: now }),
           list: async () => [],
           openDialog: async () => null,
+          getFacts: async () => ({ hasPipelines: false, testCommand: 'npm test', hasRemote: true }),
           createYaml: async () => undefined
         },
         tasks: {

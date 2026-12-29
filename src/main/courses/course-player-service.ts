@@ -65,7 +65,8 @@ export interface LearnerCourseSummary {
   id: string
   title: string
   description: string | null
-  source: 'set' | 'imported'
+  source: 'set' | 'imported' | 'own'
+  /** The lessons to finish: not the optional ones, and not those of a track the learner didn't choose. */
   totalLessons: number
   completedLessons: number
 }
@@ -102,39 +103,46 @@ interface CourseRow {
   title: string
   description: string | null
   source: 'set' | 'imported'
+  made_here: number
+}
+
+function finishedLessons(db: Database.Database, enrollmentId: string): Set<string> {
+  const rows = db
+    .prepare(`SELECT lesson_id FROM lesson_progress WHERE enrollment_id = ? AND completed_at IS NOT NULL`)
+    .all(enrollmentId) as Array<{ lesson_id: string }>
+  return new Set(rows.map((r) => r.lesson_id))
+}
+
+function countLessons(
+  lessons: LessonRow[],
+  track: string | null,
+  done: Set<string>
+): { totalLessons: number; completedLessons: number } {
+  const toFinish = lessons.filter(
+    (l) => l.optional !== 1 && (l.track_name == null || track == null || l.track_name === track)
+  )
+  return { totalLessons: toFinish.length, completedLessons: toFinish.filter((l) => done.has(l.id)).length }
 }
 
 /** Every course known to this app, with per-course lesson progress — never XP (grill decision #7). */
 export function listCoursesForLearner(db: Database.Database): LearnerCourseSummary[] {
   const courses = db
-    .prepare(`SELECT id, title, description, source FROM courses ORDER BY created_at ASC`)
+    .prepare(`SELECT id, title, description, source, made_here FROM courses ORDER BY created_at ASC`)
     .all() as CourseRow[]
 
   return courses.map((course) => {
-    const totalLessons = (
-      db.prepare(`SELECT COUNT(*) as n FROM lessons WHERE course_id = ?`).get(course.id) as { n: number }
-    ).n
-
+    const lessons = db.prepare(`SELECT * FROM lessons WHERE course_id = ?`).all(course.id) as LessonRow[]
     const enrollment = db
-      .prepare(`SELECT id FROM course_enrollments WHERE course_id = ?`)
-      .get(course.id) as { id: string } | undefined
-
-    const completedLessons =
-      enrollment == null
-        ? 0
-        : (
-            db
-              .prepare(
-                `SELECT COUNT(*) as n FROM lesson_progress WHERE enrollment_id = ? AND completed_at IS NOT NULL`
-              )
-              .get(enrollment.id) as { n: number }
-          ).n
+      .prepare(`SELECT id, current_track FROM course_enrollments WHERE course_id = ?`)
+      .get(course.id) as { id: string; current_track: string | null } | undefined
+    const done = enrollment == null ? new Set<string>() : finishedLessons(db, enrollment.id)
+    const { totalLessons, completedLessons } = countLessons(lessons, enrollment?.current_track ?? null, done)
 
     return {
       id: course.id,
       title: course.title,
       description: course.description,
-      source: course.source,
+      source: course.made_here === 1 ? 'own' : course.source,
       totalLessons,
       completedLessons
     }
@@ -280,10 +288,7 @@ export function getPlayerSidebar(db: Database.Database, courseId: string): Playe
   }
 
   const { enrollmentId, currentTrack } = getEnrollmentState(db, courseId)
-  const doneRows = db
-    .prepare(`SELECT lesson_id FROM lesson_progress WHERE enrollment_id = ? AND completed_at IS NOT NULL`)
-    .all(enrollmentId) as Array<{ lesson_id: string }>
-  const doneSet = new Set(doneRows.map((r) => r.lesson_id))
+  const doneSet = finishedLessons(db, enrollmentId)
 
   // Step 1: base status on the FULL (unfiltered) graph.
   function baseStatus(lesson: LessonRow): 'done' | 'available' | 'locked' {
@@ -363,8 +368,7 @@ export function getPlayerSidebar(db: Database.Database, courseId: string): Playe
     }
   })
 
-  const totalLessons = lessonIds.length
-  const completedLessons = lessonIds.filter((id) => doneSet.has(id)).length
+  const { totalLessons, completedLessons } = countLessons(lessonRows, currentTrack, doneSet)
 
   return {
     courseTitle: courseRow.title,

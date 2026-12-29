@@ -1,3 +1,4 @@
+import type { GithubReviewComment, PostReviewCommentParams } from '@shared/ipc-types'
 import { saveCredential, loadCredential, clearCredential } from '../providers/keychain'
 
 // ---------------------------------------------------------------------------
@@ -266,6 +267,18 @@ function requireGithubToken(actionDescription: string): string {
   return token
 }
 
+/** GitHub's own words about a failed request, without the JSON around them. */
+async function reasonOf(response: Response): Promise<string> {
+  const text = await response.text().catch(() => '')
+  try {
+    const { message, errors } = JSON.parse(text) as { message?: string; errors?: Array<string | { message?: string }> }
+    const details = errors?.map((error) => (typeof error === 'string' ? error : error.message)).filter(Boolean) ?? []
+    return [message, ...details].join(' ') || text
+  } catch {
+    return text
+  }
+}
+
 /** Translates a non-ok GitHub response into the matching `GithubOutputError` reason. */
 async function throwGithubErrorResponse(response: Response, actionDescription: string): Promise<never> {
   if (response.status === 401 || response.status === 403) {
@@ -278,10 +291,10 @@ async function throwGithubErrorResponse(response: Response, actionDescription: s
     throw new GithubOutputError(`GitHub ${actionDescription} failed: not found (404)`, 'not_found')
   }
   if (response.status === 405 || response.status === 409) {
-    const text = await response.text().catch(() => '')
+    const text = await reasonOf(response)
     throw new GithubOutputError(`GitHub ${actionDescription} failed: ${response.status} ${text}`, 'merge_conflict')
   }
-  const text = await response.text().catch(() => '')
+  const text = await reasonOf(response)
   throw new GithubOutputError(`GitHub ${actionDescription} failed: ${response.status} ${text}`, 'api_error')
 }
 
@@ -334,9 +347,7 @@ export async function listOpenPullRequests(repo: string): Promise<GithubPullRequ
   }))
 }
 
-// Fetches a single PR's own JSON (not exported) — used to resolve the head
-// commit SHA that the review-comment endpoint requires, so callers never
-// have to supply it themselves.
+// Not exported: only for the commit that a pull request is at now.
 async function getPullRequest(
   repo: string,
   prNumber: number,
@@ -347,6 +358,18 @@ async function getPullRequest(
   })
   if (!response.ok) await throwGithubErrorResponse(response, `pull request #${prNumber} lookup`)
   return (await response.json()) as { head: { sha: string } }
+}
+
+/** Every page of a list. GitHub gives at most 100 entries at a time. */
+async function getAllPages<T>(path: string, token: string, what: string): Promise<T[]> {
+  const all: T[] = []
+  for (let page = 1; ; page++) {
+    const response = await fetch(`https://api.github.com/${path}?per_page=100&page=${page}`, { headers: GITHUB_API_HEADERS(token) })
+    if (!response.ok) await throwGithubErrorResponse(response, what)
+    const entries = (await response.json()) as T[]
+    all.push(...entries)
+    if (entries.length < 100) return all
+  }
 }
 
 // `status` here is GitHub's per-file status for this diff: 'added' | 'removed'
@@ -369,19 +392,14 @@ export interface GithubPullRequestFile {
 export async function getPullRequestDiff(repo: string, prNumber: number): Promise<GithubPullRequestFile[]> {
   const token = requireGithubToken('read pull request diffs')
 
-  const response = await fetch(`https://api.github.com/repos/${repo}/pulls/${prNumber}/files?per_page=100`, {
-    headers: GITHUB_API_HEADERS(token)
-  })
-  if (!response.ok) await throwGithubErrorResponse(response, `pull request #${prNumber} diff`)
-
-  const data = (await response.json()) as Array<{
+  const data = await getAllPages<{
     filename: string
     status: string
     additions: number
     deletions: number
     changes: number
     patch?: string
-  }>
+  }>(`repos/${repo}/pulls/${prNumber}/files`, token, `pull request #${prNumber} diff`)
   return data.map((f) => ({
     filename: f.filename,
     status: f.status,
@@ -392,47 +410,68 @@ export async function getPullRequestDiff(repo: string, prNumber: number): Promis
   }))
 }
 
-export interface PostPullRequestReviewCommentParams {
+interface ReviewCommentResponse {
+  id: number
+  in_reply_to_id?: number
   path: string
-  line: number
+  /** Null when the line is no longer in the pull request's diff. */
+  line?: number | null
+  side?: 'LEFT' | 'RIGHT'
+  start_line?: number | null
   body: string
+  user: { login: string } | null
+  created_at: string
+  html_url: string
 }
 
-export interface GithubReviewComment {
-  id: number
-  url: string
-  path: string
-  line: number
-  body: string
+function toReviewComment(comment: ReviewCommentResponse): GithubReviewComment {
+  return {
+    id: comment.id,
+    replyTo: comment.in_reply_to_id ?? null,
+    path: comment.path,
+    line: comment.line ?? null,
+    side: comment.side ?? 'RIGHT',
+    startLine: comment.start_line ?? null,
+    body: comment.body,
+    author: comment.user?.login ?? '',
+    createdAt: Date.parse(comment.created_at),
+    url: comment.html_url
+  }
+}
+
+/** The comments on lines of a pull request, with their replies, oldest first. */
+export async function listPullRequestReviewComments(repo: string, prNumber: number): Promise<GithubReviewComment[]> {
+  const token = requireGithubToken('read pull request comments')
+  const comments = await getAllPages<ReviewCommentResponse>(`repos/${repo}/pulls/${prNumber}/comments`, token, `pull request #${prNumber} comments`)
+  return comments.map(toReviewComment)
 }
 
 export async function postPullRequestReviewComment(
   repo: string,
   prNumber: number,
-  params: PostPullRequestReviewCommentParams
+  { place, body }: PostReviewCommentParams
 ): Promise<GithubReviewComment> {
   const token = requireGithubToken('comment on a pull request')
-
-  // The review-comment endpoint requires the commit SHA to attach the
-  // comment to — resolved from the PR's current head rather than making the
-  // caller track/pass it.
-  const pr = await getPullRequest(repo, prNumber, token)
-
-  const response = await fetch(`https://api.github.com/repos/${repo}/pulls/${prNumber}/comments`, {
+  const comments = `https://api.github.com/repos/${repo}/pulls/${prNumber}/comments`
+  const response = await fetch('replyTo' in place ? `${comments}/${place.replyTo}/replies` : comments, {
     method: 'POST',
     headers: GITHUB_API_HEADERS(token),
-    body: JSON.stringify({
-      body: params.body,
-      commit_id: pr.head.sha,
-      path: params.path,
-      line: params.line,
-      side: 'RIGHT'
-    })
+    body: JSON.stringify(
+      'replyTo' in place
+        ? { body }
+        : {
+            body,
+            // The version that the person was reading, so the line is the right one after a push, too
+            commit_id: place.commitSha,
+            path: place.path,
+            line: place.line,
+            side: place.side,
+            ...(place.start != null && { start_line: place.start.line, start_side: place.start.side })
+          }
+    )
   })
   if (!response.ok) await throwGithubErrorResponse(response, `pull request #${prNumber} comment`)
-
-  const data = (await response.json()) as { id: number; html_url: string; path: string; line: number; body: string }
-  return { id: data.id, url: data.html_url, path: data.path, line: data.line, body: data.body }
+  return toReviewComment((await response.json()) as ReviewCommentResponse)
 }
 
 export interface SubmitPullRequestReviewParams {

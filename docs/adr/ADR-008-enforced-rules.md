@@ -21,6 +21,8 @@ cannot be only text in a prompt.
 - Every rule on a step counts. Rules that go back and try again come first; the others decide once
   the tries are used up. A rule about a grade judges finished work, so a step that breaks down
   stops the run unless another rule covers failures. A grade that can't be had stops the run too.
+- A rule about an exit code names the code that means the step went well, so that code is no failure.
+  On a step that runs no command, such a rule stops the run.
 - A receiving project's rules apply to work handed to it.
 
 ## Consequences

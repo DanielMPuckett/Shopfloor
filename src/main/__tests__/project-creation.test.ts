@@ -215,3 +215,16 @@ describe('scaffoldNewProject', () => {
     expect(config?.pipelines).toBeDefined()
   })
 })
+
+describe('newProjectYaml', () => {
+  it('is a valid file without the old gates section, whatever the project is called', async () => {
+    const { newProjectYaml } = await import('../projects/project-creation')
+    const { parseShopfloorYaml } = await import('../yaml/parser')
+    const yaml = newProjectYaml({ name: 'shop: "front" #2', maxWorktrees: 2, outputMode: 'pr' })
+
+    const { config, errors } = parseShopfloorYaml(yaml)
+    expect(errors).toEqual([])
+    expect(config?.project).toEqual({ name: 'shop: "front" #2', max_worktrees: 2, output: { mode: 'pr' } })
+    expect(yaml).not.toContain('gates')
+  })
+})

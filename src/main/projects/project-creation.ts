@@ -1,8 +1,10 @@
+import { stringify } from 'yaml'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { app } from 'electron'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
+import { starterPipeline, type ProjectSetup } from '../../shared/starter-pipelines'
 
 const execFileAsync = promisify(execFile)
 
@@ -185,4 +187,36 @@ pipelines: {}
   writeFileSync(join(targetPath, 'shopfloor.yaml'), yaml, 'utf8')
 
   return { path: targetPath, name: sanitized }
+}
+
+/** The `shopfloor.yaml` that project setup writes. */
+export function newProjectYaml(config: ProjectSetup): string {
+  const { steps, ...graph } = starterPipeline(config.pipeline ?? { kind: 'empty' })
+  const pipeline = steps.length > 0 ? graph : { steps }
+  return `version: 1
+
+project:
+  name: ${stringify(config.name, { lineWidth: 0 }).trim()}
+  max_worktrees: ${config.maxWorktrees}
+  output:
+    mode: ${config.outputMode}
+
+${stringify({ pipelines: { default: pipeline } }).trim()}
+
+environment:
+  ports: []
+  setup: {}
+  teardown: {}
+
+improvement_loop:
+  dimensions: []
+  triggers:
+    manual: true
+
+integrations:
+  github:
+    repo: null
+  linear:
+    team_id: null
+`
 }

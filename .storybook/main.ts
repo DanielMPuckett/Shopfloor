@@ -4,6 +4,7 @@ import type { StorybookConfig } from '@storybook/react-vite'
 import { resolve, dirname } from 'path'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { skipMonacoWorkers } from '../monaco-workers'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -24,7 +25,8 @@ const config: StorybookConfig = {
     config.plugins = [
       ...(config.plugins ?? []),
       react(),       // explicit React plugin ensures automatic JSX runtime for all story files
-      tailwindcss()
+      tailwindcss(),
+      skipMonacoWorkers()
     ]
     config.resolve = config.resolve ?? {}
     config.resolve.alias = {

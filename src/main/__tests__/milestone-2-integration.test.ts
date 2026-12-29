@@ -93,6 +93,12 @@ const { mockCleanup, mockSpawn } = vi.hoisted(() => ({
   mockSpawn: vi.fn()
 }))
 
+vi.mock('../projects/project-git', () => ({
+  startRepository: vi.fn(),
+  commitSetup: vi.fn(),
+  hasRemote: async () => false
+}))
+
 vi.mock('../worktree/manager', () => ({
   createWorktree: vi.fn().mockResolvedValue({
     session: { id: 'ws1', path: '/tmp/wt' },
@@ -152,7 +158,6 @@ function makeGraphConfig(nodes: GraphNode[], edges: Edge[], entryPoints: EntryPo
     version: 1,
     project: { name: 'test', max_worktrees: 2, output: { mode: 'local' } },
     pipelines: { default: { steps: nodes.map((n) => n.step), nodes, edges, entryPoints } },
-    gates: {},
     environment: { ports: [] },
     improvement_loop: { dimensions: [], triggers: { manual: true } }
   } as unknown as ShopfloorConfig

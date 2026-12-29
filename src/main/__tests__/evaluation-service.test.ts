@@ -67,7 +67,6 @@ function invokeModelConfig(model: string): ShopfloorConfig {
     version: 1,
     project: { name: 'test', max_worktrees: 2, output: { mode: 'local' } },
     pipelines: { default: { steps: [{ type: 'invoke-model', name: 'Run agent', model }] } },
-    gates: {},
     environment: { ports: [] },
     improvement_loop: { dimensions: [{ name: 'quality' }], triggers: { manual: true } }
   } as unknown as ShopfloorConfig
