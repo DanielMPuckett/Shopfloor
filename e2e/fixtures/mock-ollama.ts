@@ -54,6 +54,8 @@ export async function startMockOllama(): Promise<MockOllamaServer> {
             ? [{ content: JSON.stringify([{ dimension: 'manners', grade: text.includes('hello, friend') ? 'A' : 'D', rationale: 'The greeting is short.' }]) }]
             : text.includes('Rewrite the skill') || text.includes('There is no skill for this dimension yet')
             ? [{ content: 'Write hello, friend.' }]
+            : text.includes('Another agent has just changed the files')
+            ? [{ content: 'I checked it. Nothing to change.' }]
             : text.includes('Write an exercise about this change')
             ? [{ content: JSON.stringify(exerciseAbout(text)) }]
             : tools.some((tool) => tool.function.name === 'secret_word') && !text.includes('The word is')
