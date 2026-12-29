@@ -86,16 +86,12 @@ export class OllamaProvider implements Provider {
     const inputText = context.inputText != null ? `\n\n${context.inputText}` : ''
     let userContent = `Task: ${context.taskTitle}\n${context.taskDescription}${inputText}\n\nExecute step: ${step.name}`
     // Non-vision models can't see attached images directly — OCR gives them
-    // some signal instead of the image being silently dropped. OCR failure
-    // (e.g. no network on first use, before the language model is cached) is
-    // not fatal: the step proceeds exactly as it did before this fallback
-    // existed, with the image dropped.
+    // some signal instead of the image being silently dropped. An image that
+    // can't be read doesn't stop the step, but the person is told.
     if (images.length > 0 && !attachImages) {
-      try {
-        userContent = `${userContent}\n\n${await buildOcrFallbackText(images)}`
-      } catch {
-        // fall through with userContent unchanged
-      }
+      const { text, problems } = await buildOcrFallbackText(images)
+      userContent = `${userContent}\n\n${text}`
+      for (const content of problems) yield { type: 'error', content, timestamp: Date.now() }
     }
 
     const tools = new Map<string, McpTool>()

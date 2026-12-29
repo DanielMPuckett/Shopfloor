@@ -22,7 +22,8 @@
     },
     "files": [
       "out/**/*",
-      "package.json"
+      "package.json",
+      "!**/node_modules/@tesseract.js-data/eng/4.0.0/**"
     ],
     "asarUnpack": [
       "**/*.node",
@@ -120,6 +121,7 @@
     "@radix-ui/react-separator": "^1.1.1",
     "@radix-ui/react-slot": "^1.1.1",
     "@radix-ui/react-tooltip": "^1.1.6",
+    "@tesseract.js-data/eng": "1.0.0",
     "better-sqlite3": "^11.10.0",
     "chokidar": "^6.0.0",
     "class-variance-authority": "^0.7.1",
