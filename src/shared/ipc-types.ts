@@ -507,6 +507,9 @@ export const IPC_CHANNELS = {
   LIBRARY_LIST_ITEMS: 'library:list-items',
   LIBRARY_GET_ITEM: 'library:get-item',
   LIBRARY_CREATE_ITEM: 'library:create-item',
+  LIBRARY_UPDATE_ITEM: 'library:update-item',
+  LIBRARY_LIST_PROJECTS: 'library:list-projects',
+  LIBRARY_TAKE_NEW_VERSION: 'library:take-new-version',
   LIBRARY_LIST_LOCAL_COPIES: 'library:list-local-copies',
   LIBRARY_GET_LOCAL_COPY: 'library:get-local-copy',
   LIBRARY_COPY_ITEM_INTO_PROJECT: 'library:copy-item-into-project',
@@ -1124,6 +1127,16 @@ export interface LocalLibraryCopy {
   isDirty: boolean
   createdAt: number
   updatedAt: number
+}
+
+/** Whether a project has its own copy of a library item. */
+export interface LibraryItemInProject {
+  projectId: string
+  projectName: string
+  projectPath: string
+  copy: LocalLibraryCopy | null
+  /** Why the project could not be read. */
+  problem?: string
 }
 
 export interface CreateLibraryItemInput {

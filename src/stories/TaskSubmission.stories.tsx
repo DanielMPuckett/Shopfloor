@@ -373,6 +373,9 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
             createdAt: Date.now(),
             updatedAt: Date.now()
           }),
+          updateItem: async () => { throw new Error('Not available in Storybook') },
+          listProjects: async () => [],
+          takeNewVersion: async () => { throw new Error('Not available in Storybook') },
           listLocalCopies: async () => [],
           getLocalCopy: async () => null,
           copyItemIntoProject: async () => ({

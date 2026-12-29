@@ -560,7 +560,60 @@ export interface PipelineContext {
   isEvaluation?: boolean
   /** Aborted when the person stops the run. Set by `executePipeline`. */
   signal?: AbortSignal
+  /** The work of per-item steps that is still going. Set by `executePipeline`. */
+  itemRuns?: Set<ItemRun>
 }
+
+interface ItemRun {
+  /** The per-item step, and which of its items this is. */
+  stepName: string
+  item: string
+  /** Settles when the work ends, however it ends. Never rejects. */
+  ended: Promise<void>
+}
+
+function trackItemRun(ctx: PipelineContext, stepName: string, item: string, work: Promise<unknown>): void {
+  const entry: ItemRun = {
+    stepName,
+    item,
+    ended: work.then(
+      () => undefined,
+      () => undefined
+    )
+  }
+  ctx.itemRuns?.add(entry)
+  void entry.ended.then(() => ctx.itemRuns?.delete(entry))
+}
+
+/** A short name for an item in a message: a name it has, or else its place in the list. */
+function nameOfItem(value: unknown, index: number): string {
+  const named = value != null && typeof value === 'object' ? value : {}
+  const name = typeof value === 'string' ? value : 'name' in named ? named.name : 'title' in named ? named.title : null
+  const line = typeof name === 'string' ? name.trim().split('\n')[0] : ''
+  return line === '' ? `item ${index + 1}` : line.length > 60 ? `${line.slice(0, 60)}…` : line
+}
+
+/**
+ * Steps that don't wait for their items can leave some going when the last step
+ * ends. They work in the run's folder, so the run isn't over before they are.
+ */
+async function waitForItemRuns(ctx: PipelineContext, itemRuns: Set<ItemRun>): Promise<void> {
+  const byStep = new Map<string, string[]>()
+  for (const { stepName, item } of itemRuns) byStep.set(stepName, [...(byStep.get(stepName) ?? []), item])
+  for (const [stepName, items] of byStep) {
+    const text = `Every other step is done. "${stepName}" is still working on: ${items.join(', ')}`
+    sendToWindow(
+      ctx.win,
+      IPC_CHANNELS.RUN_MESSAGE,
+      insertMessage(ctx.db, ctx.projectPath, ctx.runId, stepName, 'system', 'info', text)
+    )
+  }
+  // An item can start more of them itself.
+  while (itemRuns.size > 0) await Promise.all([...itemRuns].map((run) => run.ended))
+}
+
+/** How long stopped work gets to end before what it made so far is saved. */
+const STOP_GRACE_MS = 10_000
 
 // Backward-compatible alias kept for any existing callers
 export type RunContext = PipelineContext
@@ -600,6 +653,8 @@ function insertMessage(
 interface CommandOutput {
   stdout: string
   log: string
+  /** Null until it ends, and when it was ended before it could exit. */
+  exitCode: number | null
 }
 
 function captureOutput(child: ChildProcess, output: CommandOutput): void {
@@ -616,7 +671,8 @@ function captureOutput(child: ChildProcess, output: CommandOutput): void {
 class CommandFailure extends Error {
   constructor(
     cause: Error,
-    readonly output: StepOutput
+    readonly output: StepOutput,
+    readonly exitCode: number | null
   ) {
     super(cause.message, { cause })
   }
@@ -633,9 +689,9 @@ async function runCommandWithItems(
   inputs: StepInputs,
   onItemsError: (message: string) => void,
   run: (itemEnv: Record<string, string>, output: CommandOutput) => Promise<void>
-): Promise<StepOutput> {
+): Promise<{ output: StepOutput; exitCode: number | null }> {
   const files = await createItemFiles(node, inputs)
-  const output: CommandOutput = { stdout: '', log: '' }
+  const output: CommandOutput = { stdout: '', log: '', exitCode: null }
   try {
     try {
       await run(files.env, output)
@@ -644,16 +700,20 @@ async function runCommandWithItems(
       // The command's own failure matters more than a file it left half done.
       const ports = await files.read().catch(() => undefined)
       const text = `${error.message}\n${output.log}`.trim()
-      throw new CommandFailure(error, ports != null ? { kind: 'ports', ports, failure: text } : { kind: 'text', text })
+      throw new CommandFailure(
+        error,
+        ports != null ? { kind: 'ports', ports, failure: text } : { kind: 'text', text },
+        output.exitCode
+      )
     }
     const text: StepOutput = { kind: 'text', text: output.stdout.trim() || output.log.trim() }
     try {
       const ports = await files.read()
-      return ports != null ? { kind: 'ports', ports } : text
+      return { output: ports != null ? { kind: 'ports', ports } : text, exitCode: output.exitCode }
     } catch (err) {
       if ((node.step as { continue_on_error?: boolean }).continue_on_error !== true) throw err
       onItemsError((err as Error).message)
-      return text
+      return { output: text, exitCode: output.exitCode }
     }
   } finally {
     await files.remove()
@@ -669,10 +729,18 @@ function runCommand(
   ctx: PipelineContext,
   step: CustomStep | RunShellStep | RunTestsStep,
   command: string,
-  options: { cwd: string; env: NodeJS.ProcessEnv; printed: CommandOutput; label: string; timeoutSeconds?: number }
+  options: {
+    cwd: string
+    env: NodeJS.ProcessEnv
+    printed: CommandOutput
+    label: string
+    /** The exit codes that mean it went well. */
+    goodCodes: number[]
+    timeoutSeconds?: number
+  }
 ): Promise<void> {
   const { db, win, runId, projectPath, signal } = ctx
-  const { cwd, env, printed, label, timeoutSeconds } = options
+  const { cwd, env, printed, label, goodCodes, timeoutSeconds } = options
   return new Promise((resolve, reject) => {
     const child = spawnTree(command, [], { shell: true, cwd, env })
     killTreeOnAbort(child, signal)
@@ -700,9 +768,10 @@ function runCommand(
 
     child.on('close', (code) => {
       clearTimeout(timer)
+      if (!timedOut) printed.exitCode = code
       if (signal?.aborted === true) reject(signal.reason)
       else if (timedOut) reject(new Error(`${label} "${step.name}" timed out after ${timeoutSeconds}s`))
-      else if (code !== 0 && !step.continue_on_error) {
+      else if ((code == null || !goodCodes.includes(code)) && !step.continue_on_error) {
         reject(new Error(`${label} "${command}" exited with code ${code}`))
       } else resolve()
     })
@@ -712,6 +781,14 @@ function runCommand(
       else reject(err)
     })
   })
+}
+
+/** The exit codes that a command's rules ask for. Without such a rule, only 0 means it went well. */
+function goodExitCodes(node: GraphNode): number[] {
+  const codes = node.rules.flatMap((r) =>
+    r.condition?.source === 'exit-code' && r.governanceScope !== 'human' ? [r.condition.expectedExitCode ?? 0] : []
+  )
+  return codes.length > 0 ? codes : [0]
 }
 
 /** The step with its rules' own words added to its instructions, so that the agent knows them beforehand. */
@@ -748,7 +825,9 @@ async function gradeForRules(node: GraphNode, rules: Rule[], ctx: PipelineContex
 
 /** Whether what was recorded breaks a rule. A step that failed can't have earned its grade. */
 function breaksRule(rule: Rule, recorded: RecordedResult): boolean {
-  if (rule.kind === 'fallback' && rule.condition?.source !== 'grade') return isRecordedFailure(recorded)
+  if (rule.kind === 'fallback' && (rule.condition == null || rule.condition.source === 'check')) {
+    return isRecordedFailure(recorded)
+  }
   if (rule.condition == null) return false
   return evaluateCondition(rule.condition, recorded) || (rule.condition.source === 'grade' && isRecordedFailure(recorded))
 }
@@ -760,7 +839,13 @@ async function executeStep(
   providerContext: ProviderRunContext,
   waveStepId: string,
   inputs: StepInputs
-): Promise<{ inputTokens: number | null; outputTokens: number | null; checkPassed?: boolean; output: StepOutput }> {
+): Promise<{
+  inputTokens: number | null
+  outputTokens: number | null
+  checkPassed?: boolean
+  exitCode?: number | null
+  output: StepOutput
+}> {
   const { db, win, runId, projectPath } = ctx
   const step: PipelineStep = node.step
   const reportItemsError = (message: string): void => {
@@ -936,7 +1021,7 @@ async function executeStep(
       await mkdir(join(worktreePath, '.shopfloor-step-outputs'), { recursive: true })
     }
 
-    const output = await runCommandWithItems(
+    const { output, exitCode } = await runCommandWithItems(
       node,
       inputs,
       reportItemsError,
@@ -946,6 +1031,7 @@ async function executeStep(
           env: { ...env, ...itemEnv },
           printed,
           label: 'Custom step',
+          goodCodes: goodExitCodes(node),
           timeoutSeconds: customStep.timeout
         })
     )
@@ -960,7 +1046,7 @@ async function executeStep(
       }
     }
 
-    return { inputTokens: null, outputTokens: null, output }
+    return { inputTokens: null, outputTokens: null, exitCode, output }
   } else if (step.type === 'run-shell' || step.type === 'run-tests') {
     const command: string =
       step.type === 'run-tests' ? ((step as RunTestsStep).command ?? 'pnpm test') : (step as RunShellStep).command
@@ -974,7 +1060,7 @@ async function executeStep(
       }
     }
 
-    const output = await runCommandWithItems(
+    const { output, exitCode } = await runCommandWithItems(
       node,
       inputs,
       reportItemsError,
@@ -983,11 +1069,12 @@ async function executeStep(
           cwd: worktreePath,
           env: { ...process.env, ...itemEnv },
           printed,
-          label: 'Command'
+          label: 'Command',
+          goodCodes: goodExitCodes(node)
         })
     )
 
-    return { inputTokens: null, outputTokens: null, output }
+    return { inputTokens: null, outputTokens: null, exitCode, output }
   } else if (step.type === 'handoff') {
     const handoffStep = step as HandoffStep
     if (handoffStep.humanStop === true) {
@@ -1038,6 +1125,8 @@ async function executeStep(
     } else {
       runs = inputs.items.map((item) => runFor([item]))
     }
+    const values: unknown[] = plannerOutput?.tasks ?? inputs.items.map((item) => item.value)
+    runs.forEach((run, i) => trackItemRun(ctx, step.name, nameOfItem(values[i], i), run))
 
     if (perItemStep.waitForAll) {
       // Join semantics (M2-08 AC): this node's own output never fires until
@@ -1193,7 +1282,7 @@ async function runNode(
   sendToWindow(win, IPC_CHANNELS.RUN_STEP_STARTED, { runId, stepName: step.name, stepType: step.type })
 
   try {
-    const { inputTokens, outputTokens, checkPassed, output } = await executeStep(
+    const { inputTokens, outputTokens, checkPassed, exitCode, output } = await executeStep(
       node,
       ctx,
       worktreePath,
@@ -1221,7 +1310,8 @@ async function runNode(
     // — the only path that ever records 'human' is manual-takeover's
     // 'human-resolved' resolution in runGraph below, which skips calling
     // runNode entirely.
-    return { recorded: { kind: 'check', passed: checkPassed !== false, producedBy: 'agent' }, error: null, output }
+    const recorded: RecordedResult = { kind: 'check', passed: checkPassed !== false, exitCode, producedBy: 'agent' }
+    return { recorded, error: null, output }
   } catch (err) {
     if (takeover.aborted) {
       // Not a failure: the person carries on from here.
@@ -1245,7 +1335,8 @@ async function runNode(
     const error = err instanceof Error ? err : new Error(String(err))
     if (!hasRecoveryRule) throw error
     const output: StepOutput = err instanceof CommandFailure ? err.output : { kind: 'text', text: error.message }
-    return { recorded: { kind: 'failure', producedBy: 'agent' }, error, output }
+    const exitCode = err instanceof CommandFailure ? err.exitCode : null
+    return { recorded: { kind: 'failure', exitCode, producedBy: 'agent' }, error, output }
   }
 }
 
@@ -1552,6 +1643,10 @@ async function runGraph(
         continue
       }
       ;({ recorded, error, output } = result)
+      // As with a grade that can't be had, the rule must not count as met.
+      if (recorded.exitCode === undefined && node.rules.some((r) => r.condition?.source === 'exit-code')) {
+        throw new Error(`"${node.name}" has a rule about an exit code, but it doesn't run a command.`)
+      }
     }
 
     // M3-03b: `governanceScope` wiring — a rule scoped to 'agent' only
@@ -1606,7 +1701,7 @@ async function runGraph(
     if (error == null && !isRecordedFailure(recorded)) {
       const graded = await gradeForRules(node, scopedRules, ctx)
       ctx.signal?.throwIfAborted()
-      if (graded != null) recorded = { ...graded, producedBy }
+      if (graded != null) recorded = { ...graded, exitCode: recorded.exitCode, producedBy }
     }
 
     // Trying again comes first. The other rules decide once the tries are used up.
@@ -1734,7 +1829,8 @@ export function stopRun(db: Database.Database, runId: string): boolean {
 
 export async function executePipeline(params: PipelineContext): Promise<void> {
   const controller = new AbortController()
-  const ctx: PipelineContext = { ...params, signal: controller.signal }
+  const itemRuns = new Set<ItemRun>()
+  const ctx: PipelineContext = { ...params, signal: controller.signal, itemRuns }
   const { db, win, runId, pipelineName, config } = ctx
   activeRuns.set(runId, controller)
 
@@ -1811,6 +1907,7 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
 
     // 5. Execute each step sequentially
     await runGraph(pipeline, ctx, handle.path, providerContext)
+    await waitForItemRuns(ctx, itemRuns)
     controller.signal.throwIfAborted()
     activeRuns.delete(runId)
 
@@ -1932,6 +2029,12 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
     // Ends whatever else the run started, such as other per-item runs, before
     // its work is saved.
     controller.abort(err)
+    if (itemRuns.size > 0) {
+      let timer: NodeJS.Timeout | undefined
+      const tooLong = new Promise<void>((resolve) => (timer = setTimeout(resolve, STOP_GRACE_MS)))
+      await Promise.race([Promise.all([...itemRuns].map((run) => run.ended)), tooLong])
+      clearTimeout(timer)
+    }
 
     let keep: 'branch' | 'worktree' | undefined
     if (handle != null && !ctx.isEvaluation) {

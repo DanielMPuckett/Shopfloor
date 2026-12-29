@@ -196,6 +196,6 @@ describe('evaluateCondition / isRecordedFailure', () => {
     expect(isRecordedFailure({ kind: 'failure' })).toBe(true)
     expect(isRecordedFailure({ kind: 'check', passed: false })).toBe(true)
     expect(isRecordedFailure({ kind: 'check', passed: true })).toBe(false)
-    expect(isRecordedFailure({ kind: 'exit-code', code: 0 })).toBe(false)
+    expect(isRecordedFailure({ kind: 'check', passed: true, exitCode: 0 })).toBe(false)
   })
 })

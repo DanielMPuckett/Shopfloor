@@ -1,8 +1,8 @@
 import { ipcMain, app, dialog, shell, BrowserWindow } from 'electron'
+import Database from 'better-sqlite3'
 import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'fs'
 import { join, basename, sep } from 'path'
-import Database from 'better-sqlite3'
-import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, type AutomaticStart, type AutomaticStartRef, RunWithTitle, type WorktreeSession, type TechDebt, type RunExercise, type ExerciseResult, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type TaskChanges, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskFiles, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
+import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, RunWithTitle, type WorktreeSession, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type LibraryItemInProject, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState, type AutomaticStart, type AutomaticStartRef, type TechDebt, type RunExercise, type ExerciseResult, type TaskChanges, type CodeTaskFiles } from '@shared/ipc-types'
 import { sendToWindow } from '../send-to-window'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
 import { readStepOutputImageAsDataUrl } from '../game/step-output-images'
@@ -102,6 +102,10 @@ import {
   getLibraryItem,
   listLibraryItems,
   copyLibraryItemIntoProject,
+  listProjectsWithItem,
+  newestCopy,
+  takeNewVersion,
+  updateLibraryItem,
   getLocalCopy,
   listLocalCopies,
   updateLocalCopy,
@@ -1748,6 +1752,30 @@ export function registerHandlers(
     }
   )
 
+  // ---- library:update-item --------------------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.LIBRARY_UPDATE_ITEM,
+    (_event, { id, content, version }: { id: string; content: string; version: number }): LibraryItem => {
+      assertNonEmptyString(content, 'content')
+      return updateLibraryItem(db, id, content, version)
+    }
+  )
+
+  // ---- library:list-projects / take-new-version -------------------------------
+  ipcMain.handle(IPC_CHANNELS.LIBRARY_LIST_PROJECTS, (_event, { itemId }: { itemId: string }): LibraryItemInProject[] => {
+    const rows = db.prepare('SELECT * FROM projects ORDER BY name').all() as ProjectRow[]
+    // Without the ones a course runs its code tasks in, which nobody added
+    const added = rows.filter((row) => !row.path.startsWith(courseSandboxRootDir() + sep))
+    return listProjectsWithItem(added, itemId, getProjectDb)
+  })
+  ipcMain.handle(
+    IPC_CHANNELS.LIBRARY_TAKE_NEW_VERSION,
+    (
+      _event,
+      { projectPath, copy, version }: { projectPath: string; copy: LocalLibraryCopy; version: number }
+    ): LocalLibraryCopy => takeNewVersion(db, getProjectDb(projectPath), copy, version)
+  )
+
   // ---- library:list-local-copies ----------------------------------------------
   // Project-scoped: reads a project's own `library_item_copies`. Never
   // touches the global item or any other project's copies (AC #1).
@@ -1777,7 +1805,9 @@ export function registerHandlers(
   ipcMain.handle(
     IPC_CHANNELS.LIBRARY_COPY_ITEM_INTO_PROJECT,
     (_event, { projectPath, itemId }: { projectPath: string; itemId: string }): LocalLibraryCopy => {
-      return copyLibraryItemIntoProject(db, getProjectDb(projectPath), itemId)
+      const projectDb = getProjectDb(projectPath)
+      // A second copy under the same name would hide the first
+      return newestCopy(projectDb, itemId) ?? copyLibraryItemIntoProject(db, projectDb, itemId)
     }
   )
 
