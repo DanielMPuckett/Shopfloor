@@ -67,6 +67,7 @@ import {
   dispatchTriggerActions
 } from '../game/trigger-orchestrator'
 import { runToolLoop, type McpTool } from '../mcp/tool-loop'
+import { startToolServers } from '../mcp/tool-server'
 import { createTerminalExecTool } from '../mcp/terminal-tool'
 import { getDatabase } from '../db/database'
 import { ensureProjectRow } from '../db/project-row'
@@ -100,6 +101,8 @@ import {
 // attached step's tools are wired into their native mechanism rather than
 // the generic runToolLoop (see executeStep's invoke-model branch).
 const NATIVE_TOOL_CALLING_PROVIDERS = new Set(['anthropic', 'codex', 'grok', 'ollama'])
+/** These start a project's own tool servers themselves. */
+const PROVIDERS_THAT_START_SERVERS = new Set(['anthropic', 'codex', 'grok'])
 
 // ---------------------------------------------------------------------------
 // Stop gates — the one pause/resume primitive every stop point in a run goes
@@ -361,9 +364,8 @@ function emitRuleWarning(ctx: PipelineContext, node: GraphNode, message: string)
 // ---------------------------------------------------------------------------
 // MCP tool registry for invoke-model steps' `mcp_servers` field.
 //
-// No real MCP transport exists yet (spawning a Playwright MCP server, etc.) —
-// that's later wiring. This registry is how tests (and eventually real
-// wiring) make a tool available by name for the runner to execute against.
+// This registry holds the tools that are built into Shopfloor. The servers a
+// project adds itself are started for each step, see mcp/tool-server.ts.
 //
 // Each registered tool records which server it belongs to (`serverName`), so
 // a step's own declared `mcp_servers` names can be used to filter the
@@ -864,23 +866,33 @@ async function executeStep(
     let rawOutput = ''
 
     const { text: inputText, images: inputImages } = describeInputs(inputs)
-    const attachedTools = bindTools(toolsForServers(effectiveStep.mcp_servers ?? []), worktreePath, ctx.signal)
-    const stepContext: ProviderRunContext = {
-      ...providerContext,
-      ...(attachedTools.size > 0 ? { mcpTools: attachedTools } : {}),
-      ...(inputText !== '' ? { inputText } : {}),
-      ...(inputImages.length > 0 ? { images: [...(providerContext.images ?? []), ...inputImages] } : {})
-    }
-    const rawStream = provider.execute(effectiveStep, stepContext)
-    const hasAttachedTools = effectiveStep.mcp_servers != null && effectiveStep.mcp_servers.length > 0
-    // Providers in this set execute attached tools themselves and already emit tool-call/tool-result
-    // messages directly — wrapping their stream here would double-dispatch.
-    const stream =
-      hasAttachedTools && !NATIVE_TOOL_CALLING_PROVIDERS.has(providerName)
-        ? runToolLoop(rawStream, attachedTools)
-        : rawStream
+    const attachedServers = effectiveStep.mcp_servers ?? []
+    const attachedTools = bindTools(toolsForServers(attachedServers), worktreePath, ctx.signal)
+    let closeServers = async (): Promise<void> => undefined
 
     try {
+      const ownServers = attachedServers.filter((name) => ![...mcpTools.values()].some((tool) => tool.serverName === name))
+      if (ownServers.length > 0) {
+        const servers = await startToolServers(ownServers, providerContext.mcpServerDefinitions ?? {}, worktreePath, ctx.signal)
+        // Those that start servers themselves only skip one that fails, so it was tried first.
+        if (PROVIDERS_THAT_START_SERVERS.has(providerName)) await servers.close()
+        else {
+          closeServers = servers.close
+          for (const [name, tool] of servers.tools) attachedTools.set(name, tool)
+        }
+      }
+      const rawStream = provider.execute(effectiveStep, {
+        ...providerContext,
+        ...(attachedTools.size > 0 ? { mcpTools: attachedTools } : {}),
+        ...(inputText !== '' ? { inputText } : {}),
+        ...(inputImages.length > 0 ? { images: [...(providerContext.images ?? []), ...inputImages] } : {})
+      })
+      // Providers in this set execute attached tools themselves and already emit tool-call/tool-result
+      // messages directly — wrapping their stream here would double-dispatch.
+      const stream =
+        attachedServers.length > 0 && !NATIVE_TOOL_CALLING_PROVIDERS.has(providerName)
+          ? runToolLoop(rawStream, attachedTools)
+          : rawStream
       for await (const agentMsg of stream) {
         if (agentMsg.inputTokens != null) inputTokens = agentMsg.inputTokens
         if (agentMsg.outputTokens != null) outputTokens = agentMsg.outputTokens
@@ -910,6 +922,8 @@ async function executeStep(
       )
       sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE, msg)
       if (rawOutput === '') rawOutput = (err as Error).message
+    } finally {
+      await closeServers()
     }
 
     // M2-09: whether this planner step's output actually validated becomes

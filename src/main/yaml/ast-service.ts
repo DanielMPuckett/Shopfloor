@@ -6,6 +6,7 @@ import type { PipelineAST, PipelineConflict, PipelineData, McpServerDefinition, 
 import { hasSharedParts, mergeIntoMap, moveComments } from './merge-into-document'
 import { parseShopfloorYaml, parseStep } from './parser'
 import { lineAt } from './positions'
+import { parseToolServers } from '@shared/tool-servers'
 import {
   migratePipelineToGraph,
   flattenGraphToSteps,
@@ -63,20 +64,7 @@ function extractAST(doc: Document): PipelineAST {
     pipelines['default'] = { steps: [] }
   }
 
-  const mcpServersRaw =
-    root['mcp_servers'] != null && typeof root['mcp_servers'] === 'object'
-      ? (root['mcp_servers'] as Record<string, unknown>)
-      : {}
-  const mcpServers: Record<string, McpServerDefinition> = {}
-  for (const [name, val] of Object.entries(mcpServersRaw)) {
-    if (val == null || typeof val !== 'object') continue
-    const def = val as Record<string, unknown>
-    if (typeof def['command'] !== 'string') continue
-    mcpServers[name] = {
-      command: def['command'],
-      ...(Array.isArray(def['args']) ? { args: def['args'].filter((a): a is string => typeof a === 'string') } : {})
-    }
-  }
+  const mcpServers = parseToolServers(root['mcp_servers'])
 
   return {
     projectName,
@@ -322,6 +310,25 @@ export class AstService {
     }
   }
 
+  /** Adds or changes a tool server, or removes it when there is no definition. */
+  setToolServer(name: string, definition: McpServerDefinition | null): Record<string, McpServerDefinition> {
+    if (this.conflictingDoc != null) throw new Error('Choose which version of the pipelines to keep first.')
+    // Also notices what was changed on disk a moment ago
+    if (this.pendingAST == null) this.load()
+    const doc = this.doc ?? new Document({})
+    if (definition == null) {
+      doc.deleteIn(['mcp_servers', name])
+      if (isMap(doc.get('mcp_servers')) && (doc.get('mcp_servers') as YAMLMap).items.length === 0) doc.delete('mcp_servers')
+    } else {
+      if (!isMap(doc.get('mcp_servers'))) doc.set('mcp_servers', doc.createNode({}))
+      doc.setIn(['mcp_servers', name], doc.createNode(definition))
+    }
+    this.write(doc)
+    const ast = extractAST(doc)
+    this.emitter({ type: 'updated', ast })
+    return ast.mcpServers ?? {}
+  }
+
   /** Writes edits that are still waiting for the save delay. */
   flush(): void {
     if (this.writeTimer != null) this.writeNow()
@@ -358,14 +365,19 @@ export class AstService {
     if (this.doc == null) return
 
     try {
-      const content = String(this.doc)
-      writeFileSync(this.yamlPath, content, 'utf8')
-      this.knownContent = content
-      this.pendingAST = null
+      this.write(this.doc)
     } catch (err) {
       // eslint-disable-next-line no-console
       console.error(`Could not save ${this.yamlPath}`, err)
     }
+  }
+
+  private write(doc: Document): void {
+    this.cancelWrite()
+    const content = String(doc)
+    writeFileSync(this.yamlPath, content, 'utf8')
+    this.knownContent = content
+    this.pendingAST = null
   }
 
   private startWatcher(): void {
