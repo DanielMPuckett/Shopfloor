@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'fs'
 import { join, basename, sep } from 'path'
 import Database from 'better-sqlite3'
 import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, type AutomaticStart, type AutomaticStartRef, RunWithTitle, type WorktreeSession, type TechDebt, type RunExercise, type ExerciseResult, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type TaskChanges, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskFiles, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
+import { sendToWindow } from '../send-to-window'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
 import { readStepOutputImageAsDataUrl } from '../game/step-output-images'
 import type { InvokeModelStep, SaveSourceResult, PipelineAST, RuleDraft } from '@shared/pipeline-types'
@@ -360,7 +361,7 @@ function buildEvaluationModelEntries(
 
 /** Terminals, servers and file watchers can still report something while their window is closing. */
 function sendTo(win: BrowserWindow | undefined, channel: string, payload: unknown): void {
-  if (win != null && !win.isDestroyed()) win.webContents.send(channel, payload)
+  if (win != null) sendToWindow(win, channel, payload)
 }
 
 // ---------------------------------------------------------------------------
@@ -893,9 +894,9 @@ export function registerHandlers(
     (_event, { projectPath }: { projectPath: string }): PipelineAST => {
       const win = BrowserWindow.getAllWindows()[0]
       const svc = getAstService(projectPath, (event) => {
-        if (win == null || win.isDestroyed()) return
-        if (event.type === 'updated') win.webContents.send(IPC_CHANNELS.PIPELINE_UPDATED, projectPath, event.ast)
-        else win.webContents.send(IPC_CHANNELS.PIPELINE_CONFLICT, projectPath, event.conflict)
+        if (win == null) return
+        if (event.type === 'updated') sendToWindow(win, IPC_CHANNELS.PIPELINE_UPDATED, projectPath, event.ast)
+        else sendToWindow(win, IPC_CHANNELS.PIPELINE_CONFLICT, projectPath, event.conflict)
       })
       return svc.load()
     }
