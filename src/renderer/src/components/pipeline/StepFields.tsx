@@ -8,9 +8,11 @@ import { ToolServerDialog } from '@components/ToolServers'
 import { TERMINAL_SERVER } from '@shared/tool-servers'
 import { usePipelineStore } from '@renderer/stores/pipelineStore'
 import { supportsVision } from '@shared/vision'
+import { findTool, toolCall, toolCommand } from '@shared/tools'
 import { FieldRow } from './FieldRow'
 import { LibraryItemsField } from './LibraryItemsField'
 import { ModelPicker } from './ModelPicker'
+import { ToolOptionFields } from './ToolOptionFields'
 import type {
   PipelineStep,
   InvokeModelStep,
@@ -386,6 +388,39 @@ function CustomStepEditor({
   )
 }
 
+/** A step that runs a tool: what it does and its settings, instead of the command. */
+function ToolStepEditor({ step, onChange }: { step: CustomStep; onChange: (s: PipelineStep) => void }): React.JSX.Element | null {
+  const call = toolCall(step)
+  const tool = findTool(call?.tool ?? '')
+  const action = tool?.actions.find((a) => a.id === call?.action)
+  if (call == null || tool == null) return <p className="mb-4 text-sm text-text-muted">{step.exec}</p>
+  return (
+    <>
+      <FieldRow label={`What ${tool.name} does`}>
+        <NativeSelect value={action?.id ?? ''} onChange={(e) => onChange({ ...step, exec: toolCommand(tool.id, e.target.value) })}>
+          {action == null && <option value="">Choose</option>}
+          {tool.actions.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </NativeSelect>
+      </FieldRow>
+      {action != null && (
+        <>
+          <p className="-mt-2 mb-4 text-xs text-text-muted">{action.summary}</p>
+          <ToolOptionFields
+            options={action.options}
+            values={call.options}
+            onChange={(options) => onChange({ ...step, exec: toolCommand(tool.id, action.id, options) })}
+          />
+        </>
+      )}
+      <ToggleField
+        value={step.continue_on_error}
+        onChange={(v) => onChange({ ...step, continue_on_error: v })}
+        label="Continue on error"
+      />
+    </>
+  )
+}
+
 function PipelineSelect({
   label,
   value,
@@ -491,6 +526,7 @@ export function StepFields({ projectPath, step, pipelineNames, mcpServers, onCha
     case 'handoff':
       return <HandoffEditor step={step as HandoffStep} pipelineNames={pipelineNames} onChange={onChange} />
     case 'custom':
+      if (toolCall(step) != null) return <ToolStepEditor step={step as CustomStep} onChange={onChange} />
       return <CustomStepEditor step={step as CustomStep} onChange={onChange} />
     default:
       return <p className="text-sm text-text-muted">Shopfloor doesn’t know this kind of step. Edit it in the code view.</p>

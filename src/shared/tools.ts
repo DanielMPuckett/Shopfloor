@@ -1,4 +1,4 @@
-import type { PortItem } from './pipeline-types'
+import type { GraphNode, PipelineStep, Port, PortItem } from './pipeline-types'
 
 // ---------------------------------------------------------------------------
 // The tools built into Shopfloor and what each can do. This one list is what
@@ -94,7 +94,83 @@ export function findTool(id: string): BuiltTool | undefined {
   return BUILT_TOOLS.find((t) => t.id === id)
 }
 
+/** Characters that every system's shell passes on unchanged between double quotes. */
+const PLAIN_TEXT = /^[^"$`%!\\\r\n]*$/
+const NEEDS_QUOTES = /[^\w./:,=@+-]/
+
+/** The settings of an action, by option name. */
+export type ToolOptions = Record<string, string | true>
+
+/** Why this text can't be a setting of a tool's step, or null when it can. */
+export function optionProblem(text: string): string | null {
+  return PLAIN_TEXT.test(text) ? null : 'Leave out " $ ` % ! \\ and line breaks'
+}
+
 /** The command that runs an action, as a pipeline step has it. */
-export function toolCommand(toolId: string, actionId: string): string {
-  return `shopfloor tool ${toolId} ${actionId}`
+export function toolCommand(toolId: string, actionId: string, options: ToolOptions = {}): string {
+  const given = Object.entries(options).map(([name, value]) => {
+    if (value === true) return ` --${name}`
+    // With "=", a value may start with a dash
+    return ` --${name}=${value === '' || NEEDS_QUOTES.test(value) ? `"${value}"` : value}`
+  })
+  return `shopfloor tool ${toolId} ${actionId}${given.join('')}`
+}
+
+export interface ToolCall {
+  tool: string
+  action: string
+  options: ToolOptions
+}
+
+/**
+ * The tool that a step runs. Null for any other step, and for a command that
+ * does more, such as one with a pipe: that is only shown as a command.
+ */
+export function toolCall(step: PipelineStep): ToolCall | null {
+  const exec = step.type === 'custom' ? step['exec'] : undefined
+  const [, tool, action, rest] = (typeof exec === 'string' ? /^shopfloor tool ([\w-]+) ([\w-]+)((?: --[\w-]+(?:[= ](?:"[^"$`%!\\]*"|(?!--)[\w./:,=@+-]+))?)*)\s*$/.exec(exec) : null) ?? []
+  if (tool == null) return null
+  const options = [...rest.matchAll(/ --([\w-]+)(?:[= ](?:"([^"]*)"|((?!--)[\w./:,=@+-]+)))?/g)].map(([, name, quoted, plain]) => [name, quoted ?? plain ?? true] as const)
+  return { tool, action, options: Object.fromEntries(options) }
+}
+
+/** What stops a tool's step from running, in words for the person. */
+export function toolCallProblems(call: ToolCall): string[] {
+  const tool = findTool(call.tool)
+  if (tool == null) return [`Shopfloor has no tool "${call.tool}" yet`]
+  const action = tool.actions.find((a) => a.id === call.action)
+  if (action == null) return [`${tool.name} can't do "${call.action}"`]
+  return (action.options ?? []).filter((o) => o.required === true && (call.options[o.name] ?? '') === '').map((o) => `Fill in: ${o.summary}`)
+}
+
+// ---------------------------------------------------------------------------
+// Tools as steps
+// ---------------------------------------------------------------------------
+
+/**
+ * The type every tool receives and returns. A task carries the items attached to
+ * it, so any two tools can work together even when they share no other type.
+ */
+export const SHARED_TYPE = 'task'
+
+/** One port for each type a tool takes and makes. The shared task comes first on both sides. */
+export function toolPorts(tool: ToolInfo): Pick<GraphNode, 'inputPorts' | 'outputPorts'> {
+  const ports = (side: 'in' | 'out', types: readonly string[] = []): Port[] =>
+    // Nothing is required on its own: a step runs on whichever inputs are connected
+    [...new Set([SHARED_TYPE, ...types])].map((type) => ({ id: `${side}-${type}`, type, minItems: 0, maxItems: null, allowsMixedTypes: false }))
+  return { inputPorts: ports('in', tool.accepts), outputPorts: ports('out', tool.produces) }
+}
+
+/** The best way to join two steps: an item made for it if there is one, otherwise the task. */
+export function joinPorts(source: Pick<GraphNode, 'outputPorts'>, target: Pick<GraphNode, 'inputPorts'>): { from: Port; to: Port } | null {
+  const pairs = source.outputPorts.flatMap((from) =>
+    target.inputPorts.filter((to) => to.type === from.type).map((to) => ({ from, to }))
+  )
+  const best = pairs.find((p) => p.from.type !== SHARED_TYPE) ?? pairs[0]
+  if (best != null) return best
+  const from = source.outputPorts.find((p) => p.type === 'any')
+  // A tool that gets no task takes the run's own
+  const to = target.inputPorts.find((p) => p.type === 'any') ?? (from != null ? (target.inputPorts.find((p) => p.type === SHARED_TYPE) ?? target.inputPorts[0]) : undefined)
+  const sent = from ?? source.outputPorts[0]
+  return sent != null && to != null ? { from: sent, to } : null
 }

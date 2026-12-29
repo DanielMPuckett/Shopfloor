@@ -1,6 +1,8 @@
 import type Database from 'better-sqlite3'
 import type { WaveStep, WaveSummary, StepRunCount } from '../../shared/ipc-types'
+import type { PortItem } from '../../shared/pipeline-types'
 import type { ToolResult } from '../../shared/tools'
+import { itemName } from '../../shared/item-types'
 
 // ---------------------------------------------------------------------------
 // Row types
@@ -19,6 +21,7 @@ interface WaveStepRow {
   completed_at: number | null
   done_by: string | null
   result_json: string | null
+  items_json: string | null
 }
 
 interface RunTokenRow {
@@ -44,7 +47,8 @@ function rowToWaveStep(row: WaveStepRow): WaveStep {
     startedAt: row.started_at,
     completedAt: row.completed_at,
     doneBy: row.done_by === 'person' ? 'person' : undefined,
-    result: row.result_json != null ? (JSON.parse(row.result_json) as ToolResult) : undefined
+    result: row.result_json != null ? (JSON.parse(row.result_json) as ToolResult) : undefined,
+    items: row.items_json != null ? (JSON.parse(row.items_json) as WaveStep['items']) : undefined
   }
 }
 
@@ -69,6 +73,12 @@ export function startWaveStep(
 /** Keeps what a tool's action measured in this step. */
 export function saveStepResult(db: Database.Database, waveStepId: string, result: ToolResult): void {
   db.prepare('UPDATE wave_steps SET result_json = ? WHERE id = ?').run(JSON.stringify(result), waveStepId)
+}
+
+/** Keeps what a step returned, in short: enough to show, however large the items are. */
+export function saveStepItems(db: Database.Database, waveStepId: string, items: readonly PortItem[]): void {
+  const short = items.slice(0, 100).map((item) => ({ type: item.type, name: itemName(item).slice(0, 200) }))
+  db.prepare('UPDATE wave_steps SET items_json = ? WHERE id = ?').run(JSON.stringify(short), waveStepId)
 }
 
 export function completeWaveStep(

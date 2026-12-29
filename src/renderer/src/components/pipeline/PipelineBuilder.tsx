@@ -322,6 +322,7 @@ export function PipelineBuilder({ projectId, projectPath, focusStep, openPipelin
                 problems={problems.get(selected.id) ?? []}
                 pipelineNames={pipelineNames.filter((name) => name !== activePipeline)}
                 mcpServers={ast.mcpServers}
+                lastTry={followed?.steps.get(selected.step.name)}
                 onChangeStep={(step) => updateStep(activePipeline, selected.id, step)}
                 onChangeNode={(node) => updateGraph(activePipeline, nodes.map((n) => (n.id === node.id ? node : n)), edges)}
                 onChangePipeline={(edit) => {

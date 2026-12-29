@@ -22,6 +22,8 @@ import type {
   RuleKind,
   RuleTier
 } from './pipeline-types'
+import { canBeText } from './item-types'
+import { findTool, joinPorts, SHARED_TYPE, toolCall, toolCallProblems, toolPorts } from './tools'
 
 // ---------------------------------------------------------------------------
 // Migration: flat PipelineStep[] -> graph (nodes/edges/entryPoints)
@@ -281,6 +283,22 @@ export interface StepPlacement {
   /** 'after' puts it between a step and what follows; 'beside' runs it at the same time as that step. */
   where: 'after' | 'beside'
   nodeId: string
+  /** The ports that join it to the step it comes after. Left out, Shopfloor picks them. */
+  join?: { from: string; to: string }
+}
+
+/** The ports a new step starts with: a tool's own, or else one of each that takes anything. */
+export function newStepPorts(step: PipelineStep, minItems = 0): Pick<GraphNode, 'inputPorts' | 'outputPorts'> {
+  const tool = findTool(toolCall(step)?.tool ?? '')
+  return tool != null ? toolPorts(tool) : { inputPorts: [defaultPort('in', minItems)], outputPorts: [defaultPort('out', 0)] }
+}
+
+/**
+ * Whether joining these ports means asking an agent for an item. An agent's
+ * reply is only text, but it returns the types of its typed outputs (ADR-015).
+ */
+export function asksAgentFor(step: PipelineStep, from: Port, to: Port): boolean {
+  return step.type === 'invoke-model' && from.type === 'any' && to.type !== SHARED_TYPE && !canBeText(to.type)
 }
 
 /** Adds a step and joins it to its neighbours. Without a placement it follows the last step. */
@@ -297,8 +315,7 @@ export function insertStep(
     id,
     name,
     step: { ...step, name },
-    inputPorts: [defaultPort('in', minItems)],
-    outputPorts: [defaultPort('out', 0)],
+    ...newStepPorts(step, minItems),
     rules: []
   })
 
@@ -323,25 +340,51 @@ export function insertStep(
     nextEdges.push({ id: unusedId('edge', nextEdges), ...edge })
   }
 
+  /** The new step's output that suits an input it takes over. */
+  const outputFor = (e: Edge): string | undefined => {
+    const target = nodes.find((n) => n.id === e.targetNodeId)
+    const port = target?.inputPorts.find((p) => p.id === e.targetPortId)
+    return port != null ? joinPorts(node, { inputPorts: [port] })?.from.id : undefined
+  }
+
   let node: GraphNode
+  let before = anchor
   if (placement?.where === 'beside') {
     const inward = edges.filter((e) => e.targetNodeId === anchor.id && !ruled.has(e.id))
     node = make(inward.length > 0 ? 1 : 0)
     for (const e of inward) {
-      add({ sourceNodeId: e.sourceNodeId, sourcePortId: e.sourcePortId, targetNodeId: id, targetPortId: 'in' })
+      const from = nodes.find((n) => n.id === e.sourceNodeId)?.outputPorts.find((p) => p.id === e.sourcePortId)
+      const to = from != null ? joinPorts({ outputPorts: [from] }, node)?.to : undefined
+      if (to != null) add({ sourceNodeId: e.sourceNodeId, sourcePortId: e.sourcePortId, targetNodeId: id, targetPortId: to.id })
     }
     for (const e of onward) {
-      add({ sourceNodeId: id, sourcePortId: 'out', targetNodeId: e.targetNodeId, targetPortId: e.targetPortId })
+      const from = outputFor(e)
+      if (from != null) add({ sourceNodeId: id, sourcePortId: from, targetNodeId: e.targetNodeId, targetPortId: e.targetPortId })
     }
   } else {
-    const sourcePortId = onward[0]?.sourcePortId ?? anchor.outputPorts[0]?.id
-    node = make(sourcePortId == null ? 0 : 1)
-    for (const e of onward) {
-      const i = nextEdges.findIndex((other) => other.id === e.id)
-      nextEdges[i] = { ...e, sourceNodeId: id, sourcePortId: 'out' }
-    }
-    if (sourcePortId != null) {
-      add({ sourceNodeId: anchor.id, sourcePortId, targetNodeId: id, targetPortId: 'in' })
+    node = make(1)
+    const usual = anchor.outputPorts.filter((p) => p.id === onward[0]?.sourcePortId)
+    const best = (usual.length > 0 ? joinPorts({ outputPorts: usual }, node) : null) ?? joinPorts(anchor, node)
+    const join = placement?.join ?? (best != null ? { from: best.from.id, to: best.to.id } : null)
+    if (join == null) node = make(0)
+    else {
+      for (const e of onward) {
+        const from = outputFor(e)
+        const i = nextEdges.findIndex((other) => other.id === e.id)
+        // The step that needs something this one can't make still gets it from the step before
+        if (from != null) nextEdges[i] = { ...e, sourceNodeId: id, sourcePortId: from }
+      }
+      const from = anchor.outputPorts.find((p) => p.id === join.from)
+      const to = node.inputPorts.find((p) => p.id === join.to)
+      let sourcePortId = join.from
+      if (from != null && to != null && asksAgentFor(anchor.step, from, to)) {
+        sourcePortId = `out-${to.type}`
+        if (!anchor.outputPorts.some((p) => p.id === sourcePortId)) {
+          const asked: Port = { ...defaultPort(sourcePortId, 0), type: to.type, allowsMixedTypes: false }
+          before = { ...anchor, outputPorts: [...anchor.outputPorts, asked] }
+        }
+      }
+      add({ sourceNodeId: anchor.id, sourcePortId, targetNodeId: id, targetPortId: join.to })
     }
   }
 
@@ -350,7 +393,7 @@ export function insertStep(
     nodeId: id,
     pipeline: withGraph({
       steps: [],
-      nodes: [...nodes.slice(0, at), node, ...nodes.slice(at)],
+      nodes: [...nodes.slice(0, at - 1), before, node, ...nodes.slice(at)],
       edges: nextEdges,
       entryPoints
     })
@@ -395,29 +438,37 @@ export function removeStep(pipeline: PipelineData, nodeId: string): PipelineData
     const stillReached = ruled.has(before.id) ? new Set<string>() : reachableFrom(before.sourceNodeId, nextEdges, back)
     let idToKeep: string | null = before.id
     for (const after of onward) {
-      const sourceType = nodesById.get(before.sourceNodeId)?.outputPorts.find((p) => p.id === before.sourcePortId)?.type
-      const targetType = nodesById.get(after.targetNodeId)?.inputPorts.find((p) => p.id === after.targetPortId)?.type
+      const source = nodesById.get(before.sourceNodeId)
+      const target = nodesById.get(after.targetNodeId)
+      const from = source?.outputPorts.find((p) => p.id === before.sourcePortId)
+      const to = target?.inputPorts.find((p) => p.id === after.targetPortId)
+      let ports = { from: before.sourcePortId, to: after.targetPortId }
+      if (source != null && target != null && from != null && to != null && !arePortTypesCompatible(from.type, to.type)) {
+        // The removed step turned one type into another. What is left may still share one, such as the task.
+        const other = joinPorts(source, target)
+        if (other == null || !arePortTypesCompatible(other.from.type, other.to.type)) continue
+        ports = { from: other.from.id, to: other.to.id }
+      }
       const alreadyJoined = nextEdges.some(
         (e) =>
           e.sourceNodeId === before.sourceNodeId &&
-          e.sourcePortId === before.sourcePortId &&
+          e.sourcePortId === ports.from &&
           e.targetNodeId === after.targetNodeId &&
-          e.targetPortId === after.targetPortId
+          e.targetPortId === ports.to
       )
       if (
         alreadyJoined ||
         stillReached.has(after.targetNodeId) ||
-        before.sourceNodeId === after.targetNodeId ||
-        !arePortTypesCompatible(sourceType ?? 'any', targetType ?? 'any')
+        before.sourceNodeId === after.targetNodeId
       ) {
         continue
       }
       nextEdges.push({
         id: idToKeep ?? unusedId('edge', [...edges, ...nextEdges]),
         sourceNodeId: before.sourceNodeId,
-        sourcePortId: before.sourcePortId,
+        sourcePortId: ports.from,
         targetNodeId: after.targetNodeId,
-        targetPortId: after.targetPortId
+        targetPortId: ports.to
       })
       idToKeep = null
     }
@@ -510,6 +561,8 @@ export function pipelineProblems(pipeline: PipelineData, pipelineNames: string[]
     if (step.type === 'invoke-model' && blank('model')) found.push('Choose a model')
     if (step.type === 'run-shell' && blank('command')) found.push('Enter a command')
     if (step.type === 'custom' && blank('exec')) found.push('Enter a program to run')
+    const call = toolCall(step)
+    if (call != null) found.push(...toolCallProblems(call))
     if (step.type === 'if-grade-below' && blank('dimension')) found.push('Enter what is graded')
     if (step.type === 'per-item' && !pipelineNames.includes(String(step['subPipelineName']))) {
       found.push('Choose a pipeline to run')

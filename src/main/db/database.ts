@@ -723,6 +723,13 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
         PRIMARY KEY (task_id, id)
       )`
     ]
+  },
+  {
+    version: 27,
+    statements: [
+      // The type and name of what a step returned, as JSON. Not the items themselves.
+      `ALTER TABLE wave_steps ADD COLUMN items_json TEXT`
+    ]
   }
 ]
 

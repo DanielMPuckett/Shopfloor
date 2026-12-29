@@ -46,6 +46,7 @@ import { hasChanges, saveUnfinishedWork, writeBranchOutput } from '../output/bra
 import { findNestedWork } from '../output/nested-repos'
 import { GithubOutputError } from '../integrations/github'
 import {
+  saveStepItems,
   saveStepResult,
   startWaveStep,
   completeWaveStep,
@@ -705,16 +706,19 @@ async function runCommandWithItems(
     stepKey: stepKey(ctx, node)
   })
   const output: CommandOutput = { stdout: '', log: '', exitCode: null }
+  let result: ToolResult | undefined
   try {
     try {
       try {
         await run(files.env, output)
       } finally {
-        const result = await files.readResult()
+        result = await files.readResult()
         if (result != null) onResult(result)
       }
     } catch (err) {
-      const error = err instanceof Error ? err : new Error(String(err))
+      // What a tool found says more than its exit code
+      const found = result?.passed === false && output.exitCode === 1 ? new Error(`${node.name}: ${result.summary}`) : err
+      const error = found instanceof Error ? found : new Error(String(found))
       // The command's own failure matters more than a file it left half done.
       const ports = await files.read().catch(() => undefined)
       const text = `${error.message}\n${output.log}`.trim()
@@ -1385,6 +1389,7 @@ async function runNode(
       inputs
     )
     if (checkPassed !== false) refuseTextForOtherTypes(output, node)
+    saveStepItems(db, waveStepId, allItems(output, node))
     completeWaveStep(db, waveStepId, true, inputTokens, outputTokens)
     sendToWindow(win, IPC_CHANNELS.RUN_STEP_COMPLETED, {
       runId,
@@ -1413,6 +1418,8 @@ async function runNode(
       interruptWaveStep(db, waveStepId)
       throw err
     }
+    // A check that fails says what it found
+    if (err instanceof CommandFailure && err.output.kind === 'ports') saveStepItems(db, waveStepId, allItems(err.output, node))
     completeWaveStep(db, waveStepId, false, null, null)
     sendToWindow(win, IPC_CHANNELS.RUN_STEP_COMPLETED, {
       runId,

@@ -18,7 +18,7 @@ beforeEach(() => {
   old.exec(`ALTER TABLE tasks DROP COLUMN placed_stage; ALTER TABLE tasks DROP COLUMN placed_at;
     ALTER TABLE rewrite_skill_proposals DROP COLUMN run_id;
     ALTER TABLE rewrite_skill_proposals DROP COLUMN retry;
-    ALTER TABLE wave_steps DROP COLUMN result_json; DROP TABLE task_items;
+    ALTER TABLE wave_steps DROP COLUMN result_json; ALTER TABLE wave_steps DROP COLUMN items_json; DROP TABLE task_items;
     DELETE FROM schema_migrations WHERE version >= 22`)
 })
 afterEach(() => {

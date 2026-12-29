@@ -761,6 +761,8 @@ export interface WaveStep {
   doneBy?: 'person'
   /** What the tool of this step measured, when it ran one. */
   result?: ToolResult
+  /** What the step returned, in short. */
+  items?: Array<{ type: string; name: string }>
 }
 
 // M3-02: how many non-terminal runs of the same task are currently at or past

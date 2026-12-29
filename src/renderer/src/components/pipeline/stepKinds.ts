@@ -1,7 +1,8 @@
 import {
-  AlertCircle, Bot, ExternalLink, GitBranch, Hand, Layers, Terminal, TestTube, Wrench, type LucideIcon
+  AlertCircle, Bot, ExternalLink, GitBranch, Hand, Layers, SquareTerminal, Terminal, TestTube, Wrench, type LucideIcon
 } from 'lucide-react'
 import type { PipelineStep } from '@shared/pipeline-types'
+import { findTool, toolCall } from '@shared/tools'
 
 export interface StepKind {
   type: PipelineStep['type']
@@ -77,13 +78,26 @@ export const STEP_KINDS: StepKind[] = [
     type: 'custom',
     label: 'Custom',
     description: 'Run your own program with typed inputs and outputs',
-    icon: Wrench,
+    icon: SquareTerminal,
     initial: { type: 'custom', name: 'custom', exec: '' },
     summary: (s) => text(s['exec'])
   }
 ]
 
+/** A tool of Shopfloor's own. It is saved as a program to run, with the command every tool has. */
+export const TOOL_KIND: Omit<StepKind, 'type' | 'initial'> = {
+  label: 'Tool',
+  description: 'Use one of Shopfloor’s tools, such as a check',
+  icon: Wrench,
+  summary: (s) => {
+    const call = toolCall(s as unknown as PipelineStep)
+    const tool = findTool(call?.tool ?? '')
+    return tool?.actions.find((a) => a.id === call?.action)?.name ?? call?.tool ?? ''
+  }
+}
+
 export function stepKind(step: PipelineStep): StepKind {
+  if (toolCall(step) != null) return { ...TOOL_KIND, type: step.type, initial: step }
   return (
     STEP_KINDS.find((k) => k.type === step.type) ?? {
       type: step.type,

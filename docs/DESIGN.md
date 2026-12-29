@@ -274,6 +274,7 @@ Every tool uses the same parts, so that a user who knows one tool can find their
 | `src/renderer/src/components/tools/SendToMenu.tsx` | The one way to pass an item on. The tools that open the item come first; every other tool gets a task with the item attached |
 | `src/renderer/src/components/tools/ToolPicker.tsx` | Search over every tool, for Send to and for adding a step to a pipeline |
 | `src/renderer/src/components/tools/toolInfo.ts` | What a tool accepts and makes, its pipeline step, and which ports join when two tools are connected |
+| `src/renderer/src/components/pipeline/ToolOptionFields.tsx` | The settings of an action, from its list in `src/shared/tools.ts` |
 | `src/renderer/src/components/items/ItemChip.tsx` | One item, the same in every tool: icon, name, state lamp |
 | `ItemOriginLine`, in `src/renderer/src/components/items/ItemChip.tsx` | Which tool an item came from, who made it and when |
 | `src/renderer/src/components/ui/StateLabel.tsx` | One of the five states, lamp and name together |
