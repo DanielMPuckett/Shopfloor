@@ -106,7 +106,7 @@ describe('github integration', () => {
       vi.fn().mockResolvedValue({ ok: true, json: async () => ({ access_token: 'gho_abc123' }) })
     )
     expect(await pollDeviceFlow('dc-1')).toEqual({ status: 'success' })
-    expect(isGithubConnected()).toBe(true)
+    expect(await isGithubConnected()).toBe(true)
   })
 
   it('pollDeviceFlow() returns a typed error for an unrecognized error code', async () => {
@@ -120,13 +120,13 @@ describe('github integration', () => {
   // ---- token lifecycle -------------------------------------------------------
 
   it('isGithubConnected() is false with no stored token, true after one is saved', async () => {
-    expect(isGithubConnected()).toBe(false)
+    expect(await isGithubConnected()).toBe(false)
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue({ ok: true, json: async () => ({ access_token: 'gho_abc123' }) })
     )
     await pollDeviceFlow('dc-1')
-    expect(isGithubConnected()).toBe(true)
+    expect(await isGithubConnected()).toBe(true)
   })
 
   it('clearGithubToken() disconnects the account', async () => {
@@ -135,9 +135,9 @@ describe('github integration', () => {
       vi.fn().mockResolvedValue({ ok: true, json: async () => ({ access_token: 'gho_abc123' }) })
     )
     await pollDeviceFlow('dc-1')
-    expect(isGithubConnected()).toBe(true)
+    expect(await isGithubConnected()).toBe(true)
     clearGithubToken()
-    expect(isGithubConnected()).toBe(false)
+    expect(await isGithubConnected()).toBe(false)
   })
 
   // ---- createPullRequest -----------------------------------------------------
@@ -150,7 +150,7 @@ describe('github integration', () => {
     })
 
     it('calls the GitHub pulls API and returns the URL/number on success', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       const fetchMock = vi.fn().mockResolvedValue({
         ok: true,
         status: 201,
@@ -179,7 +179,7 @@ describe('github integration', () => {
     })
 
     it('throws an invalid_token GithubOutputError on a 401 response', async () => {
-      saveGithubToken('gho_expired')
+      await saveGithubToken('gho_expired')
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401 }))
 
       await expect(
@@ -188,7 +188,7 @@ describe('github integration', () => {
     })
 
     it('throws an api_error GithubOutputError on other failure responses', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       vi.stubGlobal(
         'fetch',
         vi.fn().mockResolvedValue({ ok: false, status: 422, text: async () => 'Validation failed' })
@@ -208,7 +208,7 @@ describe('github integration', () => {
     })
 
     it('returns open issues, excluding pull requests', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       vi.stubGlobal(
         'fetch',
         vi.fn().mockResolvedValue({
@@ -227,7 +227,7 @@ describe('github integration', () => {
     })
 
     it('searches by text and label', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       const found = { number: 3, title: 'Crash', body: null, html_url: 'u', labels: [{ name: 'bug' }] }
       const fetchMock = vi.fn().mockImplementation(async (url: string) => ({ ok: true, json: async () => (url.includes('/search/') ? { items: [found] } : [found]) }))
       vi.stubGlobal('fetch', fetchMock)
@@ -251,7 +251,7 @@ describe('github integration', () => {
     })
 
     it('returns open pull requests', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       vi.stubGlobal(
         'fetch',
         vi.fn().mockResolvedValue({
@@ -288,7 +288,7 @@ describe('github integration', () => {
     })
 
     it('throws an invalid_token GithubOutputError on a 401 response', async () => {
-      saveGithubToken('gho_expired')
+      await saveGithubToken('gho_expired')
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401 }))
       await expect(listOpenPullRequests('owner/repo')).rejects.toThrow(GithubOutputError)
     })
@@ -302,7 +302,7 @@ describe('github integration', () => {
     })
 
     it('returns the per-file diff list', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       const fetchMock = vi.fn().mockResolvedValue({
         ok: true,
         json: async () => [
@@ -342,7 +342,7 @@ describe('github integration', () => {
     })
 
     it('throws a not_found GithubOutputError on a 404 response', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404, text: async () => '' }))
 
       await expect(getPullRequestDiff('owner/repo', 999)).rejects.toThrow(GithubOutputError)
@@ -378,7 +378,7 @@ describe('github integration', () => {
     })
 
     it('go on the lines of the version that was read', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => answer })
       vi.stubGlobal('fetch', fetchMock)
       expect(await postPullRequestReviewComment('owner/repo', 5, { place, body: 'nit' })).toEqual(comment)
@@ -389,7 +389,7 @@ describe('github integration', () => {
     })
 
     it('can be a reply', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ...answer, id: 100, in_reply_to_id: 99 }) })
       vi.stubGlobal('fetch', fetchMock)
       expect(await postPullRequestReviewComment('owner/repo', 5, { place: { replyTo: 99 }, body: 'done' })).toMatchObject({ id: 100, replyTo: 99 })
@@ -397,13 +397,13 @@ describe('github integration', () => {
     })
 
     it('say why GitHub refused', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 422, text: async () => '{"message":"Validation Failed","errors":[{"message":"line must be part of the diff"}]}' }))
       await expect(postPullRequestReviewComment('owner/repo', 5, { place, body: 'nit' })).rejects.toThrow('422 Validation Failed line must be part of the diff')
     })
 
     it('are read page by page', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       const pages = [Array.from({ length: 100 }, (_, id) => ({ ...answer, id })), [{ ...answer, line: null }]]
       const fetchMock = vi.fn().mockImplementation(async (url: string) => ({ ok: true, json: async () => pages[Number(new URL(url).searchParams.get('page')) - 1] }))
       vi.stubGlobal('fetch', fetchMock)
@@ -423,7 +423,7 @@ describe('github integration', () => {
     })
 
     it('posts the review event and returns the result', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       const fetchMock = vi.fn().mockResolvedValue({
         ok: true,
         json: async () => ({ id: 42, state: 'APPROVED', html_url: 'https://github.com/o/r/pull/5#pullrequestreview-42' })
@@ -439,7 +439,7 @@ describe('github integration', () => {
     })
 
     it('throws an invalid_token GithubOutputError on a 403 response', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 403 }))
 
       await expect(
@@ -456,7 +456,7 @@ describe('github integration', () => {
     })
 
     it('merges using the default method when none is given', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       const fetchMock = vi.fn().mockResolvedValue({
         ok: true,
         json: async () => ({ merged: true, sha: 'mergesha', message: 'Pull Request successfully merged' })
@@ -473,7 +473,7 @@ describe('github integration', () => {
     })
 
     it('passes the requested merge method through', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       const fetchMock = vi.fn().mockResolvedValue({
         ok: true,
         json: async () => ({ merged: true, sha: 'mergesha', message: 'ok' })
@@ -486,7 +486,7 @@ describe('github integration', () => {
     })
 
     it('throws a merge_conflict GithubOutputError on a 405 (not mergeable) response', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       vi.stubGlobal(
         'fetch',
         vi.fn().mockResolvedValue({ ok: false, status: 405, text: async () => 'Pull Request is not mergeable' })
@@ -502,7 +502,7 @@ describe('github integration', () => {
     })
 
     it('throws a merge_conflict GithubOutputError on a 409 (sha mismatch) response', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       vi.stubGlobal(
         'fetch',
         vi.fn().mockResolvedValue({ ok: false, status: 409, text: async () => 'Head branch was modified' })
@@ -520,7 +520,7 @@ describe('github integration', () => {
     })
 
     it('returns the name/status/conclusion for each check run', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       const fetchMock = vi.fn().mockResolvedValue({
         ok: true,
         json: async () => ({
@@ -545,14 +545,14 @@ describe('github integration', () => {
     })
 
     it('throws a not_found GithubOutputError on a 404 response', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404, text: async () => '' }))
 
       await expect(getCommitCheckRuns('owner/repo', 'missing-sha')).rejects.toThrow(GithubOutputError)
     })
 
     it('throws an invalid_token GithubOutputError on a 401 response', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401 }))
 
       await expect(getCommitCheckRuns('owner/repo', 'abc123')).rejects.toThrow(GithubOutputError)
@@ -567,7 +567,7 @@ describe('github integration', () => {
     })
 
     it('fetches the latest status for each deployment at the ref', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       const fetchMock = vi.fn().mockImplementation((url: string) => {
         if (url === 'https://api.github.com/repos/owner/repo/deployments?ref=abc123&per_page=50') {
           return Promise.resolve({
@@ -596,7 +596,7 @@ describe('github integration', () => {
     })
 
     it('defaults to pending when a deployment has no statuses yet', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       const fetchMock = vi.fn().mockImplementation((url: string) => {
         if (url.includes('/deployments?ref=')) {
           return Promise.resolve({ ok: true, json: async () => [{ id: 1, environment: 'production' }] })
@@ -610,7 +610,7 @@ describe('github integration', () => {
     })
 
     it('throws an invalid_token GithubOutputError on a 401 response from the deployments list', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401 }))
 
       await expect(getDeploymentStatuses('owner/repo', 'abc123')).rejects.toThrow(GithubOutputError)
@@ -625,7 +625,7 @@ describe('github integration', () => {
     })
 
     it('resolves the head SHA once, then combines check-runs and deployment statuses', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       const fetchMock = vi.fn().mockImplementation((url: string) => {
         if (url === 'https://api.github.com/repos/owner/repo/pulls/5') {
           return Promise.resolve({ ok: true, json: async () => ({ head: { sha: 'headsha123' } }) })
@@ -660,7 +660,7 @@ describe('github integration', () => {
     })
 
     it('sets hasFailure when a check run concludes in failure', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       const fetchMock = vi.fn().mockImplementation((url: string) => {
         if (url === 'https://api.github.com/repos/owner/repo/pulls/5') {
           return Promise.resolve({ ok: true, json: async () => ({ head: { sha: 'headsha123' } }) })
@@ -683,7 +683,7 @@ describe('github integration', () => {
     })
 
     it('sets hasFailure when a deployment is in a failed state', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       const fetchMock = vi.fn().mockImplementation((url: string) => {
         if (url === 'https://api.github.com/repos/owner/repo/pulls/5') {
           return Promise.resolve({ ok: true, json: async () => ({ head: { sha: 'headsha123' } }) })
@@ -706,7 +706,7 @@ describe('github integration', () => {
     })
 
     it('throws a not_found GithubOutputError when the PR lookup itself 404s', async () => {
-      saveGithubToken('gho_abc123')
+      await saveGithubToken('gho_abc123')
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404, text: async () => '' }))
 
       await expect(getPullRequestChecksSummary('owner/repo', 999)).rejects.toThrow(GithubOutputError)

@@ -750,13 +750,13 @@ export function registerHandlers(
   })
 
   // ---- providers:save-key -------------------------------------------------
-  ipcMain.handle(IPC_CHANNELS.PROVIDERS_SAVE_KEY, (_event, { key, value }: { key: string; value: string }): void => {
-    saveCredential(key, value)
+  ipcMain.handle(IPC_CHANNELS.PROVIDERS_SAVE_KEY, (_event, { key, value }: { key: string; value: string }): Promise<void> => {
+    return saveCredential(key, value)
   })
 
   // ---- providers:has-key --------------------------------------------------
-  ipcMain.handle(IPC_CHANNELS.PROVIDERS_HAS_KEY, (_event, { key }: { key: string }): boolean => {
-    return loadCredential(key) !== null
+  ipcMain.handle(IPC_CHANNELS.PROVIDERS_HAS_KEY, async (_event, { key }: { key: string }): Promise<boolean> => {
+    return (await loadCredential(key)) !== null
   })
 
   // ---- providers:clear-key ------------------------------------------------
@@ -766,12 +766,12 @@ export function registerHandlers(
 
   // ---- providers:get-config -----------------------------------------------
   // Returns non-secret config (e.g. Ollama base URL)
-  ipcMain.handle(IPC_CHANNELS.PROVIDERS_GET_CONFIG, (_event, { name }: { name: string }): import('@shared/ipc-types').ProviderConfig => {
+  ipcMain.handle(IPC_CHANNELS.PROVIDERS_GET_CONFIG, async (_event, { name }: { name: string }): Promise<import('@shared/ipc-types').ProviderConfig> => {
     if (name === 'ollama') {
       const provider = providerRegistry.get('ollama')
       if (provider instanceof OllamaProvider) return { baseUrl: provider.baseUrl }
     }
-    if (name === 'anthropic') return { signIn: claudeSignIn() }
+    if (name === 'anthropic') return { signIn: await claudeSignIn() }
     return {}
   })
 
@@ -1181,8 +1181,8 @@ export function registerHandlers(
   )
 
   // ---- github:status --------------------------------------------------
-  ipcMain.handle(IPC_CHANNELS.GITHUB_STATUS, (): import('@shared/ipc-types').GithubStatus => {
-    return { connected: isGithubConnected(), browserSignIn: isBrowserSignInAvailable() }
+  ipcMain.handle(IPC_CHANNELS.GITHUB_STATUS, async (): Promise<import('@shared/ipc-types').GithubStatus> => {
+    return { connected: await isGithubConnected(), browserSignIn: isBrowserSignInAvailable() }
   })
 
   // ---- github:start-device-flow -------------------------------------------

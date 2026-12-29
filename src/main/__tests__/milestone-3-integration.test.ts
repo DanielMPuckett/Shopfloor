@@ -627,7 +627,7 @@ integrations:
       'utf8'
     )
 
-    saveGithubToken('gho_integration_test')
+    await saveGithubToken('gho_integration_test')
     await invoke(IPC_CHANNELS.SETTINGS_SET_EXPERIENCE_LEVEL, 'new')
 
     const fetchMock = vi.fn().mockImplementation((url: string, init?: { method?: string }) => {
@@ -875,7 +875,7 @@ integrations:
     await waitFor(() => gateCalls(win).some((g) => g.runId === pRun2 && g.kind === 'file-overlap'), 1000, "p2's overlap gate")
 
     // --- failing-CI PR ---
-    saveGithubToken('gho_hub_test')
+    await saveGithubToken('gho_hub_test')
     const fetchMock = vi.fn().mockImplementation((url: string) => {
       if (url === 'https://api.github.com/repos/acme/acme-hub-review/pulls?state=open&per_page=50') {
         return Promise.resolve({
