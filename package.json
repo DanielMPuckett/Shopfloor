@@ -102,7 +102,7 @@
     }
   },
   "scripts": {
-    "postinstall": "install-electron --no",
+    "postinstall": "install-electron --no && node scripts/terminal-helper.mjs",
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
