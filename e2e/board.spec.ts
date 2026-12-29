@@ -54,6 +54,8 @@ test('a card starts as a task and moves with its run', async ({ page, electronAp
     await page.mouse.down()
     await page.mouse.move((target?.x ?? 0) + 60, (target?.y ?? 0) + 200, { steps: 8 })
     await page.mouse.up()
+    // For 50 ms after a drop, dnd-kit swallows every click. Only a test is that fast.
+    await page.waitForTimeout(100)
     await page.getByRole('dialog').getByRole('button', { name: 'Start' }).click()
 
     await expect(card('Needs you')).toBeVisible({ timeout: 20_000 })
