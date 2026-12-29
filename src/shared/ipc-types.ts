@@ -542,6 +542,10 @@ export const IPC_CHANNELS = {
   // `lesson-graph-service.ts`'s header comment). M6-07: tutor rule sets
   // (course-default or lesson-override, by opaque ref id) and the
   // graded-file-write guardrail check.
+  COURSES_CREATE: 'courses:create',
+  COURSES_COPY: 'courses:copy',
+  COURSES_UPDATE: 'courses:update',
+  COURSES_DELETE: 'courses:delete',
   COURSES_EXPORT: 'courses:export',
   COURSES_IMPORT: 'courses:import',
   COURSES_GET: 'courses:get',
@@ -572,7 +576,8 @@ export const IPC_CHANNELS = {
   CODE_TASK_SAVE_STAGES: 'code-task:save-stages',
   CODE_TASK_DRY_RUN_STAGE: 'code-task:dry-run-stage',
   CODE_TASK_SUBMIT_STAGE: 'code-task:submit-stage',
-  CODE_TASK_CHECK_PUBLISH_GATE: 'code-task:check-publish-gate',
+  CODE_TASK_GET_FILES: 'code-task:get-files',
+  CODE_TASK_SAVE_FILES: 'code-task:save-files',
   // M6-11: the course settings panel (sandbox-vs-real-project + track list).
   COURSES_SET_SANDBOX_MODE: 'courses:set-sandbox-mode',
   COURSES_GET_TRACK_DEFINITIONS: 'courses:get-track-definitions',
@@ -1135,7 +1140,8 @@ export interface CourseExportResult {
   filePath: string
 }
 
-export type CourseSourceKind = 'set' | 'imported'
+/** 'set' comes with Shopfloor and can only be copied; 'own' was made or copied here. */
+export type CourseSourceKind = 'set' | 'imported' | 'own'
 
 export interface CourseSummary {
   id: string
@@ -1326,7 +1332,8 @@ export type CodeTaskDryRunStatus = 'not_run' | 'running' | 'passed' | 'failed'
 
 export interface CodeTaskStageInput {
   id?: string
-  testPath: string
+  /** Left out, the one that saving the stage's files sets stays. */
+  testPath?: string
   runCommand: string
   hints: string[]
 }
@@ -1346,9 +1353,19 @@ export interface CodeTaskCheckRunResult {
   output: string
 }
 
-export interface CodeTaskPublishGateResult {
-  canPublish: boolean
-  failingStages: Array<{ stageId: string; stageOrder: number; status: string }>
+export interface CodeTaskFile {
+  /** Relative to its own list, with forward slashes. */
+  path: string
+  content: string
+}
+
+/** A stage's three lists of files. Only `starting` is for the learner to see. */
+export interface CodeTaskFiles {
+  starting: CodeTaskFile[]
+  /** Run against the learner's files. */
+  check: CodeTaskFile[]
+  /** The author's answer, which the check has to accept. */
+  solution: CodeTaskFile[]
 }
 
 // M6-11 — the course settings panel. Mirrors `code-task-execution-service.ts`

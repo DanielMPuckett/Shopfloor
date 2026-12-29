@@ -453,6 +453,10 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           hasStartScript: async () => false
         },
         courses: {
+          create: async () => '',
+          copy: async () => '',
+          update: async () => undefined,
+          delete: async () => undefined,
           export: async () => ({ versionStamp: '', filePath: '' }),
           import: async () => ({ courseId: '', reconciliation: { droppedLessonTitles: [], addedLessonCount: 0 } }),
           get: async () => null,
@@ -507,7 +511,8 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           saveStages: async () => [],
           dryRunStage: async () => ({ passed: true, output: '' }),
           submitStage: async () => ({ passed: true, output: '' }),
-          checkPublishGate: async () => ({ canPublish: true, failingStages: [] })
+          getFiles: async () => ({ starting: [], check: [], solution: [] }),
+          saveFiles: async () => undefined
         }
       }
 

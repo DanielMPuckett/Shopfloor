@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { IPC_CHANNELS } from '../shared/ipc-types'
-import type { Project, Task, TaskImage, Run, RunFile, RunWithTitle, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, Quest, Boss, MasteryChallenge, StoredRecommendation, GithubStatus, GithubProjectSetup, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, PostPullRequestReviewCommentParams, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride, CourseImportResult, CourseExportResult, CourseSummary, LessonGraph, LessonGraphNode, LessonGraphEdge, TutorRule, TutorRuleInput, TutorFileWriteCheckResult, LessonBlock, LessonBlockInput, LessonActivityEntry, TutorWriteAttempt, TutorActionOutcome, CodeTaskStageInput, CodeTaskStageSummary, CodeTaskCheckRunResult, CodeTaskPublishGateResult, CourseSandboxMode, CourseTrackDefinition, GenerateLessonContentResult, GradeOpenEndedQuizResponseResult, LearnerCourseSummary, PlayerSidebar, EnrollmentState } from '../shared/ipc-types'
+import type { Project, Task, TaskImage, Run, RunFile, RunWithTitle, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, Quest, Boss, MasteryChallenge, StoredRecommendation, GithubStatus, GithubProjectSetup, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, PostPullRequestReviewCommentParams, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride, CourseImportResult, CourseExportResult, CourseSummary, LessonGraph, LessonGraphNode, LessonGraphEdge, TutorRule, TutorRuleInput, TutorFileWriteCheckResult, LessonBlock, LessonBlockInput, LessonActivityEntry, TutorWriteAttempt, TutorActionOutcome, CodeTaskStageInput, CodeTaskStageSummary, CodeTaskCheckRunResult, CodeTaskFiles, CourseSandboxMode, CourseTrackDefinition, GenerateLessonContentResult, GradeOpenEndedQuizResponseResult, LearnerCourseSummary, PlayerSidebar, EnrollmentState } from '../shared/ipc-types'
 import type { PipelineAST, PipelineConflict, RuleDraft, SaveSourceResult } from '../shared/pipeline-types'
 
 // Custom APIs for renderer — typed bridge
@@ -520,6 +520,11 @@ const shopfloorAPI = {
   },
   // Milestone 6 Phase 2 — courses (M6-04/M6-05/M6-06/M6-07).
   courses: {
+    create: (title: string) => ipcRenderer.invoke(IPC_CHANNELS.COURSES_CREATE, { title }) as Promise<string>,
+    copy: (courseId: string) => ipcRenderer.invoke(IPC_CHANNELS.COURSES_COPY, { courseId }) as Promise<string>,
+    update: (courseId: string, details: { title: string; description: string }) =>
+      ipcRenderer.invoke(IPC_CHANNELS.COURSES_UPDATE, { courseId, details }) as Promise<void>,
+    delete: (courseId: string) => ipcRenderer.invoke(IPC_CHANNELS.COURSES_DELETE, { courseId }) as Promise<void>,
     export: (courseId: string, filePath: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.COURSES_EXPORT, { courseId, filePath }) as Promise<CourseExportResult>,
     import: (filePath: string) =>
@@ -616,10 +621,10 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.CODE_TASK_SUBMIT_STAGE, { stageId, learnerFiles }) as Promise<
         CodeTaskCheckRunResult
       >,
-    checkPublishGate: (lessonId: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.CODE_TASK_CHECK_PUBLISH_GATE, { lessonId }) as Promise<
-        CodeTaskPublishGateResult
-      >
+    getFiles: (stageId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.CODE_TASK_GET_FILES, { stageId }) as Promise<CodeTaskFiles>,
+    saveFiles: (stageId: string, files: CodeTaskFiles) =>
+      ipcRenderer.invoke(IPC_CHANNELS.CODE_TASK_SAVE_FILES, { stageId, files }) as Promise<void>
   }
 }
 

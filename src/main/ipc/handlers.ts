@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync, readFileSync } from 'fs'
 import { join, basename } from 'path'
 import Database from 'better-sqlite3'
 import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile,
-  RunWithTitle, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskPublishGateResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
+  RunWithTitle, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskFiles, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
 import { readStepOutputImageAsDataUrl } from '../game/step-output-images'
 import type { SaveSourceResult, PipelineAST, RuleDraft } from '@shared/pipeline-types'
@@ -139,12 +139,22 @@ import { generateLessonContentFromDescription } from '../courses/lesson-content-
 import { recordLearnerAsk, listLessonActivity } from '../courses/lesson-activity-service'
 import { invokeTutorFileWrite } from '../courses/tutor-agent-service'
 import { buildTutorInvocationContext } from '../courses/tutor-rules-service'
-import { listStages, saveStages } from '../courses/code-task-authoring-service'
+import { getStageFiles, listStages, saveStageFiles, saveStages } from '../courses/code-task-authoring-service'
+import {
+  assertCourseEditable,
+  assertLessonEditable,
+  assertStageEditable,
+  assertTutorRulesEditable,
+  copyCourse,
+  createCourse,
+  deleteCourse,
+  updateCourse
+} from '../courses/course-authoring-service'
 import {
   gradeStage,
-  checkPublishGate,
   setCourseSandboxMode,
-  ensureEnrollment
+  ensureEnrollment,
+  getCourseOfStage
 } from '../courses/code-task-execution-service'
 import { getTrackDefinitions, saveTrackDefinitions } from '../courses/course-settings-service'
 import {
@@ -407,7 +417,14 @@ export function registerHandlers(
 
   // ---- projects:list ------------------------------------------------------
   ipcMain.handle(IPC_CHANNELS.PROJECTS_LIST, (): Project[] => {
-    const rows = db.prepare('SELECT * FROM projects ORDER BY created_at DESC').all() as ProjectRow[]
+    // Without the ones a course runs its code tasks in, which nobody added.
+    const rows = db
+      .prepare(
+        `SELECT * FROM projects
+         WHERE id NOT IN (SELECT sandbox_project_id FROM course_enrollments WHERE sandbox_project_id IS NOT NULL)
+         ORDER BY created_at DESC`
+      )
+      .all() as ProjectRow[]
     return rows.map(rowToProject)
   })
 
@@ -2267,6 +2284,29 @@ export function registerHandlers(
     }
   )
 
+  // ---- courses:create / copy / update / delete ------------------------------
+  ipcMain.handle(IPC_CHANNELS.COURSES_CREATE, (_event, { title }: { title: string }): string => {
+    assertNonEmptyString(title, 'title')
+    return createCourse(db, title)
+  })
+  ipcMain.handle(IPC_CHANNELS.COURSES_COPY, (_event, { courseId }: { courseId: string }): string => {
+    assertNonEmptyString(courseId, 'courseId')
+    return copyCourse(db, stageAuthoringRootDir(), courseId)
+  })
+  ipcMain.handle(
+    IPC_CHANNELS.COURSES_UPDATE,
+    (_event, { courseId, details }: { courseId: string; details: { title: string; description: string } }): void => {
+      assertNonEmptyString(courseId, 'courseId')
+      assertCourseEditable(db, courseId)
+      updateCourse(db, courseId, details)
+    }
+  )
+  ipcMain.handle(IPC_CHANNELS.COURSES_DELETE, (_event, { courseId }: { courseId: string }): void => {
+    assertNonEmptyString(courseId, 'courseId')
+    assertCourseEditable(db, courseId)
+    deleteCourse(db, stageAuthoringRootDir(), courseId)
+  })
+
   // ---- courses:export -------------------------------------------------------
   // M6-04: writes a self-contained bundle file for one course and returns
   // its newly-stamped `version_stamp` — courses live in the global DB (`db`
@@ -2315,6 +2355,7 @@ export function registerHandlers(
     (_event, { courseId, ruleSetId }: { courseId: string; ruleSetId: string }): void => {
       assertNonEmptyString(courseId, 'courseId')
       assertNonEmptyString(ruleSetId, 'ruleSetId')
+      assertCourseEditable(db, courseId)
       setCourseDefaultTutorRulesRef(db, courseId, ruleSetId)
     }
   )
@@ -2340,6 +2381,7 @@ export function registerHandlers(
       { courseId, nodes, edges }: { courseId: string; nodes: LessonGraphNode[]; edges: LessonGraphEdge[] }
     ): void => {
       assertNonEmptyString(courseId, 'courseId')
+      assertCourseEditable(db, courseId)
       saveLessonGraph(db, courseId, nodes, edges)
     }
   )
@@ -2349,6 +2391,7 @@ export function registerHandlers(
     IPC_CHANNELS.COURSES_DELETE_LESSON,
     (_event, { lessonId }: { lessonId: string }): void => {
       assertNonEmptyString(lessonId, 'lessonId')
+      assertLessonEditable(db, lessonId)
       deleteLessonNode(db, lessonId)
     }
   )
@@ -2378,6 +2421,7 @@ export function registerHandlers(
         assertValidTutorRuleTier(rule.tier)
         assertNonEmptyString(rule.label, 'label')
       }
+      assertTutorRulesEditable(db, ruleSetId)
       replaceTutorRuleSet(db, ruleSetId, rules ?? [])
     }
   )
@@ -2411,6 +2455,7 @@ export function registerHandlers(
     IPC_CHANNELS.LESSON_CONTENT_SAVE_BLOCKS,
     (_event, { lessonId, blocks }: { lessonId: string; blocks: LessonBlockInput[] }): void => {
       assertNonEmptyString(lessonId, 'lessonId')
+      assertLessonEditable(db, lessonId)
       saveLessonBlocks(db, lessonId, blocks ?? [])
     }
   )
@@ -2548,6 +2593,7 @@ export function registerHandlers(
       { lessonId, stages }: { lessonId: string; stages: CodeTaskStageInput[] }
     ): CodeTaskStageSummary[] => {
       assertNonEmptyString(lessonId, 'lessonId')
+      assertLessonEditable(db, lessonId)
       return saveStages(db, lessonId, stageAuthoringRootDir(), stages ?? [])
     }
   )
@@ -2562,6 +2608,7 @@ export function registerHandlers(
       assertNonEmptyString(stageId, 'stageId')
       return gradeStage(db, stageId, {
         mode: 'dry-run',
+        realProject: getRealProjectForEnrollment(db, getCourseOfStage(db, stageId)) ?? undefined,
         sandboxRootDir: courseSandboxRootDir(),
         getProjectDb
       })
@@ -2583,16 +2630,9 @@ export function registerHandlers(
       { stageId, learnerFiles }: { stageId: string; learnerFiles?: { path: string; content: string }[] }
     ): Promise<CodeTaskCheckRunResult> => {
       assertNonEmptyString(stageId, 'stageId')
-      const stageRow = db.prepare(`SELECT lesson_id FROM code_task_stages WHERE id = ?`).get(stageId) as
-        | { lesson_id: string }
-        | undefined
-      if (!stageRow) throw new Error(`Code task stage not found: ${stageId}`)
-      const lessonRow = db.prepare(`SELECT course_id FROM lessons WHERE id = ?`).get(stageRow.lesson_id) as
-        | { course_id: string }
-        | undefined
-      if (!lessonRow) throw new Error(`Lesson not found: ${stageRow.lesson_id}`)
-      const enrollmentId = ensureEnrollment(db, lessonRow.course_id)
-      const realProject = getRealProjectForEnrollment(db, lessonRow.course_id) ?? undefined
+      const courseId = getCourseOfStage(db, stageId)
+      const enrollmentId = ensureEnrollment(db, courseId)
+      const realProject = getRealProjectForEnrollment(db, courseId) ?? undefined
       return gradeStage(db, stageId, {
         mode: 'submit',
         enrollmentId,
@@ -2604,14 +2644,17 @@ export function registerHandlers(
     }
   )
 
-  // ---- code-task:check-publish-gate -------------------------------------------------
-  // M6-09's AC: Publish is blocked, naming the failing stage(s), until every
-  // stage (not only the one being edited) passes its own dry run.
+  // ---- code-task:get-files / save-files -------------------------------------
+  ipcMain.handle(IPC_CHANNELS.CODE_TASK_GET_FILES, (_event, { stageId }: { stageId: string }): CodeTaskFiles => {
+    assertNonEmptyString(stageId, 'stageId')
+    return getStageFiles(db, stageId)
+  })
   ipcMain.handle(
-    IPC_CHANNELS.CODE_TASK_CHECK_PUBLISH_GATE,
-    (_event, { lessonId }: { lessonId: string }): CodeTaskPublishGateResult => {
-      assertNonEmptyString(lessonId, 'lessonId')
-      return checkPublishGate(db, lessonId)
+    IPC_CHANNELS.CODE_TASK_SAVE_FILES,
+    (_event, { stageId, files }: { stageId: string; files: CodeTaskFiles }): void => {
+      assertNonEmptyString(stageId, 'stageId')
+      assertStageEditable(db, stageId)
+      saveStageFiles(db, stageAuthoringRootDir(), stageId, files)
     }
   )
 
@@ -2627,6 +2670,7 @@ export function registerHandlers(
       if (sandboxMode !== 'sandbox' && sandboxMode !== 'real-project') {
         throw new Error(`Invalid sandboxMode: ${String(sandboxMode)}`)
       }
+      assertCourseEditable(db, courseId)
       setCourseSandboxMode(db, courseId, sandboxMode)
     }
   )
@@ -2648,6 +2692,7 @@ export function registerHandlers(
       { courseId, tracks }: { courseId: string; tracks: CourseTrackDefinition[] }
     ): void => {
       assertNonEmptyString(courseId, 'courseId')
+      assertCourseEditable(db, courseId)
       saveTrackDefinitions(db, courseId, tracks ?? [])
     }
   )

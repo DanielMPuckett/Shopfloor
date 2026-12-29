@@ -1,9 +1,11 @@
 import { execFile } from 'child_process'
 import { promisify } from 'util'
-import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, statSync } from 'fs'
+import { mkdirSync, writeFileSync, existsSync } from 'fs'
 import { join } from 'path'
 import type Database from 'better-sqlite3'
 import { runCheckInWorktree, type ExecutionFile, type CheckRunResult } from '../worktree/check-runner'
+
+import { readStageFiles } from './code-task-authoring-service'
 
 export type { ExecutionFile, CheckRunResult } from '../worktree/check-runner'
 
@@ -17,7 +19,7 @@ const execFileAsync = promisify(execFile)
 // module is the course-domain layer on top of it: resolving which project a
 // course's code tasks execute against (M6-11), reading a stage's on-disk
 // starting/check files (M6-09), grading a stage and recording the result
-// (M6-10), and the pre-publish dry-run gate (M6-09).
+// (M6-10).
 //
 // Architecture resolution (handoff's "course-sandbox-as-real-project
 // integration gap", within already-settled scope — grill decision #1/#32):
@@ -119,38 +121,24 @@ export async function ensureSandboxProject(
 // Reading a stage's on-disk starting/check files (M6-09's authoring dirs)
 // ---------------------------------------------------------------------------
 
-function readDirRecursive(dir: string, prefix = ''): ExecutionFile[] {
-  if (!existsSync(dir)) return []
-  const out: ExecutionFile[] = []
-  for (const name of readdirSync(dir)) {
-    const abs = join(dir, name)
-    const rel = prefix === '' ? name : `${prefix}/${name}`
-    const stat = statSync(abs)
-    if (stat.isDirectory()) {
-      out.push(...readDirRecursive(abs, rel))
-    } else {
-      out.push({ path: rel.split('\\').join('/'), content: readFileSync(abs, 'utf8') })
-    }
-  }
-  return out
-}
-
 /**
  * Merges a stage's "starting files — learner sees these" directory with its
  * "acceptance check — hidden from learner" directory into one flat file
  * list for execution (the check needs to run against the submitted starting
  * files in the same worktree root). `overrideStarting`, when given, replaces
- * the author's own starting files with the learner's current submission —
- * the check files always come from the author's own `check/` directory.
+ * the author's own files with the learner's current submission — the check
+ * files always come from the author's own `check/` directory. Without it, the
+ * author's solution goes over the starting files.
  */
 export function loadStageExecutionFiles(
   stageDirRef: string | null,
   overrideStarting?: ExecutionFile[]
 ): ExecutionFile[] {
   if (stageDirRef == null) return overrideStarting ?? []
-  const starting = overrideStarting ?? readDirRecursive(join(stageDirRef, 'starting'))
-  const check = readDirRecursive(join(stageDirRef, 'check'))
-  return [...starting, ...check]
+  const { starting, check, solution } = readStageFiles(stageDirRef)
+  // Written in this order, so the last of two files with one name counts: the
+  // solution over the starting files, and nothing over the check.
+  return [...(overrideStarting ?? [...starting, ...solution]), ...check]
 }
 
 // ---------------------------------------------------------------------------
@@ -182,6 +170,10 @@ function getCourseForLesson(db: Database.Database, lessonId: string): { courseId
   return { courseId: row.course_id, sandboxMode: row.sandbox_mode }
 }
 
+export function getCourseOfStage(db: Database.Database, stageId: string): string {
+  return getCourseForLesson(db, getStageRow(db, stageId).lesson_id).courseId
+}
+
 export interface GradeStageOptions {
   /** 'dry-run' writes `code_task_stages.dry_run_status`; 'submit' writes
    *  `code_task_stage_progress` for `enrollmentId` (required for 'submit'). */
@@ -193,7 +185,7 @@ export interface GradeStageOptions {
   /** Where sandbox-mode disposable projects live on disk. */
   sandboxRootDir: string
   /** The learner's current starting-file submission, for a 'submit' grade —
-   *  omitted for a dry run, which always uses the author's own files. */
+   *  omitted for a dry run, which uses the author's own solution. */
   learnerFiles?: ExecutionFile[]
   getProjectDb: (projectPath: string) => Database.Database
 }
@@ -221,7 +213,8 @@ export async function gradeStage(
 
   const files = loadStageExecutionFiles(
     stage.starting_files_ref,
-    opts.mode === 'submit' ? opts.learnerFiles : undefined
+    // Never the author's solution, or everybody would pass.
+    opts.mode === 'submit' ? (opts.learnerFiles ?? readStageFiles(stage.starting_files_ref).starting) : undefined
   )
   const projectDb = opts.getProjectDb(project.projectPath)
   const result = await runCheckInWorktree(projectDb, project.projectId, project.projectPath, stage.run_command, files)
@@ -249,40 +242,9 @@ export async function gradeStage(
 
 function requireRealProject(project: ExecutionProject | undefined): ExecutionProject {
   if (project == null) {
-    throw new Error(
-      "gradeStage: this course's sandbox_mode is 'real-project' but no realProject was resolved for it"
-    )
+    throw new Error('This course runs on one of your projects. Open the course and choose one first.')
   }
   return project
-}
-
-// ---------------------------------------------------------------------------
-// M6-09's mandatory pre-publish dry-run gate
-// ---------------------------------------------------------------------------
-
-export interface PublishGateResult {
-  canPublish: boolean
-  failingStages: Array<{ stageId: string; stageOrder: number; status: string }>
-}
-
-/**
- * Publish is blocked until EVERY stage of a code task has a passing dry
- * run — not just the stage currently being edited (M6-09's AC). Reads
- * `dry_run_status` only; it does not itself run anything — the caller must
- * have already run `gradeStage(..., { mode: 'dry-run' })` for each stage.
- */
-export function checkPublishGate(db: Database.Database, lessonId: string): PublishGateResult {
-  const rows = db
-    .prepare(
-      `SELECT id, stage_order, dry_run_status FROM code_task_stages WHERE lesson_id = ? ORDER BY stage_order ASC`
-    )
-    .all(lessonId) as Array<{ id: string; stage_order: number; dry_run_status: string }>
-
-  const failing = rows.filter((r) => r.dry_run_status !== 'passed')
-  return {
-    canPublish: failing.length === 0,
-    failingStages: failing.map((r) => ({ stageId: r.id, stageOrder: r.stage_order, status: r.dry_run_status }))
-  }
 }
 
 // ---------------------------------------------------------------------------
