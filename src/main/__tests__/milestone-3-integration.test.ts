@@ -643,7 +643,7 @@ integrations:
           ]
         })
       }
-      if (url === 'https://api.github.com/repos/acme/acme-review/pulls/7/files?per_page=100') {
+      if (url === 'https://api.github.com/repos/acme/acme-review/pulls/7/files?per_page=100&page=1') {
         return Promise.resolve({
           ok: true,
           json: async () => [

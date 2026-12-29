@@ -5,6 +5,7 @@ import type {
   GithubPullRequestSummary,
   PrComprehensionQuestion
 } from '@shared/ipc-types'
+import { PullRequestDiff } from '@components/review/PullRequestDiff'
 import { Button } from '@components/ui/Button'
 import { errorMessage } from '@renderer/lib/utils'
 
@@ -298,7 +299,7 @@ export function PullRequestReviewPanel({ projectPath, onSetUpGithub }: PullReque
         ))}
       </div>
 
-      <div style={{ flex: 1, padding: 20, overflowY: 'auto' }}>
+      <div style={{ flex: 1, minWidth: 0, padding: 20, overflowY: 'auto' }}>
         {selectedPr == null && (
           <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-faint)' }}>
             Select a pull request to review it.
@@ -306,7 +307,7 @@ export function PullRequestReviewPanel({ projectPath, onSetUpGithub }: PullReque
         )}
 
         {selectedPr != null && (
-          <div style={{ maxWidth: 640 }}>
+          <div>
             <div
               style={{
                 display: 'flex',
@@ -343,29 +344,11 @@ export function PullRequestReviewPanel({ projectPath, onSetUpGithub }: PullReque
                 {diffError}
               </p>
             )}
-            {!diffLoading &&
-              diffError == null &&
-              diffFiles.map((f) => (
-                <div
-                  key={f.filename}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '8px 0',
-                    borderBottom: '1px solid var(--color-border)',
-                    fontSize: 'var(--text-xs)',
-                    fontFamily: 'var(--font-mono)'
-                  }}
-                >
-                  <span style={{ color: 'var(--color-text-muted)' }}>{f.filename}</span>
-                  <span>
-                    <span style={{ color: 'var(--color-success)' }}>+{f.additions}</span>{' '}
-                    <span style={{ color: 'var(--color-error)' }}>-{f.deletions}</span>
-                  </span>
-                </div>
-              ))}
+            {!diffLoading && diffError == null && diffFiles.length > 0 && (
+              <PullRequestDiff key={selectedPr.number} projectPath={projectPath} pullRequest={selectedPr} files={diffFiles} />
+            )}
 
+            <div className="max-w-[640px]">
             {experienceLevel === 'new' && (
               <ComprehensionGate
                 stage={gateStage}
@@ -491,6 +474,7 @@ export function PullRequestReviewPanel({ projectPath, onSetUpGithub }: PullReque
               >
                 {mergeSubmitting ? 'Merging…' : 'Merge'}
               </button>
+            </div>
             </div>
           </div>
         )}

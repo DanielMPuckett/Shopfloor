@@ -35,6 +35,7 @@ import {
   listOpenIssues,
   listOpenPullRequests,
   getPullRequestDiff,
+  listPullRequestReviewComments,
   postPullRequestReviewComment,
   submitPullRequestReview,
   mergePullRequest,
@@ -1290,6 +1291,11 @@ export function registerHandlers(
 
   // ---- github:post-review-comment --------------------------------------------
   ipcMain.handle(
+    IPC_CHANNELS.GITHUB_LIST_REVIEW_COMMENTS,
+    async (_event, { projectPath, prNumber }: { projectPath: string; prNumber: number }): Promise<import('@shared/ipc-types').GithubReviewComment[]> =>
+      listPullRequestReviewComments(resolveGithubRepo(projectPath), prNumber)
+  )
+  ipcMain.handle(
     IPC_CHANNELS.GITHUB_POST_REVIEW_COMMENT,
     async (
       _event,
@@ -1300,7 +1306,7 @@ export function registerHandlers(
       }: {
         projectPath: string
         prNumber: number
-        comment: import('@shared/ipc-types').PostPullRequestReviewCommentParams
+        comment: import('@shared/ipc-types').PostReviewCommentParams
       }
     ): Promise<import('@shared/ipc-types').GithubReviewComment> => {
       return postPullRequestReviewComment(resolveGithubRepo(projectPath), prNumber, comment)

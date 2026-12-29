@@ -438,6 +438,7 @@ export const IPC_CHANNELS = {
   GITHUB_LIST_ISSUES: 'github:list-issues',
   GITHUB_LIST_PULL_REQUESTS: 'github:list-pull-requests',
   GITHUB_GET_PULL_REQUEST_DIFF: 'github:get-pull-request-diff',
+  GITHUB_LIST_REVIEW_COMMENTS: 'github:list-review-comments',
   GITHUB_POST_REVIEW_COMMENT: 'github:post-review-comment',
   GITHUB_SUBMIT_REVIEW: 'github:submit-review',
   GITHUB_MERGE_PULL_REQUEST: 'github:merge-pull-request',
@@ -859,18 +860,36 @@ export interface GithubPullRequestFile {
   patch: string | null
 }
 
-export interface PostPullRequestReviewCommentParams {
-  path: string
-  line: number
+/** `LEFT` is the code before the change, `RIGHT` after it. */
+export type DiffSide = 'LEFT' | 'RIGHT'
+
+export interface PostReviewCommentParams {
+  place:
+    | { replyTo: number }
+    | {
+        path: string
+        line: number
+        side: DiffSide
+        /** The first line, when the comment is about more than one. */
+        start?: { line: number; side: DiffSide }
+        commitSha: string
+      }
   body: string
 }
 
 export interface GithubReviewComment {
   id: number
-  url: string
+  /** The comment that started the thread, when this one is a reply. */
+  replyTo: number | null
   path: string
-  line: number
+  /** Null when the line is no longer in the diff. */
+  line: number | null
+  side: DiffSide
+  startLine: number | null
   body: string
+  author: string
+  createdAt: number
+  url: string
 }
 
 export interface SubmitPullRequestReviewParams {
