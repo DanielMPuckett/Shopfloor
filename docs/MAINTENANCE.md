@@ -16,8 +16,8 @@ policy, platform support lifecycle, security reporting, release cadence, and upg
 **Versions**: `pnpm-lock.yaml` records the exact version of every package, and the checks and
 releases install exactly those. Electron is also exact in `package.json`.
 
-**Known security problems**: The checks run `pnpm audit --prod --audit-level high` and fail when a
-package that ships with the app has a critical or high problem. To fix one:
+**Known security problems**: The checks run `pnpm audit --audit-level high` and fail when a package
+has a critical or high problem, also one that only builds or tests the app. To fix one:
 1. Update the package.
 2. If another package asks for the old version, put the fixed version under `overrides` in
    `pnpm-workspace.yaml`, with the reason.

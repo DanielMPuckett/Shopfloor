@@ -6,8 +6,9 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { getDatabase } from '../db/database'
 import { seedStarterCourses } from '../courses/starter-courses'
-import { listCoursesForLearner } from '../courses/course-player-service'
+import { getEnrollmentState, listCoursesForLearner } from '../courses/course-player-service'
 import { getLessonGraph } from '../courses/lesson-graph-service'
+import { listLessonBlocks } from '../courses/lesson-content-service'
 import { getStageFiles, listStages, saveStages } from '../courses/code-task-authoring-service'
 
 // ---------------------------------------------------------------------------
@@ -30,6 +31,45 @@ beforeEach(() => {
 afterEach(() => {
   db.close()
   rmSync(stagesRootDir, { recursive: true, force: true })
+})
+
+describe('the course for beginners', () => {
+  const ID = 'shopfloor-first-pipeline'
+  const lessonsOf = (): Array<{ id: string; title: string }> =>
+    db.prepare('SELECT id, title FROM lessons WHERE course_id = ? ORDER BY id').all(ID) as Array<{ id: string; title: string }>
+
+  it('comes first in Learn, and its checks run without asking', () => {
+    seedStarterCourses(db, stagesRootDir)
+    expect(listCoursesForLearner(db)[0]).toMatchObject({ id: ID, source: 'set' })
+    const stages = lessonsOf().flatMap((lesson) => listStages(db, lesson.id))
+    expect(stages.length).toBeGreaterThan(0)
+    const waiting = db
+      .prepare(`SELECT COUNT(*) AS n FROM code_task_stages WHERE command_allowed = 0 AND lesson_id LIKE 'first-pipeline-%'`)
+      .get() as { n: number }
+    expect(waiting.n).toBe(0)
+  })
+
+  it('has something to do in every lesson', () => {
+    seedStarterCourses(db, stagesRootDir)
+    for (const { id, title } of lessonsOf()) {
+      expect(listLessonBlocks(db, id).some(({ kind }) => kind !== 'text'), title).toBe(true)
+    }
+  })
+
+  it('takes a new version of the course and keeps what was finished', () => {
+    seedStarterCourses(db, stagesRootDir)
+    const [first] = lessonsOf()
+    const enrollment = getEnrollmentState(db, ID)
+    db.prepare(
+      `INSERT INTO lesson_progress (id, enrollment_id, lesson_id, completed_at, created_at, updated_at) VALUES ('p', ?, ?, 1, 1, 1)`
+    ).run(enrollment.enrollmentId, first.id)
+    db.prepare(`UPDATE courses SET version_stamp = 'older', title = 'Old title' WHERE id = ?`).run(ID)
+
+    seedStarterCourses(db, stagesRootDir)
+
+    expect(db.prepare('SELECT title FROM courses WHERE id = ?').get(ID)).toEqual({ title: 'Your first pipeline' })
+    expect(db.prepare(`SELECT completed_at FROM lesson_progress WHERE id = 'p'`).get()).toEqual({ completed_at: 1 })
+  })
 })
 
 describe('seedStarterCourses', () => {
@@ -56,7 +96,7 @@ describe('seedStarterCourses', () => {
     seedStarterCourses(db, stagesRootDir)
     seedStarterCourses(db, stagesRootDir)
     const courses = db.prepare(`SELECT COUNT(*) as n FROM courses`).get() as { n: number }
-    expect(courses.n).toBe(2)
+    expect(courses.n).toBe(3)
   })
 
   it('replaces the checks of earlier installs, which passed with nothing written', () => {
