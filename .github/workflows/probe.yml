@@ -1,10 +1,10 @@
 name: Probe
 on:
   push:
-    branches: ['claude/run-space-mac-100']
+    branches: ['claude/run-space-win-101']
 jobs:
   probe:
-    runs-on: macos-latest
+    runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

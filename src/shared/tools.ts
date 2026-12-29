@@ -106,6 +106,12 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
         ]
       },
       {
+        id: 'set-up',
+        name: 'Set up this computer',
+        summary: 'Prepares Windows for run spaces, once per computer. Other systems need nothing.',
+        approval: 'It adds a Windows account and firewall rules to this computer, which run spaces need. Windows asks for permission too.'
+      },
+      {
         id: 'save-snapshot',
         name: 'Save a snapshot',
         summary: 'Saves all files that a command in the run space can change, so that you can go back to them.',

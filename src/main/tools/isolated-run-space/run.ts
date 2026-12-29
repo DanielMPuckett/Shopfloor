@@ -36,7 +36,7 @@ export const run: RunToolAction = async ({ items, options, cwd, onOutput }) => {
     }
   }
 
-  const { exitCode, stoppedBy, blocked, moreBlocked, seconds, peakMemoryMb } = result
+  const { exitCode, stoppedBy, blocked, moreBlocked, gaps, seconds, peakMemoryMb } = result
   const endedWell = stoppedBy == null && exitCode === expected
   const tried = blocked.length + moreBlocked
   const measures: ToolMeasure[] = [
@@ -44,7 +44,8 @@ export const run: RunToolAction = async ({ items, options, cwd, onOutput }) => {
     { name: 'Blocked attempts', value: tried, ok: tried === 0 },
     ...blocked.slice(0, 20).map((attempt) => ({ name: attempt.target, value: whatHappened(attempt), ok: false })),
     { name: 'Seconds', value: seconds, ...(stoppedBy === 'time' ? { ok: false } : {}) },
-    { name: 'Most memory, in MB', value: peakMemoryMb, ...(stoppedBy === 'memory' ? { ok: false } : {}) }
+    { name: 'Most memory, in MB', value: peakMemoryMb, ...(stoppedBy === 'memory' ? { ok: false } : {}) },
+    ...gaps.map((gap) => ({ name: 'Not covered on this system', value: gap }))
   ]
   const end = {
     memory: `Stopped, because it used more than ${limits.memory_mb} MB`,

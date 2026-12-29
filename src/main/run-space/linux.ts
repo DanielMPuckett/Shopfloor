@@ -42,7 +42,12 @@ export const linux: SpaceSystem = {
     return {
       attach: (calls) => void calls?.setEncoding('utf8').on('data', (text: string) => trace.add(text)),
       finish: async () => undefined,
-      programAt: (at) => trace.programAt(at)
+      programAt: (at) => trace.programAt(at),
+      // Everything it started ends with it: they share a space for processes
+      follow: (pid, onMemory) => {
+        const timer = setInterval(() => onMemory(memoryOf(pid)), 250)
+        return async () => clearInterval(timer)
+      }
     }
   },
   problem: async () => {
@@ -55,11 +60,7 @@ export const linux: SpaceSystem = {
       ? 'This computer stops programs from making a run space, as Ubuntu does since 24.04. To allow it until the next restart: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0'
       : null
   },
-  // Everything it started ends with it: they share a space for processes
-  follow: (pid, onMemory) => {
-    const timer = setInterval(() => onMemory(memoryOf(pid)), 250)
-    return async () => clearInterval(timer)
-  }
+  gaps: []
 }
 
 function memoryOf(pid: number): number {

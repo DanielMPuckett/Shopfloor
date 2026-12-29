@@ -51,6 +51,8 @@ export interface RunSpaceResult {
   blocked: BlockedAttempt[]
   /** Attempts on other files and addresses, which were too many to list. */
   moreBlocked: number
+  /** Which limits this system can't enforce or record fully. */
+  gaps: string[]
   seconds: number
   /** The most memory that all its programs used together. */
   peakMemoryMb: number
