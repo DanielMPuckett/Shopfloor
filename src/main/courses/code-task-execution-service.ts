@@ -1,8 +1,11 @@
 import { execFile } from 'child_process'
 import { promisify } from 'util'
-import { mkdirSync, writeFileSync, existsSync } from 'fs'
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'fs'
 import { join } from 'path'
 import type Database from 'better-sqlite3'
+import { parse } from 'yaml'
+import type { PipelineData } from '../../shared/pipeline-types'
+import { withGraph } from '../../shared/pipeline-graph'
 import { runCheckInWorktree, type ExecutionFile, type CheckRunResult } from '../worktree/check-runner'
 
 import { readStageFiles } from './code-task-authoring-service'
@@ -247,16 +250,38 @@ export async function gradeStage(
 /**
  * What a check may want to know about the learner's own project. It runs in a copy of the last
  * commit, so what isn't committed yet is only in the folder of the project itself.
+ * Described for course authors in docs/courses/beginner.md.
  */
 function aboutProject(projectDb: Database.Database, projectPath: string): Record<string, string> {
   const runs = projectDb
     .prepare(
-      `SELECT tasks.title AS task, runs.pipeline_name AS pipeline, runs.status, runs.branch_name AS branch, runs.started_at AS startedAt
+      `SELECT runs.id, tasks.title AS task, runs.pipeline_name AS pipeline, runs.status, runs.branch_name AS branch, runs.started_at AS startedAt
        FROM runs JOIN tasks ON tasks.id = runs.task_id
        WHERE tasks.is_evaluation = 0 ORDER BY runs.started_at DESC, runs.rowid DESC LIMIT 20`
     )
-    .all()
-  return { SHOPFLOOR_PROJECT: projectPath, SHOPFLOOR_RUNS: JSON.stringify(runs) }
+    .all() as Array<{ id: string }>
+  const steps = projectDb.prepare(`SELECT step_name AS name, step_type AS type, status FROM wave_steps WHERE run_id = ? ORDER BY rowid`)
+  const letPass = projectDb.prepare(`SELECT rule_id AS rule, reason FROM rule_overrides WHERE run_id = ? ORDER BY created_at`)
+  return {
+    SHOPFLOOR_PROJECT: projectPath,
+    SHOPFLOOR_PIPELINES: JSON.stringify(pipelineSteps(projectPath)),
+    SHOPFLOOR_RUNS: JSON.stringify(runs.map(({ id, ...run }) => ({ ...run, steps: steps.all(id), letPass: letPass.all(id) })))
+  }
+}
+
+/** The steps of each pipeline, each with its settings and rules. Empty when the file can't be read. */
+function pipelineSteps(projectPath: string): Record<string, unknown[]> {
+  try {
+    const config = parse(readFileSync(join(projectPath, 'shopfloor.yaml'), 'utf8')) as { pipelines?: Record<string, PipelineData> }
+    return Object.fromEntries(
+      Object.entries(config.pipelines ?? {}).map(([name, pipeline]) => [
+        name,
+        (withGraph(pipeline).nodes ?? []).map(({ step, rules }) => ({ ...step, rules }))
+      ])
+    )
+  } catch {
+    return {}
+  }
 }
 
 function requireRealProject(project: ExecutionProject | undefined): ExecutionProject {

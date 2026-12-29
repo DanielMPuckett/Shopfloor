@@ -11,13 +11,11 @@ needs no account, no payment and nothing to install except Git.
 | 4 | Start your first run | write a task and start a run | A run succeeded, and `greeting.txt` is on its branch |
 | 5 | See what the run made | find what a run made, and explain why their own files are safe | Quiz about their own run |
 | 6 | Let the pipeline check itself | add a step that checks the result of another | The pipeline has a step that looks in `greeting.txt`, and a run after that change succeeded |
-| 7 | When a step fails | read what a failed step says, repair it and run again | A run failed, and a later one succeeded |
-| 8 | Rules for the work | write a rule and see it judge a run | The project has a rule, and a run was judged by it |
-| 9 | You decide | review a change before it goes on | The pipeline asks a person, and the learner approved a run |
-| 10 | Let an AI do a step (may be skipped) | give a step to an agent, with a free model or their own account | A run with an AI step succeeded |
-| 11 | A project of your own | plan a small page, and make a pipeline that builds, tests and shows it | The project has the page, a step that tests it and a step where they decide, and a run of it succeeded |
-
-Lessons 1 to 6 are done. Lessons 7 to 11 are issue #83, and their details may still change.
+| 7 | When a step fails | find the failed step, read its log, repair it and run again | A run failed at its first step, and a later one succeeded |
+| 8 | Rules for the work | give a step a rule, and answer when a run breaks it | A step has an overridable rule, and the learner let a run pass with a reason |
+| 9 | You decide | review the work of a run before it goes on | The pipeline has a step for a person, and the learner approved a run |
+| 10 | Let an AI do a step (may be skipped) | give a step to an agent, on a free model or their own account | A run with an agent in it succeeded |
+| 11 | A project of your own | plan and build a pipeline without being told each word | A second pipeline makes a guide of three lines or more, checks it and asks the learner, and a run of it succeeded |
 
 ## Changing it
 
@@ -31,11 +29,13 @@ pages, so change the lesson together with the page it is about.
 ## Checks in a project of the learner
 
 A check in such a course is a small Node.js program. `node` always works in it, also when the learner
-has no Node.js. It runs in a copy of the last commit, and gets two variables:
+has no Node.js. It runs in a copy of the last commit, and gets three variables:
 
 - `SHOPFLOOR_PROJECT`: the folder of the project, for what isn't committed yet.
-- `SHOPFLOOR_RUNS`: the last 20 runs as JSON, newest first, each with `task`, `pipeline`, `status`,
-  `branch` and `startedAt` (milliseconds).
+- `SHOPFLOOR_PIPELINES`: the steps of each pipeline as JSON, each with its settings and `rules`.
+- `SHOPFLOOR_RUNS`: the last 20 runs as JSON, newest first. Each has `task`, `pipeline`, `status`,
+  `branch`, `startedAt` (milliseconds), `steps` (`name`, `type`, `status`) and `letPass`, the rules
+  that a person let it pass (`rule`, `reason`).
 
 It passes when the program ends well. What it prints is shown to the learner, so when it fails it
 should say what to do next.
