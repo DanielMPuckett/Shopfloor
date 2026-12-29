@@ -292,7 +292,6 @@ pipelines:
       - type: invoke-model
         name: Run agent
         model: ollama/base-model
-gates: {}
 environment:
   ports: []
 improvement_loop:
@@ -379,7 +378,6 @@ pipelines:
       - type: invoke-model
         name: Run agent
         model: ollama/base-model
-gates: {}
 environment:
   ports: []
 integrations:
@@ -525,7 +523,6 @@ pipelines:
       - type: invoke-model
         name: Run agent
         model: ollama/base-model
-gates: {}
 environment:
   ports: []
 improvement_loop:
@@ -674,7 +671,6 @@ pipelines:
       - type: invoke-model
         name: Run agent
         model: ollama/base-model
-gates: {}
 environment:
   ports: []
 improvement_loop:
@@ -799,7 +795,6 @@ improvement_loop:
       version: 1,
       project: { name: 'locked-test', max_worktrees: 2, output: { mode: 'local' } },
       pipelines: { default: { steps: [node.step], nodes: [node], edges, entryPoints } },
-      gates: {},
       environment: { ports: [] },
       improvement_loop: {
         dimensions: [{ name: 'spec_adherence', trigger_rewrite_below: 'B', on_trigger: ['rewrite_skill'] }],

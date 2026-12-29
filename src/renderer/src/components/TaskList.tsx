@@ -11,8 +11,6 @@ interface TaskListProps {
   tasks: Task[]
   selectedTaskId: string | null
   runs: Record<string, Run | null>
-  /** Runs that are waiting for the person. */
-  pausedRunIds?: ReadonlySet<string>
   onTaskSelect: (taskId: string) => void
 }
 
@@ -20,7 +18,7 @@ interface TaskListProps {
 // Component
 // ---------------------------------------------------------------------------
 
-export function TaskList({ tasks, selectedTaskId, runs, pausedRunIds, onTaskSelect }: TaskListProps): React.JSX.Element {
+export function TaskList({ tasks, selectedTaskId, runs, onTaskSelect }: TaskListProps): React.JSX.Element {
   if (tasks.length === 0) {
     return (
       <div
@@ -63,7 +61,7 @@ export function TaskList({ tasks, selectedTaskId, runs, pausedRunIds, onTaskSele
       {tasks.map((task) => {
         const run = runs[task.id]
         const isSelected = task.id === selectedTaskId
-        const { state, label } = taskState(task, run, run != null && pausedRunIds?.has(run.id))
+        const { state, label } = taskState(task, run)
 
         return (
           <li

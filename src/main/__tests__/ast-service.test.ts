@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import { AstService, type AstEvent } from '../yaml/ast-service'
-import type { PipelineAST } from '@shared/pipeline-types'
+import type { PipelineAST, PipelineData } from '@shared/pipeline-types'
 import { replaceStep } from '@shared/pipeline-graph'
 import { defined } from '../../shared/testing/defined'
 
@@ -481,5 +481,125 @@ mcp_servers:
     const reloaded = defined(svc.load().pipelines['default'])
     expect(reloaded.steps).toEqual(steps)
     expect(defined(reloaded.nodes)[1]).toMatchObject({ riskyAction: true, budgetLimitTokens: 500 })
+  })
+})
+
+describe('comments and layout (ADR-003)', () => {
+  let dir: string
+  const file = (): string => join(dir, 'shopfloor.yaml')
+
+  beforeEach(() => {
+    dir = makeTmpDir()
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  /** Loads the text, makes one edit in the app, and returns what is on disk afterwards. */
+  async function edit(text: string, change: (pipeline: PipelineData) => PipelineData): Promise<string> {
+    writeFileSync(file(), text, 'utf8')
+    const service = new AstService(dir, () => undefined)
+    const ast = service.load()
+    service.update({ ...ast, pipelines: { ...ast.pipelines, default: change(ast.pipelines['default']) } })
+    await service.destroy()
+    return readFileSync(file(), 'utf8')
+  }
+
+  const GRAPH = `version: 1
+project:
+  name: Test
+pipelines:
+  # Runs for every task
+  default:
+    # The work itself
+    nodes:
+      # Cheap model first
+      - id: write
+        name: write
+        step:
+          type: invoke-model
+          name: write
+          model: ollama/small # change to a larger one if needed
+          my_own_field: kept
+        inputPorts: []
+        outputPorts:
+          - { id: out, name: out, type: any, order: 0 } # one line on purpose
+        rules: []
+
+      # Never skip this
+      - id: verify
+        name: verify
+        step:
+          type: run-tests
+          name: verify
+          command: pnpm test
+        inputPorts: []
+        outputPorts: []
+        rules: []
+    edges: []
+    entryPoints: [] # started by hand
+`
+
+  it('changes only the line that was edited on the canvas', async () => {
+    const saved = await edit(GRAPH, (p) =>
+      replaceStep(p, 'write', { ...p.steps[0], model: 'ollama/large' })
+    )
+    expect(saved).toBe(GRAPH.replace('ollama/small', 'ollama/large'))
+  })
+
+  it('keeps the comments of the other steps when one is added or removed', async () => {
+    const added = await edit(GRAPH, (p) => {
+      const nodes = defined(p.nodes)
+      return { ...p, nodes: [nodes[0], { ...nodes[1], id: 'new', name: 'new' }, nodes[1]] }
+    })
+    expect(added).toMatch(/- id: new[\s\S]*# Never skip this\n {6}- id: verify/)
+
+    const removed = await edit(GRAPH, (p) => ({ ...p, nodes: defined(p.nodes).slice(1) }))
+    expect(removed).not.toContain('id: write')
+    for (const comment of ['# Runs for every task', '# The work itself', '# Never skip this', '# started by hand']) {
+      expect(removed).toContain(comment)
+    }
+  })
+
+  it('moves the comments along when an older list of steps is saved as a graph', async () => {
+    const saved = await edit(
+      `version: 1
+project:
+  name: Test
+pipelines:
+  default:
+    # In this order
+    steps:
+      - type: run-shell # fast
+        name: lint
+        command: pnpm lint
+      # Slow, so last
+      - type: run-tests
+        name: verify
+`,
+      (p) => replaceStep(p, 'node-0', { ...p.steps[0], command: 'pnpm lint --fix' })
+    )
+    expect(saved).toMatch(/# In this order\n {4}nodes:/)
+    expect(saved).toContain('type: run-shell # fast')
+    expect(saved).toMatch(/# Slow, so last\n {6}- id: node-1/)
+    expect(saved).toContain('command: pnpm lint --fix')
+    expect(saved).not.toContain('steps:')
+  })
+
+  it('still saves a file that shares parts through anchors', async () => {
+    const text = GRAPH.replace('rules: []', 'rules: &none []').replace('edges: []', 'edges: *none')
+    const saved = await edit(text, (p) => replaceStep(p, 'verify', { ...p.steps[1], name: 'verify-2' }))
+    expect(saved).toContain('name: verify-2')
+    expect(new AstService(dir, () => undefined).load().pipelines['default'].nodes).toHaveLength(2)
+  })
+
+  it('says on which line an edit made in the text is wrong', () => {
+    writeFileSync(file(), GRAPH, 'utf8')
+    const service = new AstService(dir, () => undefined)
+    service.load()
+    const bad = GRAPH.replace('rules: []', 'rules:\n          - { id: r, kind: loop, scope: agent, when: { kind: failure } }')
+    const line = bad.split('\n').findIndex((l) => l.includes('kind: loop')) + 1
+    expect(service.saveSource(GRAPH, bad)).toMatchObject({ ok: false, line })
+    expect(service.saveSource(GRAPH, GRAPH.replace('version: 1', 'version: 7'))).toMatchObject({ ok: false, line: 1 })
+    expect(readFileSync(file(), 'utf8')).toBe(GRAPH)
+    void service.destroy()
   })
 })

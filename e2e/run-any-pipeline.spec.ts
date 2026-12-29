@@ -14,7 +14,7 @@ test('any pipeline can be run, and the run says which', async ({ page, electronA
     const unfinished = '  half:\n    steps:\n      - type: invoke-model\n        name: later\n        model: ""\n'
     writeFileSync(
       file,
-      readFileSync(file, 'utf8').replace('gates: {}', `${step('docs', 'echo docs')}${unfinished}gates: {}`)
+      readFileSync(file, 'utf8').replace('environment: {}', `${step('docs', 'echo docs')}${unfinished}environment: {}`)
     )
 
     const id = await page.evaluate(async (dir) => {

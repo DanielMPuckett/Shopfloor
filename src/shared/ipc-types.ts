@@ -15,7 +15,8 @@ export interface Task {
   projectId: string
   title: string
   description: string
-  status: 'pending' | 'running' | 'success' | 'failed'
+  /** Taken from its latest run (src/main/tasks/task-status.ts). */
+  status: 'waiting' | 'running' | 'needs-you' | 'done' | 'failed' | 'stopped'
   createdAt: number
   updatedAt: number
   sourceIssueNumber: number | null

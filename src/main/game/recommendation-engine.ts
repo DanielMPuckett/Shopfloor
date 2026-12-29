@@ -183,18 +183,46 @@ function rowToStored(row: RecommendationRow): StoredRecommendation {
   }
 }
 
+/** What clearly changed in the facts behind a suggestion, in words for the person, or null. */
+function whatChanged(before: Recommendation['actionPayload'], rec: Recommendation): string | null {
+  const now = rec.actionPayload
+  if (rec.suggestionType === 'model_swap') {
+    return before.currentModel === now.currentModel ? null : `the model changed from ${String(before.currentModel)} to ${String(now.currentModel)}`
+  }
+  // Averages move a little with every run, so only a big step counts.
+  const doubledOrHalved = (a: unknown, b: unknown): boolean => {
+    const [low, high] = [Number(a), Number(b)].sort((x, y) => x - y)
+    return high > 0 && high >= low * 2
+  }
+  if (rec.suggestionType === 'output_caching') {
+    const [a, b] = [before.avgInputTokens, now.avgInputTokens]
+    return doubledOrHalved(a, b) ? `the average input went from ${String(a)} to ${String(b)} tokens` : null
+  }
+  const [a, b] = [before.avgOutputRatio, now.avgOutputRatio]
+  const percent = (ratio: unknown): string => `${(Number(ratio) * 100).toFixed(1)}%`
+  return doubledOrHalved(a, b) ? `the average output went from ${percent(a)} to ${percent(b)} of the default` : null
+}
+
+/** Stores a suggestion, unless it is already open or was dismissed and its facts are still about the same. Returns whether it did. */
 export function insertRecommendationIfNew(
   db: Database.Database,
   projectId: string,
   rec: Recommendation
-): void {
-  const existing = db
+): boolean {
+  const latest = db
     .prepare(
-      `SELECT id FROM recommendations
-       WHERE project_id = ? AND step_name = ? AND suggestion_type = ? AND dismissed_at IS NULL`
+      `SELECT * FROM recommendations
+       WHERE project_id = ? AND step_name = ? AND suggestion_type = ?
+       ORDER BY dismissed_at IS NULL DESC, dismissed_at DESC, rowid DESC LIMIT 1`
     )
-    .get(projectId, rec.stepName, rec.suggestionType)
-  if (existing != null) return
+    .get(projectId, rec.stepName, rec.suggestionType) as RecommendationRow | undefined
+  let description = rec.description
+  if (latest != null) {
+    const { dismissedAt, actionPayload } = rowToStored(latest)
+    const change = dismissedAt != null ? whatChanged(actionPayload, rec) : null
+    if (change == null) return false
+    description = `You dismissed this before. Since then, ${change}. ${description}`
+  }
 
   const id = crypto.randomUUID()
   db.prepare(
@@ -205,9 +233,10 @@ export function insertRecommendationIfNew(
     projectId,
     rec.stepName,
     rec.suggestionType,
-    JSON.stringify({ title: rec.title, description: rec.description, actionPayload: rec.actionPayload }),
+    JSON.stringify({ title: rec.title, description, actionPayload: rec.actionPayload }),
     Date.now()
   )
+  return true
 }
 
 export function listRecommendations(

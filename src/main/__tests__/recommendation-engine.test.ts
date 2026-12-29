@@ -1,7 +1,17 @@
-import { describe, it, expect } from 'vitest'
-import { getRecommendations } from '../game/recommendation-engine'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import type Database from 'better-sqlite3'
+import { getDatabase } from '../db/database'
+import {
+  dismissRecommendation,
+  getRecommendations,
+  insertRecommendationIfNew,
+  listRecommendations,
+  type Recommendation
+} from '../game/recommendation-engine'
 import type { WaveStep } from '../../shared/ipc-types'
 import type { Pipeline } from '../../shared/pipeline-types'
+
+vi.mock('electron', () => ({ app: { getPath: vi.fn(() => ':memory:') } }))
 
 function makeStep(overrides: Partial<WaveStep> = {}): WaveStep {
   return {
@@ -144,5 +154,52 @@ describe('getRecommendations', () => {
     ]
     const recs = getRecommendations(steps, MULTI_STEP_PIPELINE)
     expect(recs.every((r) => r.stepName === 'invoke-spec')).toBe(true)
+  })
+})
+
+describe('a dismissed recommendation', () => {
+  let db: Database.Database
+  beforeEach(() => {
+    db = getDatabase(':memory:')
+  })
+  afterEach(() => db.close())
+
+  /** What a run leaves behind, given the steps so far. */
+  const afterRun = (pipeline: Pipeline, step: Partial<WaveStep> = {}): Recommendation[] => {
+    const recs = getRecommendations([1, 2, 3].map((n) => makeStep({ runId: `r${n}`, ...step })), pipeline)
+    for (const rec of recs) insertRecommendationIfNew(db, 'p', rec)
+    return recs
+  }
+  const open = (): string[] => listRecommendations(db, 'p').map((r) => r.suggestionType).sort()
+  const dismissAll = (): void => listRecommendations(db, 'p').forEach((r) => dismissRecommendation(db, r.id))
+
+  it('stays dismissed after another run, also when averages moved a little', () => {
+    afterRun(BASE_PIPELINE)
+    expect(open()).toEqual(['context_window', 'model_swap', 'output_caching'])
+    dismissAll()
+    afterRun(BASE_PIPELINE, { inputTokens: 650, outputTokens: 130 })
+    expect(open()).toEqual([])
+  })
+
+  it('is stored once while it is open', () => {
+    const [rec] = afterRun(BASE_PIPELINE)
+    expect(insertRecommendationIfNew(db, 'p', rec)).toBe(false)
+    afterRun(BASE_PIPELINE)
+    expect(open()).toHaveLength(3)
+  })
+
+  it('comes back when the facts clearly changed, and says so', () => {
+    afterRun(BASE_PIPELINE)
+    dismissAll()
+    const other: Pipeline = { steps: [{ type: 'invoke-model', name: 'invoke-spec', model: 'openai/gpt-4o', prompt: '' }] }
+    afterRun(other, { inputTokens: 1500 })
+    expect(open()).toEqual(['model_swap', 'output_caching'])
+    const said = listRecommendations(db, 'p').map((r) => r.description).join(' ')
+    expect(said).toContain('You dismissed this before. Since then, the model changed from anthropic/claude-opus-5-6 to openai/gpt-4o.')
+    expect(said).toContain('the average input went from 500 to 1500 tokens')
+
+    dismissAll()
+    afterRun(other, { inputTokens: 1500 })
+    expect(open()).toEqual([])
   })
 })

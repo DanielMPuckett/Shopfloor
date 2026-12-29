@@ -22,7 +22,18 @@ export function runState(run: Pick<Run, 'status' | 'stopped' | 'noChanges'>, pau
   return { state: 'done', label: run.noChanges ? 'No changes' : 'Done' }
 }
 
-/** The same, for a task whose run may not have been read yet. */
-export function taskState(task: Pick<Task, 'status'>, run: Run | null | undefined, paused = false): RunState {
-  return runState(run ?? { status: task.status, stopped: false, noChanges: false }, paused)
+const TASK_STATES: Record<Task['status'], RunState> = {
+  waiting: { state: 'waiting', label: 'Waiting' },
+  running: { state: 'running', label: 'Running' },
+  'needs-you': { state: 'needs-you', label: 'Needs you' },
+  done: { state: 'done', label: 'Done' },
+  stopped: { state: 'waiting', label: 'Stopped' },
+  failed: { state: 'failed', label: 'Failed' }
+}
+
+/** The same, for a task, whose status follows its run. The run adds what the status leaves out. */
+export function taskState(task: Pick<Task, 'status'>, run: Run | null | undefined): RunState {
+  if (task.status === 'waiting' && run?.status === 'queued') return runState(run)
+  if (task.status === 'done' && run?.noChanges === true) return runState(run)
+  return TASK_STATES[task.status]
 }

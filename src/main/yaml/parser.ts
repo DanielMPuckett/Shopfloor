@@ -17,6 +17,7 @@ import type {
   CustomAgent
 } from '@shared/pipeline-types'
 import { decodeNode, decodeEdge, decodeEntryPoint } from '@shared/pipeline-graph'
+import { lineAt, lineOfOffset } from './positions'
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -180,6 +181,10 @@ function pipelinesUsedBy(name: string, pipelines: Record<string, unknown>): Set<
  */
 export function parseShopfloorYaml(content: string, forPipeline?: string): ParseResult {
   const errors: ParseError[] = []
+  const positionOf = (offset: number): { line: number; column: number } => ({
+    line: lineOfOffset(content, offset),
+    column: offset - content.lastIndexOf('\n', offset - 1)
+  })
 
   let doc
   try {
@@ -201,8 +206,9 @@ export function parseShopfloorYaml(content: string, forPipeline?: string): Parse
   if (doc.errors && doc.errors.length > 0) {
     for (const yamlErr of doc.errors) {
       const pos = yamlErr.pos ? yamlErr.pos[0] : 0
-      const lp = doc.lineCounter?.linePos(pos) ?? { line: 1, col: 1 }
-      errors.push({ line: lp.line, column: lp.col, message: yamlErr.message })
+      // The library adds the position and a copy of the text to the reason.
+      const message = yamlErr.message.split(/ at line \d+, column \d+/)[0]
+      errors.push({ ...positionOf(pos), message })
     }
     return { config: null, errors }
   }
@@ -227,8 +233,7 @@ export function parseShopfloorYaml(content: string, forPipeline?: string): Parse
         for (const pair of items) {
           const pairKey = pair.key as { value?: unknown; range?: [number, number, number] }
           if (pairKey?.value === key && pairKey?.range != null) {
-            const lp = doc.lineCounter?.linePos(pairKey.range[0]) ?? { line: 1, col: 1 }
-            return { line: lp.line, column: lp.col }
+            return positionOf(pairKey.range[0])
           }
         }
       }
@@ -305,18 +310,20 @@ export function parseShopfloorYaml(content: string, forPipeline?: string): Parse
   for (const [pipelineKey, pipelineVal] of Object.entries(pipelinesForValidation)) {
     if (checked?.has(pipelineKey) === false) continue
     const pipeline = parsePipeline(pipelineVal)
-    for (const step of pipeline.steps) {
+    for (const [index, step] of pipeline.steps.entries()) {
+      const path = pipeline.nodes != null ? ['nodes', index, 'step'] : ['steps', index]
+      const line = (field: string): number => lineAt(content, doc, ['pipelines', pipelineKey, ...path, field])
       const label = step.name || '(unnamed step)'
       if (step.type === 'invoke-model' && !(step as InvokeModelStep).model) {
         stepValidationErrors.push({
-          line: 1,
+          line: line('model'),
           column: 1,
           message: `pipelines.${pipelineKey}.${label}: model is required`,
           field: 'model'
         })
       } else if (step.type === 'custom' && !(step as CustomStep).exec) {
         stepValidationErrors.push({
-          line: 1,
+          line: line('exec'),
           column: 1,
           message: `pipelines.${pipelineKey}.${label}: exec is required`,
           field: 'exec'
@@ -325,14 +332,14 @@ export function parseShopfloorYaml(content: string, forPipeline?: string): Parse
         const ifStep = step as IfGradeBelowStep
         if (!ifStep.dimension || !ifStep.threshold) {
           stepValidationErrors.push({
-            line: 1,
+            line: line('dimension'),
             column: 1,
             message: `pipelines.${pipelineKey}.${label}: dimension and threshold are required`,
             field: 'dimension'
           })
         } else if (!dimensionNamesForValidation.includes(ifStep.dimension)) {
           stepValidationErrors.push({
-            line: 1,
+            line: line('dimension'),
             column: 1,
             message: `pipelines.${pipelineKey}.${label}: dimension "${ifStep.dimension}" is not configured in improvement_loop.dimensions`,
             field: 'dimension'
@@ -341,7 +348,7 @@ export function parseShopfloorYaml(content: string, forPipeline?: string): Parse
       }
       if (!step.name) {
         stepValidationErrors.push({
-          line: 1,
+          line: line('name'),
           column: 1,
           message: `pipelines.${pipelineKey}: every step requires a name`,
           field: 'name'
@@ -369,11 +376,6 @@ export function parseShopfloorYaml(content: string, forPipeline?: string): Parse
   for (const [key, val] of Object.entries(pipelinesRaw)) {
     pipelines[key] = parsePipeline(val)
   }
-
-  const gatesRaw =
-    raw['gates'] && typeof raw['gates'] === 'object'
-      ? (raw['gates'] as Record<string, unknown>)
-      : {}
 
   const envRaw =
     raw['environment'] && typeof raw['environment'] === 'object'
@@ -421,18 +423,6 @@ export function parseShopfloorYaml(content: string, forPipeline?: string): Parse
       }
     },
     pipelines,
-    gates: {
-      after_spec:
-        typeof gatesRaw['after_spec'] === 'boolean' ? gatesRaw['after_spec'] : undefined,
-      after_implementation:
-        typeof gatesRaw['after_implementation'] === 'boolean'
-          ? gatesRaw['after_implementation']
-          : undefined,
-      after_tests:
-        typeof gatesRaw['after_tests'] === 'boolean' ? gatesRaw['after_tests'] : undefined,
-      before_merge:
-        typeof gatesRaw['before_merge'] === 'boolean' ? gatesRaw['before_merge'] : undefined
-    },
     environment: {
       ports: portsRaw as Array<{ name: string }>,
       setup:

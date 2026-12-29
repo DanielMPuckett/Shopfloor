@@ -63,7 +63,7 @@ function withMockShopfloor(overrides: {
               projectId: 'proj-1',
               title: input.title,
               description: input.description,
-              status: 'pending' as const,
+              status: 'waiting' as const,
               createdAt: now,
               updatedAt: now
             })),

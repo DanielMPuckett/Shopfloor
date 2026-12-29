@@ -24,7 +24,6 @@ export const MINIMAL_CHECK_CONFIG: ShopfloorConfig = {
   version: 1,
   project: { name: 'code-task-execution', max_worktrees: 1, output: { mode: 'local' } },
   pipelines: { default: { steps: [] } },
-  gates: {},
   environment: { ports: [] },
   improvement_loop: { dimensions: [], triggers: {} }
 }
@@ -82,8 +81,8 @@ export async function runCheckInWorktree(
   ensureProjectRow(projectDb, { id: projectId, name: projectId, path: projectPath })
   projectDb
     .prepare(
-      `INSERT INTO tasks (id, project_id, title, status, created_at, updated_at)
-       VALUES (?, ?, 'Code task execution', 'running', ?, ?)`
+      `INSERT INTO tasks (id, project_id, title, status, created_at, updated_at, is_evaluation)
+       VALUES (?, ?, 'Code task execution', 'running', ?, ?, 1)`
     )
     .run(taskId, projectId, now, now)
   projectDb
