@@ -53,6 +53,7 @@ import {
 } from '../worktree/manager'
 import { DB_PATH_ENV_VAR, dbPathForWorktree } from '../worktree/env-conventions'
 import { cloneProject, scaffoldNewProject } from '../projects/project-creation'
+import { getTask, listTasks } from '../tasks/task-status'
 import { saveTaskImages, getTaskImages } from '../tasks/task-images'
 import {
   buildTranscript,
@@ -223,18 +224,6 @@ interface ProjectRow {
   updated_at: number
 }
 
-interface TaskRow {
-  id: string
-  project_id: string
-  title: string
-  description: string | null
-  status: string
-  created_at: number
-  updated_at: number
-  source_issue_number: number | null
-  source_issue_url: string | null
-}
-
 interface RunRow {
   id: string
   task_id: string
@@ -260,20 +249,6 @@ function rowToProject(row: ProjectRow): Project {
     path: row.path,
     createdAt: row.created_at,
     updatedAt: row.updated_at
-  }
-}
-
-function rowToTask(row: TaskRow): Task {
-  return {
-    id: row.id,
-    projectId: row.project_id,
-    title: row.title,
-    description: row.description ?? '',
-    status: row.status as Task['status'],
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    sourceIssueNumber: row.source_issue_number,
-    sourceIssueUrl: row.source_issue_url
   }
 }
 
@@ -478,7 +453,9 @@ export function registerHandlers(
 
       taskProjectIndex.set(id, projectRow.path)
 
-      return rowToTask(projectDb.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as TaskRow)
+      const task = getTask(projectDb, id)
+      if (task == null) throw new Error(`Task not found: ${id}`)
+      return task
     }
   )
 
@@ -497,20 +474,11 @@ export function registerHandlers(
 
     const projectDb = getProjectDb(projectRow.path)
     ensureProjectRow(projectDb, projectRow)
-    // M5-09/follow-up: evaluation runs' synthetic tasks are deliberately
-    // excluded here — this is the one query every Hub/Board screen goes
-    // through to list a project's tasks, so excluding it here excludes it
-    // everywhere (verified by reading every other tasks-listing call site
-    // before adding this filter; none exist outside this handler). Filters
-    // on the real `tasks.is_evaluation` column (migration v16) rather than
-    // the title-prefix convention it replaced.
-    const rows = projectDb
-      .prepare('SELECT * FROM tasks WHERE project_id = ? AND is_evaluation = 0 ORDER BY created_at DESC')
-      .all(projectId) as TaskRow[]
+    const tasks = listTasks(projectDb, projectId)
     // Without this, runs:get returns null for every task created before the
     // last restart, hiding what startup recovery did with its run.
-    for (const row of rows) taskProjectIndex.set(row.id, projectRow.path)
-    return rows.map(rowToTask)
+    for (const task of tasks) taskProjectIndex.set(task.id, projectRow.path)
+    return tasks
   })
 
   // ---- runs:get -----------------------------------------------------------
@@ -838,16 +806,14 @@ integrations:
       const projectDb = getProjectDb(projectPath)
 
       // Look up task from per-project DB
-      const taskRow = projectDb
-        .prepare('SELECT * FROM tasks WHERE id = ?')
-        .get(taskId) as TaskRow | undefined
-      if (!taskRow) throw new Error(`Task not found: ${taskId}`)
+      const task = getTask(projectDb, taskId)
+      if (task == null) throw new Error(`Task not found: ${taskId}`)
 
       // Look up project from registry
       const projectRow = db
         .prepare('SELECT * FROM projects WHERE id = ?')
-        .get(taskRow.project_id) as ProjectRow | undefined
-      if (!projectRow) throw new Error(`Project not found: ${taskRow.project_id}`)
+        .get(task.projectId) as ProjectRow | undefined
+      if (!projectRow) throw new Error(`Project not found: ${task.projectId}`)
 
       // An edit made just before starting the run may not be on disk yet.
       flushAstServices()

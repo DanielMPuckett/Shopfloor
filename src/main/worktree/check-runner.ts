@@ -82,8 +82,8 @@ export async function runCheckInWorktree(
   ensureProjectRow(projectDb, { id: projectId, name: projectId, path: projectPath })
   projectDb
     .prepare(
-      `INSERT INTO tasks (id, project_id, title, status, created_at, updated_at)
-       VALUES (?, ?, 'Code task execution', 'running', ?, ?)`
+      `INSERT INTO tasks (id, project_id, title, status, created_at, updated_at, is_evaluation)
+       VALUES (?, ?, 'Code task execution', 'running', ?, ?, 1)`
     )
     .run(taskId, projectId, now, now)
   projectDb

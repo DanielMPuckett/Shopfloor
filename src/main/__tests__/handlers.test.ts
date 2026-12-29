@@ -248,7 +248,7 @@ describe('tasks:create and tasks:list', () => {
     expect(task.id).toBeDefined()
     expect(task.projectId).toBe(project.id)
     expect(task.title).toBe('Implement feature X')
-    expect(task.status).toBe('pending')
+    expect(task.status).toBe('waiting')
 
     const tasks = invoke('tasks:list', project.id) as Task[]
     expect(tasks.length).toBe(1)
