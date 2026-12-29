@@ -329,6 +329,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           pollDeviceFlow: async () => ({ status: 'pending' as const }),
           disconnect: async () => undefined,
           listIssues: async () => [],
+          listLabels: async () => [],
           listPullRequests: async () => [],
           getPullRequestDiff: async () => [],
           listReviewComments: async () => [],

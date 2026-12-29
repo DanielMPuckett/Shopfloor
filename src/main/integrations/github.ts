@@ -1,4 +1,4 @@
-import type { GithubReviewComment, PostReviewCommentParams } from '@shared/ipc-types'
+import type { GithubIssueFilter, GithubIssueSummary, GithubReviewComment, PostReviewCommentParams } from '@shared/ipc-types'
 import { saveCredential, loadCredential, clearCredential } from '../providers/keychain'
 
 // ---------------------------------------------------------------------------
@@ -202,48 +202,49 @@ export async function createPullRequest(params: CreatePullRequestParams): Promis
 // point.
 // ---------------------------------------------------------------------------
 
-export interface GithubIssueSummary {
+interface IssueResponse {
   number: number
   title: string
-  body: string
-  url: string
+  body: string | null
+  html_url: string
+  labels?: Array<string | { name?: string }>
+  pull_request?: unknown
 }
 
-export async function listOpenIssues(repo: string): Promise<GithubIssueSummary[]> {
-  const token = loadGithubToken()
-  if (token == null) {
-    throw new GithubOutputError(
-      'GitHub is not connected. Connect your GitHub account in Settings to browse issues.',
-      'not_connected'
-    )
+/** The newest open issues, only those with the text and the label when there are any. At most 50. */
+export async function listOpenIssues(repo: string, { text = '', label = '' }: GithubIssueFilter = {}): Promise<GithubIssueSummary[]> {
+  const token = requireGithubToken('browse issues')
+  // A colon would make GitHub read a word as a filter, such as another repository
+  const words = text.replaceAll(/[:"]/g, ' ').trim()
+  const query = new URLSearchParams({ per_page: '50' })
+  if (words === '') {
+    query.set('state', 'open')
+    if (label !== '') query.set('labels', label)
+  } else {
+    query.set('q', [`repo:${repo}`, 'is:issue', 'is:open', ...(label !== '' ? [`label:"${label}"`] : []), words].join(' '))
   }
-
-  const response = await fetch(`https://api.github.com/repos/${repo}/issues?state=open&per_page=50`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' }
+  const response = await fetch(`https://api.github.com/${words === '' ? `repos/${repo}` : 'search'}/issues?${query}`, {
+    headers: GITHUB_API_HEADERS(token)
   })
+  if (!response.ok) await throwGithubErrorResponse(response, 'issue list')
 
-  if (response.status === 401 || response.status === 403) {
-    throw new GithubOutputError(
-      'Your GitHub connection has expired or is invalid. Reconnect your GitHub account in Settings.',
-      'invalid_token'
-    )
-  }
-  if (!response.ok) {
-    const text = await response.text().catch(() => '')
-    throw new GithubOutputError(`GitHub issue list failed: ${response.status} ${text}`, 'api_error')
-  }
-
-  const data = (await response.json()) as Array<{
-    number: number
-    title: string
-    body: string | null
-    html_url: string
-    pull_request?: unknown
-  }>
+  const data = (await response.json()) as IssueResponse[] | { items: IssueResponse[] }
   // The issues endpoint also returns PRs — exclude anything with a pull_request field.
-  return data
+  return (Array.isArray(data) ? data : data.items)
     .filter((i) => i.pull_request == null)
-    .map((i) => ({ number: i.number, title: i.title, body: i.body ?? '', url: i.html_url }))
+    .map((i) => ({
+      number: i.number,
+      title: i.title,
+      body: i.body ?? '',
+      url: i.html_url,
+      labels: (i.labels ?? []).map((l) => (typeof l === 'string' ? l : (l.name ?? '')))
+    }))
+}
+
+export async function listIssueLabels(repo: string): Promise<string[]> {
+  const token = requireGithubToken('browse issues')
+  const labels = await getAllPages<{ name: string }>(`repos/${repo}/labels`, token, 'label list')
+  return labels.map((label) => label.name)
 }
 
 // ---------------------------------------------------------------------------

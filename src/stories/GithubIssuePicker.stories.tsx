@@ -8,7 +8,7 @@ function setupMocks(
 ): void {
   if (window.shopfloor == null) (window as unknown as Record<string, unknown>).shopfloor = {}
   const sf = window.shopfloor as Record<string, unknown>
-  sf.github = { ...(sf.github as object), listIssues }
+  sf.github = { ...(sf.github as object), listIssues, listLabels: async () => ['bug', 'design'] }
 }
 
 interface StoryProps {
@@ -48,7 +48,8 @@ export const SingleIssue: Story = {
         number: 42,
         title: 'Dark mode toggle flickers on load',
         body: 'The theme switcher briefly flashes light mode before applying the saved preference.',
-        url: 'https://github.com/owner/repo/issues/42'
+        url: 'https://github.com/owner/repo/issues/42',
+        labels: ['bug']
       }
     ]
   }
@@ -60,7 +61,8 @@ export const ManyIssues: Story = {
       number: i + 1,
       title: `Issue title ${i + 1}`,
       body: i % 2 === 0 ? `Description for issue ${i + 1}` : '',
-      url: `https://github.com/owner/repo/issues/${i + 1}`
+      url: `https://github.com/owner/repo/issues/${i + 1}`,
+      labels: i % 3 === 0 ? ['bug'] : []
     }))
   }
 }
