@@ -1,355 +1,262 @@
-import React, { useCallback, useEffect, useState } from 'react'
-import { Play, CheckCircle2, XCircle, Circle, Plus, Upload, AlertTriangle, GripVertical, X } from 'lucide-react'
-import type { CodeTaskStageSummary, CodeTaskStageInput, CodeTaskDryRunStatus } from '@shared/ipc-types'
-import { FileTree } from '@components/code/FileTree'
-import { T } from '@components/pipeline/graph/tokens'
+import * as React from 'react'
+import { ArrowDown, ArrowUp, Play, Plus, X } from 'lucide-react'
+import type { CodeTaskDryRunStatus, CodeTaskFiles, CodeTaskStageInput, CodeTaskStageSummary } from '@shared/ipc-types'
+import { FieldRow } from '@components/pipeline/FieldRow'
+import { Button } from '@components/ui/Button'
+import { Input } from '@components/ui/Input'
+import { StateLabel, type WorkState } from '@components/ui/StateLabel'
+import { Textarea } from '@components/ui/Textarea'
+import { errorReason } from '@renderer/lib/error-reason'
+import { cn } from '@renderer/lib/utils'
+import type { Autosave } from '@renderer/lib/use-autosave'
+import { CodeFiles } from './CodeFiles'
 
-// ---------------------------------------------------------------------------
-// M6-09 — the code-task authoring editor, implementing
-// CodeTaskAuthoringEditor.stories.tsx (UX round 3). A dedicated,
-// small-vocabulary editor — never the general pipeline YAML/DAG builder, no
-// model-invocation/human-gate step types anywhere here. Reuses `FileTree.tsx`
-// directly (two instances, rooted at the stage's real on-disk `starting/`
-// and `check/` directories — see `code-task-execution-service.ts`'s header
-// comment for why those are two real directories rather than one tree with
-// a visibility flag) rather than rebuilding it.
-//
-// Publish is blocked — hard gate, not a warning — until EVERY stage's dry
-// run passes, not just the one being edited (M6-09's AC). A single-stage
-// task renders one plain tab with no multi-stage chrome, per the story's
-// "Key decisions".
-// ---------------------------------------------------------------------------
-
-const DOT_COLOR: Record<CodeTaskDryRunStatus, string> = {
-  not_run: T.muted,
-  running: T.running,
-  passed: T.done,
-  failed: T.failed
+const TESTED: Record<CodeTaskDryRunStatus, { state: WorkState; text: string }> = {
+  not_run: { state: 'needs-you', text: 'Not tested' },
+  running: { state: 'running', text: 'Testing' },
+  passed: { state: 'done', text: 'The check accepts the solution' },
+  failed: { state: 'failed', text: 'The check does not accept the solution' }
 }
 
-interface DraftStage extends CodeTaskStageInput {
-  key: string
-  startingFilesRef: string | null
-  dryRunStatus: CodeTaskDryRunStatus
+const FILE_LISTS: Array<{ kind: keyof CodeTaskFiles; label: string }> = [
+  { kind: 'starting', label: 'Starting files' },
+  { kind: 'check', label: 'Check' },
+  { kind: 'solution', label: 'Solution' }
+]
+
+interface Stage {
+  id: string
+  runCommand: string
+  hints: string[]
+  tested: CodeTaskDryRunStatus
 }
 
-function toDrafts(stages: CodeTaskStageSummary[]): DraftStage[] {
-  return stages.map((s) => ({
-    key: s.id,
-    id: s.id,
-    testPath: s.testPath,
-    runCommand: s.runCommand,
-    hints: s.hints,
-    startingFilesRef: s.startingFilesRef,
-    dryRunStatus: s.dryRunStatus
-  }))
+const NEW_FILES: CodeTaskFiles = {
+  starting: [{ path: 'main.js', content: '' }],
+  check: [{ path: 'check.js', content: "const assert = require('node:assert')\n" }],
+  solution: [{ path: 'main.js', content: '' }]
 }
 
-function emptyStage(): DraftStage {
-  return {
-    key: crypto.randomUUID(),
-    testPath: '',
-    runCommand: '',
-    hints: [],
-    startingFilesRef: null,
-    dryRunStatus: 'not_run'
-  }
+function fromSaved(s: CodeTaskStageSummary): Stage {
+  // A test that was cut off by closing the app never finished
+  const tested = s.dryRunStatus === 'running' ? 'not_run' : s.dryRunStatus
+  return { id: s.id, runCommand: s.runCommand, hints: s.hints, tested }
+}
+
+function move<Item>(items: Item[], from: number, to: number): Item[] {
+  const next = items.slice()
+  next.splice(to, 0, ...next.splice(from, 1))
+  return next
+}
+
+function Hints({ hints, onChange }: { hints: string[]; onChange: (hints: string[]) => void }): React.JSX.Element {
+  return (
+    <div className="flex flex-col gap-2">
+      {hints.map((hint, i) => (
+        <div key={i} className="flex items-start gap-1">
+          <div className="flex-1">
+            <Textarea
+              className="min-h-[56px]"
+              aria-label={`Hint ${i + 1}`}
+              value={hint}
+              onChange={(e) => onChange(hints.map((h, at) => (at === i ? e.target.value : h)))}
+            />
+          </div>
+          <Button variant="ghost" size="icon" aria-label={`Move hint ${i + 1} up`} disabled={i === 0} onClick={() => onChange(move(hints, i, i - 1))}>
+            <ArrowUp size={14} />
+          </Button>
+          <Button variant="ghost" size="icon" aria-label={`Move hint ${i + 1} down`} disabled={i === hints.length - 1} onClick={() => onChange(move(hints, i, i + 1))}>
+            <ArrowDown size={14} />
+          </Button>
+          <Button variant="ghost" size="icon" aria-label={`Remove hint ${i + 1}`} onClick={() => onChange(hints.filter((_, at) => at !== i))}>
+            <X size={14} />
+          </Button>
+        </div>
+      ))}
+      <Button variant="ghost" size="sm" className="self-start" leftIcon={<Plus size={14} />} onClick={() => onChange([...hints, ''])}>
+        Add hint
+      </Button>
+    </div>
+  )
 }
 
 export interface CodeTaskEditorProps {
   lessonId: string
-  title?: string
-  onClose?: () => void
+  /** The learner works in a project of their own, so there are no files to start from. */
+  ownProject: boolean
+  autosave: Autosave
 }
 
-export function CodeTaskEditor({ lessonId, title, onClose }: CodeTaskEditorProps): React.JSX.Element {
-  const [stages, setStages] = useState<DraftStage[] | null>(null)
-  const [activeKey, setActiveKey] = useState<string | null>(null)
-  const [publishBanner, setPublishBanner] = useState<string | null>(null)
-  const [fileTreeReloadToken, setFileTreeReloadToken] = useState(0)
+/** The code task of a lesson: its stages, and for each one the files, the check and the hints. */
+export function CodeTaskEditor({ lessonId, ownProject, autosave }: CodeTaskEditorProps): React.JSX.Element {
+  const [stages, setStages] = React.useState<Stage[] | null>(null)
+  const [files, setFiles] = React.useState<Record<string, CodeTaskFiles | undefined>>({})
+  const [stageId, setStageId] = React.useState<string | null>(null)
+  const [list, setList] = React.useState<keyof CodeTaskFiles>('starting')
+  const [output, setOutput] = React.useState<Record<string, string | undefined>>({})
+  const [error, setError] = React.useState<string | null>(null)
+  const { queue, drop, flush } = autosave
 
-  const reload = useCallback(() => {
-    void window.shopfloor.codeTask.listStages(lessonId).then((list) => {
-      const drafts = list.length === 0 ? [emptyStage()] : toDrafts(list)
-      setStages(drafts)
-      setActiveKey((prev) => (prev != null && drafts.some((d) => d.key === prev) ? prev : drafts[0]?.key ?? null))
-    })
-  }, [lessonId])
+  const saveStages = React.useCallback(
+    (next: Stage[]): void => {
+      setStages(next)
+      const inputs = next.map((s): CodeTaskStageInput => ({ id: s.id, runCommand: s.runCommand, hints: s.hints }))
+      queue(`lesson:${lessonId}:stages`, () => window.shopfloor.codeTask.saveStages(lessonId, inputs))
+    },
+    [lessonId, queue]
+  )
 
-  useEffect(() => {
-    reload()
-  }, [reload])
+  const addStage = React.useCallback(
+    (before: Stage[]): void => {
+      const id = crypto.randomUUID()
+      setStageId(id)
+      saveStages([...before, { id, runCommand: 'node check.js', hints: [], tested: 'not_run' }])
+      setFiles((f) => ({ ...f, [id]: NEW_FILES }))
+      queue(`lesson:${lessonId}:files:${id}`, () => window.shopfloor.codeTask.saveFiles(id, NEW_FILES))
+    },
+    [lessonId, queue, saveStages]
+  )
 
-  function persist(next: DraftStage[]): void {
-    setStages(next)
-    const inputs: CodeTaskStageInput[] = next.map(({ id, testPath, runCommand, hints }) => ({
-      id,
-      testPath,
-      runCommand,
-      hints
-    }))
-    void window.shopfloor.codeTask.saveStages(lessonId, inputs).then((saved) => {
-      const drafts = toDrafts(saved)
-      setStages(drafts)
-      setFileTreeReloadToken((t) => t + 1)
-    })
+  React.useEffect(() => {
+    let showing = true
+    void (async () => {
+      try {
+        // What is still waiting to be saved belongs in what is read
+        await flush()
+        const saved = await window.shopfloor.codeTask.listStages(lessonId)
+        const all = await Promise.all(saved.map(async (s) => [s.id, await window.shopfloor.codeTask.getFiles(s.id)] as const))
+        if (!showing) return
+        if (saved.length === 0) {
+          addStage([])
+          return
+        }
+        setFiles(Object.fromEntries(all))
+        setStages(saved.map(fromSaved))
+        setStageId(saved[0].id)
+      } catch (err) {
+        if (showing) setError(errorReason(err, 'The code task could not be read.'))
+      }
+    })()
+    return () => {
+      showing = false
+    }
+  }, [lessonId, flush, addStage])
+
+  if (error != null) return <p role="alert" className="text-sm text-error">{error}</p>
+  const stage = stages?.find((s) => s.id === stageId)
+  const stageFiles = stage == null ? undefined : files[stage.id]
+  if (stages == null || stage == null || stageFiles == null) return <p className="text-sm text-text-muted">Loading…</p>
+
+  const change = (patch: Partial<Stage>): void => saveStages(stages.map((s) => (s.id === stage.id ? { ...s, ...patch } : s)))
+  const setTested = (id: string, tested: CodeTaskDryRunStatus): void =>
+    setStages((all) => all?.map((s) => (s.id === id ? { ...s, tested } : s)) ?? null)
+
+  function changeFiles(next: CodeTaskFiles, id: string): void {
+    setFiles((f) => ({ ...f, [id]: next }))
+    setTested(id, 'not_run')
+    queue(`lesson:${lessonId}:files:${id}`, () => window.shopfloor.codeTask.saveFiles(id, next))
   }
 
-  function updateActive(patch: Partial<DraftStage>): void {
-    if (stages == null || activeKey == null) return
-    persist(stages.map((s) => (s.key === activeKey ? { ...s, ...patch } : s)))
+  function removeStage(id: string): void {
+    const rest = (stages ?? []).filter((s) => s.id !== id)
+    drop(`lesson:${lessonId}:files:${id}`)
+    setStageId(rest[0].id)
+    saveStages(rest)
   }
 
-  async function runDryRun(stage: DraftStage): Promise<void> {
-    if (stage.id == null) return
-    setStages((prev) => (prev == null ? prev : prev.map((s) => (s.key === stage.key ? { ...s, dryRunStatus: 'running' } : s))))
-    const result = await window.shopfloor.codeTask.dryRunStage(stage.id)
-    setStages((prev) =>
-      prev == null ? prev : prev.map((s) => (s.key === stage.key ? { ...s, dryRunStatus: result.passed ? 'passed' : 'failed' } : s))
-    )
-  }
-
-  async function handlePublish(): Promise<void> {
-    const gate = await window.shopfloor.codeTask.checkPublishGate(lessonId)
-    if (gate.canPublish) {
-      setPublishBanner(null)
-    } else {
-      setPublishBanner(
-        `Can't publish yet — ${gate.failingStages
-          .map((s) => `Stage ${s.stageOrder + 1} (${s.status === 'failed' ? 'dry run failing' : 'not run yet'})`)
-          .join(', ')}.`
-      )
+  async function test(id: string): Promise<void> {
+    setTested(id, 'running')
+    setOutput((o) => ({ ...o, [id]: undefined }))
+    if (!(await flush())) {
+      setTested(id, 'not_run')
+      return
+    }
+    try {
+      const result = await window.shopfloor.codeTask.dryRunStage(id)
+      setTested(id, result.passed ? 'passed' : 'failed')
+      setOutput((o) => ({ ...o, [id]: result.output }))
+    } catch (err) {
+      setTested(id, 'not_run')
+      setOutput((o) => ({ ...o, [id]: errorReason(err, 'The check could not run.') }))
     }
   }
 
-  if (stages == null) {
-    return (
-      <div className="flex items-center justify-center h-full text-sm" style={{ color: T.muted }}>
-        Loading code task…
-      </div>
-    )
-  }
-
-  const activeStage = stages.find((s) => s.key === activeKey) ?? stages.at(0)
-  const publishBlocked = stages.some((s) => s.dryRunStatus !== 'passed')
+  const lists = ownProject ? FILE_LISTS.filter((l) => l.kind === 'check') : FILE_LISTS
+  const openList = lists.find((l) => l.kind === list) ?? lists[0]
+  const { state, text } = TESTED[stage.tested]
+  const said = output[stage.id]?.trim()
 
   return (
-    <div className="flex flex-col h-full" style={{ background: T.floor, fontFamily: T.font }}>
-      <div className="flex items-center justify-between px-3 py-2 border-b" style={{ borderColor: T.line }}>
-        <div className="text-sm font-semibold" style={{ color: T.ink }}>
-          Code task{title ? `: ${title}` : ''}
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={publishBlocked}
-            title={publishBlocked ? 'Every stage needs a passing dry run before you can publish' : undefined}
-            onClick={() => void handlePublish()}
-            className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5"
-            style={{
-              background: publishBlocked ? 'transparent' : T.done,
-              border: `1px solid ${publishBlocked ? T.muted : T.done}`,
-              color: publishBlocked ? T.muted : T.floor,
-              cursor: publishBlocked ? 'not-allowed' : 'pointer',
-              opacity: publishBlocked ? 0.6 : 1
-            }}
-          >
-            <Upload size={12} /> Publish
-          </button>
-          {onClose && (
-            <button type="button" aria-label="Close" onClick={onClose} style={{ color: T.muted }}>
-              <X size={16} />
-            </button>
-          )}
-        </div>
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-1">
+        {stages.length > 1 &&
+          stages.map((s, i) => (
+            <Button key={s.id} size="sm" variant={s === stage ? 'secondary' : 'ghost'} aria-pressed={s === stage} onClick={() => setStageId(s.id)}>
+              Stage {i + 1}
+            </Button>
+          ))}
+        <Button size="sm" variant="ghost" leftIcon={<Plus size={14} />} onClick={() => addStage(stages)}>
+          Add stage
+        </Button>
+        {stages.length > 1 && (
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => removeStage(stage.id)}>
+            Remove stage {stages.indexOf(stage) + 1}
+          </Button>
+        )}
       </div>
 
-      {stages.length > 1 && (
-        <div className="flex items-center border-b" style={{ borderColor: T.line }}>
-          {stages.map((s, i) => (
+      <div>
+        <div role="group" aria-label="Files" className="flex gap-4">
+          {lists.map(({ kind, label }) => (
             <button
-              key={s.key}
+              key={kind}
               type="button"
-              onClick={() => setActiveKey(s.key)}
-              title={i > 0 ? `Unlocks for the learner only after Stage ${i}'s check passes` : undefined}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs"
-              style={{
-                background: activeStage?.key === s.key ? T.ground : 'transparent',
-                borderBottom: `2px solid ${activeStage?.key === s.key ? T.running : 'transparent'}`,
-                color: activeStage?.key === s.key ? T.ink : T.muted
-              }}
+              aria-pressed={kind === openList.kind}
+              onClick={() => setList(kind)}
+              className={cn('border-b-2 py-1.5 text-sm', kind === openList.kind ? 'border-text text-text' : 'border-transparent text-text-muted hover:text-text')}
             >
-              <span style={{ width: 6, height: 6, borderRadius: '50%', background: DOT_COLOR[s.dryRunStatus], display: 'inline-block' }} />
-              Stage {i + 1}
+              {label}
             </button>
           ))}
-          {stages.length < 10 && (
-            <button
-              type="button"
-              onClick={() => persist([...stages, emptyStage()])}
-              className="flex items-center gap-1 px-2.5 py-1.5 text-xs"
-              style={{ color: T.muted }}
-            >
-              <Plus size={12} /> Add stage
-            </button>
-          )}
         </div>
-      )}
-      {stages.length === 1 && (
-        <div className="flex justify-end px-3 py-1 border-b" style={{ borderColor: T.line }}>
-          <button
-            type="button"
-            onClick={() => persist([...stages, emptyStage()])}
-            className="flex items-center gap-1 text-xs"
-            style={{ color: T.muted }}
+        <CodeFiles
+          key={`${stage.id}/${openList.kind}`}
+          id={`${stage.id}/${openList.kind}`}
+          label={openList.label}
+          files={stageFiles[openList.kind]}
+          onChange={(next) => changeFiles({ ...stageFiles, [openList.kind]: next }, stage.id)}
+        />
+      </div>
+
+      <FieldRow label="Command that runs the check">
+        <Input
+          className="font-mono"
+          value={stage.runCommand}
+          onChange={(e) => change({ runCommand: e.target.value, tested: 'not_run' })}
+        />
+      </FieldRow>
+
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center gap-3 text-sm">
+          <Button
+            size="sm"
+            variant="outline"
+            leftIcon={<Play size={14} />}
+            disabled={stage.tested === 'running' || stage.runCommand.trim() === ''}
+            onClick={() => void test(stage.id)}
           >
-            <Plus size={12} /> Add stage
-          </button>
+            Test the check
+          </Button>
+          <StateLabel state={state}>{text}</StateLabel>
         </div>
-      )}
+        {said != null && said !== '' && (
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap bg-floor p-3 font-mono text-xs text-text-muted">{said}</pre>
+        )}
+      </div>
 
-      {publishBanner && (
-        <div
-          role="alert"
-          className="m-3 flex items-center gap-2 px-3 py-2 text-xs"
-          style={{ border: `1px solid ${T.failed}`, background: `color-mix(in srgb, ${T.failed} 10%, transparent)`, color: T.ink }}
-        >
-          <AlertTriangle size={14} color={T.failed} />
-          {publishBanner}
-        </div>
-      )}
-
-      {activeStage != null && (
-        <div className="flex flex-1 min-h-0">
-          <div className="flex flex-col" style={{ width: 260, borderRight: `1px solid ${T.line}` }}>
-            {activeStage.startingFilesRef && (
-              <>
-                <div className="px-2.5 py-1.5 text-2xs" style={{ color: T.muted, background: T.side }}>
-                  Starting files — learner sees these
-                </div>
-                <FileTree
-                  rootPath={`${activeStage.startingFilesRef}/starting`}
-                  selectedPath={null}
-                  dirtyPaths={new Set()}
-                  onOpen={() => {}}
-                  onSelect={() => {}}
-                  onPathRemoved={() => {}}
-                  reloadToken={fileTreeReloadToken}
-                />
-                <div className="px-2.5 py-1.5 text-2xs" style={{ color: T.needsYou, background: T.side }}>
-                  Acceptance check — hidden from learner
-                </div>
-                <FileTree
-                  rootPath={`${activeStage.startingFilesRef}/check`}
-                  selectedPath={null}
-                  dirtyPaths={new Set()}
-                  onOpen={() => {}}
-                  onSelect={() => {}}
-                  onPathRemoved={() => {}}
-                  reloadToken={fileTreeReloadToken}
-                />
-              </>
-            )}
-          </div>
-
-          <div className="flex-1 flex flex-col min-w-0 p-3 gap-3 overflow-auto">
-            <div>
-              <label className="block text-2xs mb-1" style={{ color: T.muted }}>
-                Test file (relative to the check/ directory)
-              </label>
-              <input
-                value={activeStage.testPath}
-                onChange={(e) => updateActive({ testPath: e.target.value })}
-                placeholder="arrays.spec.ts"
-                className="w-full text-xs px-2 py-1.5"
-                style={{ background: T.ground, border: `1px solid ${T.line}`, color: T.ink, fontFamily: T.mono }}
-              />
-            </div>
-            <div>
-              <label className="block text-2xs mb-1" style={{ color: T.muted }}>
-                Run command
-              </label>
-              <input
-                value={activeStage.runCommand}
-                onChange={(e) => updateActive({ runCommand: e.target.value })}
-                placeholder="pnpm vitest run arrays.spec.ts"
-                className="w-full text-xs px-2 py-1.5"
-                style={{ background: T.ground, border: `1px solid ${T.line}`, color: T.ink, fontFamily: T.mono }}
-              />
-            </div>
-
-            <div className="flex items-center gap-2.5 px-2.5 py-2" style={{ borderTop: `1px solid ${T.line}` }}>
-              {activeStage.dryRunStatus === 'not_run' && <Circle size={14} color={T.muted} />}
-              {activeStage.dryRunStatus === 'running' && <Circle size={14} color={T.running} />}
-              {activeStage.dryRunStatus === 'passed' && <CheckCircle2 size={14} color={T.done} />}
-              {activeStage.dryRunStatus === 'failed' && <XCircle size={14} color={T.failed} />}
-              <span className="flex-1 text-xs" style={{ color: activeStage.dryRunStatus === 'failed' ? T.failed : T.ink }}>
-                {activeStage.dryRunStatus === 'not_run' && 'Dry run not run yet for this stage.'}
-                {activeStage.dryRunStatus === 'running' && 'Running…'}
-                {activeStage.dryRunStatus === 'passed' && 'Dry run passed against your own starting files.'}
-                {activeStage.dryRunStatus === 'failed' && 'Dry run failed against your starting files.'}
-              </span>
-              <button
-                type="button"
-                disabled={activeStage.id == null || activeStage.dryRunStatus === 'running'}
-                onClick={() => void runDryRun(activeStage)}
-                className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1"
-                style={{ border: `1px solid ${T.muted}`, color: T.muted }}
-              >
-                <Play size={11} /> Run dry run
-              </button>
-            </div>
-          </div>
-
-          <div style={{ width: 300, borderLeft: `1px solid ${T.line}` }} className="overflow-auto p-3">
-            <div className="text-2xs mb-2" style={{ color: T.muted }}>
-              Hints — revealed one at a time, in order
-            </div>
-            {activeStage.hints.length === 0 && (
-              <div className="text-xs mb-2" style={{ color: T.muted }}>
-                No hints yet for this stage.
-              </div>
-            )}
-            {activeStage.hints.map((hint, i) => (
-              <div key={i} className="flex items-start gap-2 mb-1.5">
-                <span style={{ color: T.muted }}>
-                  <GripVertical size={13} />
-                </span>
-                <span className="text-2xs w-4" style={{ color: T.muted }}>
-                  {i + 1}.
-                </span>
-                <textarea
-                  value={hint}
-                  onChange={(e) => {
-                    const nextHints = activeStage.hints.slice()
-                    nextHints[i] = e.target.value
-                    updateActive({ hints: nextHints })
-                  }}
-                  rows={2}
-                  className="flex-1 text-xs px-1.5 py-1"
-                  style={{ background: T.ground, border: `1px solid ${T.line}`, color: T.ink }}
-                />
-                <button
-                  type="button"
-                  aria-label="Remove hint"
-                  onClick={() => updateActive({ hints: activeStage.hints.filter((_, idx) => idx !== i) })}
-                  style={{ color: T.muted }}
-                >
-                  <X size={12} />
-                </button>
-              </div>
-            ))}
-            <button
-              type="button"
-              onClick={() => updateActive({ hints: [...activeStage.hints, ''] })}
-              className="flex items-center gap-1.5 mt-1 text-2xs px-2.5 py-1"
-              style={{ border: `1px dashed ${T.muted}`, color: T.muted }}
-            >
-              <Plus size={11} /> Add hint
-            </button>
-          </div>
-        </div>
-      )}
+      <FieldRow group label="Hints">
+        <Hints hints={stage.hints} onChange={(hints) => change({ hints })} />
+      </FieldRow>
     </div>
   )
 }

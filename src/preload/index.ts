@@ -1,7 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { IPC_CHANNELS } from '../shared/ipc-types'
-import type { Project, Task, TaskImage, Run, RunFile, RunWithTitle, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, Quest, Boss, MasteryChallenge, StoredRecommendation, GithubStatus, GithubProjectSetup, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, PostPullRequestReviewCommentParams, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LibraryItemInProject, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride, CourseImportResult, CourseExportResult, CourseSummary, LessonGraph, LessonGraphNode, LessonGraphEdge, TutorRule, TutorRuleInput, TutorFileWriteCheckResult, LessonBlock, LessonBlockInput, LessonActivityEntry, TutorWriteAttempt, TutorActionOutcome, CodeTaskStageInput, CodeTaskStageSummary, CodeTaskCheckRunResult, CodeTaskPublishGateResult, CourseSandboxMode, CourseTrackDefinition, GenerateLessonContentResult, GradeOpenEndedQuizResponseResult, LearnerCourseSummary, PlayerSidebar, EnrollmentState } from '../shared/ipc-types'
+import type { Project, Task, TaskImage, Run, RunFile, RunWithTitle, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, StoredRecommendation, GithubStatus, GithubProjectSetup, GithubDeviceFlowStart, GithubDeviceFlowPollResult, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LibraryItemInProject, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride, CourseImportResult, CourseExportResult, CourseSummary, LessonGraph, LessonGraphNode, LessonGraphEdge, TutorRule, TutorRuleInput, TutorFileWriteCheckResult, LessonBlock, LessonBlockInput, LessonActivityEntry, TutorWriteAttempt, TutorActionOutcome, CodeTaskStageInput, CodeTaskStageSummary, CodeTaskCheckRunResult, CourseSandboxMode, CourseTrackDefinition, GenerateLessonContentResult, GradeOpenEndedQuizResponseResult, LearnerCourseSummary, PlayerSidebar, EnrollmentState, TaskChanges, TechDebt, RunExercise, ExerciseResult, PostReviewCommentParams, AutomaticStart, AutomaticStartRef, CodeTaskFiles } from '../shared/ipc-types'
+import type { ProjectFacts, ProjectSetup } from '../shared/starter-pipelines'
 import type { PipelineAST, PipelineConflict, RuleDraft, SaveSourceResult } from '../shared/pipeline-types'
 
 // Custom APIs for renderer — typed bridge
@@ -16,10 +17,9 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_CLONE, repoUrl) as Promise<Project>,
     createNew: (name: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_CREATE_NEW, name) as Promise<Project>,
-    createYaml: (
-      projectPath: string,
-      config: { name: string; maxWorktrees: number; outputMode: 'pr' | 'branch' | 'local' }
-    ) =>
+    getFacts: (projectPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROJECT_FACTS, projectPath) as Promise<ProjectFacts>,
+    createYaml: (projectPath: string, config: ProjectSetup) =>
       ipcRenderer.invoke(IPC_CHANNELS.PROJECT_CREATE_YAML, projectPath, config) as Promise<void>
   },
   tasks: {
@@ -35,6 +35,10 @@ const shopfloorAPI = {
     ) => ipcRenderer.invoke(IPC_CHANNELS.TASKS_CREATE, projectId, input) as Promise<Task>,
     list: (projectId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.TASKS_LIST, projectId) as Promise<Task[]>,
+    update: (projectPath: string, taskId: string, changes: TaskChanges) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TASKS_UPDATE, { projectPath, taskId, changes }) as Promise<Task>,
+    delete: (projectPath: string, taskId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TASKS_DELETE, { projectPath, taskId }) as Promise<void>,
     getImages: (taskId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.TASKS_GET_IMAGES, taskId) as Promise<TaskImage[]>
   },
@@ -77,6 +81,15 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.RUNS_FLAG_HELD_AFTER_MERGE, { projectPath, runId, rationale }) as Promise<
         HeldAfterMergeFlag
       >
+  },
+  starts: {
+    list: (projectId: string) => ipcRenderer.invoke(IPC_CHANNELS.STARTS_LIST, projectId) as Promise<AutomaticStart[]>,
+    setOn: (start: AutomaticStartRef, on: boolean) =>
+      ipcRenderer.invoke(IPC_CHANNELS.STARTS_SET_ON, start, on) as Promise<void>,
+    answer: (start: AutomaticStartRef, run: boolean) =>
+      ipcRenderer.invoke(IPC_CHANNELS.STARTS_ANSWER, start, run) as Promise<void>,
+    renamePipeline: (projectId: string, from: string, to: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.STARTS_RENAME_PIPELINE, projectId, from, to) as Promise<void>
   },
   heldAfterMerge: {
     // M5-02: the git-blame-derived suggested path's confirm/reject UI.
@@ -223,39 +236,13 @@ const shopfloorAPI = {
         StepRunCount[]
       >
   },
-  quests: {
-    create: (projectPath: string, projectId: string, input: Omit<Quest, 'id' | 'createdAt' | 'completedAt' | 'status'>) =>
-      ipcRenderer.invoke(IPC_CHANNELS.QUESTS_CREATE, { projectPath, projectId, input }) as Promise<Quest>,
-    list: (projectPath: string, projectId: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.QUESTS_LIST, { projectPath, projectId }) as Promise<Quest[]>,
-    update: (projectPath: string, questId: string, fields: Partial<Pick<Quest, 'title' | 'description' | 'source' | 'criteria' | 'xpReward' | 'status'>>) =>
-      ipcRenderer.invoke(IPC_CHANNELS.QUESTS_UPDATE, { projectPath, questId, fields }) as Promise<Quest>,
-    delete: (projectPath: string, questId: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.QUESTS_DELETE, { projectPath, questId }) as Promise<void>,
-    linkRun: (projectPath: string, questId: string, runId: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.QUESTS_LINK_RUN, { projectPath, questId, runId }) as Promise<void>,
-    unlinkRun: (projectPath: string, questId: string, runId: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.QUESTS_UNLINK_RUN, { projectPath, questId, runId }) as Promise<void>
-  },
-  bosses: {
-    list: (projectPath: string) => ipcRenderer.invoke(IPC_CHANNELS.BOSSES_LIST, { projectPath }) as Promise<Boss[]>
-  },
-  mastery: {
-    getChallenge: (runId: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.MASTERY_GET_CHALLENGE, { runId }) as Promise<MasteryChallenge | null>,
-    list: () =>
-      ipcRenderer.invoke(IPC_CHANNELS.MASTERY_LIST) as Promise<MasteryChallenge[]>,
-    submitSolution: (challengeId: string, userCode: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.MASTERY_SUBMIT_SOLUTION, { challengeId, userCode }) as Promise<{ passed: boolean; feedback: string }>,
-    dismiss: (challengeId: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.MASTERY_DISMISS, { challengeId }) as Promise<void>,
-    getXp: () =>
-      ipcRenderer.invoke(IPC_CHANNELS.MASTERY_GET_XP) as Promise<number>,
-    onChallengeReady: (callback: (data: { challengeId: string }) => void) => {
-      const handler = (_event: unknown, data: { challengeId: string }): void => callback(data)
-      ipcRenderer.on(IPC_CHANNELS.MASTERY_CHALLENGE_READY, handler)
-      return (): void => { ipcRenderer.removeListener(IPC_CHANNELS.MASTERY_CHALLENGE_READY, handler) }
-    }
+  exercises: {
+    open: (projectPath: string, projectId: string, runId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.EXERCISES_OPEN, { projectPath, projectId, runId }) as Promise<RunExercise>,
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.EXERCISES_LIST) as Promise<RunExercise[]>,
+    submit: (exerciseId: string, code: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.EXERCISES_SUBMIT, { exerciseId, code }) as Promise<ExerciseResult>,
+    getXp: () => ipcRenderer.invoke(IPC_CHANNELS.EXERCISES_GET_XP) as Promise<number>
   },
   recommendations: {
     list: (projectPath: string, projectId: string, stepName?: string) =>
@@ -320,7 +307,9 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.GITHUB_GET_PULL_REQUEST_DIFF, { projectPath, prNumber }) as Promise<
         GithubPullRequestFile[]
       >,
-    postReviewComment: (projectPath: string, prNumber: number, comment: PostPullRequestReviewCommentParams) =>
+    listReviewComments: (projectPath: string, prNumber: number) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GITHUB_LIST_REVIEW_COMMENTS, { projectPath, prNumber }) as Promise<GithubReviewComment[]>,
+    postReviewComment: (projectPath: string, prNumber: number, comment: PostReviewCommentParams) =>
       ipcRenderer.invoke(IPC_CHANNELS.GITHUB_POST_REVIEW_COMMENT, {
         projectPath,
         prNumber,
@@ -363,6 +352,8 @@ const shopfloorAPI = {
       }) as Promise<CheckPrComprehensionAnswerResult>
   },
   techDebt: {
+    get: (projectPath: string) => ipcRenderer.invoke(IPC_CHANNELS.TECH_DEBT_GET, { projectPath }) as Promise<TechDebt>,
+    check: (projectPath: string) => ipcRenderer.invoke(IPC_CHANNELS.TECH_DEBT_CHECK, { projectPath }) as Promise<TechDebt>,
     getTooling: (projectPath: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.TECH_DEBT_GET_TOOLING, { projectPath }) as Promise<ToolingConfig>,
     saveTooling: (projectPath: string, config: ToolingConfig) =>
@@ -526,6 +517,11 @@ const shopfloorAPI = {
   },
   // Milestone 6 Phase 2 — courses (M6-04/M6-05/M6-06/M6-07).
   courses: {
+    create: (title: string) => ipcRenderer.invoke(IPC_CHANNELS.COURSES_CREATE, { title }) as Promise<string>,
+    copy: (courseId: string) => ipcRenderer.invoke(IPC_CHANNELS.COURSES_COPY, { courseId }) as Promise<string>,
+    update: (courseId: string, details: { title: string; description: string }) =>
+      ipcRenderer.invoke(IPC_CHANNELS.COURSES_UPDATE, { courseId, details }) as Promise<void>,
+    delete: (courseId: string) => ipcRenderer.invoke(IPC_CHANNELS.COURSES_DELETE, { courseId }) as Promise<void>,
     export: (courseId: string, filePath: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.COURSES_EXPORT, { courseId, filePath }) as Promise<CourseExportResult>,
     import: (filePath: string) =>
@@ -622,10 +618,10 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.CODE_TASK_SUBMIT_STAGE, { stageId, learnerFiles }) as Promise<
         CodeTaskCheckRunResult
       >,
-    checkPublishGate: (lessonId: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.CODE_TASK_CHECK_PUBLISH_GATE, { lessonId }) as Promise<
-        CodeTaskPublishGateResult
-      >
+    getFiles: (stageId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.CODE_TASK_GET_FILES, { stageId }) as Promise<CodeTaskFiles>,
+    saveFiles: (stageId: string, files: CodeTaskFiles) =>
+      ipcRenderer.invoke(IPC_CHANNELS.CODE_TASK_SAVE_FILES, { stageId, files }) as Promise<void>
   }
 }
 

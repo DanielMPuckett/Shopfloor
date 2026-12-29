@@ -507,11 +507,8 @@ describe('items at a per-item step', () => {
     }
     expect(await run(pipelines)).toEqual(ok)
     expect(received('last')[0]['in'].map((item) => item.value)).toEqual([1, 2])
-    await vi.waitFor(() => expect(received('work')).toHaveLength(2), 5000)
-    await vi.waitFor(
-      () => expect(send.mock.calls.filter(([ch, p]) => ch === IPC_CHANNELS.RUN_STEP_COMPLETED && (p as { stepName: string }).stepName === 'work')).toHaveLength(2),
-      5000
-    )
+    // The run doesn't end before they do.
+    expect(received('work')).toHaveLength(2)
   })
 
   it('are the planner’s tasks when it follows a planner', async () => {

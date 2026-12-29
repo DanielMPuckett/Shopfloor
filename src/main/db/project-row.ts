@@ -16,9 +16,14 @@ interface ProjectRow {
  * database holds under the old id moves to the new one.
  */
 export function ensureProjectRow(projectDb: Database.Database, { id, name, path }: ProjectRow): void {
-  if (projectDb.prepare('SELECT 1 FROM projects WHERE id = ?').get(id) != null) return
+  const known = projectDb.prepare('SELECT path FROM projects WHERE id = ?').get(id) as { path: string } | undefined
+  // Migration 22 made a row with only the id for a project whose board was used before it had a task.
+  if (known != null && known.path !== id) return
 
   projectDb.transaction(() => {
+    // The references are only checked once all of them have moved.
+    projectDb.pragma('defer_foreign_keys = ON')
+    projectDb.prepare('DELETE FROM projects WHERE id = ?').run(id)
     const old = projectDb.prepare('SELECT id FROM projects WHERE path = ?').get(path) as { id: string } | undefined
     if (old == null) {
       const now = Date.now()
@@ -27,8 +32,6 @@ export function ensureProjectRow(projectDb: Database.Database, { id, name, path 
         .run(id, name, path, now, now)
       return
     }
-    // The references are only checked once all of them have moved.
-    projectDb.pragma('defer_foreign_keys = ON')
     projectDb.prepare('UPDATE projects SET id = ? WHERE id = ?').run(id, old.id)
     const tables = projectDb
       .prepare(

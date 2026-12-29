@@ -52,15 +52,10 @@ import {
   getWaveSteps
 } from '../game/wave-service'
 import { recordGradeBranchRoute } from '../game/rework-signals'
-import { checkAndAutoClearQuestsForRun } from '../game/quest-service'
-import { generateChallenge } from '../game/critic-agent'
 import { getRecommendations, insertRecommendationIfNew } from '../game/recommendation-engine'
 import { buildTranscript, gradeRun, saveGradeResults } from '../game/grading-engine'
-import { syncBossesForProject } from '../game/boss-fight-service'
-import { recordMergeAttributionSuggestions, bossToBlameableFinding } from '../game/held-after-merge'
-import { runStaticAnalysis } from '../game/tech-debt/static-analysis'
-import { detectLanguages } from '../game/tech-debt/language-detector'
-import { resolveTooling, loadToolingConfig, saveToolingConfig } from '../game/tech-debt/tooling-resolver'
+import { recordMergeAttributionSuggestions } from '../game/held-after-merge'
+import { checkTechDebt } from '../tech-debt/tech-debt'
 import { getTaskImages } from '../tasks/task-images'
 import { saveStepOutputImages } from '../game/step-output-images'
 import {
@@ -533,6 +528,9 @@ export interface PipelineContext {
   // Items the run starts with, given to its first node(s): what a handoff
   // passed on.
   inputItems?: PortItem[]
+  /** See `StoredLaunchParams`. */
+  startChain?: string[]
+  uncommitted?: boolean
   // M5-07: execution-time-only model override for this one run — applied to
   // every `invoke-model` step (including ones reached via `if-grade-below`
   // branch sub-pipelines and `per-item` sub-pipelines, since those recurse
@@ -551,10 +549,9 @@ export interface PipelineContext {
   // `tasks.is_evaluation`, which only governs Hub/Board visibility of the
   // synthetic task row. `executePipeline` reads this flag to gate
   // every *external-world*, persistent post-run side effect that isn't the
-  // run's own transcript/metrics (branch/PR push, quest XP, mastery
-  // challenge, recommendations, the automatic trigger orchestrator) — an
-  // evaluation run must never push a real branch/PR, grant real quest/
-  // mastery rewards, or rewrite a real skill file, purely for a disposable
+  // run's own transcript/metrics (branch/PR push, recommendations, the
+  // automatic trigger orchestrator) — an evaluation run must never push a
+  // real branch/PR or rewrite a real skill file, purely for a disposable
   // quality/cost comparison. Grading and usage/metrics capture (what the
   // comparison view actually needs) are untouched by this flag. Omitted
   // (undefined/false) for every existing caller, so default behavior for
@@ -562,7 +559,59 @@ export interface PipelineContext {
   isEvaluation?: boolean
   /** Aborted when the person stops the run. Set by `executePipeline`. */
   signal?: AbortSignal
+  /** The work of per-item steps that is still going. Set by `executePipeline`. */
+  itemRuns?: Set<ItemRun>
 }
+
+interface ItemRun {
+  /** The per-item step, and which of its items this is. */
+  stepName: string
+  item: string
+  /** Settles when the work ends, however it ends. Never rejects. */
+  ended: Promise<void>
+}
+
+function trackItemRun(ctx: PipelineContext, stepName: string, item: string, work: Promise<unknown>): void {
+  const entry: ItemRun = {
+    stepName,
+    item,
+    ended: work.then(
+      () => undefined,
+      () => undefined
+    )
+  }
+  ctx.itemRuns?.add(entry)
+  void entry.ended.then(() => ctx.itemRuns?.delete(entry))
+}
+
+/** A short name for an item in a message: a name it has, or else its place in the list. */
+function nameOfItem(value: unknown, index: number): string {
+  const named = value != null && typeof value === 'object' ? value : {}
+  const name = typeof value === 'string' ? value : 'name' in named ? named.name : 'title' in named ? named.title : null
+  const line = typeof name === 'string' ? name.trim().split('\n')[0] : ''
+  return line === '' ? `item ${index + 1}` : line.length > 60 ? `${line.slice(0, 60)}…` : line
+}
+
+/**
+ * Steps that don't wait for their items can leave some going when the last step
+ * ends. They work in the run's folder, so the run isn't over before they are.
+ */
+async function waitForItemRuns(ctx: PipelineContext, itemRuns: Set<ItemRun>): Promise<void> {
+  const byStep = new Map<string, string[]>()
+  for (const { stepName, item } of itemRuns) byStep.set(stepName, [...(byStep.get(stepName) ?? []), item])
+  for (const [stepName, items] of byStep) {
+    const text = `Every other step is done. "${stepName}" is still working on: ${items.join(', ')}`
+    ctx.win.webContents.send(
+      IPC_CHANNELS.RUN_MESSAGE,
+      insertMessage(ctx.db, ctx.projectPath, ctx.runId, stepName, 'system', 'info', text)
+    )
+  }
+  // An item can start more of them itself.
+  while (itemRuns.size > 0) await Promise.all([...itemRuns].map((run) => run.ended))
+}
+
+/** How long stopped work gets to end before what it made so far is saved. */
+const STOP_GRACE_MS = 10_000
 
 // Backward-compatible alias kept for any existing callers
 export type RunContext = PipelineContext
@@ -1043,6 +1092,8 @@ async function executeStep(
     } else {
       runs = inputs.items.map((item) => runFor([item]))
     }
+    const values: unknown[] = plannerOutput?.tasks ?? inputs.items.map((item) => item.value)
+    runs.forEach((run, i) => trackItemRun(ctx, step.name, nameOfItem(values[i], i), run))
 
     if (perItemStep.waitForAll) {
       // Join semantics (M2-08 AC): this node's own output never fires until
@@ -1166,7 +1217,8 @@ async function startHandoffRun(ctx: PipelineContext, step: HandoffStep, inputIte
     config: targetConfig,
     pipelineName: step.targetPipelineName,
     entryPointId: step.targetEntryPointId,
-    inputItems
+    inputItems,
+    startChain: ctx.startChain
   })
 }
 
@@ -1738,7 +1790,8 @@ export function stopRun(db: Database.Database, runId: string): boolean {
 
 export async function executePipeline(params: PipelineContext): Promise<void> {
   const controller = new AbortController()
-  const ctx: PipelineContext = { ...params, signal: controller.signal }
+  const itemRuns = new Set<ItemRun>()
+  const ctx: PipelineContext = { ...params, signal: controller.signal, itemRuns }
   const { db, win, runId, pipelineName, config } = ctx
   activeRuns.set(runId, controller)
 
@@ -1773,7 +1826,8 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
       projectPath: ctx.projectPath,
       projectId: ctx.projectId,
       runId: ctx.runId,
-      config: ctx.config
+      config: ctx.config,
+      uncommitted: ctx.uncommitted
     })
 
     // 4. Build provider-level RunContext from worktree session
@@ -1814,6 +1868,7 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
 
     // 5. Execute each step sequentially
     await runGraph(pipeline, ctx, handle.path, providerContext)
+    await waitForItemRuns(ctx, itemRuns)
     controller.signal.throwIfAborted()
     activeRuns.delete(runId)
 
@@ -1834,15 +1889,12 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
 
     // M5-09 (changes-requested fix): every side effect below this point is
     // external-world/persistent and beyond the run's own transcript/metrics
-    // (real quest XP, a real mastery challenge, a real skill rewrite via the
-    // automatic trigger orchestrator, a real branch push/PR) — none of it
+    // (a real skill rewrite via the automatic trigger orchestrator, a real
+    // branch push/PR) — none of it
     // must fire for a throwaway evaluation run (`ctx.isEvaluation`). Grading
     // and usage/metrics capture (what the comparison view needs) already
     // happened in `runGraph` above and are untouched by this gate.
     if (!ctx.isEvaluation) {
-      // Auto-clear any quests whose linked runs all did their work
-      checkAndAutoClearQuestsForRun(db, runId)
-
       // Evaluate the automatic trigger orchestrator (non-fatal)
       try {
         await maybeRunAutomaticGrading(ctx)
@@ -1865,42 +1917,13 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
         // Non-fatal
       }
 
-      // M5-12: boss-fight static-analysis scan — fires exactly once per run
-      // (here, in the post-run block, after `runGraph` has fully completed;
-      // never inside the step-execution loop). Immediately feeds any
-      // newly-spawned bosses into M5-02's automatic git-blame merge-
-      // attribution path (`recordMergeAttributionSuggestions`), so a finding
-      // that blames back to a line last touched by a known merged run
-      // produces a real *suggested* (pending, never auto-applied)
-      // attribution via this live completion path. Non-fatal — a lint/
-      // tooling failure must never fail an otherwise-successful run.
+      // Check the project's code (non-fatal). A new problem on a line that an
+      // earlier, merged run wrote is suggested as that run's.
       try {
-        let toolingConfig = loadToolingConfig(db)
-        if (toolingConfig == null) {
-          toolingConfig = resolveTooling(detectLanguages(ctx.projectPath))
-          saveToolingConfig(db, toolingConfig)
-        }
-        const findings = await runStaticAnalysis(ctx.projectPath, toolingConfig)
-        const { spawned } = syncBossesForProject(db, ctx.globalDb, ctx.projectId, findings)
-        if (spawned.length > 0) {
-          await recordMergeAttributionSuggestions(db, ctx.projectPath, spawned.map(bossToBlameableFinding))
-        }
+        const added = await checkTechDebt(db, ctx.projectPath)
+        await recordMergeAttributionSuggestions(db, ctx.projectPath, added)
       } catch {
         // Non-fatal
-      }
-
-      // Generate mastery challenge from the run's git diff (non-fatal, fire-and-forget)
-      const criticModel = ctx.config.pipelines[ctx.pipelineName]?.steps.find(
-        (s) => s.type === 'invoke-model'
-      ) as { model?: string } | undefined
-      if (!noChanges) {
-        void generateChallenge(ctx.projectPath, ctx.globalDb, ctx.projectId, runId, criticModel?.model).then(
-          (challengeId) => {
-            if (challengeId != null) {
-              win.webContents.send(IPC_CHANNELS.MASTERY_CHALLENGE_READY, { challengeId })
-            }
-          }
-        )
       }
     }
 
@@ -1922,7 +1945,11 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
           runId,
           worktreePath: handle.path,
           branchName: handle.branch,
-          config,
+          // What a person has not committed yet must not leave their computer.
+          config:
+            ctx.uncommitted === true
+              ? { ...config, project: { ...config.project, output: { ...config.project.output, mode: 'local' } } }
+              : config,
           taskTitle,
           sourceIssueNumber: taskRow?.source_issue_number ?? null
         })
@@ -1963,6 +1990,12 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
     // Ends whatever else the run started, such as other per-item runs, before
     // its work is saved.
     controller.abort(err)
+    if (itemRuns.size > 0) {
+      let timer: NodeJS.Timeout | undefined
+      const tooLong = new Promise<void>((resolve) => (timer = setTimeout(resolve, STOP_GRACE_MS)))
+      await Promise.race([Promise.all([...itemRuns].map((run) => run.ended)), tooLong])
+      clearTimeout(timer)
+    }
 
     let keep: 'branch' | 'worktree' | undefined
     if (handle != null && !ctx.isEvaluation) {
@@ -2006,6 +2039,9 @@ export interface SubmitRunParams {
   entryPointId?: string
   // See `PipelineContext.inputItems`. Stored on the run row like `modelOverride`.
   inputItems?: PortItem[]
+  /** See `StoredLaunchParams`. */
+  startChain?: string[]
+  uncommitted?: boolean
   // M5-07: see `PipelineContext.modelOverride` — threaded straight through
   // into the `PipelineContext` built for this run (both the immediate-start
   // path and the queued/deferred-start path below). Stored on the run row
@@ -2016,6 +2052,8 @@ export interface SubmitRunParams {
   // threaded the same way as `modelOverride` above, through both the
   // immediate-start and queued/deferred-start paths.
   isEvaluation?: boolean
+  /** What started the run, in words, when no person did. */
+  startedBy?: string
 }
 
 // M3-02: a queued run's full launch params, kept in-process until a freed
@@ -2072,6 +2110,8 @@ function startNextQueuedRunForProject(ctx: Pick<PipelineContext, 'db' | 'project
     pipelineName: launchParams.pipelineName,
     entryPointId: launchParams.entryPointId,
     inputItems: launchParams.inputItems,
+    startChain: launchParams.startChain,
+    uncommitted: launchParams.uncommitted,
     modelOverride: launchParams.modelOverride,
     isEvaluation: launchParams.isEvaluation
   })
@@ -2094,7 +2134,9 @@ export async function submitRun(params: SubmitRunParams): Promise<{ runId: strin
   const stored: StoredLaunchParams = {
     entryPointId: params.entryPointId,
     modelOverride: params.modelOverride,
-    inputItems: params.inputItems
+    inputItems: params.inputItems,
+    startChain: params.startChain,
+    uncommitted: params.uncommitted
   }
   const launchParamsJson = JSON.stringify(stored)
 
@@ -2102,15 +2144,15 @@ export async function submitRun(params: SubmitRunParams): Promise<{ runId: strin
   const activeCount = countActiveRunsForProject(params.db, params.projectId)
   if (activeCount >= limit) {
     params.db
-      .prepare("INSERT INTO runs (id, task_id, status, pipeline_name, launch_params) VALUES (?, ?, 'queued', ?, ?)")
-      .run(runId, params.taskId, params.pipelineName, launchParamsJson)
+      .prepare("INSERT INTO runs (id, task_id, status, pipeline_name, launch_params, started_by) VALUES (?, ?, 'queued', ?, ?, ?)")
+      .run(runId, params.taskId, params.pipelineName, launchParamsJson, params.startedBy ?? null)
     queuedRunLaunchParams.set(runId, params)
     return { runId }
   }
 
   params.db
-    .prepare("INSERT INTO runs (id, task_id, status, pipeline_name, launch_params) VALUES (?, ?, 'pending', ?, ?)")
-    .run(runId, params.taskId, params.pipelineName, launchParamsJson)
+    .prepare("INSERT INTO runs (id, task_id, status, pipeline_name, launch_params, started_by) VALUES (?, ?, 'pending', ?, ?, ?)")
+    .run(runId, params.taskId, params.pipelineName, launchParamsJson, params.startedBy ?? null)
   void executePipeline({
     db: params.db,
     globalDb: params.globalDb,
@@ -2123,6 +2165,8 @@ export async function submitRun(params: SubmitRunParams): Promise<{ runId: strin
     pipelineName: params.pipelineName,
     entryPointId: params.entryPointId,
     inputItems: params.inputItems,
+    startChain: params.startChain,
+    uncommitted: params.uncommitted,
     modelOverride: params.modelOverride,
     isEvaluation: params.isEvaluation
   })

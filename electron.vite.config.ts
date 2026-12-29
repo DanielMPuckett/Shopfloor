@@ -2,6 +2,7 @@ import { resolve } from 'path'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { skipMonacoWorkers } from './monaco-workers'
 
 export default defineConfig({
   main: {
@@ -30,6 +31,6 @@ export default defineConfig({
         '@stores': resolve('src/renderer/src/stores')
       }
     },
-    plugins: [react(), tailwindcss()]
+    plugins: [react(), tailwindcss(), skipMonacoWorkers()]
   }
 })
