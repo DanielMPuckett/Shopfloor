@@ -58,7 +58,7 @@ import { buildTranscript, gradeRun, saveGradeResults } from '../game/grading-eng
 import { recordMergeAttributionSuggestions } from '../game/held-after-merge'
 import { checkTechDebt } from '../tech-debt/tech-debt'
 import { getTaskImages } from '../tasks/task-images'
-import { saveStepOutputImages } from '../game/step-output-images'
+import { storeImages } from '../stored-images'
 import {
   recordRunCompleted,
   recordAutoGrade,
@@ -635,7 +635,7 @@ function insertMessage(
   const timestamp = Date.now()
   const images =
     rawImages != null && rawImages.length > 0
-      ? saveStepOutputImages(projectPath, runId, id, rawImages)
+      ? storeImages(projectPath, ['step-output-images', runId, id], rawImages)
       : undefined
   db.prepare(
     `INSERT INTO agent_messages (id, run_id, step_name, role, type, content, timestamp, images)

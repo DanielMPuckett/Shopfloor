@@ -33,6 +33,10 @@ declare global {
         delete: (projectPath: string, taskId: string) => Promise<void>
         getImages: (taskId: string) => Promise<TaskImage[]>
       }
+      images: {
+        /** An image that a task or a step has stored, as a data URL. */
+        read: (filePath: string) => Promise<string>
+      }
       runs: {
         submit: (taskId: string, pipelineName?: string, modelOverride?: string) => Promise<{ runId: string }>
         get: (taskId: string) => Promise<Run | null>
@@ -43,7 +47,6 @@ declare global {
         listFiles: (runId: string, projectPath: string) => Promise<RunFile[]>
         openWork: (runId: string, projectPath: string) => Promise<void>
         deleteWork: (runId: string, projectPath: string) => Promise<void>
-        getMessageImage: (filePath: string) => Promise<string>
         /** The pipeline's run that is going, or else its latest. With `runId`, that run. */
         getLatest: (projectId: string, projectPath: string, pipelineName: string, runId?: string) => Promise<RunWithTitle | null>
         /** Pauses a step, by name, for a person to do. One that is running is interrupted. */

@@ -7,6 +7,7 @@ import { WaveSummary } from './WaveSummary'
 import { GateControl, pauseToGatePrompt, TakeOverButton, type GatePrompt } from './GateControl'
 import { StateLabel, type WorkState } from './ui/StateLabel'
 import { RuleOverridesPanel } from './RuleOverridesPanel'
+import { StoredImage } from './StoredImage'
 import { toast } from './ui/Toast'
 
 // ---------------------------------------------------------------------------
@@ -85,26 +86,6 @@ function StepIcon({ type, size = 20 }: { type: string; size?: number }): React.J
 function formatMs(ms: number): string {
   if (ms < 1000) return `${ms}ms`
   return `${(ms / 1000).toFixed(1)}s`
-}
-
-function StepOutputImage({ name, filePath }: { name: string; filePath: string }): React.JSX.Element {
-  const [dataUrl, setDataUrl] = React.useState<string | null>(null)
-
-  React.useEffect(() => {
-    let cancelled = false
-    void window.shopfloor.runs.getMessageImage(filePath).then((url) => {
-      if (!cancelled) setDataUrl(url)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [filePath])
-
-  if (dataUrl == null) {
-    return <p style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)' }}>Loading {name}…</p>
-  }
-
-  return <img src={dataUrl} alt={name} style={{ maxWidth: '100%', height: 'auto', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)' }} />
 }
 
 /** Marks `stepName` as waiting on the developer, adding its card if a gate opened before the step started. */
@@ -436,7 +417,7 @@ function MissionCard({
       {expanded && card.images.length > 0 && (
         <div style={{ padding: '0 16px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
           {card.images.map((img) => (
-            <StepOutputImage key={img.filePath} name={img.name} filePath={img.filePath} />
+            <StoredImage key={img.filePath} name={img.name} filePath={img.filePath} className="max-w-full rounded-md border border-border" />
           ))}
         </div>
       )}

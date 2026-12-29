@@ -4,6 +4,20 @@ import type { ElectronApplication, Page } from '@playwright/test'
 import path from 'path'
 import { createTempUserData } from './user-data'
 
+/** Starts the built app. `userData` is its --user-data-dir argument, so a test can start it again with the same data. */
+export function launchApp(userData: string): Promise<ElectronApplication> {
+  return electron.launch({
+    args: [path.join(process.cwd(), 'out/main/index.js'), userData],
+    env: {
+      ...process.env,
+      NODE_ENV: 'test',
+      ELECTRON_IS_DEV: '0',
+      SHOPFLOOR_E2E: '1',
+      OLLAMA_BASE_URL: process.env.TEST_OLLAMA_BASE_URL ?? 'http://127.0.0.1:11434',
+    },
+  })
+}
+
 // A fixture that launches the built Electron app.
 // The `use` parameter here is Playwright's fixture `use`, not a React hook —
 // the react-hooks/rules-of-hooks rule is disabled for this file.
@@ -13,16 +27,7 @@ export const test = base.extend<{
 }>({
   electronApp: async ({}, use) => {
     const userData = createTempUserData()
-    const app = await electron.launch({
-      args: [path.join(process.cwd(), 'out/main/index.js'), userData.arg],
-      env: {
-        ...process.env,
-        NODE_ENV: 'test',
-        ELECTRON_IS_DEV: '0',
-        SHOPFLOOR_E2E: '1',
-        OLLAMA_BASE_URL: process.env.TEST_OLLAMA_BASE_URL ?? 'http://127.0.0.1:11434',
-      },
-    })
+    const app = await launchApp(userData.arg)
     await use(app)
     await app.close()
     userData.cleanup()

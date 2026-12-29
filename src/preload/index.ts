@@ -42,6 +42,9 @@ const shopfloorAPI = {
     getImages: (taskId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.TASKS_GET_IMAGES, taskId) as Promise<TaskImage[]>
   },
+  images: {
+    read: (filePath: string) => ipcRenderer.invoke(IPC_CHANNELS.IMAGES_READ, { filePath }) as Promise<string>
+  },
   runs: {
     // M5-07: modelOverride is execution-time-only and never persisted —
     // optional, so every existing caller (which passes only taskId, or
@@ -62,8 +65,6 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.RUN_OPEN_WORK, { runId, projectPath }) as Promise<void>,
     deleteWork: (runId: string, projectPath: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.RUN_DELETE_WORK, { runId, projectPath }) as Promise<void>,
-    getMessageImage: (filePath: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.RUN_GET_MESSAGE_IMAGE, { filePath }) as Promise<string>,
     getLatest: (projectId: string, projectPath: string, pipelineName: string, runId?: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.RUNS_GET_LATEST, { projectId, projectPath, pipelineName, runId }) as Promise<RunWithTitle | null>,
     manualTakeover: (runId: string, step: string) =>
