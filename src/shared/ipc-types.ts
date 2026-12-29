@@ -344,6 +344,7 @@ export const IPC_CHANNELS = {
   PROJECTS_CLONE: 'projects:clone',
   PROJECTS_CREATE_NEW: 'projects:create-new',
   PROJECT_CREATE_YAML: 'project:create-shopfloor-yaml',
+  PROJECT_FACTS: 'project:facts',
   YAML_PARSE: 'yaml:parse',
   PROVIDERS_PING: 'providers:ping',
   PROVIDERS_TEST_CONNECTION: 'providers:test-connection',

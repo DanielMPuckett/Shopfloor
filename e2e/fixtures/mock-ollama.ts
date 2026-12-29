@@ -8,6 +8,12 @@ export interface MockOllamaServer {
 export async function startMockOllama(): Promise<MockOllamaServer> {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
+      if (req.method === 'GET' && req.url === '/api/version') {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ version: '0.0.0' }))
+        return
+      }
+
       if (req.method === 'GET' && req.url === '/api/tags') {
         res.writeHead(200, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ models: [{ name: 'tinyllama' }] }))
