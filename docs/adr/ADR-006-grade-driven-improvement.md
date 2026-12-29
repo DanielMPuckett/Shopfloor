@@ -64,9 +64,11 @@ improvement_loop:
 ```
 
 **Trigger actions** (each dimension specifies its own):
-- `rewrite_skill`: the self-improvement agent edits the relevant `.claude/skills/` file to
-  address the identified quality problem.
-- `retry_task`: the original task is re-queued and re-run with the updated skill applied.
+- `rewrite_skill`: the self-improvement agent proposes a better `.claude/skills/<dimension>/SKILL.md`.
+  It is written once a person accepts it (ADR-012). From then on every AI step gets it, with any
+  AI tool, before it is committed too.
+- `retry_task`: the original task runs once more. Together with `rewrite_skill`, that waits until
+  the better skill is accepted. A second try is always graded, and never starts a third by itself.
 - `notify_user`: a notification is surfaced in the UI showing the grade and suggested action,
   leaving the decision to the developer.
 

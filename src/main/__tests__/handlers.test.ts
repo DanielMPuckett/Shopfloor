@@ -7,7 +7,7 @@ import { EventEmitter } from 'events'
 import type { IpcMainInvokeEvent } from 'electron'
 import type Database from 'better-sqlite3'
 import { getDatabase } from '../db/database'
-import { saveStepOutputImages } from '../game/step-output-images'
+import { storeImages } from '../stored-images'
 import type { Project, Task, Run } from '@shared/ipc-types'
 
 // QA fix round: `dev-server:start`'s handler calls the real `startDevServer`,
@@ -367,14 +367,14 @@ describe('tasks:create with images / tasks:get-images', () => {
   })
 })
 
-describe('run:get-message-image', () => {
+describe('images:read', () => {
   it('reads a persisted step-output image back as a data URL', () => {
     const projectPath = join(tmpdir(), 'sf-step-output-image-test')
-    const [persisted] = saveStepOutputImages(projectPath, 'run-1', 'msg-1', [
+    const [persisted] = storeImages(projectPath, ['step-output-images', 'run-1', 'msg-1'], [
       { name: 'shot.png', dataUrl: 'data:image/png;base64,AAAA' }
     ])
 
-    const result = invoke('run:get-message-image', { filePath: persisted.filePath }) as string
+    const result = invoke('images:read', { filePath: persisted.filePath }) as string
     expect(result).toBe('data:image/png;base64,AAAA')
   })
 })
@@ -792,21 +792,17 @@ describe('rewrite-skill-proposals handlers', () => {
     expect(result[0]).toMatchObject({ dimension: 'spec_adherence', status: 'pending' })
   })
 
-  it('approving a proposal writes new_content to target_path and marks it approved', () => {
+  it('approving a proposal writes new_content to target_path and marks it approved', async () => {
     const id = insertProposal()
-    const approved = invoke('rewrite-skill-proposals:approve', { projectPath: projectDir, id }) as {
-      status: string
-    }
-    expect(approved.status).toBe('approved')
+    expect(await invoke('rewrite-skill-proposals:approve', { projectPath: projectDir, id })).toEqual({ tryingAgain: false })
+    expect(invoke('rewrite-skill-proposals:list', { projectPath: projectDir, projectId })).toMatchObject([{ id, status: 'approved' }])
     expect(readFileSync(targetPath(), 'utf8')).toBe('new content')
   })
 
-  it('rejecting a proposal marks it rejected and never writes to disk', () => {
+  it('rejecting a proposal marks it rejected and never writes to disk', async () => {
     const id = insertProposal()
-    const rejected = invoke('rewrite-skill-proposals:reject', { projectPath: projectDir, id }) as {
-      status: string
-    }
-    expect(rejected.status).toBe('rejected')
+    expect(await invoke('rewrite-skill-proposals:reject', { projectPath: projectDir, id })).toEqual({ tryingAgain: false })
+    expect(invoke('rewrite-skill-proposals:list', { projectPath: projectDir, projectId })).toMatchObject([{ id, status: 'rejected' }])
     expect(() => readFileSync(targetPath(), 'utf8')).toThrow()
   })
 })

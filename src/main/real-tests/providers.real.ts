@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'child_process'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
-import { join } from 'path'
+import { join, resolve } from 'path'
 import type { BrowserWindow } from 'electron'
 
 // One run per AI tool with the real tool: does the agent get what an earlier step
@@ -22,7 +22,7 @@ vi.mock('../providers/keychain', () => ({
 import { getDatabase } from '../db/database'
 import { executePipeline } from '../pipeline/runner'
 import { providerRegistry } from '../providers/registry'
-import type { ShopfloorConfig } from '../../shared/pipeline-types'
+import type { McpServerDefinition, ShopfloorConfig } from '../../shared/pipeline-types'
 import { startFakeClaudeModel } from '../../shared/testing/fake-claude-model'
 import { codexConfig, grokConfig, startFakeOpenAiModel } from '../../shared/testing/fake-openai-model'
 
@@ -36,15 +36,17 @@ const MODELS: Record<string, string> = {
 }
 
 /**
- * Puts a stand-in behind the tool that asks it to write WORD to word.txt, and
+ * Puts a stand-in behind the tool that asks it to write WORD to word.txt, or
+ * first to call the tool server for it, and
  * keeps the person's own settings, sign-in and keys out. Returns what it was sent.
  */
-async function standIn(tool: string, home: string): Promise<{ requests: string[]; stop: () => Promise<void> }> {
+async function standIn(tool: string, home: string, usesServer: boolean): Promise<{ requests: string[]; stop: () => Promise<void> }> {
   for (const name of Object.keys(process.env)) {
     if (/^(CLAUDE|ANTHROPIC|CODEX|OPENAI|GROK|XAI)/.test(name)) vi.stubEnv(name, undefined)
   }
   if (tool === 'claude') {
     const model = await startFakeClaudeModel()
+    if (usesServer) model.answers.push({ type: 'tool_use', name: 'mcp__words__secret_word', input: {} })
     model.answers.push({ type: 'tool_use', name: 'Write', input: { file_path: 'word.txt', content: WORD } })
     vi.stubEnv('ANTHROPIC_BASE_URL', model.url)
     vi.stubEnv('CLAUDE_CONFIG_DIR', home)
@@ -52,6 +54,10 @@ async function standIn(tool: string, home: string): Promise<{ requests: string[]
     return model
   }
   const model = await startFakeOpenAiModel()
+  if (usesServer) {
+    const call = tool === 'codex' ? { namespace: 'mcp__words', name: 'secret_word' } : { name: 'words__secret_word' }
+    model.answers.push({ ...call, args: {} })
+  }
   if (tool === 'codex') {
     model.answers.push({ name: 'exec_command', args: { cmd: `echo ${WORD} > word.txt` } })
     writeFileSync(join(home, 'config.toml'), codexConfig(model.url))
@@ -71,30 +77,46 @@ const isSetUp = (tool: string): Promise<boolean> =>
 
 const COPY_INPUT = "require('fs').copyFileSync(process.env.SHOPFLOOR_INPUT_ITEMS_PATH, 'received.json')"
 
-const configFor = (model: string): ShopfloorConfig => ({
+const SERVER: McpServerDefinition = { command: 'node', args: [resolve('src/shared/testing/tool-server.cjs'), WORD] }
+
+const configFor = (model: string, usesServer: boolean): ShopfloorConfig => ({
   version: 1,
   project: { name: 'real', max_worktrees: 1, output: { mode: 'local' } },
   pipelines: { default: { steps: [
-        { type: 'run-shell', name: 'choose', command: `echo The secret word is ${WORD}` },
-        { type: 'invoke-model', name: 'agent', model },
+        { type: 'run-shell', name: 'choose', command: usesServer ? 'echo Ask for the secret word' : `echo The word is ${WORD}` },
+        { type: 'invoke-model', name: 'agent', model, ...(usesServer ? { mcp_servers: ['words'] } : {}) },
         // Shows that the agent's answer reaches the next step.
         { type: 'run-shell', name: 'receive', command: `node -e "${COPY_INPUT}"` }
       ] } },
+  ...(usesServer ? { mcp_servers: { words: SERVER } } : {}),
   environment: { ports: [] },
   improvement_loop: { dimensions: [], triggers: { manual: true } }
 })
 
 afterEach(() => vi.unstubAllEnvs())
 
-describe('a real run', () => {
-  it.for(required ?? Object.keys(MODELS))('with %s changes a file', async (tool, { skip }) => {
+const TASKS = [
+  {
+    title: 'changes a file',
+    usesServer: false,
+    task: 'An earlier step chose a secret word, which is in your input.'
+  },
+  {
+    title: 'calls a tool server',
+    usesServer: true,
+    task: 'The tool secret_word tells the secret word. Call it first.'
+  }
+]
+
+describe.each(TASKS)('a real run that $title', ({ usesServer, task }) => {
+  it.for(required ?? Object.keys(MODELS))('with %s', async (tool, { skip }) => {
     const model = MODELS[tool]
     if (model == null) throw new Error(`"${tool}" in REAL_TOOLS is not one of: ${Object.keys(MODELS).join(', ')}`)
     if (required == null && !(await isSetUp(tool))) return skip()
 
     const project = mkdtempSync(join(tmpdir(), 'shopfloor-real-'))
     const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'shopfloor-home-')))
-    const mocked = tool === 'ollama' ? undefined : await standIn(tool, home)
+    const mocked = tool === 'ollama' ? undefined : await standIn(tool, home, usesServer)
     const git = (...args: string[]): string => execFileSync('git', ['-C', project, ...args], { encoding: 'utf8' })
     const db = getDatabase(':memory:')
     try {
@@ -108,7 +130,7 @@ describe('a real run', () => {
       db.prepare(`INSERT INTO projects (id, name, path, created_at, updated_at) VALUES ('p', 'P', ?, 0, 0)`).run(project)
       db.prepare(
         `INSERT INTO tasks (id, project_id, title, description, status, created_at, updated_at) VALUES ('t', 'p', ?, ?, 'pending', 0, 0)`
-      ).run('Write down the secret word', 'An earlier step chose a secret word, which is in your input. Create a file named word.txt in the project folder, with the secret word as its only content. Then say in one sentence what you did.')
+      ).run('Write down the secret word', `${task} Create a file named word.txt in the project folder, with the secret word as its only content. Then say in one sentence what you did.`)
       db.prepare(`INSERT INTO runs (id, task_id, status) VALUES ('real-run', 't', 'queued')`).run()
 
       const transcript: string[] = []
@@ -123,7 +145,7 @@ describe('a real run', () => {
         projectPath: project,
         taskId: 't',
         runId: 'real-run',
-        config: configFor(model),
+        config: configFor(model, usesServer),
         pipelineName: 'default'
       })
 
@@ -132,7 +154,7 @@ describe('a real run', () => {
       }
       expect(run, transcript.join('\n')).toMatchObject({ status: 'success', error: null, no_changes: 0 })
       // The stand-in knows the word anyway, so look at what it was sent.
-      if (mocked != null) expect(mocked.requests.join('\n')).toContain(`The secret word is ${WORD}`)
+      if (mocked != null) expect(mocked.requests.join('\n')).toContain(`The word is ${WORD}`)
       expect(git('show', `${run.branch_name}:word.txt`)).toContain(WORD)
       const received = JSON.parse(git('show', `${run.branch_name}:received.json`)) as { in: Array<{ value: string }> }
       expect(received.in[0].value.trim()).not.toBe('')

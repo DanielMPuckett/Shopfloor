@@ -7,6 +7,8 @@ import type { AddressInfo } from 'net'
 
 export interface ToolCall {
   name: string
+  /** The tool server, for Codex, such as "mcp__words". */
+  namespace?: string
   args: Record<string, unknown>
 }
 
@@ -82,7 +84,7 @@ export async function startFakeOpenAiModel(): Promise<FakeOpenAiModel> {
 function responsesEvents(call: ToolCall | undefined, id: string): object[] {
   const item =
     call != null
-      ? { type: 'function_call', id: `item_${id}`, call_id: id, name: call.name, arguments: JSON.stringify(call.args) }
+      ? { type: 'function_call', id: `item_${id}`, call_id: id, name: call.name, namespace: call.namespace, arguments: JSON.stringify(call.args) }
       : { type: 'message', id: `item_${id}`, role: 'assistant', content: [{ type: 'output_text', text: 'Finished.' }] }
   const usage = { input_tokens: 10, output_tokens: 5, total_tokens: 15 }
   return [

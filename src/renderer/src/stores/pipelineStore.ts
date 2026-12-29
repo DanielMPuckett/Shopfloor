@@ -46,6 +46,8 @@ interface PipelineState {
   openGeneratedPipeline: (name: string, data: PipelineAST['pipelines'][string]) => void
   keepDraft: () => void
   resolveConflict: (useVersion: 'disk' | 'ui') => void
+  /** Shows the tool servers that were just saved, and leaves the pipelines as they are. */
+  setToolServers: (servers: NonNullable<PipelineAST['mcpServers']>) => void
   _applyExternalUpdate: (ast: PipelineAST) => void
   _setConflict: (conflict: PipelineConflict) => void
 }
@@ -334,6 +336,10 @@ export const usePipelineStore = create<PipelineState>((set, get) => ({
     void window.shopfloor.pipeline.resolveConflict(projectPath, resolved)
     set({ conflict: null })
     get()._applyExternalUpdate(resolved)
+  },
+
+  setToolServers: (mcpServers) => {
+    set(({ ast }) => (ast == null ? {} : { ast: { ...ast, mcpServers } }))
   },
 
   _applyExternalUpdate: (ast) => {

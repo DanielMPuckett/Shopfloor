@@ -17,7 +17,7 @@ export interface McpToolResult {
 
 export interface McpToolInputSchema {
   type: 'object'
-  properties: Record<string, { type: string; description: string }>
+  properties?: Record<string, { type?: string; description?: string }>
   required?: string[]
 }
 

@@ -14,7 +14,8 @@ const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
     { className, label, hint, error, maxLength, autoResize = false, id, onChange, value, ...props },
     ref
   ) => {
-    const textareaId = id ?? label?.toLowerCase().replace(/\s+/g, '-')
+    const ownId = React.useId()
+    const textareaId = id ?? ownId
     const hasError = Boolean(error)
     const charCount = typeof value === 'string' ? value.length : 0
 

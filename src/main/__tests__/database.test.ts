@@ -26,7 +26,7 @@ describe('getDatabase', () => {
       .get() as { version: number } | undefined
 
     expect(row).toBeDefined()
-    expect(row?.version).toBe(23)
+    expect(row?.version).toBe(24)
 
     db.close()
   })
@@ -158,7 +158,9 @@ describe('getDatabase', () => {
       'rationale',
       'status',
       'created_at',
-      'resolved_at'
+      'resolved_at',
+      'run_id',
+      'retry'
     ])
 
     db.close()
@@ -175,7 +177,7 @@ describe('getDatabase', () => {
     const count = (
       db2.prepare('SELECT COUNT(*) as cnt FROM schema_migrations').get() as { cnt: number }
     ).cnt
-    expect(count).toBe(23) // one for each version
+    expect(count).toBe(24) // one for each version
     db2.close()
   })
 })

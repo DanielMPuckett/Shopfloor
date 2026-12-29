@@ -508,7 +508,12 @@ export const IPC_CHANNELS = {
   UPDATE_DOWNLOAD: 'update:download',
   UPDATE_INSTALL: 'update:install',
   UPDATE_DOWNLOADED: 'update:downloaded',
-  RUN_GET_MESSAGE_IMAGE: 'run:get-message-image',
+  IMAGES_READ: 'images:read',
+  TOOL_SERVERS_LIST: 'tool-servers:list',
+  TOOL_SERVERS_SAVE: 'tool-servers:save',
+  TOOL_SERVERS_REMOVE: 'tool-servers:remove',
+  TOOL_SERVERS_TEST: 'tool-servers:test',
+  RUN_GET_MESSAGES: 'run:get-messages',
   RULES_DRAFT_FROM_TEXT: 'rules:draft-from-text',
   RUN_MANUAL_TAKEOVER: 'run:manual-takeover',
   LIBRARY_LIST_ITEMS: 'library:list-items',
@@ -1003,6 +1008,10 @@ export interface RewriteSkillProposal {
   newContent: string
   rationale: string
   status: RewriteSkillProposalStatus
+  /** The run with the low grade. Null on changes from before this was stored. */
+  runId: string | null
+  /** The task is tried again once the change is accepted. */
+  retry: boolean
   createdAt: number
   resolvedAt: number | null
 }
