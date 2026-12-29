@@ -10,6 +10,16 @@ export interface Project {
   updatedAt: number
 }
 
+/** The columns of the board. */
+export type TaskStage = 'backlog' | 'running' | 'needs-you' | 'in-review' | 'done'
+
+export interface TaskChanges {
+  title?: string
+  description?: string
+  /** Only a run puts a task in Running. */
+  stage?: Exclude<TaskStage, 'running'>
+}
+
 export interface Task {
   id: string
   projectId: string
@@ -17,6 +27,12 @@ export interface Task {
   description: string
   /** Taken from its latest run (src/main/tasks/task-status.ts). */
   status: 'waiting' | 'running' | 'needs-you' | 'done' | 'failed' | 'stopped'
+  /** Its column on the board: from its latest run, or where a person put it since. */
+  stage: TaskStage
+  /** Whether it ever had a run. */
+  started: boolean
+  /** Its latest run did every step but left the project as it was. */
+  noChanges: boolean
   createdAt: number
   updatedAt: number
   sourceIssueNumber: number | null
@@ -334,6 +350,8 @@ export const IPC_CHANNELS = {
   PROJECTS_LIST: 'projects:list',
   TASKS_CREATE: 'tasks:create',
   TASKS_LIST: 'tasks:list',
+  TASKS_UPDATE: 'tasks:update',
+  TASKS_DELETE: 'tasks:delete',
   TASKS_GET_IMAGES: 'tasks:get-images',
   RUNS_GET: 'runs:get',
   RUNS_GET_LATEST: 'runs:get-latest',
@@ -405,12 +423,6 @@ export const IPC_CHANNELS = {
   WAVES_GET_STEPS: 'waves:get-steps',
   WAVES_GET_SUMMARY: 'waves:get-summary',
   WAVES_GET_STEP_RUN_COUNTS: 'waves:get-step-run-counts',
-  QUESTS_CREATE: 'quests:create',
-  QUESTS_LIST: 'quests:list',
-  QUESTS_UPDATE: 'quests:update',
-  QUESTS_DELETE: 'quests:delete',
-  QUESTS_LINK_RUN: 'quests:link-run',
-  QUESTS_UNLINK_RUN: 'quests:unlink-run',
   BOSSES_LIST: 'bosses:list',
   MASTERY_CHALLENGE_READY: 'mastery:challenge-ready',
   MASTERY_GET_CHALLENGE: 'mastery:get-challenge',
@@ -720,21 +732,6 @@ export interface StepRunCount {
   status: WaveStep['status']
 }
 
-export type QuestStatus = 'backlog' | 'active' | 'cleared'
-
-export interface Quest {
-  id: string
-  projectId: string
-  title: string
-  description: string
-  source: string | null
-  criteria: string | null
-  status: QuestStatus
-  xpReward: number
-  createdAt: number
-  completedAt: number | null
-}
-
 export type BossStatus = 'active' | 'defeated'
 
 export interface Boss {
@@ -750,12 +747,6 @@ export interface Boss {
   status: BossStatus
   createdAt: number
   defeatedAt: number | null
-}
-
-export interface QuestProgress {
-  questId: string
-  linkedRuns: number
-  succeededRuns: number
 }
 
 export interface WaveSummary {

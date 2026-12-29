@@ -101,7 +101,7 @@ export function ProjectBar({ projectId }: ProjectBarProps): React.JSX.Element | 
 
   if (!project) return null
 
-  const isBoard = location.pathname.includes('/quests')
+  const isBoard = location.pathname.includes('/board')
   const isPipelines = location.pathname.includes('/pipeline')
   const isReview = location.pathname.includes('/review')
   const isCode = location.pathname.includes('/code')
@@ -124,7 +124,7 @@ export function ProjectBar({ projectId }: ProjectBarProps): React.JSX.Element | 
       <ProjectTab
         label="Board"
         active={isBoard}
-        onClick={() => go(`/projects/${project.id}/quests`)}
+        onClick={() => go(`/projects/${project.id}/board`)}
       />
       <ProjectTab
         label="Pipelines"

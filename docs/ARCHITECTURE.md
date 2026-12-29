@@ -376,7 +376,7 @@ databases of either flavor are unaffected). New tables:
   `recommendations`
 - **Global DB** (`userData/shopfloor.db`): `mastery_challenges`, `mastery_xp`
 
-Quest data is per-factory (per-project); Mastery XP is the developer's cross-factory skill
+Quests became tasks in project migration 22, and nothing reads `quests` or `quest_runs` any more. Mastery XP is the developer's cross-factory skill
 level, so it lives in the global database rather than any single project's.
 
 ### 8.3 Renderer additions
