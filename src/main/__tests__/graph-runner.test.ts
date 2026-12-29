@@ -96,7 +96,6 @@ function makeGraphConfig(nodes: GraphNode[], edges: Edge[], entryPoints: EntryPo
     version: 1 as const,
     project: { name: 'test', max_worktrees: 2, output: { mode: 'local' as const } },
     pipelines: { default: { steps: nodes.map((n) => n.step), nodes, edges, entryPoints } },
-    gates: {},
     environment: { ports: [] },
     improvement_loop: { dimensions: [], triggers: { manual: true } }
   }
@@ -1304,7 +1303,6 @@ pipelines:
       - type: run-shell
         name: ${stepName}
         command: echo ${stepName}
-gates: {}
 environment:
   ports: []
 improvement_loop:
@@ -1454,7 +1452,6 @@ pipelines:
         targetNodeId: n2
         targetPortId: in
     entryPoints: []
-gates: {}
 environment:
   ports: []
 improvement_loop:
@@ -2522,7 +2519,6 @@ pipelines:
         name: Run agent
         model: ollama/original-model
 
-gates: {}
 environment:
   ports: []
 improvement_loop:

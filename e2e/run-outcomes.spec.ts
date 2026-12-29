@@ -49,6 +49,10 @@ test('stopping a run keeps its work', async ({ page, electronApp }) => {
     const branch = execSync('git branch --list "shopfloor/*" --format="%(refname:short)"', { cwd: projectDir, encoding: 'utf8' }).trim()
     expect(execSync(`git show ${branch}:hello.txt`, { cwd: projectDir, encoding: 'utf8' })).toContain('hello')
     await expect(page.getByRole('option', { name: /Stopped/ })).toBeVisible()
+    // Also when the page is opened again, instead of following the run as it goes.
+    await page.reload()
+    await expect(page.getByRole('option', { name: /Stopped/ })).toBeVisible()
+    await page.getByRole('option', { name: /Stopped/ }).click()
 
     await page.getByTestId('delete-work').click()
     await page.getByTestId('confirm-delete-work').click()

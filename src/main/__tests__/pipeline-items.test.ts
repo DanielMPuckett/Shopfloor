@@ -150,7 +150,6 @@ async function run(
       version: 1,
       project: { name: 'p', max_worktrees: 1, output: { mode: 'local' } },
       pipelines: 'default' in pipelines ? pipelines : { default: pipelines },
-      gates: {},
       environment: { ports: [] },
       improvement_loop: { dimensions: [], triggers: { manual: true } }
     },

@@ -62,7 +62,6 @@ async function run(
     version: 1,
     project: { name: 'test', max_worktrees: 1, output: { mode } },
     pipelines: { ...others, default: { steps } },
-    gates: {},
     environment: { ports: [] },
     improvement_loop: { dimensions: [], triggers: { manual: true } },
     integrations: { github: { repo: 'owner/repo' } }

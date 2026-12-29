@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { Project, Task } from '@shared/ipc-types'
+import { isUnfinished } from '@renderer/lib/task-status'
 
 // ---------------------------------------------------------------------------
 // hubStore — M3-07. Aggregates the cross-project "needs you" list the Hub
@@ -99,15 +100,13 @@ async function loadQueuedRunItems(
 ): Promise<{ items: AttentionItem[]; runningRunIds: string[]; lastActiveAt: number | null; failed: boolean }> {
   try {
     const tasks = await window.shopfloor.tasks.list(project.id)
-    const candidates = tasks.filter((t) => t.status === 'pending' || t.status === 'running')
+    const candidates = tasks.filter(isUnfinished)
     const runResults = await Promise.allSettled(candidates.map((t) => window.shopfloor.runs.get(t.id)))
 
     const items: AttentionItem[] = []
     const runningRunIds: string[] = []
-    const times = tasks.map((t) => t.updatedAt)
     runResults.forEach((result, i) => {
       if (result.status !== 'fulfilled' || result.value == null) return
-      times.push(result.value.startedAt ?? 0, result.value.completedAt ?? 0)
       if (result.value.status === 'running') runningRunIds.push(result.value.id)
       if (result.value.status !== 'queued') return
       const task = candidates[i]
@@ -121,7 +120,7 @@ async function loadQueuedRunItems(
         to: `/projects/${project.id}/tasks?taskId=${task.id}`
       })
     })
-    return { items, runningRunIds, lastActiveAt: times.length > 0 ? Math.max(...times) : null, failed: false }
+    return { items, runningRunIds, lastActiveAt: tasks.length > 0 ? Math.max(...tasks.map((t) => t.updatedAt)) : null, failed: false }
   } catch {
     return { items: [], runningRunIds: [], lastActiveAt: null, failed: true }
   }
@@ -150,7 +149,7 @@ async function loadPausedRunItems(
     if (pauses.length === 0) return { items: [], pausedRunIds: [], failed: false }
 
     const tasks = await window.shopfloor.tasks.list(project.id)
-    const candidates = tasks.filter((t) => t.status === 'pending' || t.status === 'running')
+    const candidates = tasks.filter(isUnfinished)
     const runResults = await Promise.allSettled(candidates.map((t) => window.shopfloor.runs.get(t.id)))
 
     const taskByRunId = new Map<string, Task>()

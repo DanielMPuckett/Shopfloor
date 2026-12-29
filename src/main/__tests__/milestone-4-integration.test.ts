@@ -165,7 +165,6 @@ function makeGraphConfig(nodes: GraphNode[], edges: Edge[], entryPoints: EntryPo
     version: 1,
     project: { name: 'test', max_worktrees: 2, output: { mode: 'local' } },
     pipelines: { default: { steps: nodes.map((n) => n.step), nodes, edges, entryPoints } },
-    gates: {},
     environment: { ports: [] },
     improvement_loop: { dimensions: [], triggers: { manual: true } }
   } as unknown as ShopfloorConfig
@@ -307,7 +306,6 @@ describe('Milestone 4 — integration & regression sweep (M4-10)', () => {
       version: 1,
       project: { name: 'test', max_worktrees: 2, output: { mode: 'local' } },
       pipelines: { default: { steps: [] } },
-      gates: {},
       environment: {
         ports: [],
         start: { unix: 'fake-dev-server', windows: 'fake-dev-server' },

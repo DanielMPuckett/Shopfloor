@@ -8,6 +8,7 @@ import { GithubIssuePicker } from '@components/GithubIssuePicker'
 import { MissionHUD } from '@components/MissionHUD'
 import { RunBranchBar, StopRunBar } from '@components/RunNotices'
 import { RunAgainBar } from '@components/RunAgainBar'
+import { isUnfinished } from '@renderer/lib/task-status'
 import { IPC_CHANNELS } from '@shared/ipc-types'
 import type { GithubIssueSummary } from '@shared/ipc-types'
 
@@ -63,55 +64,34 @@ export function ProjectTasks(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId])
 
-  // Poll run status for active/selected task
+  // Follow unfinished tasks and their runs
   React.useEffect(() => {
-    const activeTasks = tasks.filter(
-      (t) => t.status === 'running' || t.status === 'pending'
-    )
-    if (activeTasks.length === 0) return
+    const unfinished = tasks.filter(isUnfinished)
+    if (projectId === undefined || unfinished.length === 0) return
 
+    let cancelled = false
     const timer = setInterval(() => {
-      Promise.all(
-        activeTasks.map(async (t) => {
-          try {
-            const run = await window.shopfloor.runs.get(t.id)
-            return { taskId: t.id, run }
-          } catch {
-            return { taskId: t.id, run: null }
-          }
-        })
-      ).then((results) => {
-        setRuns((prev) => {
-          const next = { ...prev }
-          for (const { taskId, run } of results) {
-            next[taskId] = run
-          }
-          return next
-        })
-
-        // Update task statuses from run results. A run's own status can be
-        // 'queued' (M3-02, over the project's run-limit) — Task.status has
-        // no such state (a queued run just hasn't started from the task's
-        // point of view yet), so it maps onto 'pending' here rather than
-        // widening Task.status to a run-only concept.
-        setTasks((prev) =>
-          prev.map((t) => {
-            const result = results.find((r) => r.taskId === t.id)
-            if (result?.run == null) return t
-            const taskStatus = result.run.status === 'queued' ? 'pending' : result.run.status
-            if (taskStatus !== t.status) {
-              return { ...t, status: taskStatus }
-            }
-            return t
-          })
-        )
-      }).catch(() => {
-        // Polling error — ignore silently, will retry
-      })
+      void (async () => {
+        try {
+          // The tasks come first: a run that ends in between is read again next time.
+          const fetched = await window.shopfloor.tasks.list(projectId)
+          const found = await Promise.all(
+            unfinished.map(async (t) => [t.id, await window.shopfloor.runs.get(t.id).catch(() => null)] as const)
+          )
+          if (cancelled) return
+          setRuns((prev) => ({ ...prev, ...Object.fromEntries(found) }))
+          setTasks(fetched)
+        } catch {
+          // Retried at the next interval
+        }
+      })()
     }, POLL_INTERVAL_MS)
 
-    return () => clearInterval(timer)
-  }, [tasks])
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [projectId, tasks])
 
   // Polling only covers unfinished tasks, so a finished one's run is loaded
   // when it is selected.
@@ -162,15 +142,12 @@ export function ProjectTasks(): React.JSX.Element {
   }
 
   function handleRunAgain(taskId: string): void {
-    window.shopfloor.runs
-      .get(taskId)
-      .then((run) => {
-        if (run == null) return
+    if (projectId === undefined) return
+    Promise.all([window.shopfloor.tasks.list(projectId), window.shopfloor.runs.get(taskId)])
+      .then(([fetched, run]) => {
         setRuns((prev) => ({ ...prev, [taskId]: run }))
-        // Polling picks the task up from here.
-        setTasks((prev) =>
-          prev.map((t) => (t.id === taskId ? { ...t, status: run.status === 'queued' ? 'pending' : run.status } : t))
-        )
+        // Following unfinished tasks picks it up from here.
+        setTasks(fetched)
       })
       .catch(() => {
         // The run has started; the page shows it the next time it is opened.

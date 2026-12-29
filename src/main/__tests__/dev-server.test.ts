@@ -41,7 +41,6 @@ function makeConfig(start?: { unix?: string; windows?: string }): ShopfloorConfi
     version: 1,
     project: { name: 'test', max_worktrees: 2, output: { mode: 'local' } },
     pipelines: { default: { steps: [] } },
-    gates: {},
     environment: {
       ports: [],
       start
