@@ -152,7 +152,6 @@
     "@electron-toolkit/preload": "^3.0.1",
     "@electron-toolkit/tsconfig": "^1.0.1",
     "@electron-toolkit/utils": "^3.0.0",
-    "@electron/rebuild": "^4.2.1",
     "@playwright/test": "^1.49.0",
     "@storybook/addon-a11y": "10.6.11",
     "@storybook/addon-docs": "10.6.11",
