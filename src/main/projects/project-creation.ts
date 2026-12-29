@@ -4,6 +4,7 @@ import { promisify } from 'util'
 import { app } from 'electron'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
+import { starterPipeline, type ProjectSetup } from '../../shared/starter-pipelines'
 
 const execFileAsync = promisify(execFile)
 
@@ -189,11 +190,9 @@ pipelines: {}
 }
 
 /** The `shopfloor.yaml` that project setup writes. */
-export function newProjectYaml(config: {
-  name: string
-  maxWorktrees: number
-  outputMode: 'pr' | 'branch' | 'local'
-}): string {
+export function newProjectYaml(config: ProjectSetup): string {
+  const { steps, ...graph } = starterPipeline(config.pipeline ?? { kind: 'empty' })
+  const pipeline = steps.length > 0 ? graph : { steps }
   return `version: 1
 
 project:
@@ -202,9 +201,7 @@ project:
   output:
     mode: ${config.outputMode}
 
-pipelines:
-  default:
-    steps: []
+${stringify({ pipelines: { default: pipeline } }).trim()}
 
 environment:
   ports: []

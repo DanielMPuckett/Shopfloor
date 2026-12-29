@@ -1,5 +1,5 @@
 import { ipcMain, app, dialog, shell, BrowserWindow } from 'electron'
-import { mkdirSync, writeFileSync, readFileSync } from 'fs'
+import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'fs'
 import { join, basename, sep } from 'path'
 import Database from 'better-sqlite3'
 import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, type AutomaticStart, type AutomaticStartRef, RunWithTitle, type WorktreeSession, type TechDebt, type RunExercise, type ExerciseResult, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type TaskChanges, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskFiles, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
@@ -55,6 +55,9 @@ import {
 } from '../worktree/manager'
 import { DB_PATH_ENV_VAR, dbPathForWorktree } from '../worktree/env-conventions'
 import { cloneProject, newProjectYaml, scaffoldNewProject } from '../projects/project-creation'
+import { readProjectFacts } from '../projects/project-facts'
+import { commitSetup, startRepository } from '../projects/project-git'
+import type { ProjectFacts, ProjectSetup } from '@shared/starter-pipelines'
 import { getTask, listTasks, updateTask, deleteTask } from '../tasks/task-status'
 import { saveTaskImages, getTaskImages } from '../tasks/task-images'
 import {
@@ -612,20 +615,34 @@ export function registerHandlers(
   // ---- projects:create-new --------------------------------------------------
   // Scaffolds a brand-new, empty project directory (minimal .shopfloor/ +
   // shopfloor.yaml with zero pipelines) and registers it.
-  ipcMain.handle(IPC_CHANNELS.PROJECTS_CREATE_NEW, (_event, name: string): Project => {
+  const createdHere = new Set<string>()
+  ipcMain.handle(IPC_CHANNELS.PROJECTS_CREATE_NEW, async (_event, name: string): Promise<Project> => {
     const { path, name: dirName } = scaffoldNewProject(name)
+    try {
+      await startRepository(path)
+    } catch (err) {
+      // The folder was made just now, so nothing of the person's is in it.
+      rmSync(path, { recursive: true, force: true })
+      throw new Error(`Could not start a git repository for the project: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    createdHere.add(path)
     return registerNewProjectRow(path, dirName)
   })
+
+  // ---- project:facts --------------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.PROJECT_FACTS, (_event, projectPath: string): Promise<ProjectFacts> =>
+    readProjectFacts(projectPath)
+  )
 
   // ---- project:create-shopfloor-yaml --------------------------------------
   ipcMain.handle(
     IPC_CHANNELS.PROJECT_CREATE_YAML,
-    (
-      _event,
-      projectPath: string,
-      config: { name: string; maxWorktrees: number; outputMode: 'pr' | 'branch' | 'local' }
-    ): void => {
+    async (_event, projectPath: string, config: ProjectSetup): Promise<void> => {
+      if ((await readProjectFacts(projectPath)).hasPipelines) {
+        throw new Error('This project already has pipelines, so its shopfloor.yaml was left as it is.')
+      }
       writeFileSync(join(projectPath, 'shopfloor.yaml'), newProjectYaml(config), 'utf8')
+      if (createdHere.delete(projectPath)) await commitSetup(projectPath, 'Set up Shopfloor')
     }
   )
 

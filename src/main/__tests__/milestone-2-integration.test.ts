@@ -93,6 +93,12 @@ const { mockCleanup, mockSpawn } = vi.hoisted(() => ({
   mockSpawn: vi.fn()
 }))
 
+vi.mock('../projects/project-git', () => ({
+  startRepository: vi.fn(),
+  commitSetup: vi.fn(),
+  hasRemote: async () => false
+}))
+
 vi.mock('../worktree/manager', () => ({
   createWorktree: vi.fn().mockResolvedValue({
     session: { id: 'ws1', path: '/tmp/wt' },
