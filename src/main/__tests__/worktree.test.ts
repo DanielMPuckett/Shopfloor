@@ -541,7 +541,7 @@ describe('cleanupOrphanedSessions', () => {
 
     // Now simulate git listing a worktree list that does NOT include our path
     mockExecFile.mockImplementation(
-      (_cmd: string, _args: string[], callback: (err: null, out: { stdout: string; stderr: string }) => void) => {
+      (_cmd: string, _args: string[], _options: object, callback: (err: null, out: { stdout: string; stderr: string }) => void) => {
         callback(null, {
           stdout: 'worktree /some/other/path\nbranch refs/heads/main\n\n',
           stderr: ''
@@ -573,7 +573,7 @@ describe('cleanupOrphanedSessions', () => {
     const worktreePath = handle.path
 
     mockExecFile.mockImplementation(
-      (_cmd: string, _args: string[], callback: (err: null, out: { stdout: string; stderr: string }) => void) => {
+      (_cmd: string, _args: string[], _options: object, callback: (err: null, out: { stdout: string; stderr: string }) => void) => {
         callback(null, {
           stdout: `worktree ${worktreePath}\nbranch refs/heads/${handle.branch}\n\n`,
           stderr: ''
