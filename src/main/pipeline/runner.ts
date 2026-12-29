@@ -2010,6 +2010,7 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
         if (err instanceof GithubOutputError) {
           // Only thrown once the branch has been pushed, so nothing is lost.
           outputError = { message: err.message, reason: err.reason }
+          db.prepare('UPDATE runs SET error = ? WHERE id = ?').run(`No pull request was made. ${err.message}`, runId)
         } else {
           // Still non-fatal to the run, but its work may not be committed
           // (e.g. git has no user name, or a commit hook refused).
