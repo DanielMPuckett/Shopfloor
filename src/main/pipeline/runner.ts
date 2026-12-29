@@ -962,7 +962,6 @@ async function executeStep(
         for (const [name, tool] of ownTools) attachedTools.set(name, tool)
       }
 
-      const ask = async (inputTexts: string[]): Promise<string> => {
       const ask = async (inputTexts: string[], endWith?: ReturnType<typeof itemsQuestion>): Promise<string> => {
         let reply = ''
         const rawStream = provider.execute(agentStep, {
