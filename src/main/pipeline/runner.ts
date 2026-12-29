@@ -81,6 +81,7 @@ import {
   agentItemTypes,
   correctionInstruction,
   itemsInstruction,
+  itemsQuestion,
   MAX_CORRECTIONS,
   newItemsFile,
   readAgentItems
@@ -120,6 +121,8 @@ import {
 const NATIVE_TOOL_CALLING_PROVIDERS = new Set(['anthropic', 'codex', 'grok', 'ollama'])
 /** These start a project's own tool servers themselves. */
 const PROVIDERS_THAT_START_SERVERS = new Set(['anthropic', 'codex', 'grok'])
+/** These can hold a model to a format, so that it can't return items of another shape. */
+const PROVIDERS_WITH_FORMATS = new Set(['ollama'])
 
 // ---------------------------------------------------------------------------
 // Stop gates — the one pause/resume primitive every stop point in a run goes
@@ -925,11 +928,12 @@ async function executeStep(
           for (const [name, tool] of servers.tools) attachedTools.set(name, tool)
         }
       }
-      const ask = async (inputTexts: string[]): Promise<string> => {
+      const ask = async (inputTexts: string[], endWith?: ReturnType<typeof itemsQuestion>): Promise<string> => {
         let reply = ''
         const rawStream = provider.execute(effectiveStep, {
           ...providerContext,
           ...(attachedTools.size > 0 ? { mcpTools: attachedTools } : {}),
+          ...(endWith != null ? { endWith } : {}),
           ...(inputTexts.length > 0 ? { inputText: inputTexts.join('\n\n') } : {}),
           ...(inputImages.length > 0 ? { images: [...(providerContext.images ?? []), ...inputImages] } : {})
         })
@@ -969,7 +973,9 @@ async function executeStep(
       for (let tries = 0, problem = ''; types.length > 0; tries++) {
         const file = await newItemsFile(worktreePath)
         const again = tries > 0 ? [correctionInstruction(problem, rawOutput)] : []
-        rawOutput = await ask([...inputTexts, itemsInstruction(types, node, file), ...again])
+        rawOutput = PROVIDERS_WITH_FORMATS.has(providerName)
+          ? await ask([...inputTexts, `After your work you are asked for these items for the next step: ${types.join(', ')}.`, ...again], itemsQuestion(types))
+          : await ask([...inputTexts, itemsInstruction(types, node, file), ...again])
         ctx.signal?.throwIfAborted()
         const returned = await readAgentItems(worktreePath, file, rawOutput, node)
         if ('items' in returned) {

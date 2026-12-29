@@ -55,7 +55,8 @@ fails when all it returns is text. A type a developer names is not checked.
 
 **Items from an agent:** the types on an agent step's outputs are what it has to return. The prompt gives
 their formats and names a file in the worktree for them. A model without file tools puts the same JSON at
-the end of its reply, so every AI tool can do it. Shopfloor checks every item and that the files it links
+the end of its reply, so every AI tool can do it. A model in Ollama is asked for the items after its work
+instead, and Ollama holds the answer to the format, because a small model gets lost in a long one. Shopfloor checks every item and that the files it links
 exist in the project, and fills in their size and fingerprint. The agent gets two tries to correct what is
 wrong, then the step fails. An empty list is a valid answer. The items are kept with the task.
 

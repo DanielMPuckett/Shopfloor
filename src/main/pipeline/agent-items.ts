@@ -41,6 +41,33 @@ export function itemsInstruction(types: readonly KnownItemType[], node: GraphNod
   ].join('\n')
 }
 
+/** The same question for a provider that can hold a model to a format, which a small model needs. */
+export function itemsQuestion(types: readonly KnownItemType[]): { question: string; schema: Record<string, unknown> } {
+  return {
+    question: [
+      `Now give the items that the next step needs from your work, as JSON with a list for each type: ${types.join(', ')}.`,
+      'Use an empty list for a type when there is nothing to report. For a linked file, give only its path from the project folder.'
+    ].join('\n'),
+    schema: {
+      type: 'object',
+      properties: Object.fromEntries(types.map((type) => [type, { type: 'array', items: shapeOnly(itemFormat(type)) }])),
+      required: [...types]
+    }
+  }
+}
+
+/** What a model is held to while it writes. Patterns and limits are checked afterwards, since not every program can. */
+function shapeOnly(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(shapeOnly)
+  if (schema == null || typeof schema !== 'object') return schema
+  const { pattern: _p, format: _f, minimum: _n, maximum: _x, exclusiveMinimum: _en, exclusiveMaximum: _ex, minLength: _l, maxLength: _m, properties, ...rest } = schema as Record<string, unknown>
+  return {
+    ...Object.fromEntries(Object.entries(rest).map(([key, value]) => [key, shapeOnly(value)])),
+    // Not a rule but a list of fields, and one of those may be called "format"
+    ...(properties != null ? { properties: Object.fromEntries(Object.entries(properties).map(([field, value]) => [field, shapeOnly(value)])) } : {})
+  }
+}
+
 export function correctionInstruction(problem: string, reply: string): string {
   return [
     'You already did this step. The files you changed are still there. Only the items you returned have to be corrected:',

@@ -159,13 +159,23 @@ export class OllamaProvider implements Provider {
         if (calls.length === 0) {
           // A model may end without a word once its tools did the work, but
           // one that never did anything must not look finished.
-          if (turn === 0 && answer.trim() === '') {
+          if (turn === 0 && answer.trim() === '' && context.endWith == null) {
             throw new ProviderError(
               `The model "${modelId}" gave an empty answer and did no work`,
               'ollama',
               'Run the task again, or choose a larger model'
             )
           }
+          if (context.endWith == null) return
+          messages.push({ role: 'assistant', content: answer }, { role: 'user', content: context.endWith.question })
+          let data = ''
+          for await (const chunk of this.stream(messages, modelId, undefined, context.signal, context.endWith.schema)) {
+            data += chunk.token
+            if (chunk.cutOff === true) throw contextFull(modelId)
+            used.inputTokens += chunk.inputTokens ?? 0
+            used.outputTokens += chunk.outputTokens ?? 0
+          }
+          yield { type: 'token', content: `\n\n\`\`\`json\n${data.trim()}\n\`\`\``, timestamp: Date.now(), ...used }
           return
         }
 
@@ -242,7 +252,9 @@ export class OllamaProvider implements Provider {
     messages: ModelMessage[],
     model: string,
     tools?: OllamaToolDefinition[],
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    /** A JSON Schema the answer must follow. The model then answers at once: its work is done by now. */
+    format?: Record<string, unknown>
   ): AsyncGenerator<StreamChunk> {
     let response: Response
     try {
@@ -257,7 +269,8 @@ export class OllamaProvider implements Provider {
           stream: true,
           truncate: false,
           shift: false,
-          ...(tools != null ? { tools } : {})
+          ...(tools != null ? { tools } : {}),
+          ...(format != null ? { format, think: false } : {})
         }),
         signal
       })
