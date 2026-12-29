@@ -10,7 +10,8 @@ async function main([command, ...rest]: string[]): Promise<number> {
       env: process.env,
       cwd: process.cwd(),
       print: (line) => process.stdout.write(`${line}\n`),
-      printError: (line) => process.stderr.write(`${line}\n`)
+      printError: (line) => process.stderr.write(`${line}\n`),
+      write: (text, to) => process[to].write(text)
     })
   }
   if (command === 'agent-tools' && rest.length === 1) {

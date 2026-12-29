@@ -4,7 +4,7 @@ import { screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { render } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { BUILT_TOOLS, type ToolInfo } from '@shared/tools'
+import { BUILT_TOOLS, UNFINISHED_TOOLS, type ToolInfo } from '@shared/tools'
 import { PROJECT, renderPage, stubApi } from '@renderer/testing/render-page'
 import { sendTo, WORK_BOARD, type SentItem } from '@renderer/lib/send-to'
 import { TOOL_SCREENS, type ToolScreenProps } from '@components/tools/screens'
@@ -24,7 +24,7 @@ beforeEach(() => {
 
 describe('a tool’s screen', () => {
   it('exists for every built tool', () => {
-    expect(BUILT_TOOLS.map((t) => t.id).filter((id) => id !== WORK_BOARD && !Object.hasOwn(TOOL_SCREENS, id))).toEqual([])
+    expect(BUILT_TOOLS.map((t) => t.id).filter((id) => id !== WORK_BOARD && !UNFINISHED_TOOLS.includes(id) && !Object.hasOwn(TOOL_SCREENS, id))).toEqual([])
   })
 
   it('opens empty, or with the attached item that was sent', async () => {

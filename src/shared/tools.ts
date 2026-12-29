@@ -86,6 +86,27 @@ export interface ToolActionOutcome {
 
 export const BUILT_TOOLS: readonly BuiltTool[] = [
   {
+    id: 'isolated-run-space',
+    name: 'Isolated run space',
+    group: 'Safe sandbox',
+    field: 'Used by every field',
+    summary: 'Runs a command that can reach only the files and addresses you allow.',
+    accepts: ['project-files', 'binary', 'text'],
+    produces: ['log', 'evidence'],
+    worksWith: ['virtual-machine-manager', 'malware-analyzer', 'practice-targets'],
+    actions: [
+      {
+        id: 'run',
+        name: 'Run a command with limits',
+        summary: 'Passes when the command ends with the expected exit code and tried nothing outside the limits of the project. It reads the text it receives from its input.',
+        options: [
+          { name: 'command', kind: 'text', required: true, summary: 'The command to run, such as npm test.' },
+          { name: 'exit-code', kind: 'number', summary: 'The exit code it should end with. 0 when left out.' }
+        ]
+      }
+    ]
+  },
+  {
     id: 'work-board-and-backlog',
     name: 'Work board and backlog',
     group: 'Project and product planning',
@@ -103,6 +124,9 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
     ]
   }
 ]
+
+/** Tools that still miss their screen or their lesson. Empty at the end of each phase (#138). */
+export const UNFINISHED_TOOLS: readonly string[] = ['isolated-run-space']
 
 export function findTool(id: string): BuiltTool | undefined {
   return BUILT_TOOLS.find((t) => t.id === id)

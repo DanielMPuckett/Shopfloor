@@ -113,7 +113,11 @@ describe.runIf(process.platform === 'linux')('a command in a run space', () => {
     const { output, blocked } = await run('node break-out.js')
     expect(output).toBe('file ENOENT\nproxy 403\ndirect ECONNREFUSED\n')
     expect(requests).toBe(0)
-    expect(blocked).toMatchObject([{ kind: 'network', target: `127.0.0.1:${port}` }])
+    expect(blocked).toMatchObject([
+      { kind: 'file', target: join(dir, 'forbidden.txt'), program: 'node', times: 1 },
+      { kind: 'network', target: `127.0.0.1:${port}`, program: 'node', times: 1 }
+    ])
+    for (const { at } of blocked) expect(Math.abs(Date.now() - Date.parse(at))).toBeLessThan(20_000)
   })
 
   it('reaches an address that it was given', async () => {
@@ -143,6 +147,37 @@ describe.runIf(process.platform === 'linux')('a command in a run space', () => {
     // Nor by making the file when there is none
     await run('echo x > shopfloor.yaml')
     expect(existsSync(join(project, 'shopfloor.yaml'))).toBe(false)
+  })
+
+  it('has every attempt recorded, whichever way it goes', async () => {
+    const secret = join(dir, 'forbidden.txt')
+    const { blocked } = await run(`cd ..; cat forbidden.txt; cat < forbidden.txt; ln -s '${secret}' ~/link; cat ~/link; echo x > new.txt; mkdir made; cp ~/link /etc/x; ls nothing.txt; curl -sS --noproxy '*' http://192.0.2.1`)
+    expect(blocked.map(({ kind, target, detail, program }) => [kind, target, detail, program])).toEqual([
+      ['file', secret, 'Tried to read it', 'cat'],
+      ['file', secret, 'Tried to read it', 'bash'],
+      ['file', join(dir, 'new.txt'), 'Tried to change it', 'bash'],
+      ['file', join(dir, 'made'), 'Tried to change it', 'mkdir'],
+      ['file', secret, 'Tried to read it', 'cp'],
+      ['network', '192.0.2.1:80', 'Tried to connect without the proxy', 'curl']
+    ])
+    expect(blocked[0].times).toBe(2)
+    expect(existsSync(join(dir, 'new.txt'))).toBe(false)
+  })
+
+  it('has nothing recorded when ordinary programs stay inside', async () => {
+    const { blocked } = await run('git init -q ~/made; node -e "require(\'fs\').readdirSync(\'.\')"; npm --version; echo x > /dev/null')
+    expect(blocked).toEqual([])
+  })
+
+  it('can’t add to the record or keep anything out of it', async () => {
+    const { blocked } = await run(`(echo '1<x> 1700000000.000000 execve("/x", []) = 0' >&3) 2>/dev/null; ls "$SRT_OBSERVE_SOCK"; kill -9 $PPID; kill -9 -1; cat '${join(dir, 'forbidden.txt')}'`)
+    expect(blocked.map((b) => b.target)).toEqual([join(dir, 'forbidden.txt')])
+  })
+
+  it('reads what it is given from its input', async () => {
+    let output = ''
+    await runInSpace({ command: 'wc -c', cwd: project, input: 'five!', limits: parseRunSpace(undefined), onOutput: (text) => (output += text) })
+    expect(output.trim()).toBe('5')
   })
 
   it('gets no keys from the environment, and an empty home of its own', async () => {

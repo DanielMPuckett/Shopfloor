@@ -1,4 +1,4 @@
-import { execSync } from 'child_process'
+import { execSync, spawnSync } from 'child_process'
 import { createHash } from 'crypto'
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'fs'
 import path from 'path'
@@ -171,6 +171,22 @@ test.describe('Packaged build smoke test', () => {
       const run = await runToolSteps(page, projectDir, 'It reads 21')
       expect(run.steps.find((s) => s.stepName === 'check')?.result).toMatchObject({ passed: true })
       expect(run.status).toBe('success')
+    } finally {
+      await electronApp.close()
+      await cleanup()
+    }
+  })
+
+  test('a command runs in an isolated run space', async ({ electronApp }) => {
+    test.skip(process.platform !== 'linux', 'The other systems follow in #100 and #101')
+    const { projectDir, cleanup } = await createTempProject()
+    try {
+      const { program, app } = await electronApp.evaluate(({ app }) => ({ program: process.execPath, app: app.getAppPath() }))
+      const args = [path.join(app, 'out/main/cli.js'), 'tool', 'isolated-run-space', 'run', '--command=cat shopfloor.yaml; curl -s http://example.com']
+      const { stdout, stderr } = spawnSync(program, args, { cwd: projectDir, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8' })
+      expect(stderr).toBe('')
+      expect(stdout).toContain('version: 1')
+      expect(stdout).toContain('✗ example.com:80: host is not on the allow list, by curl')
     } finally {
       await electronApp.close()
       await cleanup()

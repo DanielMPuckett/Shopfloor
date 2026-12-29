@@ -61,7 +61,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y bubblewrap socat ripgrep
+          sudo apt-get install -y bubblewrap socat ripgrep strace
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Unit tests

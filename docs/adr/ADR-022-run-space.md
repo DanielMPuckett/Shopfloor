@@ -28,6 +28,11 @@ account and firewall rules on Windows. Its version is pinned, because it is stil
   keys.
 - **Memory is measured four times a second** for the command and everything it started, and it is all
   stopped above the limit. A hard limit needs rights that a normal user doesn't have on every system.
+- **Attempts are recorded from outside.** On Linux, `strace` reads each call for a file or an address from
+  the system. The command can't reach it, and the walls don't depend on it. A blocked path counts when it
+  exists on this computer, so that ordinary searching for files isn't reported. `/proc`, `/sys` and `/dev`
+  are left out: programs look there each time they start. The record is written after the command has
+  ended, to `.shopfloor/files` in the project, which no run space can change. The item has its hash.
 - **One run space per process.** The library keeps one set of walls at a time. `shopfloor tool` starts a
   process for each run already.
 
@@ -45,9 +50,11 @@ memory and 10 minutes.
 
 ## Consequences
 
-- Linux needs `bubblewrap`, `socat` and `ripgrep`. The tool names what is missing and how to install it.
+- Linux needs `bubblewrap`, `socat`, `ripgrep` and `strace`. The tool names what is missing and how to install it.
   Ubuntu 24.04 and newer also stop programs from making a sandbox until the person allows it.
 - The system's own folders, such as `/etc`, can be read. They hold no passwords that a normal user can see.
+- Watching costs time: a command that opens many files takes two to three times as long to start.
+- A command can't use a debugger or `strace` itself.
 - A program can use more than its memory for up to a quarter of a second.
 - A program that ignores the proxy variables can't connect at all, not even to a listed address.
 - `git` in a run's copy can't see the repository, which is outside that copy.

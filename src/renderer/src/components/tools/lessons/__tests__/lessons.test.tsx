@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PROJECT, renderPage, stubApi } from '@renderer/testing/render-page'
 import { useAppStore } from '@stores/appStore'
 import type { Task, ToolLessonProgress } from '@shared/ipc-types'
-import { BUILT_TOOLS } from '@shared/tools'
+import { BUILT_TOOLS, UNFINISHED_TOOLS } from '@shared/tools'
 import { ToolFrame } from '../../ToolFrame'
 import { TOOL_LESSONS } from '..'
 import { defineLesson, LEVELS } from '../lesson'
@@ -26,7 +26,7 @@ beforeEach(() => {
 
 describe('the lessons', () => {
   it('has one for beginners for every built tool, with a step that checks what they did', () => {
-    const missing = BUILT_TOOLS.filter((tool) => !TOOL_LESSONS.some((l) => l.tool === tool.id && l.level === 'beginner' && l.steps.some((s) => s.done != null)))
+    const missing = BUILT_TOOLS.filter((tool) => !UNFINISHED_TOOLS.includes(tool.id) && !TOOL_LESSONS.some((l) => l.tool === tool.id && l.level === 'beginner' && l.steps.some((s) => s.done != null)))
     expect(missing.map((tool) => tool.name)).toEqual([])
   })
 

@@ -21,6 +21,8 @@ export interface CommandIo {
   cwd: string
   print: (line: string) => void
   printError: (line: string) => void
+  /** What an action prints while it works, which can end in the middle of a line. */
+  write?: (text: string, to: 'stdout' | 'stderr') => void
 }
 
 const FILE_OPTIONS = {
@@ -79,7 +81,7 @@ async function run([toolId, actionId, ...rest]: string[], io: CommandIo): Promis
   const { items, tasks } = openTasks(received, await readTask(env['SHOPFLOOR_TASK_PATH']))
   const options = readOptions(action, values)
   const network = action.target != null ? await authorize(tool, action, String(options[action.target] ?? ''), io) : undefined
-  const outcome = await runAction({ items, tasks, options, cwd: io.cwd, network })
+  const outcome = await runAction({ items, tasks, options, cwd: io.cwd, network, onOutput: (text) => io.write?.(text, values.json === true ? 'stderr' : 'stdout') })
   const made = outcome.items ?? []
   for (const item of made) {
     const problem = itemProblem(item)

@@ -489,3 +489,8 @@ ${extra}  unfinished:
     expect(parseShopfloorYaml(yaml(each), 'ready').errors[0].message).toContain('pipelines.unfinished.b')
   })
 })
+
+it('shows a mistake in the limits of the run space where it is', () => {
+  const { errors } = parseShopfloorYaml('version: 1\nproject:\n  name: x\npipelines: {}\nrun_space:\n  network: ["*"]\n')
+  expect(errors).toMatchObject([{ line: 5, field: 'run_space', message: expect.stringContaining('run_space, network.0: Write an address') }])
+})

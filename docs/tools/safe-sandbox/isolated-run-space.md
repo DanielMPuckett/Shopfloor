@@ -5,7 +5,7 @@ Runs any command, app or AI agent with limits on files and network, then resets.
 - **Group:** Safe sandbox, Used by every field
 - **Who uses it:** Developers, security testers, AI agent users
 - **Existing products:** Docker Desktop, Windows Sandbox, sandbox-runtime
-- **Status:** Selected, not built
+- **Status:** Being built. The command works on Linux; the screen and the lesson follow.
 
 ## What it must do
 
@@ -34,10 +34,10 @@ An agent installs an unknown package inside the run space, the tests run there, 
 ```yaml
 - type: custom
   name: isolated-run-space
-  exec: shopfloor tool isolated-run-space run
+  exec: shopfloor tool isolated-run-space run --command="npm test"
 ```
 
-This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
+The limits are in `run_space` in the pipeline file (ADR-022). See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

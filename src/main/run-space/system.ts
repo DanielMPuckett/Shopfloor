@@ -1,5 +1,6 @@
 import { accessSync, constants, existsSync, readdirSync, readFileSync } from 'fs'
 import { homedir } from 'os'
+import { traced } from './linux-trace'
 import { basename, delimiter, dirname, join } from 'path'
 
 // ---------------------------------------------------------------------------
@@ -11,6 +12,8 @@ export interface SpaceSystem {
   programFolders: (env: NodeJS.ProcessEnv) => string[]
   /** The folders to read, in a form in which the ones to write inside them stay writable. */
   aroundWritable: (read: string[], write: string[]) => string[]
+  /** Starts a command line so that its calls can be read from descriptor 3. Null when the walls report by themselves. */
+  traced: ((command: string) => { program: string; args: string[] }) | null
   /** Why this computer can't make a run space, with what to do about it. Null when it can. */
   problem: () => string | null
   /** Why it could not start, seen from what it printed, or null when the command itself failed. */
@@ -54,20 +57,23 @@ function readText(path: string): string {
   }
 }
 
-const LINUX_PACKAGES = { bwrap: 'bubblewrap', socat: 'socat', rg: 'ripgrep' }
+const LINUX_PACKAGES = { bwrap: 'bubblewrap', socat: 'socat', rg: 'ripgrep', strace: 'strace' }
 
 const linux: SpaceSystem = {
   programFolders: (env) => ['/usr', '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/etc', '/opt', '/nix', '/snap', ...ownPrograms(env)].filter((folder) => existsSync(folder)),
   // A folder is opened for reading after the ones for writing, and would close those inside it
   aroundWritable: (read, write) => read.flatMap((folder) => without(folder, write)),
+  traced,
   problem: () => {
     const missing = Object.entries(LINUX_PACKAGES).flatMap(([program, name]) => (onPath(program) ? [] : [name]))
     return missing.length > 0 ? `An isolated run space needs ${missing.join(', ')}. On Ubuntu and Debian: sudo apt install ${missing.join(' ')}` : null
   },
-  startProblem: (printed) =>
-    /^(bwrap|apply-seccomp): /m.test(printed) && readText('/proc/sys/kernel/apparmor_restrict_unprivileged_userns').trim() === '1'
+  startProblem: (printed) => {
+    if (/^strace: .*(PTRACE|ptrace|Operation not permitted)/m.test(printed)) return 'This computer doesn’t let programs be watched, which a run space needs to record what it blocks. To allow it until the next restart: sudo sysctl -w kernel.yama.ptrace_scope=1'
+    return /^(bwrap|apply-seccomp): /m.test(printed) && readText('/proc/sys/kernel/apparmor_restrict_unprivileged_userns').trim() === '1'
       ? 'This computer stops programs from making a run space, as Ubuntu does since 24.04. To allow it until the next restart: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0'
-      : null,
+      : null
+  },
   memoryOf: (pid) => {
     const children = new Map<number, number[]>()
     const pages = new Map<number, number>()

@@ -73,7 +73,7 @@ the file for your system from [Releases](https://github.com/DanielMPuckett/Shopf
   If it says that `libfuse.so.2` is missing, install `libfuse2t64` (Ubuntu 24.04), `libfuse2` (older
   Ubuntu) or `fuse-libs` (Fedora).
 
-  Isolated run spaces also need `bubblewrap`, `socat` and `ripgrep`.
+  Isolated run spaces also need `bubblewrap`, `socat`, `ripgrep` and `strace`.
 
 **2. Add a project**
 

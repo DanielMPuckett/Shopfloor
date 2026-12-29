@@ -16,6 +16,7 @@ import type {
   ImprovementDimension,
   CustomAgent
 } from '@shared/pipeline-types'
+import { parseRunSpace } from '../../shared/run-space'
 import { parseToolServers } from '../../shared/tool-servers'
 import { decodeNode, decodeEdge, decodeEntryPoint } from '@shared/pipeline-graph'
 import { lineAt, lineOfOffset } from './positions'
@@ -285,6 +286,14 @@ export function parseShopfloorYaml(content: string, forPipeline?: string): Parse
       message: 'pipelines is required',
       field: 'pipelines'
     })
+  }
+
+  // ---- run_space ----------------------------------------------------------------
+  // Read by the Isolated run space itself (run-space/limits.ts). Checked here to show a mistake in its place.
+  try {
+    parseRunSpace(raw['run_space'])
+  } catch (err) {
+    errors.push({ ...posFor('run_space'), message: (err as Error).message.replace(' in shopfloor.yaml', ''), field: 'run_space' })
   }
 
   if (errors.length > 0) {

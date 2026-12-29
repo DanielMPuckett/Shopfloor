@@ -2,6 +2,7 @@ import type { PortItem } from '../../shared/pipeline-types'
 import type { TaskItem } from '../../shared/item-types'
 import type { ToolActionOutcome } from '../../shared/tools'
 import type { AuthorizedNetwork } from '../authorized/network'
+import { run as runIsolated } from './isolated-run-space/run'
 import { checkReady } from './work-board/check-ready'
 
 export type OptionValues = Record<string, string | number | boolean | undefined>
@@ -16,12 +17,15 @@ export interface ToolActionInput {
   cwd: string
   /** The only way to another system. Given to an action with a `target`, once that is on the project's list. */
   network?: AuthorizedNetwork
+  /** Shows what an action prints while it works. */
+  onOutput?: (text: string) => void
 }
 
 export type RunToolAction = (input: ToolActionInput) => ToolActionOutcome | Promise<ToolActionOutcome>
 
 /** What runs each action in src/shared/tools.ts, by `tool/action`. Must not load Electron: the command runs without it. */
 export const TOOL_ACTIONS: Readonly<Record<string, RunToolAction>> = {
+  'isolated-run-space/run': runIsolated,
   'work-board-and-backlog/check-ready': checkReady
 }
 
