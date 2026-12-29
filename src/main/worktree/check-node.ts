@@ -24,8 +24,16 @@ function folderWithNode(): string {
 }
 
 /** The environment for a check, in which `node` always works. */
-export function withNode(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  // Windows calls it Path.
-  const name = Object.keys(env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH'
-  return { ...env, [name]: [env[name], folderWithNode()].filter(Boolean).join(delimiter) }
+export function withNode(env: NodeJS.ProcessEnv, platform = process.platform): NodeJS.ProcessEnv {
+  if (platform !== 'win32') return { ...env, PATH: joined(env.PATH) }
+  // Windows ignores case in names, so it may be there as Path, as PATH, or as both.
+  // Of names that differ only in case, Node.js passes on the first in this order.
+  const isPath = (key: string): boolean => key.toUpperCase() === 'PATH'
+  const [used] = Object.keys(env).filter(isPath).sort()
+  const others = Object.entries(env).filter(([key]) => !isPath(key))
+  return { ...Object.fromEntries(others), PATH: joined(used != null ? env[used] : undefined) }
+}
+
+function joined(path: string | undefined): string {
+  return [path, folderWithNode()].filter(Boolean).join(delimiter)
 }

@@ -12,8 +12,13 @@ describe('withNode', () => {
   })
 
   it("finds the person's own programs first", () => {
-    const env = withNode({ Path: 'mine' })
-    expect(Object.keys(env)).toEqual(['Path'])
-    expect(env['Path']).toMatch(/^mine[:;]./)
+    expect(withNode({ PATH: 'mine' }, 'linux').PATH).toMatch(/^mine[:;]./)
+    expect(withNode({ Path: 'mine' }, 'win32').PATH).toMatch(/^mine[:;]./)
+  })
+
+  it('leaves one path on Windows, where Path and PATH are the same', () => {
+    const env = withNode({ Path: 'hidden', PATH: 'used', OTHER: 'x' }, 'win32')
+    expect(Object.keys(env).sort()).toEqual(['OTHER', 'PATH'])
+    expect(env.PATH).toMatch(/^used[:;]./)
   })
 })
