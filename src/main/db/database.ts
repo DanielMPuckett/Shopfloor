@@ -1323,6 +1323,17 @@ const GLOBAL_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
          SELECT lessons.id FROM lessons JOIN courses ON courses.id = lessons.course_id
          WHERE courses.source = 'set' OR courses.made_here = 1)`
     ]
+  },
+  {
+    version: 14,
+    statements: [
+      // The guided lessons of the tools, which ship with the app
+      `CREATE TABLE tool_lesson_progress (
+        lesson_id TEXT PRIMARY KEY,
+        steps_done INTEGER NOT NULL,
+        finished_at INTEGER
+      )`
+    ]
   }
 ]
 

@@ -126,6 +126,17 @@ The example in each file uses the `custom` step with the `shopfloor tool <name> 
 
 A step gets its items by itself. By hand, `--input` and `--output` name files with items, and `--json` prints the result. Exit code 1 means the check failed, and 2 that it could not be done, for example because an item was missing.
 
+## Every tool has a guided lesson
+
+A tool is finished only when it has a lesson for beginners. A test fails when a built tool has none.
+
+- Learn, in the header of every tool, opens the lesson beside the tool. The Learn page lists all of them by field, from beginner to advanced.
+- A lesson takes a few minutes. Each step asks for one thing in the real tool, and most steps check that the learner did it.
+- What was there before a step began doesn't count, and a learner can skip a step that doesn't work out.
+- A tool that can be dangerous teaches on something harmless of the learner's own, such as an example file or a server on this computer.
+
+A lesson is a file in [`lessons`](../../src/renderer/src/components/tools/lessons/work-board.ts), added to the list in `index.ts` there. The tool's screen hands `ToolFrame` what the steps look at.
+
 ## Where things are saved
 
 | What                                             | Where                                                                       |

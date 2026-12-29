@@ -51,6 +51,8 @@ export interface ToolAction {
 
 /** A tool that exists, with its actions. */
 export interface BuiltTool extends ToolInfo {
+  /** The kind of work it belongs to, such as "Electrical engineering". Learn groups the lessons by it. */
+  field: string
   group: string
   summary: string
   actions: readonly ToolAction[]
@@ -87,6 +89,7 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
     id: 'work-board-and-backlog',
     name: 'Work board and backlog',
     group: 'Project and product planning',
+    field: 'Project and product planning',
     summary: 'Tracks tasks through custom stages, with sprints and automation.',
     accepts: ['any'],
     produces: ['task'],

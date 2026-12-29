@@ -43,6 +43,13 @@ export interface Task {
   items?: AttachedItem[]
 }
 
+/** How far the person is in the lesson of a tool. */
+export interface ToolLessonProgress {
+  lessonId: string
+  stepsDone: number
+  finishedAt: number | null
+}
+
 /** An item attached to a task, without its content. */
 export interface AttachedItem {
   id: string
@@ -556,6 +563,8 @@ export const IPC_CHANNELS = {
   RUN_MANUAL_TAKEOVER: 'run:manual-takeover',
   AUTHORIZED_TARGETS_GET: 'authorized-targets:get',
   AUTHORIZED_TARGETS_SAVE: 'authorized-targets:save',
+  TOOL_LESSONS_PROGRESS: 'tool-lessons:progress',
+  TOOL_LESSONS_SAVE: 'tool-lessons:save',
   TOOL_LIBRARY_LIST: 'tool-library:list',
   TOOL_LIBRARY_CREATE: 'tool-library:create',
   TOOL_LIBRARY_CHANGE: 'tool-library:change',

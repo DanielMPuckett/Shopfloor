@@ -5,6 +5,7 @@ import type { CourseImportResult, CourseSourceKind, LearnerCourseSummary } from 
 import { Button } from '@components/ui/Button'
 import { StateLabel } from '@components/ui/StateLabel'
 import { errorReason } from '@renderer/lib/error-reason'
+import { LessonList } from '@components/tools/lessons/LessonList'
 import { VersionUpdateModal } from './VersionUpdateModal'
 
 const SOURCE: Record<CourseSourceKind, string> = { set: 'Shopfloor', imported: 'Imported', own: 'Yours' }
@@ -96,6 +97,7 @@ export function CourseListPage(): React.JSX.Element {
         </Button>
       </header>
       <div className="flex-1 overflow-y-auto px-6 py-3">
+        <h2 className="text-sm font-semibold text-text">Courses</h2>
         {error != null && <p role="alert" className="py-2 text-sm text-error">{error}</p>}
         {courses == null ? (
           error == null && <p className="py-3 text-sm text-text-muted">Loading…</p>
@@ -115,6 +117,7 @@ export function CourseListPage(): React.JSX.Element {
             ))}
           </ul>
         )}
+        <LessonList />
       </div>
       {updated != null && (
         <VersionUpdateModal reconciliation={updated.reconciliation} onContinue={() => navigate(`/learn/${updated.courseId}`)} />

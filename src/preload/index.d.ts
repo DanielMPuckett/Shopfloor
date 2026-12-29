@@ -1,3 +1,4 @@
+import type { ToolLessonProgress } from '@shared/ipc-types'
 import type { AuthorizedTargets, AuthorizedTargetsInput, AuthorizedTargetsState } from '@shared/authorized-targets'
 import type { EntryRef, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '@shared/library/kinds'
 import type { McpServerDefinition } from '@shared/pipeline-types'
@@ -244,6 +245,11 @@ declare global {
       authorizedTargets: {
         get: (projectId: string) => Promise<AuthorizedTargetsState>
         save: (projectId: string, list: AuthorizedTargetsInput) => Promise<AuthorizedTargets>
+      }
+      /** The guided lessons of the tools. */
+      toolLessons: {
+        progress: () => Promise<ToolLessonProgress[]>
+        save: (lessonId: string, stepsDone: number, finished: boolean) => Promise<void>
       }
       toolLibrary: {
         list: (kind: string, projectId?: string) => Promise<LibraryContents>

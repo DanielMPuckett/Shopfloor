@@ -13,6 +13,9 @@ export interface SentState {
 /** The Board is the Work board's screen. It asks which task an item is for. */
 export const WORK_BOARD = 'work-board-and-backlog'
 
+export const toolScreen = (projectId: string, toolId: string): string =>
+  toolId === WORK_BOARD ? `/projects/${projectId}/board` : `/projects/${projectId}/tools/${toolId}`
+
 export interface Destination {
   to: string
   state?: SentState
@@ -24,9 +27,8 @@ export interface Destination {
  * of the tool's actions still asks for everything it asks for there.
  */
 export async function sendTo(projectId: string, sent: SentItem, tool: ToolInfo): Promise<Destination> {
-  const project = `/projects/${projectId}`
-  if (tool.id === WORK_BOARD) return { to: `${project}/board`, state: { sent } }
-  const screen = `${project}/tools/${tool.id}`
+  const screen = toolScreen(projectId, tool.id)
+  if (tool.id === WORK_BOARD) return { to: screen, state: { sent } }
   if (opensItem(sent.type, tool)) {
     if ('itemId' in sent) return { to: `${screen}?${new URLSearchParams({ task: sent.taskId, item: sent.itemId }).toString()}` }
     return { to: screen, state: { sent } }

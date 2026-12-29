@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { History } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
+import { LearnButton, LessonPanel } from './lessons/LessonPanel'
 import { ItemChip, type WorkItem } from '@components/items/ItemChip'
 
 export interface ToolEvent {
@@ -11,6 +12,8 @@ export interface ToolEvent {
 export interface ToolFrameProps {
   /** The tool's name, as people see it everywhere. */
   name: string
+  /** Set by a tool's own screen: its id, and what its lesson's steps check. Adds Learn. */
+  lesson?: { toolId: string; state: unknown }
   /** The item this tool is working on, when it was sent one. */
   workingOn?: WorkItem
   onOpenWorkingOn?: (item: WorkItem) => void
@@ -38,6 +41,7 @@ export interface ToolFrameProps {
  */
 export function ToolFrame({
   name,
+  lesson,
   workingOn,
   onOpenWorkingOn,
   actions,
@@ -75,6 +79,7 @@ export function ToolFrame({
             </ol>
           </details>
         )}
+        {lesson != null && <LearnButton toolId={lesson.toolId} />}
         {actions}
       </header>
       {result}
@@ -92,6 +97,7 @@ export function ToolFrame({
             {details}
           </aside>
         )}
+        {lesson != null && <LessonPanel toolId={lesson.toolId} state={lesson.state} />}
       </div>
     </div>
   )

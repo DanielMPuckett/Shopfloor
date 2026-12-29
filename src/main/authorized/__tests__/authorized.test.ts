@@ -226,6 +226,7 @@ describe('a tool that has a target', () => {
     id: 'probe',
     name: 'Probe',
     group: 'Test',
+    field: 'Test',
     summary: 'Tests a system.',
     accepts: [],
     actions: [
