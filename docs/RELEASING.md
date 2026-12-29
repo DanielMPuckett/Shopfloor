@@ -45,7 +45,7 @@ REAL_TOOLS=ollama,codex pnpm test:real  # only these, and they must be set up
 ```
 
 Codex and Grok Build need to be installed, but not signed in: your own settings and sign-ins are not
-used. Ollama needs to run, with the model `qwen3:4b`. `REAL_OLLAMA_MODEL` chooses another one, for
+used. Ollama needs to run with a context length of 16k or more, and the model `qwen3:4b`. `REAL_OLLAMA_MODEL` chooses another one, for
 example `ollama/llama3.1:8b`.
 
 Then the files that were tested go to a GitHub Release for the tag. The tag has to be the version in

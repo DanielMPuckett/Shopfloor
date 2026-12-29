@@ -124,6 +124,8 @@ export class OllamaProvider implements Provider {
 
     const toolDefinitions = tools.size > 0 ? buildToolDefinitions(tools) : undefined
     const used = { inputTokens: 0, outputTokens: 0 }
+    let toolsUsed = false
+    let askedAgain = false
 
     try {
       // Each round sends the whole conversation, with the results of the tools
@@ -159,15 +161,20 @@ export class OllamaProvider implements Provider {
         if (calls.length === 0) {
           // A model may end without a word once its tools did the work, but
           // one that never did anything must not look finished.
-          if (turn === 0 && answer.trim() === '') {
+          if (toolsUsed || answer.trim() !== '') return
+          if (askedAgain) {
             throw new ProviderError(
               `The model "${modelId}" gave an empty answer and did no work`,
               'ollama',
               'Run the task again, or choose a larger model'
             )
           }
-          return
+          // A small model sometimes stops after thinking, before it says or does anything.
+          askedAgain = true
+          messages.push({ role: 'user', content: 'You gave no answer. Do the task now.' })
+          continue
         }
+        toolsUsed = true
 
         messages.push({ role: 'assistant', content: answer, tool_calls: calls.map((call) => ({ function: call })) })
         for (const call of calls) {
