@@ -39,8 +39,7 @@ test('files and pipeline text can be edited without the internet', async ({ page
     await expect(editor).toContainText('tinyllama')
     const before = read('shopfloor.yaml')
     // Typed at the end of the first line, `version: 1`.
-    await editor.locator('.view-lines').click()
-    await page.keyboard.press('ControlOrMeta+Home')
+    await editor.getByText('version').click()
     await page.keyboard.press('End')
     await page.keyboard.type('7')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
