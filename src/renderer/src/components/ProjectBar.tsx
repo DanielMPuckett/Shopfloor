@@ -106,6 +106,8 @@ export function ProjectBar({ projectId }: ProjectBarProps): React.JSX.Element | 
   const isMetrics = location.pathname.includes('/metrics') || location.pathname.includes('/improvement')
   const isEvaluation = location.pathname.includes('/evaluation')
 
+  const isTechDebt = location.pathname.includes('/tech-debt')
+
   function go(path: string): void {
     navigate(path)
   }
@@ -147,6 +149,11 @@ export function ProjectBar({ projectId }: ProjectBarProps): React.JSX.Element | 
         label="Evaluate"
         active={isEvaluation}
         onClick={() => go(`/projects/${project.id}/evaluation`)}
+      />
+      <ProjectTab
+        label="Tech debt"
+        active={isTechDebt}
+        onClick={() => go(`/projects/${project.id}/tech-debt`)}
       />
     </nav>
   )

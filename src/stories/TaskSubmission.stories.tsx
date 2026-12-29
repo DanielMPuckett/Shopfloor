@@ -291,9 +291,6 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           getSummary: async () => ({ runId: '', totalInputTokens: null, totalOutputTokens: null, steps: [], previousWave: null }),
           getStepRunCounts: async () => []
         },
-        bosses: {
-          list: async () => []
-        },
         exercises: {
           open: async () => { throw new Error('Not available in Storybook') },
           list: async () => [],
@@ -355,6 +352,8 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           onDownloaded: () => () => undefined
         },
         techDebt: {
+          get: async () => ({ canCheck: false, problems: [], checks: [] }),
+          check: async () => ({ canCheck: false, problems: [], checks: [] }),
           getTooling: async () => ({ tools: [] }),
           saveTooling: async () => undefined
         },
@@ -456,6 +455,10 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           hasStartScript: async () => false
         },
         courses: {
+          create: async () => '',
+          copy: async () => '',
+          update: async () => undefined,
+          delete: async () => undefined,
           export: async () => ({ versionStamp: '', filePath: '' }),
           import: async () => ({ courseId: '', reconciliation: { droppedLessonTitles: [], addedLessonCount: 0 } }),
           get: async () => null,
@@ -510,7 +513,8 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           saveStages: async () => [],
           dryRunStage: async () => ({ passed: true, output: '' }),
           submitStage: async () => ({ passed: true, output: '' }),
-          checkPublishGate: async () => ({ canPublish: true, failingStages: [] })
+          getFiles: async () => ({ starting: [], check: [], solution: [] }),
+          saveFiles: async () => undefined
         }
       }
 
