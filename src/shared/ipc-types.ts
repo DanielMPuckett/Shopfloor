@@ -104,6 +104,26 @@ export interface Run {
   stopped: boolean
   /** Null for runs from before this was recorded. */
   pipelineName: string | null
+  /** What started the run, in words. Null when a person did. */
+  startedBy: string | null
+}
+
+/** A start that needs no person, once someone turned it on. */
+export interface AutomaticStart {
+  pipelineName: string
+  entryPointId: string
+  /** The latest start that passed while Shopfloor couldn't run it. */
+  missedAt: number | null
+  missedCount: number
+  /** Why the last start failed. */
+  problem: string | null
+}
+
+/** Which start is meant, in the calls about automatic starts. */
+export interface AutomaticStartRef {
+  projectId: string
+  pipelineName: string
+  entryPointId: string
 }
 
 /** A run with the name of its task, for showing it away from the task. */
@@ -334,6 +354,10 @@ export const IPC_CHANNELS = {
   // M3 Phase G: exposes the already-written run-concurrency-service
   // getRunLimit/setRunLimit (M3-01/M3-02) through IPC so a developer can
   // actually change a project's run-limit setting from the app's own UI.
+  STARTS_LIST: 'starts:list',
+  STARTS_SET_ON: 'starts:set-on',
+  STARTS_ANSWER: 'starts:answer',
+  STARTS_RENAME_PIPELINE: 'starts:rename-pipeline',
   RUNS_GET_LIMIT: 'runs:get-limit',
   RUNS_SET_LIMIT: 'runs:set-limit',
   SETTINGS_SET_THEME: 'settings:set-theme',

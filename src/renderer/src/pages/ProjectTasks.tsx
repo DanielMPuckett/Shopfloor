@@ -324,6 +324,11 @@ export function ProjectTasks(): React.JSX.Element {
               onStarted={() => handleRunAgain(selectedRun.taskId)}
             />
           )}
+          {selectedRun?.startedBy != null && (
+            <p data-testid="run-started-by" className="border-b border-border px-4 py-2 text-xs text-text-muted">
+              Started by {selectedRun.startedBy}.
+            </p>
+          )}
           {selectedRun?.noChanges === true && (
             <p
               role="status"

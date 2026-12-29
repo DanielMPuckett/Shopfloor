@@ -77,7 +77,7 @@ void app.whenReady().then(() => {
   })
 
   // Register all IPC handlers
-  const { globalDb, getProjectDb } = initHandlers()
+  const { automaticStarts, globalDb, getProjectDb } = initHandlers()
   // Not when the registry is loaded: tests load it too, and must not start
   // looking for the AI tools and sign-ins on the computer they run on.
   providerRegistry.startPolling()
@@ -86,6 +86,8 @@ void app.whenReady().then(() => {
   // Must stay in the same tick as the two calls above: no IPC request can be
   // handled in between, so no run of this session can exist yet.
   recoverRunsAfterRestart({ globalDb, getProjectDb, win: mainWindow })
+  automaticStarts.begin()
+  app.on('before-quit', () => automaticStarts.end())
   configureAutoUpdater(mainWindow)
 
   app.on('activate', function () {
