@@ -137,8 +137,10 @@ pipelines:
           return {}
         }, projectDir)
       await expect.poll(async () => (await run()).status, { timeout: 30000 }).toMatch(/success|failed/)
-      const { error, branchName } = await run()
-      expect(error ?? null).toBeNull()
+      expect((await run()).error ?? null).toBeNull()
+      // The branch is saved shortly after the run counts as a success.
+      await expect.poll(async () => (await run()).branchName, { timeout: 30000 }).toBeTruthy()
+      const { branchName } = await run()
       expect(execSync(`git show ${branchName}:hello.txt`, { cwd: projectDir, encoding: 'utf8' })).toContain('hello')
     } finally {
       // Close the app first: Windows can't delete the project's open database.
