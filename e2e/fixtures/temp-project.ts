@@ -42,7 +42,6 @@ pipelines:
       - type: run-shell
         name: verify
         command: echo "done"
-gates: {}
 environment: {}
 improvement_loop:
   triggers:

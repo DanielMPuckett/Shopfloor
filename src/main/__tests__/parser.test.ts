@@ -16,7 +16,6 @@ pipelines:
   default:
     steps: []
 
-gates: {}
 
 environment:
   ports: []
@@ -39,10 +38,6 @@ project:
 pipelines:
   default:
     steps: []
-
-gates:
-  after_spec: true
-  before_merge: true
 
 environment:
   ports: []
@@ -83,7 +78,6 @@ pipelines:
         name: Run vitest
         command: pnpm test
 
-gates: {}
 environment:
   ports: []
 improvement_loop:
@@ -172,7 +166,6 @@ pipelines:
       - type: some-future-step
         name: Future step
         custom_field: value
-gates: {}
 environment:
   ports: []
 improvement_loop:
@@ -220,12 +213,16 @@ project:
       expect(cfg.project.name).toBe('my-app')
       expect(cfg.project.max_worktrees).toBe(3)
       expect(cfg.project.output.mode).toBe('pr')
-      expect(cfg.gates.after_spec).toBe(true)
-      expect(cfg.gates.before_merge).toBe(true)
       expect(cfg.integrations?.github?.repo).toBe('owner/repo')
       expect(cfg.integrations?.linear?.team_id).toBeNull()
       expect(cfg.improvement_loop.triggers.manual).toBe(true)
     })
+  })
+
+  it('opens a file that still has the old gates section', () => {
+    const result = parseShopfloorYaml(FULL_SPEC_YAML + '\ngates:\n  after_spec: true\n')
+    expect(result.errors).toHaveLength(0)
+    expect(result.config).not.toHaveProperty('gates')
   })
 
   describe('step type parsing', () => {
@@ -287,7 +284,6 @@ pipelines:
   default:
     steps:
 ${stepYaml}
-gates: {}
 environment:
   ports: []
 improvement_loop:
@@ -381,7 +377,6 @@ pipelines:
   default:
     steps:
 ${stepYaml}
-gates: {}
 environment:
   ports: []
 improvement_loop:

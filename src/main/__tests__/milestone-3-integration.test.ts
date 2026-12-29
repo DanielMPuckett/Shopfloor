@@ -285,7 +285,6 @@ pipelines:
       - id: entry
         kind: manual
         targetNodeId: qt
-gates: {}
 environment:
   ports: []
 improvement_loop:
@@ -365,7 +364,6 @@ pipelines:
       - id: entry
         kind: manual
         targetNodeId: ov
-gates: {}
 environment:
   ports: []
 improvement_loop:
@@ -524,7 +522,6 @@ pipelines:
       - id: entry
         kind: manual
         targetNodeId: n-agent
-gates: {}
 environment:
   ports: []
 improvement_loop:
@@ -612,7 +609,6 @@ project:
 pipelines:
   default:
     steps: []
-gates: {}
 environment:
   ports: []
 improvement_loop:
@@ -785,7 +781,6 @@ pipelines:
         rules: []
     edges: []
     entryPoints: [{ id: entry, kind: manual, targetNodeId: qt }]
-gates: {}
 environment:
   ports: []
 improvement_loop:
@@ -817,7 +812,6 @@ pipelines:
         rules: []
     edges: []
     entryPoints: [{ id: entry, kind: manual, targetNodeId: ov }]
-gates: {}
 environment:
   ports: []
 improvement_loop:
@@ -837,7 +831,6 @@ project:
 pipelines:
   default:
     steps: []
-gates: {}
 environment:
   ports: []
 improvement_loop:

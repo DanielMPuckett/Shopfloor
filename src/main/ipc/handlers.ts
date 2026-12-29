@@ -52,7 +52,7 @@ import {
   getWorktreeSessionById
 } from '../worktree/manager'
 import { DB_PATH_ENV_VAR, dbPathForWorktree } from '../worktree/env-conventions'
-import { cloneProject, scaffoldNewProject } from '../projects/project-creation'
+import { cloneProject, newProjectYaml, scaffoldNewProject } from '../projects/project-creation'
 import { getTask, listTasks } from '../tasks/task-status'
 import { saveTaskImages, getTaskImages } from '../tasks/task-images'
 import {
@@ -611,39 +611,7 @@ export function registerHandlers(
       projectPath: string,
       config: { name: string; maxWorktrees: number; outputMode: 'pr' | 'branch' | 'local' }
     ): void => {
-      const yaml = `version: 1
-
-project:
-  name: ${config.name}
-  max_worktrees: ${config.maxWorktrees}
-  output:
-    mode: ${config.outputMode}
-
-pipelines:
-  default:
-    steps: []
-
-gates:
-  after_spec: true
-  before_merge: true
-
-environment:
-  ports: []
-  setup: {}
-  teardown: {}
-
-improvement_loop:
-  dimensions: []
-  triggers:
-    manual: true
-
-integrations:
-  github:
-    repo: null
-  linear:
-    team_id: null
-`
-      writeFileSync(join(projectPath, 'shopfloor.yaml'), yaml, 'utf8')
+      writeFileSync(join(projectPath, 'shopfloor.yaml'), newProjectYaml(config), 'utf8')
     }
   )
 
