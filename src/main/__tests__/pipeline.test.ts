@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { EventEmitter } from 'events'
 import { PassThrough } from 'stream'
-import { readFileSync } from 'fs'
 import { getDatabase } from '../db/database'
 import type Database from 'better-sqlite3'
 import type { AgentMessage } from '../../shared/ipc-types'
@@ -180,6 +179,8 @@ function makeConfig(steps: PipelineStep[] = [{ type: 'run-shell', name: 'work', 
 // ---------------------------------------------------------------------------
 
 import { executePipeline, resolveGate, registerMcpTool, clearMcpTools } from '../pipeline/runner'
+import { getRunMessages } from '../pipeline/run-messages'
+import { readStoredImage } from '../stored-images'
 
 async function waitForChannel(
   win: ReturnType<typeof makeMockWin>,
@@ -709,19 +710,10 @@ describe('executePipeline', () => {
         projectPath: '/tmp/test-project', taskId, runId, config, pipelineName: 'default'
       })
 
-      const toolResult = db
-        .prepare(`SELECT * FROM agent_messages WHERE run_id = ? AND step_name = ? AND type = 'tool-result'`)
-        .get(runId, 'agent2') as AgentMessage | undefined
-
-      expect(toolResult).toBeDefined()
-      if (toolResult == null) throw new Error('unreachable')
-      const persistedImages = JSON.parse(toolResult.images as unknown as string) as Array<{
-        name: string
-        filePath: string
-      }>
-      expect(persistedImages).toHaveLength(1)
-      expect(persistedImages[0].name).toBe('shot.png')
-      expect(readFileSync(persistedImages[0].filePath).toString('base64')).toBe('AAAA')
+      // As the run's page reads it, also after a restart
+      const [toolResult] = getRunMessages(db, runId).filter((m) => m.stepName === 'agent2' && m.type === 'tool-result')
+      expect(toolResult.images?.map((image) => image.name)).toEqual(['shot.png'])
+      expect(readStoredImage(toolResult.images?.[0].filePath ?? '')).toBe('data:image/png;base64,AAAA')
     })
 
     it('does not route through the tool loop when mcp_servers is absent', async () => {

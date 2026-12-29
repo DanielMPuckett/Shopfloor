@@ -59,7 +59,7 @@ import { buildTranscript, gradeRun, saveGradeResults } from '../game/grading-eng
 import { recordMergeAttributionSuggestions } from '../game/held-after-merge'
 import { checkTechDebt } from '../tech-debt/tech-debt'
 import { getTaskImages } from '../tasks/task-images'
-import { storeImages } from '../stored-images'
+import { insertMessage } from './run-messages'
 import {
   recordRunCompleted,
   recordAutoGrade,
@@ -622,29 +622,6 @@ export type RunContext = PipelineContext
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
-
-function insertMessage(
-  db: Database.Database,
-  projectPath: string,
-  runId: string,
-  stepName: string,
-  role: AgentMessage['role'],
-  type: AgentMessage['type'],
-  content: string,
-  rawImages?: Array<{ name: string; dataUrl: string }>
-): AgentMessage {
-  const id = crypto.randomUUID()
-  const timestamp = Date.now()
-  const images =
-    rawImages != null && rawImages.length > 0
-      ? storeImages(projectPath, ['step-output-images', runId, id], rawImages)
-      : undefined
-  db.prepare(
-    `INSERT INTO agent_messages (id, run_id, step_name, role, type, content, timestamp, images)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(id, runId, stepName, role, type, content, timestamp, images != null ? JSON.stringify(images) : null)
-  return { id, runId, stepName, role, type, content, timestamp, images }
-}
 
 // ---------------------------------------------------------------------------
 // Step executor

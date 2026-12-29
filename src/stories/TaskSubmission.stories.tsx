@@ -196,6 +196,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
         },
         images: { read: async () => '' },
         runs: {
+          getMessages: async () => [],
           submit: overrides.runsSubmit ?? (async () => ({ runId: `run-${Date.now()}` })),
           get: overrides.runsGet ?? (async () => null),
           stop: () => Promise.resolve(true),
