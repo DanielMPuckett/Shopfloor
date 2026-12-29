@@ -8,6 +8,7 @@ import { openLink } from './open-link'
 import { providerRegistry } from './providers/registry'
 import { closeAllSessions } from './terminal/interactive-session'
 import { flushAstServices } from './yaml/ast-service'
+import icon from '../../build/icon.png?asset'
 
 // Enable Chromium DevTools Protocol for Playwright E2E tests.
 // When pnpm hoisting is active, this call may go through the compatibility
@@ -27,6 +28,8 @@ function createWindow(): BrowserWindow {
     show: false,
     autoHideMenuBar: true,
     title: 'Shopfloor',
+    // Windows and macOS take it from the installed program.
+    ...(process.platform === 'linux' && { icon }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
