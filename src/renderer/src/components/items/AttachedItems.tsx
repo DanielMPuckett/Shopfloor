@@ -4,6 +4,7 @@ import { relativeTime } from '@renderer/lib/relative-time'
 import { cn } from '@renderer/lib/utils'
 import { ItemChip, ItemOriginLine } from './ItemChip'
 import { itemTypeInfo } from './itemTypes'
+import { SendItem } from '../tools/SendItem'
 
 /** More than this would push the other cards off the board. */
 const MAX_CHIPS = 3
@@ -24,7 +25,15 @@ export function AttachedChips({ items = [] }: { items?: readonly AttachedItem[] 
 }
 
 /** Everything attached to a task, with where each came from. */
-export function AttachedItems({ items = [], className }: { items?: readonly AttachedItem[]; className?: string }): React.JSX.Element | null {
+export function AttachedItems({
+  items = [],
+  task,
+  className
+}: {
+  items?: readonly AttachedItem[]
+  task: { id: string; projectId: string }
+  className?: string
+}): React.JSX.Element | null {
   if (items.length === 0) return null
   return (
     <section aria-label="Attached" className={cn('max-h-48 shrink-0 overflow-y-auto', className)}>
@@ -34,6 +43,9 @@ export function AttachedItems({ items = [], className }: { items?: readonly Atta
           <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1" title={itemTypeInfo(item.type).label}>
             <ItemChip item={item} />
             <ItemOriginLine origin={{ ...item.from, at: relativeTime(Date.parse(item.from.at)).toLowerCase() }} />
+            <span className="ml-auto">
+              <SendItem projectId={task.projectId} source={{ name: item.name, type: item.type, taskId: task.id, itemId: item.id }} />
+            </span>
           </li>
         ))}
       </ul>

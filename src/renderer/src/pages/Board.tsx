@@ -1,15 +1,17 @@
 import * as React from 'react'
 import { DndContext, DragOverlay, PointerSensor, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { Plus } from 'lucide-react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import type { Project, Task, TaskStage } from '@shared/ipc-types'
 import { STAGES, TaskCard, type BoardTask, type TaskCardActions } from '@components/board/TaskCard'
 import { TaskDialog } from '@components/board/TaskDialog'
+import { AttachItemDialog } from '@components/board/AttachItemDialog'
 import { Button } from '@components/ui/Button'
 import { Dialog, DialogContent } from '@components/ui/Dialog'
 import { Input } from '@components/ui/Input'
 import { Select } from '@components/ui/Select'
 import { toast } from '@components/ui/Toast'
+import type { SentState } from '@renderer/lib/send-to'
 import { errorReason } from '@renderer/lib/error-reason'
 import { cn } from '@renderer/lib/utils'
 import { useAppStore } from '@stores/appStore'
@@ -107,6 +109,8 @@ function AddTask({ projectId, onAdded }: { projectId: string; onAdded: () => voi
 export function Board(): React.JSX.Element {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  /** What Send to brought here, until it is attached or left. */
+  const sent = (useLocation().state as SentState | null)?.sent
   const all = useAppStore((s) => s.projects)
   const [picked, setPicked] = React.useState('all')
 
@@ -115,6 +119,10 @@ export function Board(): React.JSX.Element {
   const { items, unreadable, refresh } = useBoardTasks(projects)
 
   const [editing, setEditing] = React.useState<BoardTask | null>(null)
+  // Sent from the open task: the question comes in its place
+  React.useEffect(() => {
+    if (sent != null) setEditing(null)
+  }, [sent])
   const [deleting, setDeleting] = React.useState<BoardTask | null>(null)
   const [dragged, setDragged] = React.useState<Task | null>(null)
   // A click opens the task, so a drag only starts after some distance.
@@ -197,6 +205,15 @@ export function Board(): React.JSX.Element {
         </DndContext>
       )}
       {editing != null && <TaskDialog key={editing.task.id} item={editing} onChanged={() => void refresh()} onClose={() => setEditing(null)} />}
+      {sent != null && id != null && items != null && (
+        <AttachItemDialog
+          projectId={id}
+          sent={sent}
+          tasks={items.map(({ task }) => task)}
+          onAttached={() => void refresh()}
+          onClose={() => void navigate(`/projects/${id}/board`, { replace: true })}
+        />
+      )}
       {deleting != null && (
         <Dialog open onOpenChange={() => setDeleting(null)}>
           <DialogContent

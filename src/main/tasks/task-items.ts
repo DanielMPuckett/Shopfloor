@@ -1,7 +1,9 @@
 import type Database from 'better-sqlite3'
-import type { AttachedItem } from '../../shared/ipc-types'
+import { randomUUID } from 'crypto'
+import type { AttachedItem, AttachItemInput, OpenedItem } from '../../shared/ipc-types'
 import { itemProblem, type AttachedFrom, type TaskAttachment, type TaskItem } from '../../shared/item-types'
 import type { PortItem } from '../../shared/pipeline-types'
+import { insertTask } from './insert-task'
 
 // ---------------------------------------------------------------------------
 // What tools attached to a task on the Board. A task goes through a pipeline
@@ -79,4 +81,34 @@ export function listAttachedItems(db: Database.Database, projectId: string): Map
     byTask.set(taskId, [...(byTask.get(taskId) ?? []), { id, name, type, from: JSON.parse(from) as AttachedFrom }])
   }
   return byTask
+}
+
+/** One attached item with its content, or the task itself when no item is named. */
+export function openItem(db: Database.Database, taskId: string, itemId?: string): OpenedItem | null {
+  const item = taskAsItem(db, taskId)
+  if (item == null) return null
+  const { title, attachments = [] } = item.value as TaskItem
+  const task = { id: taskId, title }
+  if (itemId == null) return { name: title, item, task }
+  const found = attachments.find((a) => a.id === itemId)
+  return found != null ? { name: found.name, item: found.item, from: found.from, task } : null
+}
+
+/** Attaches an item that a person sent, to the task they chose or to a new one. */
+export function attachSentItem(db: Database.Database, { projectId, toTaskId, what }: AttachItemInput): { taskId: string; itemId: string } {
+  const sent = 'itemId' in what ? openItem(db, what.taskId, what.itemId) : what
+  if (sent?.from == null) throw new Error('This item is no longer there.')
+  const { name, item, from } = sent
+  const problem = itemProblem(item)
+  if (problem != null) throw new Error(`"${name}" can't be sent: ${problem}`)
+  if (toTaskId != null && db.prepare('SELECT 1 FROM tasks WHERE id = ? AND project_id = ?').get(toTaskId, projectId) == null) {
+    throw new Error('This task is no longer there.')
+  }
+  return db.transaction(() => {
+    const taskId = toTaskId ?? insertTask(db, projectId, { title: name, description: '' })
+    // The same item sent twice stays one
+    const itemId = 'itemId' in what ? what.itemId : randomUUID()
+    attachToTask(db, taskId, [{ id: itemId, name, item, from }])
+    return { taskId, itemId }
+  })()
 }

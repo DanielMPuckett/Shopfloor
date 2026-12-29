@@ -60,7 +60,7 @@ export function TaskDialog({ item: { task, project }, onChanged, onClose }: Task
         <div className="flex flex-col gap-4">
           <Input label="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
           <Textarea label="Description" className="min-h-[140px]" value={description} onChange={(e) => setDescription(e.target.value)} />
-          <AttachedItems items={task.items} />
+          <AttachedItems items={task.items} task={task} />
           {error != null && <p role="alert" className="text-sm text-error [overflow-wrap:anywhere]">{error}</p>}
         </div>
       </DialogContent>

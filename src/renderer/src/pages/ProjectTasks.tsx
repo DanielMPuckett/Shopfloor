@@ -340,7 +340,13 @@ export function ProjectTasks(): React.JSX.Element {
             />
           )}
           {selectedTaskId != null && <TaskImages key={selectedTaskId} taskId={selectedTaskId} />}
-          <AttachedItems className="border-b border-border px-4 py-2.5" items={tasks.find((t) => t.id === selectedTaskId)?.items} />
+          {selectedTaskId != null && (
+            <AttachedItems
+              className="border-b border-border px-4 py-2.5"
+              items={tasks.find((t) => t.id === selectedTaskId)?.items}
+              task={{ id: selectedTaskId, projectId }}
+            />
+          )}
           {selectedRun?.startedBy != null && (
             <p data-testid="run-started-by" className="border-b border-border px-4 py-2 text-xs text-text-muted">
               Started by {selectedRun.startedBy}.

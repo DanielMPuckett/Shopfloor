@@ -182,7 +182,9 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
             sourceIssueUrl: null
           })),
           list: overrides.tasksList ?? (async () => []),
-          getImages: async () => []
+          getImages: async () => [],
+          attachItem: async () => { throw new Error('Not available in Storybook') },
+          getItem: async () => null
         },
         grading: {
           runNow: async () => [],

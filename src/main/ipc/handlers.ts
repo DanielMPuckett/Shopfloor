@@ -2,7 +2,7 @@ import { ipcMain, app, shell, BrowserWindow } from 'electron'
 import Database from 'better-sqlite3'
 import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'fs'
 import { join, basename, sep } from 'path'
-import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, RunWithTitle, type WorktreeSession, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type LibraryItemInProject, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseCommand, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState, type AutomaticStart, type AutomaticStartRef, type AgentMessage, type GithubIssueFilter, type GithubIssueSummary, type TechDebt, type RunExercise, type ExerciseResult, type TaskChanges, type CodeTaskFiles } from '@shared/ipc-types'
+import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type AttachItemInput, type OpenedItem, type Run, type RunFile, RunWithTitle, type WorktreeSession, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type LibraryItemInProject, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseCommand, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState, type AutomaticStart, type AutomaticStartRef, type AgentMessage, type GithubIssueFilter, type GithubIssueSummary, type TechDebt, type RunExercise, type ExerciseResult, type TaskChanges, type CodeTaskFiles } from '@shared/ipc-types'
 import { sendToWindow } from '../send-to-window'
 import { pickPath, pickSavePath } from '../open-dialog'
 import { systemName } from '../system-name'
@@ -65,6 +65,8 @@ import { readProjectFacts } from '../projects/project-facts'
 import { commitSetup, startRepository } from '../projects/project-git'
 import type { ProjectFacts, ProjectSetup } from '@shared/starter-pipelines'
 import { getTask, listTasks, updateTask, deleteTask } from '../tasks/task-status'
+import { insertTask } from '../tasks/insert-task'
+import { attachSentItem, openItem } from '../tasks/task-items'
 import { saveTaskImages, getTaskImages } from '../tasks/task-images'
 import {
   buildTranscript,
@@ -452,23 +454,7 @@ export function registerHandlers(
 
       const projectDb = getProjectDb(projectRow.path)
       ensureProjectRow(projectDb, projectRow)
-      const now = Date.now()
-      const id = crypto.randomUUID()
-
-      projectDb.prepare(
-        `INSERT INTO tasks (id, project_id, title, description, status, created_at, updated_at, source_issue_number, source_issue_url)
-         VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?)`
-      ).run(
-        id,
-        projectId,
-        input.title,
-        input.description,
-        now,
-        now,
-        input.sourceIssueNumber ?? null,
-        input.sourceIssueUrl ?? null
-      )
-
+      const id = insertTask(projectDb, projectId, input)
       if (input.images != null && input.images.length > 0) {
         saveTaskImages(projectDb, projectRow.path, id, input.images)
       }
@@ -489,6 +475,26 @@ export function registerHandlers(
   )
   ipcMain.handle(IPC_CHANNELS.TASKS_DELETE, (_event, { projectPath, taskId }: { projectPath: string; taskId: string }): void =>
     deleteTask(getProjectDb(projectPath), projectPath, taskId)
+  )
+
+  // ---- tasks:attach-item / tasks:get-item: Send to between tools ------------
+  const openProject = (projectId: string): { projectDb: Database.Database; path: string } => {
+    const projectRow = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId) as ProjectRow | undefined
+    if (!projectRow) throw new Error(`Project not found: ${projectId}`)
+    const projectDb = getProjectDb(projectRow.path)
+    ensureProjectRow(projectDb, projectRow)
+    return { projectDb, path: projectRow.path }
+  }
+  ipcMain.handle(IPC_CHANNELS.TASKS_ATTACH_ITEM, (_event, input: AttachItemInput): { taskId: string; itemId: string } => {
+    const { projectDb, path } = openProject(input.projectId)
+    const attached = attachSentItem(projectDb, input)
+    taskProjectIndex.set(attached.taskId, path)
+    return attached
+  })
+  ipcMain.handle(
+    IPC_CHANNELS.TASKS_GET_ITEM,
+    (_event, { projectId, taskId, itemId }: { projectId: string; taskId: string; itemId?: string }): OpenedItem | null =>
+      openItem(openProject(projectId).projectDb, taskId, itemId)
   )
 
   // ---- tasks:get-images -----------------------------------------------------

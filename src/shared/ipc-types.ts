@@ -1,6 +1,6 @@
 // Shared IPC types — used by both main process and renderer via preload bridge
 
-import type { PipelineData } from './pipeline-types'
+import type { PipelineData, PortItem } from './pipeline-types'
 import type { AttachedFrom } from './item-types'
 import type { ToolResult } from './tools'
 
@@ -49,6 +49,26 @@ export interface AttachedItem {
   name: string
   type: string
   from: AttachedFrom
+}
+
+/** Which item to attach: a copy of one that is attached to another task, or one straight from a tool. */
+export type ItemToAttach = { taskId: string; itemId: string } | { name: string; item: PortItem; from: AttachedFrom }
+
+export interface AttachItemInput {
+  projectId: string
+  /** The task to attach it to. Without it, a new task is made and named after the item. */
+  toTaskId?: string
+  what: ItemToAttach
+}
+
+/** An item with its content, as a tool opens it. */
+export interface OpenedItem {
+  name: string
+  item: PortItem
+  /** Left out for the task itself. */
+  from?: AttachedFrom
+  /** The task it is attached to, or that it is. */
+  task?: { id: string; title: string }
 }
 
 export interface GithubIssueSummary {
@@ -373,6 +393,8 @@ export const IPC_CHANNELS = {
   TASKS_UPDATE: 'tasks:update',
   TASKS_DELETE: 'tasks:delete',
   TASKS_GET_IMAGES: 'tasks:get-images',
+  TASKS_ATTACH_ITEM: 'tasks:attach-item',
+  TASKS_GET_ITEM: 'tasks:get-item',
   RUNS_GET: 'runs:get',
   RUNS_GET_LATEST: 'runs:get-latest',
   RUN_STEP_STARTED: 'run:step-started',

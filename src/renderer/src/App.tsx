@@ -10,6 +10,7 @@ import { Settings } from './pages/Settings'
 import { Board } from './pages/Board'
 import { TechDebt } from './pages/TechDebt'
 import { GradeHistory } from './pages/GradeHistory'
+import { ToolPage } from './pages/ToolPage'
 import { ProjectPipeline } from './pages/ProjectPipeline'
 import { Metrics } from './pages/Metrics'
 import { Evaluation } from './pages/Evaluation'
@@ -65,6 +66,7 @@ function App(): React.JSX.Element {
           <Route path="projects/:id/board" element={<Board />} />
           <Route path="projects/:id/tech-debt" element={<TechDebt />} />
           <Route path="projects/:id/improvement" element={<GradeHistory />} />
+          <Route path="projects/:id/tools/:toolId" element={<ToolPage />} />
           <Route path="projects/:id/pipeline" element={<ProjectPipeline />} />
           <Route path="projects/:id/review" element={<ProjectReview />} />
           {/* M5-03: effectiveness/efficiency metrics, per pipeline and per node. */}

@@ -29,6 +29,25 @@ test('a card starts as a task and moves with its run', async ({ page, electronAp
     await page.getByLabel('New task').press('Enter')
     await expect(card('Backlog')).toBeVisible()
 
+    // An item that is attached to one task is sent to a new one
+    await page.evaluate(async (dir) => {
+      const project = (await window.shopfloor.projects.list()).find((p) => p.path === dir)
+      const [task] = await window.shopfloor.tasks.list(project?.id ?? '')
+      const from = { tool: 'Test', madeBy: 'you', at: new Date().toISOString() }
+      await window.shopfloor.tasks.attachItem({
+        projectId: project?.id ?? '',
+        toTaskId: task.id,
+        what: { name: 'Open door', item: { type: 'finding', value: { title: 'Open door', severity: 'low' } }, from }
+      })
+    }, projectDir)
+    await page.reload()
+    await card('Backlog').getByText('Change a file').click()
+    await page.getByRole('button', { name: 'Send Open door to' }).click()
+    await page.getByRole('menuitem', { name: 'Work board and backlog' }).click()
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/send-to.png` })
+    await page.getByRole('dialog', { name: 'Attach to a task' }).getByRole('button', { name: 'Attach' }).click()
+    await expect(page.getByRole('listitem', { name: 'Open door' })).toBeVisible()
+
     // Dropping a card on Running asks how to start it.
     const target = await page.getByRole('region', { name: 'Running' }).boundingBox()
     await card('Backlog').getByText('Change a file').hover()

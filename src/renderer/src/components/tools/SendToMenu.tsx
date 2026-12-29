@@ -18,10 +18,12 @@ export interface SendToMenuProps {
   /** Leave out the tool the person is already in. */
   currentToolId?: string
   variant?: 'primary' | 'secondary' | 'ghost'
+  /** Names the item, where a page has more than one of these. */
+  label?: string
 }
 
 /** The one way to pass an item to another tool. */
-export function SendToMenu({ item, tools, onSend, currentToolId, variant = 'secondary' }: SendToMenuProps): React.JSX.Element {
+export function SendToMenu({ item, tools, onSend, currentToolId, variant = 'secondary', label }: SendToMenuProps): React.JSX.Element {
   const [picking, setPicking] = React.useState(false)
   const wantsSearch = React.useRef(false)
   const targets = toolsAccepting(item.type, tools).filter((t) => t.id !== currentToolId)
@@ -34,7 +36,7 @@ export function SendToMenu({ item, tools, onSend, currentToolId, variant = 'seco
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant={variant} size="sm" rightIcon={<ArrowRight size={14} />}>
+          <Button variant={variant} size="sm" aria-label={label} rightIcon={<ArrowRight size={14} />}>
             Send to
           </Button>
         </DropdownMenuTrigger>
