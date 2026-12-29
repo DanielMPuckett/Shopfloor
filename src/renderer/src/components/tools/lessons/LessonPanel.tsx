@@ -98,7 +98,7 @@ function OpenLesson({ lesson, others, state, onShow }: { lesson: ToolLesson; oth
   }
 
   return (
-    <aside aria-label="Lesson" className="flex w-80 shrink-0 flex-col overflow-auto border-l border-border bg-bg-subtle p-4 max-lg:w-full max-lg:border-l-0 max-lg:border-t">
+    <aside aria-label="Lesson" className="flex w-80 shrink-0 flex-col overflow-auto border-l border-border bg-bg-subtle p-4 max-lg:max-h-1/2 max-lg:w-full max-lg:border-l-0 max-lg:border-t">
       <div className="flex items-start gap-2">
         <h2 className="min-w-0 flex-1 text-sm font-semibold text-text">{lesson.title}</h2>
         <Button variant="ghost" size="sm" aria-label="Close lesson" onClick={() => onShow(null)}>
