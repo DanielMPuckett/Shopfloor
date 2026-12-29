@@ -218,7 +218,7 @@ describe('recordMergeAttributionSuggestions (the automatic path end-to-end)', ()
   it('suggests an attribution when a finding blames a line to a known merged run', async () => {
     setupExecFileMock('abc123def456abc123def456abc123def456abcd 1 1 1\n')
     const created = await recordMergeAttributionSuggestions(db, '/repo', [
-      { file: 'src/a.ts', line: 10, findingKey: 'src/a.ts::no-unused-vars', rule: 'no-unused-vars' }
+      { file: 'src/a.ts', line: 10, rule: 'no-unused-vars' }
     ])
     expect(created).toHaveLength(1)
     expect(created[0].runId).toBe('run-1')
@@ -229,7 +229,7 @@ describe('recordMergeAttributionSuggestions (the automatic path end-to-end)', ()
   it('suggests nothing when the blamed commit does not match any merged run', async () => {
     setupExecFileMock('deadbeefdeadbeefdeadbeefdeadbeefdeadbeef 1 1 1\n')
     const created = await recordMergeAttributionSuggestions(db, '/repo', [
-      { file: 'src/a.ts', line: 10, findingKey: 'src/a.ts::no-unused-vars', rule: 'no-unused-vars' }
+      { file: 'src/a.ts', line: 10, rule: 'no-unused-vars' }
     ])
     expect(created).toHaveLength(0)
     expect(getPendingSuggestions(db)).toHaveLength(0)
@@ -238,12 +238,12 @@ describe('recordMergeAttributionSuggestions (the automatic path end-to-end)', ()
   it('never re-suggests a run whose suggestion was already rejected, even from a fresh finding', async () => {
     setupExecFileMock('abc123def456abc123def456abc123def456abcd 1 1 1\n')
     const first = await recordMergeAttributionSuggestions(db, '/repo', [
-      { file: 'src/a.ts', line: 10, findingKey: 'src/a.ts::no-unused-vars', rule: 'no-unused-vars' }
+      { file: 'src/a.ts', line: 10, rule: 'no-unused-vars' }
     ])
     rejectSuggestedFlag(db, first[0].id)
 
     const second = await recordMergeAttributionSuggestions(db, '/repo', [
-      { file: 'src/b.ts', line: 20, findingKey: 'src/b.ts::no-console', rule: 'no-console' }
+      { file: 'src/b.ts', line: 20, rule: 'no-console' }
     ])
     expect(second).toHaveLength(0)
     expect(isHeldAfterMerge(db, 'run-1')).toBe(false)

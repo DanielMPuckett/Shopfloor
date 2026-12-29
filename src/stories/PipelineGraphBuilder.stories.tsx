@@ -10,6 +10,7 @@ import React, { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { GraphCanvas } from '../renderer/src/components/pipeline/graph/GraphCanvas'
 import { EntryPointPanel } from '../renderer/src/components/pipeline/graph/EntryPointPanel'
+import type { AutomaticStart } from '@shared/ipc-types'
 import type { GraphNode, Edge, EntryPoint, Port } from '@shared/pipeline-types'
 
 // ---------------------------------------------------------------------------
@@ -214,11 +215,40 @@ export const FollowingARun: Story = {
 // EntryPointPanel stories (AC4)
 // ---------------------------------------------------------------------------
 
+function startOf(entryPointId: string, missedCount: number): AutomaticStart {
+  return {
+    pipelineName: 'default',
+    entryPointId,
+    missedAt: missedCount > 0 ? Date.now() - 3_600_000 : null,
+    missedCount,
+    problem: null
+  }
+}
+
 function StatefulEntryPoints({ initial }: { initial: EntryPoint[] }): React.JSX.Element {
   const [entryPoints, setEntryPoints] = useState(initial)
+  // The first schedule is on, and missed two starts.
+  const [starts, setStarts] = useState(
+    () => new Map(initial.filter((e) => e.kind === 'schedule').map((e) => [e.id, startOf(e.id, 2)]))
+  )
+  function setStart(id: string, start: AutomaticStart | null): void {
+    setStarts((prev) => {
+      const next = new Map(prev)
+      if (start == null) next.delete(id)
+      else next.set(id, start)
+      return next
+    })
+  }
   return (
     <div style={{ height: '100vh', background: '#1e2427' }}>
-      <EntryPointPanel entryPoints={entryPoints} nodes={LINEAR_NODES} onChange={setEntryPoints} />
+      <EntryPointPanel
+        entryPoints={entryPoints}
+        nodes={LINEAR_NODES}
+        starts={starts}
+        onChange={setEntryPoints}
+        onSetOn={(id, on) => setStart(id, on ? startOf(id, 0) : null)}
+        onAnswer={(id) => setStart(id, startOf(id, 0))}
+      />
     </div>
   )
 }
@@ -235,7 +265,7 @@ export const EntryPointsPopulated: StoryObj<typeof EntryPointPanel> = {
       initial={[
         { id: '1', kind: 'manual', targetNodeId: 'n-analyse' },
         { id: '2', kind: 'event', targetNodeId: 'n-implement', defaultInputItems: [{ type: 'any', value: 'issue url' }] },
-        { id: '3', kind: 'schedule', targetNodeId: 'n-test' },
+        { id: '3', kind: 'schedule', targetNodeId: 'n-test', schedule: '0 9 * * 1-5', timeZone: 'Europe/Paris' },
         {
           id: '4',
           kind: 'pipeline',

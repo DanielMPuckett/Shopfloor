@@ -5,8 +5,8 @@ export interface WaveSummaryProps {
   summary: WaveSummaryData
   waveResult: 'success' | 'failed'
   taskTitle: string
-  challengeAvailable: boolean
-  onContinueToChallenge: () => void
+  /** An optional exercise about what the run changed. */
+  onOpenExercise: () => void
   onSkip: () => void
 }
 
@@ -71,8 +71,7 @@ export function WaveSummary({
   summary,
   waveResult,
   taskTitle,
-  challengeAvailable,
-  onContinueToChallenge,
+  onOpenExercise,
   onSkip,
 }: WaveSummaryProps): React.JSX.Element {
   const [expanded, setExpanded] = React.useState(true)
@@ -198,16 +197,16 @@ export function WaveSummary({
             >
               Return to workspace
             </button>
-            {isSuccess && challengeAvailable && (
+            {isSuccess && (
               <button
-                onClick={onContinueToChallenge}
+                onClick={onOpenExercise}
                 style={{
                   flex: 1, padding: 10, borderRadius: 'var(--radius-md)', border: 'none',
                   background: 'var(--color-accent)',
                   color: 'var(--color-on-accent)', fontSize: 'var(--text-sm)', fontWeight: 700, cursor: 'pointer',
                 }}
               >
-                Continue to challenge
+                Try an exercise
               </button>
             )}
           </div>

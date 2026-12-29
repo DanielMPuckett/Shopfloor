@@ -4,7 +4,8 @@
 
 Accepted. Partly superseded on 2026-12-23: see [DESIGN.md](../DESIGN.md). The interface drops factory
 vocabulary, buildings and bosses, uses plain engineering terms, and allows many concurrent runs.
-Quests become light PRDs on a board. Scores reward verified quality per cost.
+On 2026-12-29 quests became tasks: every card on the board is a task, its column comes from its latest
+run, and a person can place it (`src/main/tasks/task-status.ts`). Scores reward verified quality per cost.
 
 ## Context
 

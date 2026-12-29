@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { Button } from '@components/ui/Button'
 import { toast } from '@components/ui/Toast'
+import { useNavigate } from 'react-router-dom'
 import type { Run, RunFile } from '@shared/ipc-types'
 
 const bar: React.CSSProperties = {
@@ -69,8 +70,10 @@ function describeFiles(files: RunFile[]): string {
 export function RunBranchBar({
   run,
   projectPath,
+  projectId,
   onDeleted
-}: RunNoticeProps & { onDeleted: () => void }): React.JSX.Element {
+}: RunNoticeProps & { projectId: string; onDeleted: () => void }): React.JSX.Element {
+  const navigate = useNavigate()
   const [running, start] = useAction()
   const [confirming, setConfirming] = React.useState(false)
   const [files, setFiles] = React.useState<RunFile[] | null>(null)
@@ -105,6 +108,11 @@ export function RunBranchBar({
           >
             Open folder
           </Button>
+          {!unfinished && (
+            <Button variant="outline" size="sm" onClick={() => navigate(`/projects/${projectId}/runs/${run.id}/exercise`)}>
+              Exercise
+            </Button>
+          )}
           {unfinished && (
             <Button variant="outline" size="sm" onClick={() => setConfirming(true)} data-testid="delete-work">
               Delete work

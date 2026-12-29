@@ -10,6 +10,16 @@ export interface Project {
   updatedAt: number
 }
 
+/** The columns of the board. */
+export type TaskStage = 'backlog' | 'running' | 'needs-you' | 'in-review' | 'done'
+
+export interface TaskChanges {
+  title?: string
+  description?: string
+  /** Only a run puts a task in Running. */
+  stage?: Exclude<TaskStage, 'running'>
+}
+
 export interface Task {
   id: string
   projectId: string
@@ -17,6 +27,12 @@ export interface Task {
   description: string
   /** Taken from its latest run (src/main/tasks/task-status.ts). */
   status: 'waiting' | 'running' | 'needs-you' | 'done' | 'failed' | 'stopped'
+  /** Its column on the board: from its latest run, or where a person put it since. */
+  stage: TaskStage
+  /** Whether it ever had a run. */
+  started: boolean
+  /** Its latest run did every step but left the project as it was. */
+  noChanges: boolean
   createdAt: number
   updatedAt: number
   sourceIssueNumber: number | null
@@ -104,6 +120,26 @@ export interface Run {
   stopped: boolean
   /** Null for runs from before this was recorded. */
   pipelineName: string | null
+  /** What started the run, in words. Null when a person did. */
+  startedBy: string | null
+}
+
+/** A start that needs no person, once someone turned it on. */
+export interface AutomaticStart {
+  pipelineName: string
+  entryPointId: string
+  /** The latest start that passed while Shopfloor couldn't run it. */
+  missedAt: number | null
+  missedCount: number
+  /** Why the last start failed. */
+  problem: string | null
+}
+
+/** Which start is meant, in the calls about automatic starts. */
+export interface AutomaticStartRef {
+  projectId: string
+  pipelineName: string
+  entryPointId: string
 }
 
 /** A run with the name of its task, for showing it away from the task. */
@@ -314,6 +350,8 @@ export const IPC_CHANNELS = {
   PROJECTS_LIST: 'projects:list',
   TASKS_CREATE: 'tasks:create',
   TASKS_LIST: 'tasks:list',
+  TASKS_UPDATE: 'tasks:update',
+  TASKS_DELETE: 'tasks:delete',
   TASKS_GET_IMAGES: 'tasks:get-images',
   RUNS_GET: 'runs:get',
   RUNS_GET_LATEST: 'runs:get-latest',
@@ -334,6 +372,10 @@ export const IPC_CHANNELS = {
   // M3 Phase G: exposes the already-written run-concurrency-service
   // getRunLimit/setRunLimit (M3-01/M3-02) through IPC so a developer can
   // actually change a project's run-limit setting from the app's own UI.
+  STARTS_LIST: 'starts:list',
+  STARTS_SET_ON: 'starts:set-on',
+  STARTS_ANSWER: 'starts:answer',
+  STARTS_RENAME_PIPELINE: 'starts:rename-pipeline',
   RUNS_GET_LIMIT: 'runs:get-limit',
   RUNS_SET_LIMIT: 'runs:set-limit',
   SETTINGS_SET_THEME: 'settings:set-theme',
@@ -381,19 +423,10 @@ export const IPC_CHANNELS = {
   WAVES_GET_STEPS: 'waves:get-steps',
   WAVES_GET_SUMMARY: 'waves:get-summary',
   WAVES_GET_STEP_RUN_COUNTS: 'waves:get-step-run-counts',
-  QUESTS_CREATE: 'quests:create',
-  QUESTS_LIST: 'quests:list',
-  QUESTS_UPDATE: 'quests:update',
-  QUESTS_DELETE: 'quests:delete',
-  QUESTS_LINK_RUN: 'quests:link-run',
-  QUESTS_UNLINK_RUN: 'quests:unlink-run',
-  BOSSES_LIST: 'bosses:list',
-  MASTERY_CHALLENGE_READY: 'mastery:challenge-ready',
-  MASTERY_GET_CHALLENGE: 'mastery:get-challenge',
-  MASTERY_SUBMIT_SOLUTION: 'mastery:submit-solution',
-  MASTERY_DISMISS: 'mastery:dismiss',
-  MASTERY_GET_XP: 'mastery:get-xp',
-  MASTERY_LIST: 'mastery:list',
+  EXERCISES_OPEN: 'exercises:open',
+  EXERCISES_LIST: 'exercises:list',
+  EXERCISES_SUBMIT: 'exercises:submit',
+  EXERCISES_GET_XP: 'exercises:get-xp',
   RECOMMENDATIONS_READY: 'recommendations:ready',
   RECOMMENDATIONS_LIST: 'recommendations:list',
   RECOMMENDATIONS_DISMISS: 'recommendations:dismiss',
@@ -457,6 +490,8 @@ export const IPC_CHANNELS = {
   // the "which pipeline produced this run" proxy caveat — a known schema gap,
   // not a bug.
   METRICS_GET_PIPELINE: 'metrics:get-pipeline',
+  TECH_DEBT_GET: 'tech-debt:get',
+  TECH_DEBT_CHECK: 'tech-debt:check',
   TECH_DEBT_GET_TOOLING: 'tech-debt:get-tooling',
   TECH_DEBT_SAVE_TOOLING: 'tech-debt:save-tooling',
   APP_GET_VERSION: 'app:get-version',
@@ -701,42 +736,31 @@ export interface StepRunCount {
   status: WaveStep['status']
 }
 
-export type QuestStatus = 'backlog' | 'active' | 'cleared'
-
-export interface Quest {
-  id: string
-  projectId: string
-  title: string
-  description: string
-  source: string | null
-  criteria: string | null
-  status: QuestStatus
-  xpReward: number
-  createdAt: number
-  completedAt: number | null
-}
-
-export type BossStatus = 'active' | 'defeated'
-
-export interface Boss {
-  id: string
-  findingKey: string
+/** One rule that a file breaks, in `count` places. `line` is the first of them. */
+export interface DebtProblem {
   file: string
   rule: string
   severity: 'error' | 'warning'
-  sampleLine: number
-  findingCount: number
-  maxHp: number
-  currentHp: number
-  status: BossStatus
-  createdAt: number
-  defeatedAt: number | null
+  line: number
+  count: number
+  message: string
+  since: number
 }
 
-export interface QuestProgress {
-  questId: string
-  linkedRuns: number
-  succeededRuns: number
+/** The counts are only complete when no tool failed. */
+export interface DebtCheck {
+  at: number
+  errors: number
+  warnings: number
+  failures: Array<{ command: string; reason: string }>
+}
+
+export interface TechDebt {
+  /** False when the project has no code in a language that Shopfloor has a check for. */
+  canCheck: boolean
+  problems: DebtProblem[]
+  /** Oldest first. */
+  checks: DebtCheck[]
 }
 
 export interface WaveSummary {
@@ -747,19 +771,26 @@ export interface WaveSummary {
   previousWave: { totalInputTokens: number | null; totalOutputTokens: number | null } | null
 }
 
-export interface MasteryChallenge {
+/** An optional exercise about the code that a run changed. */
+export interface RunExercise {
   id: string
   runId: string
   projectId: string
-  challengeType: 'implement' | 'refactor' | 'extend'
   title: string
-  contextSnippet: string
-  skeletonCode: string
-  acceptanceTest: string | null
-  xpReward: number
+  /** The part of the run's change that it is about. */
+  change: string
+  startingCode: string
+  /** Whether code can check the answer. Otherwise the person compares it with the change. */
+  hasCheck: boolean
+  xp: number
   completed: boolean
-  dismissedAt: number | null
   createdAt: number
+}
+
+export interface ExerciseResult {
+  passed: boolean
+  /** What the check said, when it did not pass. */
+  output: string
 }
 
 export type SuggestionType = 'model_swap' | 'output_caching' | 'context_window'

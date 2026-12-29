@@ -26,6 +26,9 @@ const pendingTask: Task = {
   title: 'Add dark mode toggle',
   description: 'Implement a theme switcher that persists user preference across sessions.',
   status: 'waiting',
+  stage: 'backlog',
+  started: false,
+  noChanges: false,
   createdAt: now - 60000,
   updatedAt: now - 60000,
   sourceIssueNumber: null,
@@ -38,6 +41,9 @@ const runningTask: Task = {
   title: 'Fix login redirect bug',
   description: 'After login, users are redirected to /undefined instead of the dashboard.',
   status: 'running',
+  stage: 'running',
+  started: true,
+  noChanges: false,
   createdAt: now - 30000,
   updatedAt: now - 10000,
   sourceIssueNumber: null,
@@ -50,6 +56,9 @@ const successTask: Task = {
   title: 'Update README with setup instructions',
   description: 'Add local dev setup, environment variables list, and testing instructions.',
   status: 'done',
+  stage: 'done',
+  started: true,
+  noChanges: false,
   createdAt: now - 120000,
   updatedAt: now - 90000,
   sourceIssueNumber: null,
@@ -62,6 +71,9 @@ const failedTask: Task = {
   title: 'Migrate database schema',
   description: 'Run Prisma migration for the new user preferences table.',
   status: 'failed',
+  stage: 'needs-you',
+  started: true,
+  noChanges: false,
   createdAt: now - 180000,
   updatedAt: now - 170000,
   sourceIssueNumber: null,
@@ -76,7 +88,7 @@ const activeRun: Run = {
   branchUrl: null,
   startedAt: now - 10000,
   completedAt: null,
-  noChanges: false, pipelineName: 'default',
+  noChanges: false, pipelineName: 'default', startedBy: null,
   stopped: false,
   error: null
 }
@@ -89,7 +101,7 @@ const successRun: Run = {
   branchUrl: 'https://github.com/example/repo/pull/42',
   startedAt: now - 90000,
   completedAt: now - 80000,
-  noChanges: false, pipelineName: 'default',
+  noChanges: false, pipelineName: 'default', startedBy: null,
   stopped: false,
   error: null
 }
@@ -102,7 +114,7 @@ const failedRun: Run = {
   branchUrl: null,
   startedAt: now - 170000,
   completedAt: now - 160000,
-  noChanges: false, pipelineName: 'default',
+  noChanges: false, pipelineName: 'default', startedBy: null,
   stopped: false,
   error: 'Migration failed: relation "user_preferences" already exists'
 }
@@ -152,12 +164,17 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           createYaml: async () => undefined
         },
         tasks: {
+          update: async () => { throw new Error('Not available in Storybook') },
+          delete: async () => undefined,
           create: overrides.tasksCreate ?? (async (_pid, input) => ({
             id: `task-new-${Date.now()}`,
             projectId: 'proj-1',
             title: input.title,
             description: input.description,
             status: 'waiting' as const,
+            stage: 'backlog' as const,
+            started: false,
+            noChanges: false,
             createdAt: Date.now(),
             updatedAt: Date.now(),
             sourceIssueNumber: null,
@@ -204,6 +221,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
         rules: {
           draftFromText: async () => ({ instructionText: '', check: null, reasoning: '' }),
         },
+        starts: { list: async () => [], setOn: async () => undefined, answer: async () => undefined, renamePipeline: async () => undefined },
         heldAfterMerge: {
           listPending: async () => [],
           confirm: async () => undefined,
@@ -273,24 +291,11 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           getSummary: async () => ({ runId: '', totalInputTokens: null, totalOutputTokens: null, steps: [], previousWave: null }),
           getStepRunCounts: async () => []
         },
-        quests: {
-          create: async () => ({ id: '', projectId: '', title: '', description: '', source: null, criteria: null, status: 'backlog' as const, xpReward: 100, createdAt: 0, completedAt: null }),
+        exercises: {
+          open: async () => { throw new Error('Not available in Storybook') },
           list: async () => [],
-          update: async () => ({ id: '', projectId: '', title: '', description: '', source: null, criteria: null, status: 'backlog' as const, xpReward: 100, createdAt: 0, completedAt: null }),
-          delete: async () => undefined,
-          linkRun: async () => undefined,
-          unlinkRun: async () => undefined
-        },
-        bosses: {
-          list: async () => []
-        },
-        mastery: {
-          getChallenge: async () => null,
-          list: async () => [],
-          submitSolution: async () => ({ passed: false, feedback: '' }),
-          dismiss: async () => undefined,
-          getXp: async () => 0,
-          onChallengeReady: () => () => undefined
+          submit: async () => ({ passed: false, output: '' }),
+          getXp: async () => 0
         },
         recommendations: {
           list: async () => [],
@@ -352,6 +357,8 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           onDownloaded: () => () => undefined
         },
         techDebt: {
+          get: async () => ({ canCheck: false, problems: [], checks: [] }),
+          check: async () => ({ canCheck: false, problems: [], checks: [] }),
           getTooling: async () => ({ tools: [] }),
           saveTooling: async () => undefined
         },

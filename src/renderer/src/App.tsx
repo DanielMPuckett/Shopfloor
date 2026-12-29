@@ -7,17 +7,16 @@ import { EmptyState } from './pages/EmptyState'
 import { ProjectTasks } from './pages/ProjectTasks'
 import { ProjectSettings } from './pages/ProjectSettings'
 import { Settings } from './pages/Settings'
-import { QuestBoard } from './pages/QuestBoard'
-import { BossFights } from './pages/BossFights'
+import { Board } from './pages/Board'
+import { TechDebt } from './pages/TechDebt'
 import { GradeHistory } from './pages/GradeHistory'
 import { ProjectPipeline } from './pages/ProjectPipeline'
 import { Metrics } from './pages/Metrics'
 import { Evaluation } from './pages/Evaluation'
-import { Mastery } from './pages/Mastery'
-import { MasteryChallengeRoute } from './pages/MasteryChallengeRoute'
+import { Exercise } from './pages/Exercise'
+import { Exercises } from './pages/Exercises'
 import { Library } from './pages/Library'
 import { Hub } from './pages/Hub'
-import { CrossProjectBoard } from './pages/CrossProjectBoard'
 import { Learn } from './pages/Learn'
 import { LearnCourse } from './pages/LearnCourse'
 import { EditCourse } from './pages/EditCourse'
@@ -55,17 +54,14 @@ function App(): React.JSX.Element {
           {/* App-wide cross-project view (M3-08) — entry point is a new
               TopBar link, separate from Hub (M3-07's cross-project "needs
               you" aggregation); see TopBar.tsx. */}
-          <Route path="board" element={<CrossProjectBoard />} />
+          <Route path="board" element={<Board />} />
           <Route path="learn" element={<Learn />} />
           <Route path="learn/:courseId" element={<LearnCourse />} />
           <Route path="learn/:courseId/edit" element={<EditCourse />} />
           <Route path="projects/:id/tasks" element={<ProjectTasks />} />
           <Route path="projects/:id/settings" element={<ProjectSettings />} />
-          {/* "Board" (M3-06 rename) — URL kept as /quests; QuestBoard.tsx's
-              kanban content is unchanged, only the nav label/position moved
-              into ProjectBar. See .context/implementations/backend-engineer-m3-phase-b2.md */}
-          <Route path="projects/:id/quests" element={<QuestBoard />} />
-          <Route path="projects/:id/bosses" element={<BossFights />} />
+          <Route path="projects/:id/board" element={<Board />} />
+          <Route path="projects/:id/tech-debt" element={<TechDebt />} />
           <Route path="projects/:id/improvement" element={<GradeHistory />} />
           <Route path="projects/:id/pipeline" element={<ProjectPipeline />} />
           <Route path="projects/:id/review" element={<ProjectReview />} />
@@ -79,8 +75,8 @@ function App(): React.JSX.Element {
           <Route path="projects/:id/runs/:runId/code" element={<RunCode />} />
           <Route path="settings" element={<Settings />} />
           <Route path="library" element={<Library />} />
-          <Route path="mastery" element={<Mastery />} />
-          <Route path="mastery/challenge/:challengeId" element={<MasteryChallengeRoute />} />
+          <Route path="projects/:id/runs/:runId/exercise" element={<Exercise />} />
+          <Route path="exercises" element={<Exercises />} />
           {/* Fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
