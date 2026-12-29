@@ -29,6 +29,7 @@
       "!**/node_modules/{dompurify,lucide-react,marked,monaco-editor,react-dom,react-router,react-router-dom,sonner,tailwind-merge}/**",
       "!**/node_modules/@anthropic-ai/claude-agent-sdk-!(${platform}-${arch})/**",
       "!**/node_modules/@anthropic-ai/sdk/{src,CHANGELOG.md}/**",
+      "!**/node_modules/@anthropic-ai/sandbox-runtime/vendor/{seccomp,srt-win}/!(${arch})/**",
       "!**/node_modules/@tesseract.js-data/eng/4.0.0/**",
       "!**/node_modules/better-sqlite3/{deps,src}/**",
       "!**/node_modules/better-sqlite3/prebuilds/!(${platform}-${arch}).node",
@@ -43,7 +44,8 @@
     ],
     "asarUnpack": [
       "**/*.node",
-      "**/node_modules/@anthropic-ai/claude-agent-sdk-*/**"
+      "**/node_modules/@anthropic-ai/claude-agent-sdk-*/**",
+      "**/node_modules/@anthropic-ai/sandbox-runtime/vendor/**"
     ],
     "publish": {
       "provider": "github",
@@ -131,6 +133,7 @@
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.357",
+    "@anthropic-ai/sandbox-runtime": "0.0.84",
     "@anthropic-ai/sdk": "^1.12.0",
     "@dnd-kit/core": "^6.3.1",
     "@fontsource/barlow-semi-condensed": "^6.0.1",

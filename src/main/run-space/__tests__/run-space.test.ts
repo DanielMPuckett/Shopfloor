@@ -1,0 +1,176 @@
+import { execFileSync } from 'child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
+import { createServer, type Server } from 'http'
+import type { AddressInfo } from 'net'
+import { homedir, tmpdir } from 'os'
+import { join } from 'path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { parseRunSpace, type RunSpaceLimits } from '../../../shared/run-space'
+import { limitFolders, readLimits } from '../limits'
+import { readAttempt, runInSpace } from '../run-space'
+import { ownPrograms, spaceSystem, without } from '../system'
+
+let dir: string
+let project: string
+beforeAll(() => {
+  // With a name that could be read as a pattern
+  dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'run-space-test-')))
+  project = join(dir, '[old] app')
+  mkdirSync(join(project, '.git'), { recursive: true })
+  mkdirSync(join(project, 'docs'))
+  writeFileSync(join(project, 'readme.txt'), 'a project')
+  writeFileSync(join(dir, 'forbidden.txt'), 'the secret')
+})
+afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+describe('the limits', () => {
+  it('start with the project only, and no network', () => {
+    expect(parseRunSpace(undefined)).toEqual({ read: [], write: ['.'], network: [], memory_mb: 2048, minutes: 10 })
+  })
+
+  it.each([
+    [{ network: ['https://example.com'] }, 'network.0: Write an address'],
+    [{ network: ['*.com'] }, 'whole top-level domain'],
+    [{ network: ['*'] }, 'Write an address'],
+    [{ memory_mb: 0 }, 'memory_mb'],
+    [{ folders: ['.'] }, 'folders']
+  ])('refuse %j', (value, problem) => expect(() => parseRunSpace(value)).toThrow(problem))
+
+  it('come from the project, not from the copy that an agent works in', () => {
+    const copy = join(project, '.shopfloor', 'worktrees', 'run-1')
+    mkdirSync(join(copy, 'src'), { recursive: true })
+    writeFileSync(join(project, 'shopfloor.yaml'), 'version: 1\nrun_space:\n  read: [docs, ~/x]\n  network: [example.com]\n')
+    writeFileSync(join(copy, 'shopfloor.yaml'), 'run_space:\n  network: [evil.example]\n')
+    try {
+      const limits = readLimits(join(copy, 'src'))
+      expect(limits.network).toEqual(['example.com'])
+      expect(limitFolders(limits, join(copy, 'src'))).toEqual({ read: [join(copy, 'docs'), join(homedir(), 'x')], write: [copy] })
+    } finally {
+      for (const path of ['shopfloor.yaml', '.shopfloor']) rmSync(join(project, path), { recursive: true })
+    }
+  })
+})
+
+it('reads what was blocked', () => {
+  const at = new Date(0)
+  expect(readAttempt('deny openat /home/me/a b.txt', at)).toMatchObject({ kind: 'file', target: '/home/me/a b.txt' })
+  expect(readAttempt('deny network-outbound example.com:80 (host is not on the allow list)', at)).toMatchObject({ kind: 'network', target: 'example.com:80', detail: 'host is not on the allow list' })
+})
+
+it('opens a whole Node.js in the person’s folder, but of other programs only the folder they are in', () => {
+  for (const folder of ['node/bin', 'node/include/node', '.cargo/bin']) mkdirSync(join(dir, folder), { recursive: true })
+  const PATH = ['node/bin', '.cargo/bin', 'gone'].map((folder) => join(dir, folder)).join(':')
+  if (process.platform !== 'win32') expect(ownPrograms({ PATH }, dir)).toEqual([join(dir, 'node'), join(dir, '.cargo/bin')])
+})
+
+it('leaves out of a folder what is inside it', () => {
+  expect(without(project, [])).toEqual([project])
+  expect(without(project, [join(project, 'docs')]).sort()).toEqual(['.git', 'readme.txt'].map((name) => join(project, name)))
+  expect(without(project, [project])).toEqual([])
+})
+
+// The other systems follow in #100 and #101
+describe.runIf(process.platform === 'linux')('a command in a run space', () => {
+  let server: Server
+  let port: number
+  let requests = 0
+  beforeAll(async () => {
+    // Fails here with what to install, rather than in every test
+    expect(spaceSystem().problem()).toBeNull()
+    server = createServer((_request, response) => {
+      requests++
+      response.end('reached')
+    })
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+    port = (server.address() as AddressInfo).port
+  })
+  afterAll(() => void server?.close())
+
+  const run = async (command: string, over: Partial<RunSpaceLimits> = {}, signal?: AbortSignal): Promise<Awaited<ReturnType<typeof runInSpace>> & { output: string }> => {
+    let output = ''
+    const result = await runInSpace({ command, cwd: project, limits: { ...parseRunSpace(undefined), ...over }, onOutput: (text) => (output += text), signal })
+    return { ...result, output }
+  }
+
+  it('works in the project', async () => {
+    const { exitCode, output } = await run('cat readme.txt && echo changed > new.txt && node -e "console.log(6 * 7)"')
+    expect({ exitCode, output }).toEqual({ exitCode: 0, output: 'a project42\n' })
+    expect(readFileSync(join(project, 'new.txt'), 'utf8')).toBe('changed\n')
+  })
+
+  it('can’t read a forbidden file or reach a forbidden address', async () => {
+    const program = `
+      const fs = require('fs'), http = require('http')
+      try { console.log(fs.readFileSync(${JSON.stringify(join(dir, 'forbidden.txt'))}, 'utf8')) } catch (err) { console.log('file', err.code) }
+      const via = new URL(process.env.HTTP_PROXY)
+      const auth = 'Basic ' + Buffer.from(decodeURIComponent(via.username) + ':' + via.password).toString('base64')
+      http.get({ host: via.hostname, port: via.port, path: 'http://127.0.0.1:${port}/', headers: { 'Proxy-Authorization': auth } }, (r) => {
+        console.log('proxy', r.statusCode)
+        r.resume()
+        http.get('http://127.0.0.1:${port}/', () => console.log('reached')).on('error', (err) => console.log('direct', err.code))
+      })`
+    writeFileSync(join(project, 'break-out.js'), program)
+    const { output, blocked } = await run('node break-out.js')
+    expect(output).toBe('file ENOENT\nproxy 403\ndirect ECONNREFUSED\n')
+    expect(requests).toBe(0)
+    expect(blocked).toMatchObject([{ kind: 'network', target: `127.0.0.1:${port}` }])
+  })
+
+  it('reaches an address that it was given', async () => {
+    const { output } = await run(`curl -sS --noproxy '' http://127.0.0.1:${port}/`, { network: [`127.0.0.1:${port}`] })
+    expect(output).toBe('reached')
+  })
+
+  it('reads but doesn’t change a folder that it may only read', async () => {
+    const { output, blocked } = await run('cat readme.txt; echo x > readme.txt; echo x > docs/new.txt', { read: ['.'], write: ['docs'] })
+    expect(output).toMatch(/^a project.*Read-only file system/s)
+    expect(readFileSync(join(project, 'readme.txt'), 'utf8')).toBe('a project')
+    expect(readFileSync(join(project, 'docs/new.txt'), 'utf8')).toBe('x\n')
+    expect(blocked).toMatchObject([{ kind: 'file', target: join(project, 'readme.txt') }])
+  })
+
+  it('can’t widen its own limits', async () => {
+    writeFileSync(join(project, 'shopfloor.yaml'), 'version: 1\n')
+    mkdirSync(join(project, '.shopfloor'))
+    try {
+      const { blocked } = await run('echo x > shopfloor.yaml; mv shopfloor.yaml old; echo x > .shopfloor/state.db')
+      expect(readFileSync(join(project, 'shopfloor.yaml'), 'utf8')).toBe('version: 1\n')
+      expect(existsSync(join(project, '.shopfloor/state.db'))).toBe(false)
+      expect(blocked.map((b) => b.target)).toContain(join(project, 'shopfloor.yaml'))
+    } finally {
+      for (const path of ['shopfloor.yaml', '.shopfloor']) rmSync(join(project, path), { recursive: true })
+    }
+    // Nor by making the file when there is none
+    await run('echo x > shopfloor.yaml')
+    expect(existsSync(join(project, 'shopfloor.yaml'))).toBe(false)
+  })
+
+  it('gets no keys from the environment, and an empty home of its own', async () => {
+    process.env['MY_API_KEY'] = 'sk-secret'
+    try {
+      const { output } = await run('env; ls -A ~; echo x > ~/note; echo y > "$TMPDIR/note"; cat ~/note')
+      expect(output).not.toContain('sk-secret')
+      expect(output).toMatch(/x\n$/)
+    } finally {
+      delete process.env['MY_API_KEY']
+    }
+  })
+
+  it('is stopped when it uses too much memory, with all it started', async () => {
+    const { stoppedBy, exitCode, peakMemoryMb } = await run('sh -c \'node -e "const a = []; setInterval(() => a.push(Buffer.alloc(2e7, 1)), 20)"\'', { memory_mb: 300 })
+    expect({ stoppedBy, exitCode }).toEqual({ stoppedBy: 'memory', exitCode: null })
+    expect(peakMemoryMb).toBeGreaterThan(300)
+  })
+
+  it('is stopped when it takes too long, or when the person stops it', async () => {
+    const mark = `31${process.pid}`
+    const late = await run(`sleep ${mark} & sleep ${mark}`, { minutes: 0.01 })
+    expect(late.stoppedBy).toBe('time')
+    await expect(run(`sleep ${mark}`, {}, AbortSignal.timeout(500))).rejects.toThrow()
+    await expect.poll(() => execFileSync('ps', ['-eo', 'args'], { encoding: 'utf8' })).not.toContain(`\nsleep ${mark}`)
+  })
+
+  it('says so when a folder in the limits is gone', async () => {
+    await expect(run('true', { read: ['nowhere'] })).rejects.toThrow("nowhere is in the limits of the run space, but it doesn't exist.")
+  })
+})

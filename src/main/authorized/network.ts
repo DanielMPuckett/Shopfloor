@@ -2,8 +2,9 @@ import { request as httpRequest, type IncomingHttpHeaders } from 'http'
 import { request as httpsRequest } from 'https'
 import { connect as connectSocket, isIP, type Socket } from 'net'
 import type { AuthorizedTargets, RefusedAttempt } from '../../shared/authorized-targets'
+import { projectOf } from '../project-folder'
 import { addressProblem, dateProblem, hostProblem, isRange, plainHost, rangeProblem } from './scope'
-import { findAddresses, findTargetsFolder, projectOf, projectTargetsFolder, readTargets, recordRefused, type FindAddresses } from './store'
+import { findAddresses, findTargetsFolder, projectTargetsFolder, readTargets, recordRefused, type FindAddresses } from './store'
 
 // ---------------------------------------------------------------------------
 // The only way for a tool that tests other systems to reach them. Every

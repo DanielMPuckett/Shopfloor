@@ -2,7 +2,7 @@ import { createHash } from 'crypto'
 import { lookup } from 'dns/promises'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'fs'
 import { userInfo } from 'os'
-import { dirname, join, sep } from 'path'
+import { dirname, join } from 'path'
 import { z } from 'zod'
 import type { AuthorizedTarget, AuthorizedTargets, AuthorizedTargetsInput, AuthorizedTargetsState, RefusedAttempt } from '../../shared/authorized-targets'
 import { isName, plainHost, plainTarget } from './scope'
@@ -39,15 +39,6 @@ export function projectTargetsFolder(projectPath: string, root = targetsFolder()
   const real = realpathSync.native(projectPath)
   const path = process.platform === 'win32' ? real.toLowerCase() : real
   return join(root, createHash('sha256').update(path).digest('hex').slice(0, 24))
-}
-
-/** The project that `cwd` is in, also from a run's copy, which is inside it. */
-export function projectOf(cwd: string): string {
-  const real = realpathSync.native(cwd)
-  const copies = real.indexOf(join(sep, '.shopfloor', 'worktrees', sep))
-  if (copies !== -1) return real.slice(0, copies)
-  for (let path = real; dirname(path) !== path; path = dirname(path)) if (existsSync(join(path, '.git'))) return path
-  return real
 }
 
 /** The folder with the list for `cwd`: that of the nearest project around it that has one. */
