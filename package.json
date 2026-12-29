@@ -65,6 +65,9 @@
           ]
         }
       ],
+      "signExts": [
+        "!claude.exe"
+      ],
       "icon": "build/icon.ico"
     },
     "nsis": {
@@ -85,6 +88,9 @@
       ],
       "category": "public.app-category.developer-tools",
       "identity": null,
+      "signIgnore": [
+        "/claude-agent-sdk-[^/]+/claude$"
+      ],
       "icon": "build/icon-mac.png"
     },
     "linux": {

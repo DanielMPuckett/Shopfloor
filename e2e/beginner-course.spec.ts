@@ -211,7 +211,8 @@ test('somebody new finishes the course "Your first pipeline"', async ({ page, el
       await page.locator('label', { hasText: /^Prompt/ }).getByRole('textbox').fill('Is this greeting friendly?')
       await saved('Is this greeting friendly?')
       await start()
-      await expect(page.getByText('Is this greeting friendly?').first()).toBeVisible({ timeout: 30_000 })
+      // The pipeline shows the question too, before the run gets there.
+      await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeVisible({ timeout: 30_000 })
       await openCourse()
       await notYet('The run waits for you')
       await toPipelines()
