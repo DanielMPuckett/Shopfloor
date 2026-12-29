@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
-import { delimiter, join } from 'path'
+import { join } from 'path'
+import { withPathFolders } from '../env-path'
 
 // ---------------------------------------------------------------------------
 // Makes `shopfloor` a command inside a step's shell. The installed app has no
@@ -52,8 +53,6 @@ export function shopfloorCommandFolder(program = process.execPath, cli = join(__
 }
 
 /** The environment with the `shopfloor` command on its path. */
-export function withShopfloorCommand(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  // Windows calls it Path, and a copy of the environment is case-sensitive
-  const key = Object.keys(env).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH'
-  return { ...env, [key]: [shopfloorCommandFolder(), env[key]].filter(Boolean).join(delimiter) }
+export function withShopfloorCommand(env: NodeJS.ProcessEnv, platform = process.platform): NodeJS.ProcessEnv {
+  return withPathFolders(env, { before: shopfloorCommandFolder() }, platform)
 }
