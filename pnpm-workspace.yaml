@@ -18,5 +18,7 @@ overrides:
   dompurify: ^3.5.2
   # electron-updater 6.8
   electron-updater>semver: ^7.8.6
+  # sandbox-runtime 0.0.84. It only describes its settings with it, and works the same.
+  '@anthropic-ai/sandbox-runtime>zod': ^4.6.7
   # electron-builder 26, which packs the installers
   tar: ^8.2.3
