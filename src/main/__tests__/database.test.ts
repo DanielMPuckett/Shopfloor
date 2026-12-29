@@ -197,7 +197,7 @@ describe('getDatabase (global flavor)', () => {
     const row = db
       .prepare('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1')
       .get() as { version: number } | undefined
-    expect(row?.version).toBe(11)
+    expect(row?.version).toBe(12)
 
     const tables = (
       db

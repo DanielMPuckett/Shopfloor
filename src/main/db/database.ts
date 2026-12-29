@@ -1259,6 +1259,14 @@ const GLOBAL_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       // `sandbox_mode = 'sandbox'` course.
       `ALTER TABLE course_enrollments ADD COLUMN real_project_id TEXT REFERENCES projects(id)`
     ]
+  },
+  {
+    version: 12,
+    statements: [
+      // Courses the person made or copied here. A column of its own, because
+      // SQLite can't widen the CHECK on `source` without rebuilding the table.
+      `ALTER TABLE courses ADD COLUMN made_here INTEGER NOT NULL DEFAULT 0`
+    ]
   }
 ]
 

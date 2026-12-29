@@ -19,6 +19,7 @@ import { Library } from './pages/Library'
 import { Hub } from './pages/Hub'
 import { Learn } from './pages/Learn'
 import { LearnCourse } from './pages/LearnCourse'
+import { EditCourse } from './pages/EditCourse'
 import { ProjectReview } from './pages/ProjectReview'
 import { ProjectCode } from './pages/ProjectCode'
 import { RunCode } from './pages/RunCode'
@@ -56,6 +57,7 @@ function App(): React.JSX.Element {
           <Route path="board" element={<Board />} />
           <Route path="learn" element={<Learn />} />
           <Route path="learn/:courseId" element={<LearnCourse />} />
+          <Route path="learn/:courseId/edit" element={<EditCourse />} />
           <Route path="projects/:id/tasks" element={<ProjectTasks />} />
           <Route path="projects/:id/settings" element={<ProjectSettings />} />
           <Route path="projects/:id/board" element={<Board />} />

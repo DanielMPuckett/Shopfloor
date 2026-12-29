@@ -330,13 +330,8 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           listIssues: async () => [],
           listPullRequests: async () => [],
           getPullRequestDiff: async () => [],
-          postReviewComment: async (_projectPath, _prNumber, comment) => ({
-            id: 1,
-            url: '',
-            path: comment.path,
-            line: comment.line,
-            body: comment.body
-          }),
+          listReviewComments: async () => [],
+          postReviewComment: async () => { throw new Error('Not available in Storybook') },
           submitReview: async () => ({ id: 1, state: 'APPROVED', url: '' }),
           mergePullRequest: async () => ({ merged: true, sha: '', message: '', runId: null }),
           getCheckRuns: async () => [],
@@ -460,6 +455,10 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           hasStartScript: async () => false
         },
         courses: {
+          create: async () => '',
+          copy: async () => '',
+          update: async () => undefined,
+          delete: async () => undefined,
           export: async () => ({ versionStamp: '', filePath: '' }),
           import: async () => ({ courseId: '', reconciliation: { droppedLessonTitles: [], addedLessonCount: 0 } }),
           get: async () => null,
@@ -514,7 +513,8 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           saveStages: async () => [],
           dryRunStage: async () => ({ passed: true, output: '' }),
           submitStage: async () => ({ passed: true, output: '' }),
-          checkPublishGate: async () => ({ canPublish: true, failingStages: [] })
+          getFiles: async () => ({ starting: [], check: [], solution: [] }),
+          saveFiles: async () => undefined
         }
       }
 
