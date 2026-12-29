@@ -1,18 +1,23 @@
 import { ipcMain, app, dialog, shell, BrowserWindow } from 'electron'
-import { mkdirSync, writeFileSync, readFileSync } from 'fs'
-import { join, basename } from 'path'
+import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'fs'
+import { join, basename, sep } from 'path'
 import Database from 'better-sqlite3'
-import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile,
-  RunWithTitle, type WorktreeSession, type Quest, type MasteryChallenge, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskPublishGateResult, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
+import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskImage, type Run, type RunFile, type AutomaticStart, type AutomaticStartRef, RunWithTitle, type WorktreeSession, type TechDebt, type RunExercise, type ExerciseResult, type StoredRecommendation, type DimensionGrade, type LatestGradeResult, type ImprovementNotification, type DimensionGradeHistory, type UpdateCheckResult, type TaskChanges, type LibraryItem, type LibraryItemKind, type LocalLibraryCopy, type CreateLibraryItemInput, type GeneratePipelineResult, type ConfigImportDraft, type ConfigImportCommitInput, type ConfigImportCommitResult, type SuggestLibraryContentResult, type FileTreeNode, type FileReadResult, type FileHeadReadResult, type FileCreateKind, type DevServerStatus, type DevServerStartResult, type EvaluationRunResult, type CourseImportResult, type CourseExportResult, type CourseSummary, type LessonGraph, type LessonGraphNode, type LessonGraphEdge, type TutorRule, type TutorRuleInput, type TutorFileWriteCheckResult, type LessonBlock, type LessonBlockInput, type LessonActivityEntry, type TutorActionOutcome, type CodeTaskStageInput, type CodeTaskStageSummary, type CodeTaskCheckRunResult, type CodeTaskFiles, type CourseSandboxMode, type CourseTrackDefinition, type GenerateLessonContentResult, type GradeOpenEndedQuizResponseResult, type LearnerCourseSummary, type PlayerSidebar, type EnrollmentState } from '@shared/ipc-types'
 import { checkForUpdate, downloadUpdate, quitAndInstall } from '../updater'
 import { readStepOutputImageAsDataUrl } from '../game/step-output-images'
-import type { SaveSourceResult, PipelineAST, RuleDraft } from '@shared/pipeline-types'
+import type { InvokeModelStep, SaveSourceResult, PipelineAST, RuleDraft } from '@shared/pipeline-types'
 import { classifyRuleText } from '../pipeline/rule-authoring'
 import { generatePipelineFromDescription } from '../pipeline/pipeline-generator'
 import { getDatabase } from '../db/database'
 import { ensureProjectRow } from '../db/project-row'
 import { parseShopfloorYaml } from '../yaml/parser'
 import { flushAstServices, getAstService } from '../yaml/ast-service'
+import {
+  AutomaticStarts,
+  listAutomaticStarts,
+  renameAutomaticStarts,
+  setAutomaticStartOn
+} from '../pipeline/automatic-starts'
 import { missingProviderMessage } from '../providers/missing-provider'
 import { providerRegistry } from '../providers/registry'
 import { OllamaProvider } from '../providers/ollama'
@@ -29,6 +34,7 @@ import {
   listOpenIssues,
   listOpenPullRequests,
   getPullRequestDiff,
+  listPullRequestReviewComments,
   postPullRequestReviewComment,
   submitPullRequestReview,
   mergePullRequest,
@@ -38,13 +44,8 @@ import {
 } from '../integrations/github'
 import { connectGithubRepo, createGithubRepo, getGithubProjectSetup } from '../integrations/github-project'
 import { generatePrComprehensionQuestion, checkPrComprehensionAnswer } from '../integrations/pr-comprehension'
-import { detectLanguages } from '../game/tech-debt/language-detector'
-import {
-  resolveTooling,
-  saveToolingConfig,
-  loadToolingConfig,
-  type ToolingConfig
-} from '../game/tech-debt/tooling-resolver'
+import { checkTechDebt, getTechDebt } from '../tech-debt/tech-debt'
+import { projectTools, saveToolingConfig, type ToolingConfig } from '../tech-debt/tooling-resolver'
 import {
   listActiveSessions,
   cleanupOrphanedSessions,
@@ -53,7 +54,10 @@ import {
 } from '../worktree/manager'
 import { DB_PATH_ENV_VAR, dbPathForWorktree } from '../worktree/env-conventions'
 import { cloneProject, newProjectYaml, scaffoldNewProject } from '../projects/project-creation'
-import { getTask, listTasks } from '../tasks/task-status'
+import { readProjectFacts } from '../projects/project-facts'
+import { commitSetup, startRepository } from '../projects/project-git'
+import type { ProjectFacts, ProjectSetup } from '@shared/starter-pipelines'
+import { getTask, listTasks, updateTask, deleteTask } from '../tasks/task-status'
 import { saveTaskImages, getTaskImages } from '../tasks/task-images'
 import {
   buildTranscript,
@@ -69,18 +73,6 @@ import { getRuleOverridesForRun } from '../pipeline/rule-override-service'
 import { getActivePausesForProject, getRunLimit, setRunLimit } from '../pipeline/run-concurrency-service'
 import { listNotifications, dismissNotification } from '../game/notifications'
 import { getWaveSteps, getWaveSummary, getActiveRunsAtOrPastStep } from '../game/wave-service'
-import {
-  createQuest,
-  listQuestsForProject,
-  getQuestById,
-  updateQuestStatus,
-  updateQuestFields,
-  deleteQuest,
-  linkRunToQuest,
-  unlinkRunFromQuest,
-  type QuestStatus
-} from '../game/quest-service'
-import { getActiveBosses, type Boss } from '../game/boss-fight-service'
 import {
   recordRunMerge,
   getRunIdForBranch,
@@ -98,13 +90,7 @@ import {
 } from '../game/rewrite-skill-proposals'
 import { getPipelineMetrics } from '../pipeline/metrics-service'
 import { runEvaluation } from '../pipeline/evaluation-service'
-import {
-  getChallengeForRun,
-  dismissChallenge,
-  listChallenges,
-  submitSolution,
-  getTotalXp
-} from '../game/critic-agent'
+import { getTotalXp, listExercises, openExercise, submitExercise } from '../game/run-exercise'
 import {
   listRecommendations,
   dismissRecommendation
@@ -139,12 +125,22 @@ import { generateLessonContentFromDescription } from '../courses/lesson-content-
 import { recordLearnerAsk, listLessonActivity } from '../courses/lesson-activity-service'
 import { invokeTutorFileWrite } from '../courses/tutor-agent-service'
 import { buildTutorInvocationContext } from '../courses/tutor-rules-service'
-import { listStages, saveStages } from '../courses/code-task-authoring-service'
+import { getStageFiles, listStages, saveStageFiles, saveStages } from '../courses/code-task-authoring-service'
+import {
+  assertCourseEditable,
+  assertLessonEditable,
+  assertStageEditable,
+  assertTutorRulesEditable,
+  copyCourse,
+  createCourse,
+  deleteCourse,
+  updateCourse
+} from '../courses/course-authoring-service'
 import {
   gradeStage,
-  checkPublishGate,
   setCourseSandboxMode,
-  ensureEnrollment
+  ensureEnrollment,
+  getCourseOfStage
 } from '../courses/code-task-execution-service'
 import { getTrackDefinitions, saveTrackDefinitions } from '../courses/course-settings-service'
 import {
@@ -236,6 +232,7 @@ interface RunRow {
   stopped: number
   no_changes: number
   pipeline_name: string | null
+  started_by: string | null
 }
 
 // ---------------------------------------------------------------------------
@@ -264,7 +261,8 @@ function rowToRun(row: RunRow): Run {
     error: row.error,
     stopped: row.stopped === 1,
     noChanges: row.no_changes === 1,
-    pipelineName: row.pipeline_name
+    pipelineName: row.pipeline_name,
+    startedBy: row.started_by
   }
 }
 
@@ -360,6 +358,11 @@ function buildEvaluationModelEntries(
   })
 }
 
+/** Terminals, servers and file watchers can still report something while their window is closing. */
+function sendTo(win: BrowserWindow | undefined, channel: string, payload: unknown): void {
+  if (win != null && !win.isDestroyed()) win.webContents.send(channel, payload)
+}
+
 // ---------------------------------------------------------------------------
 // Handler registration
 // ---------------------------------------------------------------------------
@@ -374,7 +377,8 @@ function buildEvaluationModelEntries(
  */
 export function registerHandlers(
   db: Database.Database,
-  getProjectDb: (projectPath: string) => Database.Database = () => db
+  getProjectDb: (projectPath: string) => Database.Database = () => db,
+  automaticStarts = new AutomaticStarts({ globalDb: db, getProjectDb, getWindow: () => BrowserWindow.getAllWindows()[0] })
 ): void {
   // ---- projects:register --------------------------------------------------
   ipcMain.handle(IPC_CHANNELS.PROJECTS_REGISTER, (_event, projectPath: string): Project => {
@@ -407,8 +411,10 @@ export function registerHandlers(
 
   // ---- projects:list ------------------------------------------------------
   ipcMain.handle(IPC_CHANNELS.PROJECTS_LIST, (): Project[] => {
+    // Without the ones a course runs its code tasks in, which nobody added.
+    const courseProjects = courseSandboxRootDir() + sep
     const rows = db.prepare('SELECT * FROM projects ORDER BY created_at DESC').all() as ProjectRow[]
-    return rows.map(rowToProject)
+    return rows.filter((row) => !row.path.startsWith(courseProjects)).map(rowToProject)
   })
 
   // ---- tasks:create -------------------------------------------------------
@@ -457,6 +463,16 @@ export function registerHandlers(
       if (task == null) throw new Error(`Task not found: ${id}`)
       return task
     }
+  )
+
+  // ---- tasks:update / tasks:delete -----------------------------------------
+  ipcMain.handle(
+    IPC_CHANNELS.TASKS_UPDATE,
+    (_event, { projectPath, taskId, changes }: { projectPath: string; taskId: string; changes: TaskChanges }): Task =>
+      updateTask(getProjectDb(projectPath), taskId, changes)
+  )
+  ipcMain.handle(IPC_CHANNELS.TASKS_DELETE, (_event, { projectPath, taskId }: { projectPath: string; taskId: string }): void =>
+    deleteTask(getProjectDb(projectPath), projectPath, taskId)
   )
 
   // ---- tasks:get-images -----------------------------------------------------
@@ -598,20 +614,34 @@ export function registerHandlers(
   // ---- projects:create-new --------------------------------------------------
   // Scaffolds a brand-new, empty project directory (minimal .shopfloor/ +
   // shopfloor.yaml with zero pipelines) and registers it.
-  ipcMain.handle(IPC_CHANNELS.PROJECTS_CREATE_NEW, (_event, name: string): Project => {
+  const createdHere = new Set<string>()
+  ipcMain.handle(IPC_CHANNELS.PROJECTS_CREATE_NEW, async (_event, name: string): Promise<Project> => {
     const { path, name: dirName } = scaffoldNewProject(name)
+    try {
+      await startRepository(path)
+    } catch (err) {
+      // The folder was made just now, so nothing of the person's is in it.
+      rmSync(path, { recursive: true, force: true })
+      throw new Error(`Could not start a git repository for the project: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    createdHere.add(path)
     return registerNewProjectRow(path, dirName)
   })
+
+  // ---- project:facts --------------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.PROJECT_FACTS, (_event, projectPath: string): Promise<ProjectFacts> =>
+    readProjectFacts(projectPath)
+  )
 
   // ---- project:create-shopfloor-yaml --------------------------------------
   ipcMain.handle(
     IPC_CHANNELS.PROJECT_CREATE_YAML,
-    (
-      _event,
-      projectPath: string,
-      config: { name: string; maxWorktrees: number; outputMode: 'pr' | 'branch' | 'local' }
-    ): void => {
+    async (_event, projectPath: string, config: ProjectSetup): Promise<void> => {
+      if ((await readProjectFacts(projectPath)).hasPipelines) {
+        throw new Error('This project already has pipelines, so its shopfloor.yaml was left as it is.')
+      }
       writeFileSync(join(projectPath, 'shopfloor.yaml'), newProjectYaml(config), 'utf8')
+      if (createdHere.delete(projectPath)) await commitSetup(projectPath, 'Set up Shopfloor')
     }
   )
 
@@ -956,129 +986,22 @@ export function registerHandlers(
     }
   )
 
-  // ---- quests:create -------------------------------------------------------
+  // ---- exercises ---------------------------------------------------------------
   ipcMain.handle(
-    IPC_CHANNELS.QUESTS_CREATE,
-    async (
-      _event,
-      { projectPath, projectId, input }: { projectPath: string; projectId: string; input: Omit<Quest, 'id' | 'createdAt' | 'completedAt' | 'status'> }
-    ): Promise<Quest> => {
-      return createQuest(getProjectDb(projectPath), { ...input, projectId })
+    IPC_CHANNELS.EXERCISES_OPEN,
+    (_event, { projectPath, projectId, runId }: { projectPath: string; projectId: string; runId: string }): Promise<RunExercise> => {
+      const row = getProjectDb(projectPath).prepare('SELECT pipeline_name FROM runs WHERE id = ?').get(runId) as
+        | { pipeline_name: string | null }
+        | undefined
+      return openExercise(db, { id: projectId, path: projectPath }, runId, modelOf(projectPath, row?.pipeline_name))
     }
   )
-
-  // ---- quests:list ---------------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.EXERCISES_LIST, (): RunExercise[] => listExercises(db))
   ipcMain.handle(
-    IPC_CHANNELS.QUESTS_LIST,
-    async (_event, { projectPath, projectId }: { projectPath: string; projectId: string }): Promise<Quest[]> => {
-      return listQuestsForProject(getProjectDb(projectPath), projectId)
-    }
+    IPC_CHANNELS.EXERCISES_SUBMIT,
+    (_event, { exerciseId, code }: { exerciseId: string; code: string }): Promise<ExerciseResult> => submitExercise(db, exerciseId, code)
   )
-
-  // ---- quests:update -------------------------------------------------------
-  ipcMain.handle(
-    IPC_CHANNELS.QUESTS_UPDATE,
-    async (
-      _event,
-      {
-        projectPath,
-        questId,
-        fields
-      }: {
-        projectPath: string
-        questId: string
-        fields: { status?: QuestStatus; title?: string; description?: string; source?: string; criteria?: string; xpReward?: number }
-      }
-    ): Promise<Quest> => {
-      const projectDb = getProjectDb(projectPath)
-      const { status, ...restFields } = fields
-      if (status !== undefined) {
-        updateQuestStatus(projectDb, questId, status)
-      }
-      if (Object.keys(restFields).length > 0) {
-        updateQuestFields(projectDb, questId, restFields)
-      }
-      const updated = getQuestById(projectDb, questId)
-      if (updated == null) throw new Error(`Quest ${questId} not found`)
-      return updated
-    }
-  )
-
-  // ---- quests:delete -------------------------------------------------------
-  ipcMain.handle(
-    IPC_CHANNELS.QUESTS_DELETE,
-    async (_event, { projectPath, questId }: { projectPath: string; questId: string }): Promise<void> => {
-      deleteQuest(getProjectDb(projectPath), questId)
-    }
-  )
-
-  // ---- quests:link-run -----------------------------------------------------
-  ipcMain.handle(
-    IPC_CHANNELS.QUESTS_LINK_RUN,
-    async (
-      _event,
-      { projectPath, questId, runId }: { projectPath: string; questId: string; runId: string }
-    ): Promise<void> => {
-      linkRunToQuest(getProjectDb(projectPath), questId, runId)
-    }
-  )
-
-  // ---- quests:unlink-run ---------------------------------------------------
-  ipcMain.handle(
-    IPC_CHANNELS.QUESTS_UNLINK_RUN,
-    async (
-      _event,
-      { projectPath, questId, runId }: { projectPath: string; questId: string; runId: string }
-    ): Promise<void> => {
-      unlinkRunFromQuest(getProjectDb(projectPath), questId, runId)
-    }
-  )
-
-  // ---- bosses:list -----------------------------------------------------
-  ipcMain.handle(
-    IPC_CHANNELS.BOSSES_LIST,
-    async (_event, { projectPath }: { projectPath: string }): Promise<Boss[]> => {
-      return getActiveBosses(getProjectDb(projectPath))
-    }
-  )
-
-  // ---- mastery:get-challenge -----------------------------------------------
-  ipcMain.handle(
-    IPC_CHANNELS.MASTERY_GET_CHALLENGE,
-    (_event, { runId }: { runId: string }): MasteryChallenge | null =>
-      getChallengeForRun(db, runId)
-  )
-
-  // ---- mastery:list --------------------------------------------------------
-  ipcMain.handle(
-    IPC_CHANNELS.MASTERY_LIST,
-    (): MasteryChallenge[] => listChallenges(db)
-  )
-
-  // ---- mastery:submit-solution --------------------------------------------
-  // M6-10 migration: `submitSolution` now runs for real in a disposable
-  // worktree (no more `vm.runInNewContext`) — async as a result.
-  ipcMain.handle(
-    IPC_CHANNELS.MASTERY_SUBMIT_SOLUTION,
-    async (
-      _event,
-      { challengeId, userCode }: { challengeId: string; userCode: string }
-    ): Promise<{ passed: boolean; feedback: string }> => submitSolution(db, challengeId, userCode)
-  )
-
-  // ---- mastery:dismiss -----------------------------------------------------
-  ipcMain.handle(
-    IPC_CHANNELS.MASTERY_DISMISS,
-    (_event, { challengeId }: { challengeId: string }): void => {
-      dismissChallenge(db, challengeId)
-    }
-  )
-
-  // ---- mastery:get-xp ------------------------------------------------------
-  ipcMain.handle(
-    IPC_CHANNELS.MASTERY_GET_XP,
-    (): number => getTotalXp(db)
-  )
+  ipcMain.handle(IPC_CHANNELS.EXERCISES_GET_XP, (): number => getTotalXp(db))
 
   // ---- recommendations:list -----------------------------------------------
   ipcMain.handle(
@@ -1281,6 +1204,11 @@ export function registerHandlers(
 
   // ---- github:post-review-comment --------------------------------------------
   ipcMain.handle(
+    IPC_CHANNELS.GITHUB_LIST_REVIEW_COMMENTS,
+    async (_event, { projectPath, prNumber }: { projectPath: string; prNumber: number }): Promise<import('@shared/ipc-types').GithubReviewComment[]> =>
+      listPullRequestReviewComments(resolveGithubRepo(projectPath), prNumber)
+  )
+  ipcMain.handle(
     IPC_CHANNELS.GITHUB_POST_REVIEW_COMMENT,
     async (
       _event,
@@ -1291,7 +1219,7 @@ export function registerHandlers(
       }: {
         projectPath: string
         prNumber: number
-        comment: import('@shared/ipc-types').PostPullRequestReviewCommentParams
+        comment: import('@shared/ipc-types').PostReviewCommentParams
       }
     ): Promise<import('@shared/ipc-types').GithubReviewComment> => {
       return postPullRequestReviewComment(resolveGithubRepo(projectPath), prNumber, comment)
@@ -1641,6 +1569,28 @@ export function registerHandlers(
     }
   )
 
+  // ---- starts ---------------------------------------------------------------
+  // Pipelines that start without a person. See pipeline/automatic-starts.ts.
+  const dbOfProject = (projectId: string): Database.Database => {
+    const row = db.prepare('SELECT path FROM projects WHERE id = ?').get(projectId) as { path: string } | undefined
+    if (row == null) throw new Error(`Project not found: ${projectId}`)
+    return getProjectDb(row.path)
+  }
+  ipcMain.handle(IPC_CHANNELS.STARTS_LIST, (_event, projectId: string): AutomaticStart[] =>
+    listAutomaticStarts(dbOfProject(projectId))
+  )
+  ipcMain.handle(IPC_CHANNELS.STARTS_SET_ON, (_event, start: AutomaticStartRef, on: boolean): void =>
+    setAutomaticStartOn(dbOfProject(start.projectId), start.pipelineName, start.entryPointId, on)
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.STARTS_ANSWER,
+    (_event, start: AutomaticStartRef, run: boolean): Promise<void> =>
+      automaticStarts.answer(start.projectId, start.pipelineName, start.entryPointId, run)
+  )
+  ipcMain.handle(IPC_CHANNELS.STARTS_RENAME_PIPELINE, (_event, projectId: string, from: string, to: string): void =>
+    renameAutomaticStarts(dbOfProject(projectId), from, to)
+  )
+
   // ---- runs:get-limit ---------------------------------------------------
   // M3 Phase G: pure wiring over run-concurrency-service's getRunLimit — no
   // new business logic here (see that module for the storage/default logic).
@@ -1656,21 +1606,17 @@ export function registerHandlers(
     }
   )
 
-  // ---- tech-debt:get-tooling ------------------------------------------------
-  // Returns the saved per-project tooling config, or detects + resolves (and
-  // persists) a default on first access for that project.
-  ipcMain.handle(
-    IPC_CHANNELS.TECH_DEBT_GET_TOOLING,
-    (_event, { projectPath }: { projectPath: string }): ToolingConfig => {
-      const projectDb = getProjectDb(projectPath)
-      const existing = loadToolingConfig(projectDb)
-      if (existing != null) return existing
-
-      const languages = detectLanguages(projectPath)
-      const resolved = resolveTooling(languages)
-      saveToolingConfig(projectDb, resolved)
-      return resolved
-    }
+  // ---- tech debt ----------------------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.TECH_DEBT_GET, (_event, { projectPath }: { projectPath: string }): TechDebt =>
+    getTechDebt(getProjectDb(projectPath), projectPath)
+  )
+  ipcMain.handle(IPC_CHANNELS.TECH_DEBT_CHECK, async (_event, { projectPath }: { projectPath: string }): Promise<TechDebt> => {
+    const projectDb = getProjectDb(projectPath)
+    await checkTechDebt(projectDb, projectPath)
+    return getTechDebt(projectDb, projectPath)
+  })
+  ipcMain.handle(IPC_CHANNELS.TECH_DEBT_GET_TOOLING, (_event, { projectPath }: { projectPath: string }): ToolingConfig =>
+    projectTools(getProjectDb(projectPath), projectPath)
   )
 
   // ---- tech-debt:save-tooling -------------------------------------------------
@@ -2003,10 +1949,10 @@ export function registerHandlers(
         cols,
         rows,
         onData: (data) => {
-          win?.webContents.send(IPC_CHANNELS.TERMINAL_DATA, { sessionId, data })
+          sendTo(win, IPC_CHANNELS.TERMINAL_DATA, { sessionId, data })
         },
         onExit: (exitCode) => {
-          win?.webContents.send(IPC_CHANNELS.TERMINAL_EXIT, { sessionId, exitCode })
+          sendTo(win, IPC_CHANNELS.TERMINAL_EXIT, { sessionId, exitCode })
         }
       })
 
@@ -2118,7 +2064,7 @@ export function registerHandlers(
     (event, { rootPath, path }: { rootPath: string; path: string }): void => {
       const win = BrowserWindow.fromWebContents(event.sender) ?? BrowserWindow.getAllWindows()[0]
       watchFile(rootPath, path, (watchedRoot, watchedPath, content) => {
-        win?.webContents.send(IPC_CHANNELS.FILES_CHANGED, { rootPath: watchedRoot, path: watchedPath, content })
+        sendTo(win, IPC_CHANNELS.FILES_CHANGED, { rootPath: watchedRoot, path: watchedPath, content })
       })
     }
   )
@@ -2152,7 +2098,7 @@ export function registerHandlers(
     (event, { worktreeSessionId }: { worktreeSessionId: string }): void => {
       const win = BrowserWindow.fromWebContents(event.sender) ?? BrowserWindow.getAllWindows()[0]
       watchDevServerOutput(worktreeSessionId, (chunk) => {
-        win?.webContents.send(IPC_CHANNELS.DEV_SERVER_DATA, { worktreeSessionId, ...chunk })
+        sendTo(win, IPC_CHANNELS.DEV_SERVER_DATA, { worktreeSessionId, ...chunk })
       })
     }
   )
@@ -2267,6 +2213,29 @@ export function registerHandlers(
     }
   )
 
+  // ---- courses:create / copy / update / delete ------------------------------
+  ipcMain.handle(IPC_CHANNELS.COURSES_CREATE, (_event, { title }: { title: string }): string => {
+    assertNonEmptyString(title, 'title')
+    return createCourse(db, title)
+  })
+  ipcMain.handle(IPC_CHANNELS.COURSES_COPY, (_event, { courseId }: { courseId: string }): string => {
+    assertNonEmptyString(courseId, 'courseId')
+    return copyCourse(db, stageAuthoringRootDir(), courseId)
+  })
+  ipcMain.handle(
+    IPC_CHANNELS.COURSES_UPDATE,
+    (_event, { courseId, details }: { courseId: string; details: { title: string; description: string } }): void => {
+      assertNonEmptyString(courseId, 'courseId')
+      assertCourseEditable(db, courseId)
+      updateCourse(db, courseId, details)
+    }
+  )
+  ipcMain.handle(IPC_CHANNELS.COURSES_DELETE, (_event, { courseId }: { courseId: string }): void => {
+    assertNonEmptyString(courseId, 'courseId')
+    assertCourseEditable(db, courseId)
+    deleteCourse(db, stageAuthoringRootDir(), courseId)
+  })
+
   // ---- courses:export -------------------------------------------------------
   // M6-04: writes a self-contained bundle file for one course and returns
   // its newly-stamped `version_stamp` — courses live in the global DB (`db`
@@ -2315,6 +2284,7 @@ export function registerHandlers(
     (_event, { courseId, ruleSetId }: { courseId: string; ruleSetId: string }): void => {
       assertNonEmptyString(courseId, 'courseId')
       assertNonEmptyString(ruleSetId, 'ruleSetId')
+      assertCourseEditable(db, courseId)
       setCourseDefaultTutorRulesRef(db, courseId, ruleSetId)
     }
   )
@@ -2340,6 +2310,7 @@ export function registerHandlers(
       { courseId, nodes, edges }: { courseId: string; nodes: LessonGraphNode[]; edges: LessonGraphEdge[] }
     ): void => {
       assertNonEmptyString(courseId, 'courseId')
+      assertCourseEditable(db, courseId)
       saveLessonGraph(db, courseId, nodes, edges)
     }
   )
@@ -2349,6 +2320,7 @@ export function registerHandlers(
     IPC_CHANNELS.COURSES_DELETE_LESSON,
     (_event, { lessonId }: { lessonId: string }): void => {
       assertNonEmptyString(lessonId, 'lessonId')
+      assertLessonEditable(db, lessonId)
       deleteLessonNode(db, lessonId)
     }
   )
@@ -2378,6 +2350,7 @@ export function registerHandlers(
         assertValidTutorRuleTier(rule.tier)
         assertNonEmptyString(rule.label, 'label')
       }
+      assertTutorRulesEditable(db, ruleSetId)
       replaceTutorRuleSet(db, ruleSetId, rules ?? [])
     }
   )
@@ -2411,6 +2384,7 @@ export function registerHandlers(
     IPC_CHANNELS.LESSON_CONTENT_SAVE_BLOCKS,
     (_event, { lessonId, blocks }: { lessonId: string; blocks: LessonBlockInput[] }): void => {
       assertNonEmptyString(lessonId, 'lessonId')
+      assertLessonEditable(db, lessonId)
       saveLessonBlocks(db, lessonId, blocks ?? [])
     }
   )
@@ -2548,6 +2522,7 @@ export function registerHandlers(
       { lessonId, stages }: { lessonId: string; stages: CodeTaskStageInput[] }
     ): CodeTaskStageSummary[] => {
       assertNonEmptyString(lessonId, 'lessonId')
+      assertLessonEditable(db, lessonId)
       return saveStages(db, lessonId, stageAuthoringRootDir(), stages ?? [])
     }
   )
@@ -2562,6 +2537,7 @@ export function registerHandlers(
       assertNonEmptyString(stageId, 'stageId')
       return gradeStage(db, stageId, {
         mode: 'dry-run',
+        realProject: getRealProjectForEnrollment(db, getCourseOfStage(db, stageId)) ?? undefined,
         sandboxRootDir: courseSandboxRootDir(),
         getProjectDb
       })
@@ -2583,16 +2559,9 @@ export function registerHandlers(
       { stageId, learnerFiles }: { stageId: string; learnerFiles?: { path: string; content: string }[] }
     ): Promise<CodeTaskCheckRunResult> => {
       assertNonEmptyString(stageId, 'stageId')
-      const stageRow = db.prepare(`SELECT lesson_id FROM code_task_stages WHERE id = ?`).get(stageId) as
-        | { lesson_id: string }
-        | undefined
-      if (!stageRow) throw new Error(`Code task stage not found: ${stageId}`)
-      const lessonRow = db.prepare(`SELECT course_id FROM lessons WHERE id = ?`).get(stageRow.lesson_id) as
-        | { course_id: string }
-        | undefined
-      if (!lessonRow) throw new Error(`Lesson not found: ${stageRow.lesson_id}`)
-      const enrollmentId = ensureEnrollment(db, lessonRow.course_id)
-      const realProject = getRealProjectForEnrollment(db, lessonRow.course_id) ?? undefined
+      const courseId = getCourseOfStage(db, stageId)
+      const enrollmentId = ensureEnrollment(db, courseId)
+      const realProject = getRealProjectForEnrollment(db, courseId) ?? undefined
       return gradeStage(db, stageId, {
         mode: 'submit',
         enrollmentId,
@@ -2604,14 +2573,17 @@ export function registerHandlers(
     }
   )
 
-  // ---- code-task:check-publish-gate -------------------------------------------------
-  // M6-09's AC: Publish is blocked, naming the failing stage(s), until every
-  // stage (not only the one being edited) passes its own dry run.
+  // ---- code-task:get-files / save-files -------------------------------------
+  ipcMain.handle(IPC_CHANNELS.CODE_TASK_GET_FILES, (_event, { stageId }: { stageId: string }): CodeTaskFiles => {
+    assertNonEmptyString(stageId, 'stageId')
+    return getStageFiles(db, stageId)
+  })
   ipcMain.handle(
-    IPC_CHANNELS.CODE_TASK_CHECK_PUBLISH_GATE,
-    (_event, { lessonId }: { lessonId: string }): CodeTaskPublishGateResult => {
-      assertNonEmptyString(lessonId, 'lessonId')
-      return checkPublishGate(db, lessonId)
+    IPC_CHANNELS.CODE_TASK_SAVE_FILES,
+    (_event, { stageId, files }: { stageId: string; files: CodeTaskFiles }): void => {
+      assertNonEmptyString(stageId, 'stageId')
+      assertStageEditable(db, stageId)
+      saveStageFiles(db, stageAuthoringRootDir(), stageId, files)
     }
   )
 
@@ -2627,6 +2599,7 @@ export function registerHandlers(
       if (sandboxMode !== 'sandbox' && sandboxMode !== 'real-project') {
         throw new Error(`Invalid sandboxMode: ${String(sandboxMode)}`)
       }
+      assertCourseEditable(db, courseId)
       setCourseSandboxMode(db, courseId, sandboxMode)
     }
   )
@@ -2648,6 +2621,7 @@ export function registerHandlers(
       { courseId, tracks }: { courseId: string; tracks: CourseTrackDefinition[] }
     ): void => {
       assertNonEmptyString(courseId, 'courseId')
+      assertCourseEditable(db, courseId)
       saveTrackDefinitions(db, courseId, tracks ?? [])
     }
   )
@@ -2722,6 +2696,15 @@ export function registerHandlers(
   )
 }
 
+/** The model of a project's pipeline, or else of the first one that has any. */
+function modelOf(projectPath: string, pipelineName: string | null | undefined): string | null {
+  const { config } = parseShopfloorYaml(readFileSync(join(projectPath, 'shopfloor.yaml'), 'utf8'))
+  if (config == null) return null
+  const own = pipelineName != null ? [config.pipelines[pipelineName]] : []
+  const steps = [...own, ...Object.values(config.pipelines)].flatMap((pipeline) => pipeline?.steps ?? [])
+  return steps.find((step): step is InvokeModelStep => step.type === 'invoke-model' && step.model !== '')?.model ?? null
+}
+
 /** Where sandbox-mode disposable course projects live on disk. */
 function courseSandboxRootDir(): string {
   return join(app.getPath('userData'), 'course-sandboxes')
@@ -2737,6 +2720,7 @@ function stageAuthoringRootDir(): string {
 // ---------------------------------------------------------------------------
 
 export function initHandlers(): {
+  automaticStarts: AutomaticStarts
   globalDb: Database.Database
   getProjectDb: (projectPath: string) => Database.Database
 } {
@@ -2759,6 +2743,11 @@ export function initHandlers(): {
   }
   // Per-project data (tasks, runs, worktree_sessions, agent_messages) lives in
   // <projectDir>/.shopfloor/state.db, opened on demand by getOrOpenProjectDb.
-  registerHandlers(db, getOrOpenProjectDb)
-  return { globalDb: db, getProjectDb: getOrOpenProjectDb }
+  const automaticStarts = new AutomaticStarts({
+    globalDb: db,
+    getProjectDb: getOrOpenProjectDb,
+    getWindow: () => BrowserWindow.getAllWindows()[0]
+  })
+  registerHandlers(db, getOrOpenProjectDb, automaticStarts)
+  return { automaticStarts, globalDb: db, getProjectDb: getOrOpenProjectDb }
 }

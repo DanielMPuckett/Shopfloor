@@ -134,6 +134,7 @@ interface CourseRow {
   sandbox_mode: string
   default_tutor_rules_ref: string | null
   source: 'set' | 'imported'
+  made_here: number
   created_at: number
   updated_at: number
 }
@@ -175,7 +176,7 @@ export interface CourseSummary {
   description: string | null
   sandboxMode: string
   defaultTutorRulesRef: string | null
-  source: 'set' | 'imported'
+  source: 'set' | 'imported' | 'own'
 }
 
 /** A course's own row (no lessons/edges) — e.g. for the builder shell's settings/tutor-rules tabs. */
@@ -188,7 +189,7 @@ export function getCourseSummary(db: Database.Database, courseId: string): Cours
     description: row.description,
     sandboxMode: row.sandbox_mode,
     defaultTutorRulesRef: row.default_tutor_rules_ref,
-    source: row.source
+    source: row.made_here === 1 ? 'own' : row.source
   }
 }
 

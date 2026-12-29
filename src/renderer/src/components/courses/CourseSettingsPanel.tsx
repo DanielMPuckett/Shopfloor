@@ -1,133 +1,103 @@
-import React, { useEffect, useState } from 'react'
+import * as React from 'react'
 import { Plus, X } from 'lucide-react'
-import type { CourseSandboxMode, CourseTrackDefinition } from '@shared/ipc-types'
+import type { CourseSandboxMode, CourseTrackDefinition, TutorRuleInput } from '@shared/ipc-types'
+import { FieldRow } from '@components/pipeline/FieldRow'
+import { Button } from '@components/ui/Button'
+import { Dialog, DialogContent } from '@components/ui/Dialog'
+import { Input } from '@components/ui/Input'
+import { Textarea } from '@components/ui/Textarea'
+import { TutorRulesEditor } from './TutorRulesEditor'
 
-// ---------------------------------------------------------------------------
-// M6-11 — the course settings panel, replacing CourseBuilder.tsx's
-// placeholder Settings tab: the sandbox-vs-real-project choice
-// (`courses.sandbox_mode`, which M6-10's `gradeStage` actually reads at
-// course-start to decide which environment a learner's code tasks execute
-// in) and the course-level track list M6-05's unlock-graph canvas can offer
-// as options when assigning a lesson's track.
-// ---------------------------------------------------------------------------
+const PLACES: Array<{ value: CourseSandboxMode; label: string }> = [
+  { value: 'sandbox', label: 'In a project made for the course' },
+  { value: 'real-project', label: 'In a project the learner chooses' }
+]
 
-const DEFAULT_TRACK_COLORS = ['#5aa9e6', '#4fb3a9', '#f2b705', '#e4572e', '#9b8cf2']
-
-export interface CourseSettingsPanelProps {
-  courseId: string
-  sandboxMode: CourseSandboxMode
-  onSandboxModeChange: (mode: CourseSandboxMode) => void
+/** Takes over a new name when the person leaves the field, because lessons follow it. */
+function TrackName({ name, taken, onRename }: { name: string; taken: string[]; onRename: (name: string) => void }): React.JSX.Element {
+  const [typed, setTyped] = React.useState(name)
+  const clean = typed.trim()
+  const isTaken = clean !== name && taken.includes(clean)
+  return (
+    <Input
+      aria-label="Track name"
+      value={typed}
+      error={isTaken ? 'There is a track with this name.' : undefined}
+      onChange={(e) => setTyped(e.target.value)}
+      onBlur={() => {
+        if (clean === '' || isTaken) setTyped(name)
+        else if (clean !== name) onRename(clean)
+      }}
+    />
+  )
 }
 
-export function CourseSettingsPanel({
-  courseId,
-  sandboxMode,
-  onSandboxModeChange
-}: CourseSettingsPanelProps): React.JSX.Element {
-  const [tracks, setTracks] = useState<CourseTrackDefinition[] | null>(null)
+export interface CourseSettingsPanelProps {
+  description: string
+  sandboxMode: CourseSandboxMode
+  tracks: CourseTrackDefinition[]
+  rules: TutorRuleInput[]
+  onDescription: (description: string) => void
+  onSandboxMode: (mode: CourseSandboxMode) => void
+  onAddTrack: () => void
+  onRenameTrack: (from: string, to: string) => void
+  onRemoveTrack: (name: string) => void
+  onRules: (rules: TutorRuleInput[]) => void
+  onDelete: () => void
+}
 
-  useEffect(() => {
-    void window.shopfloor.courses.getTrackDefinitions(courseId).then(setTracks)
-  }, [courseId])
-
-  function persist(next: CourseTrackDefinition[]): void {
-    setTracks(next)
-    void window.shopfloor.courses.saveTrackDefinitions(courseId, next)
-  }
-
+export function CourseSettingsPanel(props: CourseSettingsPanelProps): React.JSX.Element {
+  const [confirming, setConfirming] = React.useState(false)
+  const names = props.tracks.map((t) => t.name)
   return (
-    <div className="max-w-xl mx-auto p-6 flex flex-col gap-8">
-      <section>
-        <h3 className="text-sm font-semibold mb-2" style={{ color: 'var(--color-text)' }}>
-          Code task environment
-        </h3>
-        <p className="text-xs mb-3" style={{ color: 'var(--color-text-faint)' }}>
-          Determines where a learner's code tasks actually execute once this course starts.
-        </p>
-        <div className="flex flex-col gap-2">
-          <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--color-text)' }}>
-            <input
-              type="radio"
-              name="sandbox-mode"
-              checked={sandboxMode === 'sandbox'}
-              onChange={() => onSandboxModeChange('sandbox')}
-            />
-            Sandbox (default) — a disposable, course-owned project. Nothing touches the
-            learner's own repos.
+    <div className="max-w-2xl p-6">
+      <FieldRow label="Description">
+        <Textarea value={props.description} onChange={(e) => props.onDescription(e.target.value)} />
+      </FieldRow>
+      <FieldRow group label="Where code tasks run">
+        {PLACES.map(({ value, label }) => (
+          <label key={value} className="flex items-center gap-2 py-0.5 text-sm text-text">
+            <input type="radio" name="sandbox-mode" checked={props.sandboxMode === value} onChange={() => props.onSandboxMode(value)} />
+            {label}
           </label>
-          <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--color-text)' }}>
-            <input
-              type="radio"
-              name="sandbox-mode"
-              checked={sandboxMode === 'real-project'}
-              onChange={() => onSandboxModeChange('real-project')}
-            />
-            Real project — code tasks run against the learner's own registered project.
-          </label>
-        </div>
-      </section>
-
-      <section>
-        <h3 className="text-sm font-semibold mb-2" style={{ color: 'var(--color-text)' }}>
-          Tracks
-        </h3>
-        <p className="text-xs mb-3" style={{ color: 'var(--color-text-faint)' }}>
-          Named/colored tracks offered when assigning a lesson's track on the unlock graph.
-        </p>
-        {tracks == null ? (
-          <div className="text-xs" style={{ color: 'var(--color-text-faint)' }}>
-            Loading…
+        ))}
+      </FieldRow>
+      <FieldRow group label="Tracks">
+        {names.map((name) => (
+          <div key={name} className="flex items-start gap-1 py-1">
+            <div className="flex-1">
+              <TrackName name={name} taken={names} onRename={(to) => props.onRenameTrack(name, to)} />
+            </div>
+            <Button variant="ghost" size="icon" aria-label={`Remove track ${name}`} onClick={() => props.onRemoveTrack(name)}>
+              <X size={14} />
+            </Button>
           </div>
-        ) : (
-          <div className="flex flex-col gap-2">
-            {tracks.map((track, i) => (
-              <div key={i} className="flex items-center gap-2">
-                <input
-                  type="color"
-                  value={track.color}
-                  onChange={(e) => {
-                    const next = tracks.slice()
-                    next[i] = { ...track, color: e.target.value }
-                    persist(next)
-                  }}
-                  aria-label={`Color for track ${track.name || i + 1}`}
-                />
-                <input
-                  value={track.name}
-                  onChange={(e) => {
-                    const next = tracks.slice()
-                    next[i] = { ...track, name: e.target.value }
-                    persist(next)
-                  }}
-                  placeholder="Track name"
-                  className="flex-1 text-sm px-2 py-1 rounded"
-                  style={{ backgroundColor: 'var(--color-bg)', border: '1px solid var(--color-border)' }}
-                />
-                <button
-                  type="button"
-                  aria-label="Remove track"
-                  onClick={() => persist(tracks.filter((_, idx) => idx !== i))}
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            ))}
-            <button
-              type="button"
-              onClick={() =>
-                persist([
-                  ...tracks,
-                  { name: '', color: DEFAULT_TRACK_COLORS[tracks.length % DEFAULT_TRACK_COLORS.length] }
-                ])
-              }
-              className="self-start inline-flex items-center gap-1 text-xs mt-1"
-              style={{ color: 'var(--color-accent)' }}
-            >
-              <Plus size={12} /> Add track
-            </button>
-          </div>
-        )}
-      </section>
+        ))}
+        <Button variant="outline" size="sm" className="mt-1" leftIcon={<Plus size={14} />} onClick={props.onAddTrack}>
+          Add track
+        </Button>
+      </FieldRow>
+      <FieldRow group label="Rules for the tutor">
+        <TutorRulesEditor rules={props.rules} onChange={props.onRules} />
+      </FieldRow>
+      <div className="border-t border-border pt-4">
+        <Button variant="outline" size="sm" onClick={() => setConfirming(true)}>
+          Delete course
+        </Button>
+      </div>
+      <Dialog open={confirming} onOpenChange={setConfirming}>
+        <DialogContent
+          size="sm"
+          title="Delete this course?"
+          footer={
+            <Button variant="destructive" onClick={props.onDelete}>
+              Delete course
+            </Button>
+          }
+        >
+          <p className="text-sm text-text-muted">Its lessons and any progress in it go with it.</p>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
