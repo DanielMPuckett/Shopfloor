@@ -14,12 +14,6 @@ export interface ShopfloorConfig {
     default: Pipeline
     [key: string]: Pipeline
   }
-  gates: {
-    after_spec?: boolean
-    after_implementation?: boolean
-    after_tests?: boolean
-    before_merge?: boolean
-  }
   environment: {
     ports: Array<{ name: string }>
     setup?: { unix?: string; windows?: string }

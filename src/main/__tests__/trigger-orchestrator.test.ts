@@ -64,7 +64,6 @@ function makeConfig(rules: Rule[] = []): ShopfloorConfig {
         edges: []
       }
     },
-    gates: {},
     environment: { ports: [] },
     improvement_loop: { dimensions: [], triggers: {} }
   }

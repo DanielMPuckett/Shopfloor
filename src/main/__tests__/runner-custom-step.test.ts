@@ -74,7 +74,6 @@ function makeConfig(steps: unknown[] = []): ShopfloorConfig {
     version: 1 as const,
     project: { name: 'test', max_worktrees: 2, output: { mode: 'local' as const } },
     pipelines: { default: { steps: steps as ShopfloorConfig['pipelines']['default']['steps'] } },
-    gates: {},
     environment: { ports: [] },
     improvement_loop: { dimensions: [], triggers: { manual: true } }
   }

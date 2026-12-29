@@ -73,25 +73,8 @@
     },
     "gates": {
       "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "after_spec": {
-          "type": "boolean",
-          "description": "Pause for human review after spec generation"
-        },
-        "after_implementation": {
-          "type": "boolean",
-          "description": "Pause for human review after implementation"
-        },
-        "after_tests": {
-          "type": "boolean",
-          "description": "Pause for human review after tests pass"
-        },
-        "before_merge": {
-          "type": "boolean",
-          "description": "Pause for human review before merging output"
-        }
-      }
+      "description": "Has no effect, and can be deleted. Files made by older versions have it. Rules on steps do this job.",
+      "deprecated": true
     },
     "environment": {
       "type": "object",
