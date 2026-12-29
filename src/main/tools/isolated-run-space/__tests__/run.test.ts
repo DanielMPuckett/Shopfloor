@@ -88,7 +88,7 @@ describe.runIf(process.platform !== 'win32')('the Isolated run space', () => {
     const child = spawnTree(process.execPath, [cli, 'tool', 'isolated-run-space', 'run', '--reset', '--command=echo x > kept.txt; echo began; sleep 60'], { cwd: project })
     await new Promise<void>((resolve) => child.stdout?.on('data', (text) => String(text).includes('began') && resolve()))
     child.kill('SIGTERM')
-    expect(await new Promise((resolve) => child.once('exit', resolve))).toBe(2)
+    expect(await new Promise((resolve) => child.once('exit', resolve))).toBe(1)
     expect(readFileSync(join(project, 'kept.txt'), 'utf8')).toBe('before')
   }, 20_000)
 

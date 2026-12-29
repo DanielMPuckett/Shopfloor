@@ -5,6 +5,7 @@ import { tmpdir } from 'os'
 import { AstService, type AstEvent } from '../yaml/ast-service'
 import type { PipelineAST, PipelineData } from '@shared/pipeline-types'
 import { replaceStep } from '@shared/pipeline-graph'
+import { parseRunSpace } from '@shared/run-space'
 import { defined } from '../../shared/testing/defined'
 
 const SAMPLE_YAML = `# Project config
@@ -145,6 +146,22 @@ mcp_servers:
     svc.setToolServer('web', { command: 'npx' })
     expect(events[0]).toMatchObject({ type: 'updated', ast: { mcpServers: { web: { command: 'npx' } } } })
     expect(read()).toContain('name: elsewhere')
+  })
+
+  it('saves the limits of the run space, and leaves the rest of the file as it was', () => {
+    const file = join(tmpDir, 'shopfloor.yaml')
+    const read = (): string => readFileSync(file, 'utf8')
+    writeFileSync(file, SAMPLE_YAML, 'utf8')
+    svc = new AstService(tmpDir, () => undefined)
+    svc.load()
+    svc.setRunSpace(parseRunSpace({}))
+    expect(read()).not.toContain('run_space')
+    svc.setRunSpace(parseRunSpace({ network: ['example.com'], minutes: 5 }))
+    expect(read()).toMatch(/run_space:\n {2}network: \[ ?example\.com ?\]\n {2}minutes: 5\n/)
+    expect(read()).toContain('# Project config')
+    writeFileSync(file, read().replace('minutes: 5', 'minutes: 5 # enough'), 'utf8')
+    svc.setRunSpace(parseRunSpace({ minutes: 5 }))
+    expect(read()).toMatch(/network: \[\]\n {2}minutes: 5 # enough/)
   })
 
   it('preserves mcp_servers untouched when the pipeline builder saves a step change', async () => {

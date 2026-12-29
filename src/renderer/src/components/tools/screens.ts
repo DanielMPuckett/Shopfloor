@@ -1,5 +1,6 @@
 import type * as React from 'react'
 import type { OpenedItem, Project } from '@shared/ipc-types'
+import { RunSpaceScreen } from './run-space/RunSpaceScreen'
 
 export interface ToolScreenProps {
   project: Project
@@ -8,4 +9,6 @@ export interface ToolScreenProps {
 }
 
 /** The screen of each built tool, by its id. The Work board's is the Board, at an address of its own. */
-export const TOOL_SCREENS: Readonly<Record<string, React.ComponentType<ToolScreenProps>>> = {}
+export const TOOL_SCREENS: Readonly<Record<string, React.ComponentType<ToolScreenProps>>> = {
+  'isolated-run-space': RunSpaceScreen
+}

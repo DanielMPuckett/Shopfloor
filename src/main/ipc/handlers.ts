@@ -6,6 +6,7 @@ import { IPC_CHANNELS, LIBRARY_ITEM_KINDS, type Project, type Task, type TaskIma
 import { sendToWindow } from '../send-to-window'
 import { pickPath, pickSavePath } from '../open-dialog'
 import { registerAuthorizedTargetsHandlers } from './authorized-targets-handlers'
+import { registerRunSpaceHandlers } from './run-space-handlers'
 import { registerToolLessonHandlers } from './tool-lesson-handlers'
 import { registerToolLibraryHandlers } from './tool-library-handlers'
 import { systemName } from '../system-name'
@@ -1817,6 +1818,7 @@ export function registerHandlers(
   registerToolLibraryHandlers(listProjects)
   registerAuthorizedTargetsHandlers(listProjects)
   registerToolLessonHandlers(db)
+  registerRunSpaceHandlers(listProjects)
 
   // ---- library:list-items --------------------------------------------------
   // Global library (skills/rules/prompts/personas/tools) — reads the app-level

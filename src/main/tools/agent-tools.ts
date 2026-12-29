@@ -111,6 +111,7 @@ async function use(tool: BuiltTool, action: ToolAction, args: Record<string, unk
         SHOPFLOOR_APPROVED: '1'
       }
     })
+    context.signal?.throwIfAborted()
     if ('problem' in done) return refuse(done.problem)
     context.onItems(done.items)
     record({ result: done.result })

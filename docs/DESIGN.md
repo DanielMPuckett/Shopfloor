@@ -247,7 +247,7 @@ Top bar links in muted text. The current one is ink with a 3px ink underline; a 
 - Always shown: Shopfloor (home), Hub with its count of items needing the user, All boards, Learn, and a
   "More" menu holding Library, Add project and Settings. The developer confirmed this menu is fine.
 - Inside a project: a project switcher, which also holds Project settings, followed by Board, Pipelines,
-  Review, Code, Metrics, Evaluate and Tech debt. Metrics leads to Grade history.
+  Review, Code, Tools, Metrics, Evaluate and Tech debt. Metrics leads to Grade history.
 
 ## Screens
 
@@ -258,6 +258,7 @@ Top bar links in muted text. The current one is ink with a 3px ink underline; a 
 | Pipelines | Toolbar, flowchart, node settings below |
 | Review | Files, diff with its comments / guided tour / preview, checks and verdict |
 | Code | File tree, editor and terminal, servers, preview and CI |
+| Tools | Every built tool by field; each opens its own screen (see Tools below) |
 | Tech debt | The last check, with why a tool failed; the trend; then the problems, errors first |
 | Library | List, editor, writing assistant; under "For tools", the library of each tool |
 | Learn | Course list, drag-and-drop builder, course player |

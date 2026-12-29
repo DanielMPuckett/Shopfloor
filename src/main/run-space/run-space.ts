@@ -6,8 +6,8 @@ import { delimiter, join, sep } from 'path'
 import type { StdioOptions } from 'child_process'
 import type { Readable } from 'stream'
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime'
-import type { BlockedAttempt, RunSpaceLimits, RunSpaceResult } from '../../shared/run-space'
-import { killTree, killTreeOnAbort, spawnTree } from '../process-tree'
+import type { BlockedAttempt, RunSpaceLimits, RunSpaceResult, StoppedBy } from '../../shared/run-space'
+import { killTree, spawnTree } from '../process-tree'
 import { helperFolder } from './helpers'
 import { limitFolders, lockedPaths } from './limits'
 import { spaceSystem, type Attempt, type Wrapped } from './system'
@@ -115,7 +115,6 @@ async function start({ command, limits, cwd, env = {}, input = '', onOutput, sig
     const child = spawnTree(program, args, options)
     watch.attach(child.stdio[3] as Readable | null)
     child.once('exit', () => watch.ended?.())
-    killTreeOnAbort(child, signal)
     // A command that doesn't read its input closes it
     child.stdin?.on('error', () => undefined).end(input)
     let firstErrors = ''
@@ -125,19 +124,20 @@ async function start({ command, limits, cwd, env = {}, input = '', onOutput, sig
     })
 
     const began = performance.now()
-    let stoppedBy: RunSpaceResult['stoppedBy']
+    let stoppedBy: StoppedBy | undefined
     let peakMemoryMb = 0
     const endAll = watch.follow(child.pid ?? 0, (mb) => {
       peakMemoryMb = Math.max(peakMemoryMb, mb)
       if (peakMemoryMb > limits.memory_mb) stop('memory')
     })
-    const stop = (limit: 'memory' | 'time'): void => {
-      stoppedBy ??= limit
+    const stop = (by: StoppedBy): void => {
+      stoppedBy ??= by
       killTree(child)
       void endAll()
     }
-    const onAbort = (): void => void endAll()
+    const onAbort = (): void => stop('person')
     signal?.addEventListener('abort', onAbort, { once: true })
+    if (signal?.aborted === true) onAbort()
     const timer = setTimeout(() => stop('time'), limits.minutes * 60_000)
     let exitCode: number | null
     try {
@@ -151,8 +151,7 @@ async function start({ command, limits, cwd, env = {}, input = '', onOutput, sig
       await endAll()
       await watch.finish()
     }
-    signal?.throwIfAborted()
-    const notStarted = exitCode !== 0 ? system.startProblem(firstErrors) : null
+    const notStarted = exitCode !== 0 && stoppedBy == null ? system.startProblem(firstErrors) : null
     if (notStarted != null) throw new Error(notStarted)
     const seconds = Math.round((performance.now() - began) / 100) / 10
     unsubscribe()
