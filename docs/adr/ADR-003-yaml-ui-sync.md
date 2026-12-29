@@ -79,7 +79,8 @@ Shopfloor uses a **unified in-memory AST** as the single source of truth at runt
   a parse error with the line number and disables all builder interactions until the file
   is fixed. The file is never auto-corrected by Shopfloor.
 
-- **Comment preservation is best-effort**: The round-trip parser preserves comments that
-  are attached to known fields. Comments in sections the builder edits heavily may be
-  repositioned. This is a known limitation of YAML round-trip parsing and is preferable
-  to silently deleting all comments.
+- **Only what changed is written**: an edit in the builder changes those values in the document and
+  leaves the rest, so comments, layout and fields Shopfloor doesn't know survive. A comment goes
+  away only with the step it belongs to. One exception: a pipeline that shares parts through YAML
+  anchors is written again as a whole, because one change could alter two places. (Changed
+  2026-12-29; saving used to rewrite the whole pipeline.)
