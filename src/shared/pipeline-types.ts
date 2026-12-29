@@ -166,7 +166,7 @@ export interface RuleCondition {
   // 'grade' source
   dimension?: string
   threshold?: string
-  // 'exit-code' source
+  // 'exit-code' source: the code that meets the rule. Any other breaks it.
   expectedExitCode?: number
   // 'check' source
   // (the check's pass/fail is read from the node's recorded run result;
