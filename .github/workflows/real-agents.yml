@@ -22,9 +22,17 @@ permissions:
 
 jobs:
   ollama:
-    name: Ollama
+    name: Ollama (${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    # Without a graphics card, one task can take several minutes
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: files and servers, tests: 'changes a file|calls a tool server' }
+          # Also every task that is added later
+          - { part: the rest, tests: '^(?!.*(changes a file|calls a tool server))' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,9 +49,10 @@ jobs:
           ollama list || nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
           timeout 60 sh -c 'until ollama list; do sleep 1; done'
           ollama pull qwen3:4b
-      - run: pnpm test:real providers
+      - run: pnpm test:real providers -t "$TESTS"
         env:
           REAL_TOOLS: ollama
+          TESTS: ${{ matrix.tests }}
 
   stand-in-models:
     name: Claude, Codex and Grok Build
