@@ -37,9 +37,14 @@ mobile development.
 ## Supported Providers
 
 - **Ollama** — local models via REST API
-- **Anthropic / Claude Code** — via the Claude Agent SDK
+- **Anthropic / Claude Code** — via the Claude Agent SDK, with your own Claude account or API key
 - **Codex CLI** — via `codex exec`
 - **Grok Build** (formerly Cursor) — via `grok --prompt-file`
+
+For Claude, either add an API key in **Settings → Providers → Claude**, or sign in to your own account
+with Claude Code: [install it](https://code.claude.com/docs/en/setup), then run `claude auth login` in a
+terminal. Shopfloor never sees that sign-in. Why it works this way is in
+[ADR-019](docs/adr/ADR-019-claude-sign-in.md).
 
 Agents work in the run's own copy of the project. What each one can do there, and what it can't, is
 in [ADR-016](docs/adr/ADR-016-agent-permissions.md).
