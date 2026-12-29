@@ -32,7 +32,7 @@ const PROVIDERS: ProviderMeta[] = [
   {
     id: 'ollama',
     label: 'Ollama',
-    description: 'Run open-source models locally — no API key required. Install from ollama.com.',
+    description: 'Models on this computer, from ollama.com.',
     category: 'local',
     authType: 'url',
     icon: <Server size={18} />,
@@ -41,7 +41,7 @@ const PROVIDERS: ProviderMeta[] = [
   {
     id: 'anthropic',
     label: 'Claude',
-    description: 'Anthropic\'s models, with your Claude subscription or an API key.',
+    description: 'Your Claude subscription or an API key.',
     category: 'api',
     authType: 'apikey',
     icon: <Bot size={18} />,
@@ -50,7 +50,7 @@ const PROVIDERS: ProviderMeta[] = [
   {
     id: 'codex',
     label: 'Codex CLI',
-    description: 'OpenAI\'s Codex CLI agent. Requires the codex binary on your PATH.',
+    description: 'Needs codex on your PATH.',
     category: 'cli',
     authType: 'oauth',
     icon: <Sparkles size={18} />,
@@ -59,7 +59,7 @@ const PROVIDERS: ProviderMeta[] = [
   {
     id: 'grok',
     label: 'Grok Build',
-    description: 'xAI\'s coding agent, which Cursor became. Requires the grok binary on your PATH.',
+    description: 'Needs grok on your PATH.',
     category: 'cli',
     authType: 'oauth',
     icon: <Cpu size={18} />,
@@ -246,7 +246,7 @@ function UrlConfigForm({
           color: 'var(--color-text-muted)'
         }}
       >
-        <Server size={12} className="shrink-0 mt-0.5" />
+        <Server size={12} className="shrink-0 self-center" />
         <span>
           Run <code className="font-mono rounded px-1" style={{ backgroundColor: 'var(--color-bg)', color: 'var(--color-text)' }}>ollama serve</code> before testing. Available models will appear in the pipeline editor.
         </span>

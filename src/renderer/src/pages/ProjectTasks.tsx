@@ -7,6 +7,8 @@ import { TaskSubmitForm } from '@components/TaskSubmitForm'
 import { GithubIssuePicker } from '@components/GithubIssuePicker'
 import { MissionHUD } from '@components/MissionHUD'
 import { RunBranchBar, StopRunBar } from '@components/RunNotices'
+import { shortPath } from '@renderer/lib/utils'
+import { RunError } from '@components/RunError'
 import { RunAgainBar } from '@components/RunAgainBar'
 import { IPC_CHANNELS } from '@shared/ipc-types'
 import type { GithubIssueSummary } from '@shared/ipc-types'
@@ -21,6 +23,7 @@ export function ProjectTasks(): React.JSX.Element {
 
   const [tasks, setTasks] = React.useState<Task[]>([])
   const [runs, setRuns] = React.useState<Record<string, Run | null>>({})
+  const [pausedRunIds, setPausedRunIds] = React.useState<ReadonlySet<string>>(new Set())
   const [selectedTaskId, setSelectedTaskId] = React.useState<string | null>(null)
   const [loadError, setLoadError] = React.useState<string | null>(null)
   const [issuePrefill, setIssuePrefill] = React.useState<{
@@ -62,6 +65,29 @@ export function ProjectTasks(): React.JSX.Element {
       })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId])
+
+  // A paused run still reads as running, so the pauses are read with the runs.
+  React.useEffect(() => {
+    if (projectId === undefined || project === undefined) return
+    const path = project.path
+    let cancelled = false
+    const read = (): void => {
+      window.shopfloor.runs
+        .getActivePauses(projectId, path)
+        .then((pauses) => {
+          if (!cancelled) setPausedRunIds(new Set(pauses.map((p) => p.runId)))
+        })
+        .catch(() => {
+          // The next poll reads them again.
+        })
+    }
+    read()
+    const timer = setInterval(read, POLL_INTERVAL_MS)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [projectId, project])
 
   // Poll run status for active/selected task
   React.useEffect(() => {
@@ -233,7 +259,7 @@ export function ProjectTasks(): React.JSX.Element {
             fontFamily: 'var(--font-mono)'
           }}
         >
-          {project.path}
+          <span title={project.path}>{shortPath(project.path)}</span>
         </p>
       </header>
 
@@ -248,7 +274,8 @@ export function ProjectTasks(): React.JSX.Element {
             display: 'flex',
             flexDirection: 'column',
             borderRight: '1px solid var(--color-border)',
-            overflow: 'hidden',
+            overflowY: 'auto',
+            position: 'relative',
             backgroundColor: 'var(--color-bg)'
           }}
         >
@@ -298,11 +325,12 @@ export function ProjectTasks(): React.JSX.Element {
             tasks={tasks}
             selectedTaskId={selectedTaskId}
             runs={runs}
+            pausedRunIds={pausedRunIds}
             onTaskSelect={setSelectedTaskId}
           />
 
           {/* Import from GitHub issue */}
-          <div style={{ padding: '0.75rem 1rem 0', display: 'flex', justifyContent: 'flex-end' }}>
+          <div style={{ padding: '0.75rem 1rem 0', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
             <GithubIssuePicker
               projectPath={project.path}
               onIssueSelected={(issue: GithubIssueSummary): void => {
@@ -364,25 +392,12 @@ export function ProjectTasks(): React.JSX.Element {
             </p>
           )}
           {selectedRun?.error != null && (
-            <p
-              role={selectedRun.stopped ? 'status' : 'alert'}
+            <RunError
               data-testid="run-error"
-              style={{
-                padding: '10px 16px',
-                fontSize: 'var(--text-xs)',
-                // Stopping a run is the person's own choice, and not an error.
-                ...(selectedRun.stopped
-                  ? { color: 'var(--color-text-muted)', borderBottom: '1px solid var(--color-border)' }
-                  : {
-                      color: 'var(--color-error)',
-                      backgroundColor: 'color-mix(in srgb, var(--color-error) 10%, transparent)',
-                      borderBottom: '1px solid color-mix(in srgb, var(--color-error) 25%, transparent)'
-                    }),
-                overflowWrap: 'anywhere'
-              }}
-            >
-              {selectedRun.error}
-            </p>
+              error={selectedRun.error}
+              stopped={selectedRun.stopped}
+              className="border-b border-border px-4 py-2.5"
+            />
           )}
           {selectedRun?.branchName != null && (
             <RunBranchBar
@@ -398,6 +413,7 @@ export function ProjectTasks(): React.JSX.Element {
             projectId={projectId}
             pipelineName={selectedRun?.pipelineName ?? ''}
             noChanges={selectedRun?.noChanges === true}
+            queued={selectedRun?.status === 'queued'}
             taskTitle={selectedTaskId !== null ? (tasks.find((t) => t.id === selectedTaskId)?.title ?? 'Run') : 'Run'}
           />
         </div>

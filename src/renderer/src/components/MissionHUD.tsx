@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { IPC_CHANNELS } from '@shared/ipc-types'
 import type { AgentMessage, RunPause, WaveStep, WaveSummary as WaveSummaryData, StoredRecommendation } from '@shared/ipc-types'
 import { Bot, Terminal, FlaskConical, Cpu, Zap, UserCheck } from 'lucide-react'
+import type { RunState } from '@renderer/lib/run-state'
+import { Button } from './ui/Button'
 import { WaveSummary } from './WaveSummary'
 import { GateControl, pauseToGatePrompt, TakeOverButton, type GatePrompt } from './GateControl'
 import { StateLabel, type WorkState } from './ui/StateLabel'
@@ -36,6 +38,8 @@ interface CardState {
 export interface MissionHUDProps {
   /** The run ended without changing the project (`Run.noChanges`). */
   noChanges?: boolean
+  /** The run is waiting for another run to finish, so none of its steps is running yet. */
+  queued?: boolean
   runId: string | null
   projectPath: string
   projectId: string
@@ -68,7 +72,7 @@ const STATUS_LABEL: Record<StepStatus, string> = {
   running: 'Running',
   complete: 'Done',
   failed: 'Failed',
-  blocked: 'Blocked',
+  blocked: 'Not run',
 }
 
 function StepIcon({ type, size = 20 }: { type: string; size?: number }): React.JSX.Element {
@@ -361,11 +365,17 @@ function MissionCard({
               opacity: card.status === 'blocked' && !awaitingGate ? 0.5 : 1,
             }}
           >
-            {card.stepName}
+            <button
+              type="button"
+              className="max-w-full truncate text-left"
+              onClick={(e) => { e.stopPropagation(); void handleOpenInPipeline() }}
+            >
+              {card.stepName}
+            </button>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <StateLabel state={LAMP[card.status]} className="text-2xs">
-              {card.doneBy === 'person' ? `${STATUS_LABEL[card.status]} by you` : STATUS_LABEL[card.status]}
+            <StateLabel state={awaitingGate ? 'needs-you' : LAMP[card.status]} className="text-2xs">
+              {awaitingGate ? undefined : card.doneBy === 'person' ? `${STATUS_LABEL[card.status]} by you` : STATUS_LABEL[card.status]}
             </StateLabel>
             {card.inputTokens != null || card.outputTokens != null ? (
               <span
@@ -373,11 +383,7 @@ function MissionCard({
               >
                 {(card.inputTokens ?? 0).toLocaleString()} in / {(card.outputTokens ?? 0).toLocaleString()} out
               </span>
-            ) : (
-              <span style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)', fontFamily: 'var(--font-mono)' }}>
-                —
-              </span>
-            )}
+            ) : null}
           </div>
         </div>
 
@@ -389,12 +395,14 @@ function MissionCard({
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             {liveRunning && <TakeOverButton runId={runId} stepName={card.stepName} />}
             {(card.log.length > 0 || card.images.length > 0) && (
-              <span
+              <button
+                type="button"
+                aria-expanded={expanded}
                 onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v) }}
-                style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)', cursor: 'pointer' }}
+                className="text-2xs text-text-faint hover:text-text"
               >
-                {expanded ? '▲' : '▼'} log
-              </span>
+                {expanded ? 'Hide log' : 'Show log'}
+              </button>
             )}
             {card.stepType === 'invoke-model' && card.status === 'complete' && (
               <button
@@ -472,6 +480,17 @@ function flowchartOf(projectId: string, pipelineName: string, runId: string): st
   return `/projects/${projectId}/pipeline?${new URLSearchParams({ pipeline: pipelineName, run: runId })}`
 }
 
+/** 'needs-you' and 'queued' are worked out from the gates and the run, not from step events. */
+const HEADER_STATE: Record<Exclude<WaveStatus, 'idle'> | 'needs-you' | 'queued', RunState> = {
+  running: { state: 'running', label: 'Running' },
+  'needs-you': { state: 'needs-you', label: 'Needs you' },
+  queued: { state: 'waiting', label: 'Queued' },
+  complete: { state: 'done', label: 'Run complete' },
+  unchanged: { state: 'needs-you', label: 'Finished without changing anything' },
+  stopped: { state: 'waiting', label: 'Run stopped' },
+  failed: { state: 'failed', label: 'Run failed' }
+}
+
 // ---------------------------------------------------------------------------
 // HUD Header
 // ---------------------------------------------------------------------------
@@ -485,14 +504,13 @@ function HUDHeader({
   totalOut: number
   stepsComplete: number
   stepsTotal: number
-  waveStatus: WaveStatus
+  waveStatus: WaveStatus | 'needs-you' | 'queued'
   projectId: string
   runId: string | null
 }): React.JSX.Element {
   const navigate = useNavigate()
   const pct = stepsTotal > 0 ? (stepsComplete / stepsTotal) * 100 : 0
   const totalTokens = totalIn + totalOut
-  const isActive = waveStatus === 'running'
 
   return (
     <div
@@ -513,70 +531,29 @@ function HUDHeader({
               {pipelineName} pipeline
             </div>
           )}
-          {isActive && (
-            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-muted)', marginTop: 2 }}>
-              Running
-            </div>
+          {waveStatus !== 'idle' && (
+            <StateLabel state={HEADER_STATE[waveStatus].state} className="mt-0.5 flex text-2xs">
+              {HEADER_STATE[waveStatus].label}
+            </StateLabel>
           )}
-          {waveStatus === 'complete' && (
-            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-success)', marginTop: 2 }}>
-              Run complete
-            </div>
-          )}
-          {waveStatus === 'unchanged' && (
-            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-warning)', marginTop: 2 }}>
-              Finished without changing anything
-            </div>
-          )}
-          {waveStatus === 'stopped' && (
-            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-muted)', marginTop: 2 }}>
-              Run stopped
-            </div>
-          )}
-          {waveStatus === 'failed' && (
-            <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-error)', marginTop: 2 }}>
-              Run failed
-            </div>
-          )}
-          {/* M4-09: this run's Code screen — resolves its actual worktree
-              (not the main checkout) via the new run-scoped route. Only
-              shown once a run actually exists; a task with no run yet has
-              nothing to scope a worktree to. */}
           {runId !== null && (
-            <button
-              type="button"
-              onClick={() => navigate(`/projects/${projectId}/runs/${runId}/code`)}
-              style={{
-                display: 'block', marginTop: 4, background: 'none', border: 'none',
-                cursor: 'pointer', fontSize: 'var(--text-2xs)', fontWeight: 600,
-                color: 'var(--color-accent)', padding: '2px 0',
-              }}
-            >
-              Open code →
-            </button>
-          )}
-          {runId !== null && pipelineName !== '' && (
-            <button
-              type="button"
-              onClick={() => navigate(flowchartOf(projectId, pipelineName, runId))}
-              className="block py-0.5 text-2xs font-semibold text-accent"
-            >
-              Show on flowchart →
-            </button>
+            <div className="mt-1.5 flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={() => navigate(`/projects/${projectId}/runs/${runId}/code`)}>
+                Open code
+              </Button>
+              {pipelineName !== '' && (
+                <Button size="sm" variant="outline" onClick={() => navigate(flowchartOf(projectId, pipelineName, runId))}>
+                  Show on flowchart
+                </Button>
+              )}
+            </div>
           )}
         </div>
-        <div style={{ textAlign: 'right', flexShrink: 0 }}>
-          <div
-            style={{
-              fontSize: 'var(--text-sm)', fontWeight: 700,
-              color: totalTokens > 0 ? 'var(--color-accent)' : 'var(--color-text-faint)',
-              fontFamily: 'var(--font-mono)',
-            }}
-          >
-            {totalTokens > 0 ? totalTokens.toLocaleString() : '—'}
+        {totalTokens > 0 && (
+          <div className="shrink-0 text-right font-mono text-xs text-text-muted">
+            {totalTokens.toLocaleString()} tokens
           </div>
-          <div style={{ fontSize: 'var(--text-2xs)', color: 'var(--color-text-faint)' }}>tokens</div>
-        </div>
+        )}
       </div>
       {/* Progress bar */}
       <div style={{ height: 3, background: 'var(--color-border)', borderRadius: 999 }}>
@@ -616,7 +593,7 @@ function EmptyState(): React.JSX.Element {
 // MissionHUD
 // ---------------------------------------------------------------------------
 
-export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', noChanges = false, taskTitle = 'Run' }: MissionHUDProps): React.JSX.Element {
+export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', noChanges = false, queued = false, taskTitle = 'Run' }: MissionHUDProps): React.JSX.Element {
   const navigate = useNavigate()
   const [cards, setCards] = React.useState<Map<string, CardState>>(new Map())
   const [waveStatus, setWaveStatus] = React.useState<WaveStatus>('idle')
@@ -645,6 +622,9 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
       setWaveStatus('idle')
       return
     }
+    // Another run's steps must not stay up while this one has none.
+    setCards(new Map())
+    setWaveStatus('idle')
 
     let cancelled = false
     void (async () => {
@@ -812,7 +792,14 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
 
   if (runId === null) return <EmptyState />
 
-  const cardList = Array.from(cards.values())
+  const cardList = Array.from(cards.values()).map((c) =>
+    queued && c.status === 'running' ? { ...c, status: 'queued' as const } : c
+  )
+  const headerStatus = queued
+    ? 'queued'
+    : cardList.some((c) => c.status === 'blocked' && c.gatePrompt != null)
+      ? 'needs-you'
+      : waveStatus === 'complete' && noChanges ? 'unchanged' : waveStatus
   const stepsComplete = cardList.filter((c) => c.status === 'complete').length
   const totalIn = cardList.reduce((s, c) => s + (c.inputTokens ?? 0), 0)
   const totalOut = cardList.reduce((s, c) => s + (c.outputTokens ?? 0), 0)
@@ -862,7 +849,7 @@ export function MissionHUD({ runId, projectPath, projectId, pipelineName = '', n
         totalOut={totalOut}
         stepsComplete={stepsComplete}
         stepsTotal={cardList.length}
-        waveStatus={waveStatus === 'complete' && noChanges ? 'unchanged' : waveStatus}
+        waveStatus={headerStatus}
         projectId={projectId}
         runId={runId}
       />

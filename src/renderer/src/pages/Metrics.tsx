@@ -1,3 +1,4 @@
+import { NativeSelect } from '@components/ui/NativeSelect'
 import * as React from 'react'
 import { useParams } from 'react-router-dom'
 import { useAppStore } from '@stores/appStore'
@@ -23,12 +24,12 @@ import type { PipelineMetrics } from '@shared/ipc-types'
 // ---------------------------------------------------------------------------
 
 function formatPercent(rate: number | null): string {
-  if (rate == null) return 'unavailable'
+  if (rate == null) return '—'
   return `${Math.round(rate * 100)}%`
 }
 
 function formatDuration(ms: number | null): string {
-  if (ms == null) return 'unavailable'
+  if (ms == null) return '—'
   if (ms < 1000) return `${ms}ms`
   const seconds = ms / 1000
   if (seconds < 60) return `${seconds.toFixed(1)}s`
@@ -36,11 +37,11 @@ function formatDuration(ms: number | null): string {
 }
 
 function formatTokens(tokens: number | null): string {
-  if (tokens == null) return 'unavailable'
+  if (tokens == null) return '—'
   return tokens.toLocaleString()
 }
 
-function EffectivenessEfficiencyRow({
+function MetricsRow({
   label,
   metrics
 }: {
@@ -49,46 +50,19 @@ function EffectivenessEfficiencyRow({
 }): React.JSX.Element {
   const { effectiveness, efficiency } = metrics
   return (
-    <div
-      className="rounded-md p-3 flex flex-col gap-2"
-      style={{ border: '1px solid var(--color-border)', background: 'var(--color-bg-raised)' }}
-    >
-      <div className="flex items-center justify-between">
-        <span className="text-sm font-semibold text-text">{label}</span>
-        <span className="text-xs text-text-muted">{effectiveness.runCount} run(s)</span>
-      </div>
-      <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs">
-        <div>
-          <span className="text-text-muted">No rework: </span>
-          <span className="text-text font-medium">{formatPercent(effectiveness.noReworkRate)}</span>
-        </div>
-        <div>
-          <span className="text-text-muted">Held after merge: </span>
-          <span className="text-text font-medium">
-            {formatPercent(effectiveness.heldRate)}
-            {effectiveness.mergedCount > 0 && (
-              <span className="text-text-muted"> ({effectiveness.mergedCount} merged)</span>
-            )}
-          </span>
-        </div>
-        <div>
-          <span className="text-text-muted">Avg time: </span>
-          <span className="text-text font-medium">{formatDuration(efficiency.avgDurationMs)}</span>
-        </div>
-        <div>
-          <span className="text-text-muted">Total time: </span>
-          <span className="text-text font-medium">{formatDuration(efficiency.totalDurationMs)}</span>
-        </div>
-        <div>
-          <span className="text-text-muted">Input tokens: </span>
-          <span className="text-text font-medium">{formatTokens(efficiency.totalInputTokens)}</span>
-        </div>
-        <div>
-          <span className="text-text-muted">Output tokens: </span>
-          <span className="text-text font-medium">{formatTokens(efficiency.totalOutputTokens)}</span>
-        </div>
-      </div>
-    </div>
+    <tr className="border-b border-border">
+      <th scope="row" className="py-2 pr-4 text-left font-medium text-text">{label}</th>
+      <td className="py-2 pr-4">{effectiveness.runCount}</td>
+      <td className="py-2 pr-4">{formatPercent(effectiveness.noReworkRate)}</td>
+      <td className="py-2 pr-4">
+        {formatPercent(effectiveness.heldRate)}
+        {effectiveness.mergedCount > 0 && <span className="text-text-muted"> of {effectiveness.mergedCount} merged</span>}
+      </td>
+      <td className="py-2 pr-4">{formatDuration(efficiency.avgDurationMs)}</td>
+      <td className="py-2 pr-4">{formatDuration(efficiency.totalDurationMs)}</td>
+      <td className="py-2 pr-4">{formatTokens(efficiency.totalInputTokens)}</td>
+      <td className="py-2">{formatTokens(efficiency.totalOutputTokens)}</td>
+    </tr>
   )
 }
 
@@ -136,50 +110,47 @@ export function Metrics(): React.JSX.Element {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="px-6 py-4 border-b border-border flex items-center justify-between">
+      <header className="px-5 py-4 border-b border-border flex items-center justify-between">
         <h1 className="text-xl font-semibold text-text">{project.name} — Metrics</h1>
         {pipelineNames.length > 0 && (
-          <select
+          <NativeSelect
             aria-label="Pipeline"
             data-testid="metrics-pipeline-select"
             value={selectedPipeline}
             onChange={(e) => setSelectedPipeline(e.target.value)}
-            className="text-sm rounded-md px-2 py-1"
-            style={{ background: 'var(--color-bg-raised)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
           >
             {pipelineNames.map((name) => (
               <option key={name} value={name}>
                 {name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         )}
       </header>
       <main className="flex-1 overflow-y-auto p-6">
-        <p className="text-xs text-text-muted mb-4 max-w-2xl">
-          These numbers cover only runs of the selected pipeline. Older runs, from before
-          Shopfloor recorded which pipeline a run used, are not included.
-        </p>
         {error != null && <p className="text-sm mb-4" style={{ color: 'var(--color-error)' }}>{error}</p>}
         {loading ? (
           <p className="text-sm text-text-muted">Loading metrics…</p>
         ) : metrics == null ? (
           <p className="text-sm text-text-muted">No pipeline selected.</p>
         ) : (
-          <div className="flex flex-col gap-6">
-            <EffectivenessEfficiencyRow label={`Pipeline: ${metrics.pipelineName}`} metrics={metrics} />
-            <div>
-              <h2 className="text-sm font-semibold text-text mb-2">Per node</h2>
-              {metrics.nodes.length === 0 ? (
-                <p className="text-sm text-text-muted">No step history yet for this pipeline.</p>
-              ) : (
-                <div className="flex flex-col gap-2">
-                  {metrics.nodes.map((node) => (
-                    <EffectivenessEfficiencyRow key={node.stepName} label={node.stepName} metrics={node} />
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-sm tabular-nums text-text">
+              <caption className="sr-only">Metrics for the {metrics.pipelineName} pipeline and each of its nodes</caption>
+              <thead>
+                <tr className="border-b border-border text-left text-text-muted">
+                  {['', 'Runs', 'No rework', 'Held after merge', 'Avg time', 'Total time', 'Input tokens', 'Output tokens'].map((heading) => (
+                    <th key={heading} scope="col" className="py-2 pr-4 font-medium">{heading}</th>
                   ))}
-                </div>
-              )}
-            </div>
+                </tr>
+              </thead>
+              <tbody>
+                <MetricsRow label="Whole pipeline" metrics={metrics} />
+                {metrics.nodes.map((node) => (
+                  <MetricsRow key={node.stepName} label={node.stepName} metrics={node} />
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </main>

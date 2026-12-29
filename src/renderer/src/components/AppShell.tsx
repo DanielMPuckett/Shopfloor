@@ -1,12 +1,14 @@
 import * as React from 'react'
 import { Outlet, useNavigate, useParams } from 'react-router-dom'
+import { Button } from './ui/Button'
+import { Dialog, DialogContent } from './ui/Dialog'
 import { TopBar } from './TopBar'
 import { ProjectBar } from './ProjectBar'
 import { CommandPalette } from './CommandPalette'
 import { useAppStore } from '@stores/appStore'
 import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 import { useHubStore } from '@stores/hubStore'
-import type { Project } from '@shared/ipc-types'
+import type { Project, Task } from '@shared/ipc-types'
 
 /** How often AppShell re-polls the Hub aggregation for the Hub count, while
  *  mounted (i.e. always — AppShell is the layout route). Not tied to any
@@ -23,36 +25,23 @@ function LeaveChallengeConfirm(): React.JSX.Element | null {
   if (pending === null) return null
 
   return (
-    <div
-      className="fixed inset-0 flex items-center justify-center"
-      style={{ background: 'var(--color-scrim)', zIndex: 300 }}
-    >
-      <div
-        className="rounded-lg p-5 max-w-sm"
-        style={{ background: 'var(--color-bg-raised)', border: '1px solid var(--color-border)' }}
-      >
-        <div className="text-sm font-semibold text-text mb-2">Leave without finishing?</div>
-        <div className="text-xs text-text-muted mb-4">
-          Your challenge progress will be lost. Dismiss the challenge instead to keep it for later.
-        </div>
-        <div className="flex justify-end gap-2">
-          <button
-            onClick={cancelLeave}
-            className="text-xs font-medium px-3 py-1.5 rounded-md hover:bg-bg transition-colors"
-            style={{ color: 'var(--color-text-muted)' }}
-          >
-            Stay
-          </button>
-          <button
-            onClick={confirmLeave}
-            className="text-xs font-semibold px-3 py-1.5 rounded-md"
-            style={{ background: 'var(--color-error)', color: 'var(--color-on-accent)' }}
-          >
-            Leave anyway
-          </button>
-        </div>
-      </div>
-    </div>
+    <Dialog open onOpenChange={(open) => !open && cancelLeave()}>
+      <DialogContent
+        size="sm"
+        title="Leave without finishing?"
+        description="Your challenge progress will be lost. Dismiss the challenge instead to keep it for later."
+        footer={
+          <>
+            <Button variant="ghost" size="sm" onClick={cancelLeave}>
+              Stay
+            </Button>
+            <Button variant="destructive" size="sm" onClick={confirmLeave}>
+              Leave anyway
+            </Button>
+          </>
+        }
+      />
+    </Dialog>
   )
 }
 
@@ -119,6 +108,46 @@ export function AppShell(): React.JSX.Element {
     guardNavigate(() => navigate(`/projects/${project.id}/tasks`))
   }
 
+  const openProject = projects.find((p) => p.id === activeProjectId)
+  const screens: Array<[string, string]> = [
+    ['Hub', '/hub'],
+    ['All boards', '/board'],
+    ['Learn', '/learn'],
+    ['Library', '/library'],
+    ['Settings', '/settings'],
+    ['Add project', '/empty'],
+    ['New task', '/hub'],
+    ...(openProject == null
+      ? []
+      : ['Tasks', 'Quests', 'Pipeline', 'Review', 'Code', 'Metrics', 'Evaluation'].map(
+          (screen): [string, string] => [
+            `${openProject.name}: ${screen === 'Quests' ? 'Board' : screen === 'Pipeline' ? 'Pipelines' : screen === 'Evaluation' ? 'Evaluate' : screen}`,
+            `/projects/${openProject.id}/${screen.toLowerCase()}`
+          ]
+        ))
+  ]
+  // Read when the palette opens, so it lists the open project's tasks as they are now.
+  const [tasks, setTasks] = React.useState<Task[]>([])
+  React.useEffect(() => {
+    setTasks([])
+    if (!commandPaletteOpen || activeProjectId == null) return
+    window.shopfloor.tasks
+      .list(activeProjectId)
+      .then(setTasks)
+      .catch(() => {
+        // The screens and projects are still there to choose from.
+      })
+  }, [commandPaletteOpen, activeProjectId])
+
+  const commands = [
+    ...screens,
+    ...tasks.map((t): [string, string] => [`Task: ${t.title}`, `/projects/${t.projectId}/tasks?taskId=${t.id}`])
+  ].map(([label, path]) => ({
+    id: path,
+    label,
+    run: () => guardNavigate(() => navigate(path))
+  }))
+
   function handleAddProject(): void {
     guardNavigate(() => navigate('/empty'))
   }
@@ -142,6 +171,7 @@ export function AppShell(): React.JSX.Element {
         <Outlet />
       </main>
       <CommandPalette
+        commands={commands}
         projects={projects}
         open={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}

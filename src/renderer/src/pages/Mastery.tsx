@@ -39,18 +39,16 @@ function formatDate(ts: number): string {
 export function Mastery(): React.JSX.Element {
   const navigate = useNavigate()
   const [challenges, setChallenges] = React.useState<MasteryChallenge[]>([])
-  const [xp, setXp] = React.useState(0)
   const [loading, setLoading] = React.useState(true)
 
   React.useEffect(() => {
-    Promise.all([
-      window.shopfloor.mastery.list(),
-      window.shopfloor.mastery.getXp(),
-    ]).then(([cs, totalXp]) => {
-      setChallenges(cs)
-      setXp(totalXp)
-      setLoading(false)
-    }).catch(() => setLoading(false))
+    window.shopfloor.mastery
+      .list()
+      .then((cs) => {
+        setChallenges(cs)
+        setLoading(false)
+      })
+      .catch(() => setLoading(false))
   }, [])
 
   if (loading) {
@@ -70,15 +68,6 @@ export function Mastery(): React.JSX.Element {
       >
         <div>
           <h1 className="text-base font-bold text-text">Mastery</h1>
-          <p className="text-xs text-text-muted mt-0.5">
-            Coding challenges generated from your production runs
-          </p>
-        </div>
-        <div
-          className="text-sm font-bold"
-          style={{ color: 'var(--color-accent)' }}
-        >
-          {xp.toLocaleString()} XP total
         </div>
       </div>
 
@@ -146,7 +135,7 @@ export function Mastery(): React.JSX.Element {
                         border: '1px solid color-mix(in srgb, var(--color-success) 30%, transparent)',
                       }}
                     >
-                      +{c.xpReward} XP
+                      Completed
                     </span>
                   ) : (
                     <button

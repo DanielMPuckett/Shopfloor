@@ -1,5 +1,7 @@
 import * as React from 'react'
-import { Settings } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Button } from '@components/ui/Button'
+import { Input } from '@components/ui/Input'
 import type { EvaluationProviderGroup } from '@shared/ipc-types'
 
 // M5-08: real wiring for the UX designer's throwaway prototype
@@ -19,6 +21,9 @@ import type { EvaluationProviderGroup } from '@shared/ipc-types'
 //   - Multi-model providers (Ollama/Anthropic today) get a group
 //     "select all" checkbox in addition to one checkbox per model.
 
+/** Embedding, image and speech models can't run a pipeline step. */
+const NOT_CHAT = /embed|image|flux|stable-diffusion|whisper|tts/i
+
 export interface EvaluationModelPickerProps {
   /** Currently selected model ids (`{provider}/{model}` or the bare
    *  provider name for a single-model provider), owned by the caller. */
@@ -33,6 +38,9 @@ export function EvaluationModelPicker({
   const [groups, setGroups] = React.useState<EvaluationProviderGroup[]>([])
   const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
+  const [query, setQuery] = React.useState('')
+  const [open, setOpen] = React.useState<Record<string, boolean>>({})
+  const navigate = useNavigate()
 
   React.useEffect(() => {
     let cancelled = false
@@ -109,21 +117,34 @@ export function EvaluationModelPicker({
           No configured provider is currently online. Evaluation needs at least one reachable
           provider.
         </p>
-        <button
-          type="button"
-          className="inline-flex items-center gap-1.5 text-xs font-medium mx-auto"
-          style={{ color: 'var(--color-accent)' }}
-        >
-          <Settings size={12} />
-          Open Settings to configure providers
-        </button>
+        <Button size="sm" variant="outline" onClick={() => navigate('/settings')}>
+          Open Settings
+        </Button>
       </div>
     )
   }
 
+  const words = query.trim().toLowerCase()
+  const shown = groups
+    .map((group) => ({
+      ...group,
+      models: group.models.filter(
+        (m) => !NOT_CHAT.test(m.id) && `${group.label} ${m.label}`.toLowerCase().includes(words)
+      )
+    }))
+    .filter((group) => group.models.length > 0)
+
   return (
-    <div className="space-y-4" data-testid="evaluation-model-picker">
-      {groups.map((group) => {
+    <div className="space-y-3" data-testid="evaluation-model-picker">
+      <Input
+        type="search"
+        aria-label="Search models"
+        placeholder="Search models"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {shown.length === 0 && <p className="text-sm text-text-muted">No models match “{query}”.</p>}
+      {shown.map((group) => {
         if (group.singleModel) {
           const model = group.models[0]
           if (model == null) return null
@@ -149,7 +170,17 @@ export function EvaluationModelPicker({
         const someChecked = groupIds.some((id) => isSelected(id)) && !allChecked
 
         return (
-          <div key={group.id}>
+          <details
+            key={group.id}
+            open={words !== '' || (open[group.id] ?? (shown.length === 1 || groupIds.some(isSelected)))}
+            onToggle={(e) => {
+              const now = e.currentTarget.open
+              if (words === '') setOpen((prev) => ({ ...prev, [group.id]: now }))
+            }}
+          >
+            <summary className="cursor-pointer py-1 text-sm font-semibold text-text-muted">
+              {group.label} ({group.models.length})
+            </summary>
             <label className="flex items-center gap-2 px-1 py-1 select-none cursor-pointer">
               <input
                 type="checkbox"
@@ -160,12 +191,7 @@ export function EvaluationModelPicker({
                 onChange={(e) => toggleGroup(group, e.target.checked)}
                 className="shrink-0"
               />
-              <span
-                className="text-xs font-semibold"
-                style={{ color: 'var(--color-text-muted)' }}
-              >
-                {group.label}
-              </span>
+              <span className="text-xs text-text-muted">Select all</span>
             </label>
             <div className="pl-6 space-y-0.5">
               {group.models.map((model) => (
@@ -183,7 +209,7 @@ export function EvaluationModelPicker({
                 </label>
               ))}
             </div>
-          </div>
+          </details>
         )
       })}
     </div>

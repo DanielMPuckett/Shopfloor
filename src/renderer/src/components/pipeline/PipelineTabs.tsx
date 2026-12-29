@@ -21,6 +21,7 @@ export function PipelineTabs({
   const [editingTab, setEditingTab] = useState<string | null>(null)
   const [editValue, setEditValue] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
+  const tabs = useRef(new Map<string, HTMLButtonElement>())
 
   useEffect(() => {
     if (editingTab != null) {
@@ -34,11 +35,21 @@ export function PipelineTabs({
     setEditValue(name)
   }
 
+  const focusAfter = useRef<string | null>(null)
+  useEffect(() => {
+    if (focusAfter.current == null) return
+    const tab = tabs.current.get(focusAfter.current)
+    if (tab == null) return
+    tab.focus()
+    focusAfter.current = null
+  })
+
   function commitEdit(): void {
     if (editingTab == null) return
     const trimmed = editValue.trim()
     if (trimmed && trimmed !== editingTab && !pipelineNames.includes(trimmed)) {
       onRename(editingTab, trimmed)
+      if (focusAfter.current != null) focusAfter.current = trimmed
     }
     setEditingTab(null)
   }
@@ -52,56 +63,93 @@ export function PipelineTabs({
     onAdd(base)
   }
 
+  function handleKeyDown(e: React.KeyboardEvent, name: string): void {
+    if (e.key === 'F2') {
+      e.preventDefault()
+      startEdit(name)
+      return
+    }
+    if (e.key === 'Delete' && pipelineNames.length > 1) {
+      e.preventDefault()
+      const at = pipelineNames.indexOf(name)
+      focusAfter.current = pipelineNames[at + 1] ?? pipelineNames[at - 1] ?? null
+      onDelete(name)
+      return
+    }
+    const move = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+    if (move === 0) return
+    e.preventDefault()
+    const next = pipelineNames[(pipelineNames.indexOf(name) + move + pipelineNames.length) % pipelineNames.length]
+    if (next === undefined) return
+    onSelect(next)
+    tabs.current.get(next)?.focus()
+  }
+
   return (
-    <div className="flex items-center border-b border-[var(--color-border)] px-4 gap-1 overflow-x-auto">
-      {pipelineNames.map((name) => {
-        const isActive = name === activePipeline
-        const isEditing = editingTab === name
-        return (
-          <div
-            key={name}
-            className={`group flex items-center gap-1.5 px-3 py-2 cursor-pointer select-none border-b-2 transition-colors whitespace-nowrap ${
-              isActive
-                ? 'border-[var(--color-accent)] text-[var(--color-text)]'
-                : 'border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
-            }`}
-            onClick={() => { if (!isEditing) onSelect(name) }}
-            onDoubleClick={() => startEdit(name)}
-          >
-            {isEditing ? (
-              <input
-                ref={inputRef}
-                value={editValue}
-                onChange={(e) => setEditValue(e.target.value)}
-                onBlur={commitEdit}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') commitEdit()
-                  if (e.key === 'Escape') setEditingTab(null)
-                }}
-                className="text-sm bg-[var(--color-bg-subtle)] border border-[var(--color-accent)] rounded px-1 outline-none w-24"
-                onClick={(e) => e.stopPropagation()}
-              />
-            ) : (
-              <span className="text-sm">{name}</span>
-            )}
-            {pipelineNames.length > 1 && (
-              <button
-                className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-[var(--color-bg-subtle)] text-[var(--color-text-muted)] hover:text-[var(--color-error)] transition-all"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onDelete(name)
-                }}
-                aria-label={`Delete pipeline ${name}`}
-              >
-                <X size={12} />
-              </button>
-            )}
-          </div>
-        )
-      })}
+    <div className="flex items-center border-b border-border px-4 gap-1 overflow-x-auto">
+      <div role="tablist" aria-label="Pipelines" className="flex items-center gap-1">
+        {pipelineNames.map((name) => {
+          const isActive = name === activePipeline
+          return (
+            <div
+              key={name}
+              role="presentation"
+              className={`group flex items-center gap-1 border-b-2 whitespace-nowrap ${
+                isActive ? 'border-accent text-text' : 'border-transparent text-text-muted hover:text-text'
+              }`}
+            >
+              {editingTab === name ? (
+                <input
+                  ref={inputRef}
+                  aria-label={`New name for ${name}`}
+                  value={editValue}
+                  onChange={(e) => setEditValue(e.target.value)}
+                  onBlur={commitEdit}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' && e.key !== 'Escape') return
+                    focusAfter.current = name
+                    if (e.key === 'Enter') commitEdit()
+                    else setEditingTab(null)
+                  }}
+                  className="mx-3 my-1.5 w-24 rounded border border-accent bg-bg-subtle px-1 text-sm"
+                />
+              ) : (
+                <button
+                  type="button"
+                  role="tab"
+                  ref={(el) => {
+                    if (el != null) tabs.current.set(name, el)
+                    else tabs.current.delete(name)
+                  }}
+                  aria-selected={isActive}
+                  tabIndex={isActive ? 0 : -1}
+                  title="F2 renames, Delete removes"
+                  className="px-3 py-2 text-sm select-none"
+                  onClick={() => onSelect(name)}
+                  onDoubleClick={() => startEdit(name)}
+                  onKeyDown={(e) => handleKeyDown(e, name)}
+                >
+                  {name}
+                </button>
+              )}
+              {pipelineNames.length > 1 && (
+                <button
+                  type="button"
+                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-0.5 rounded hover:bg-bg-subtle text-text-muted hover:text-error"
+                  onClick={() => onDelete(name)}
+                  aria-label={`Delete pipeline ${name}`}
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
       <button
+        type="button"
         onClick={handleAddPipeline}
-        className="p-2 text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors"
+        className="p-2 text-text-muted hover:text-text transition-colors"
         aria-label="Add pipeline"
       >
         <Plus size={14} />

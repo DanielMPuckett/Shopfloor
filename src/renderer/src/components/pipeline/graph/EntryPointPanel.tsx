@@ -1,3 +1,4 @@
+import { NativeSelect } from '@components/ui/NativeSelect'
 import * as React from 'react'
 import { User, GitBranch, Zap, Clock, X, Plus, type LucideIcon } from 'lucide-react'
 import type { EntryPoint, EntryPointKind, GraphNode } from '@shared/pipeline-types'
@@ -76,28 +77,26 @@ function EntryPointRow({
       </div>
       {editing && (
         <div style={{ display: 'flex', gap: 10, marginTop: 8, paddingLeft: 24, fontFamily: T.font, fontSize: 'var(--text-xs)' }}>
-          <select
+          <NativeSelect
             value={entry.kind}
             onChange={(e) => onChange({ ...entry, kind: e.target.value as EntryPointKind })}
-            style={{ background: T.floor, color: T.ink, border: `1px solid ${T.line}`, padding: '4px 6px' }}
           >
             {Object.entries(ENTRY_KIND_META).map(([k, m]) => (
               <option key={k} value={k}>
                 {m.label}
               </option>
             ))}
-          </select>
-          <select
+          </NativeSelect>
+          <NativeSelect
             value={entry.targetNodeId}
             onChange={(e) => onChange({ ...entry, targetNodeId: e.target.value, targetPortId: undefined })}
-            style={{ background: T.floor, color: T.ink, border: `1px solid ${T.line}`, padding: '4px 6px' }}
           >
             {nodes.map((n) => (
               <option key={n.id} value={n.id}>
                 {n.name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
           <input
             placeholder="Default input items, comma-separated"
             defaultValue={itemsToText(entry)}

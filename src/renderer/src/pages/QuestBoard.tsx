@@ -17,6 +17,12 @@ import {
   QuestCard,
   SwimlaneColumn
 } from '@components/quest-board/QuestBoardPrimitives'
+import { useBoardRuns, type BoardRun, type RunColumn } from '@renderer/lib/board-runs'
+
+/** The two columns that hold the person's own items. Runs fill the rest. */
+type QuestColumn = 'backlog' | 'cleared'
+
+const columnOf = (quest: Quest): QuestColumn => (quest.status === 'cleared' ? 'cleared' : 'backlog')
 
 // ---------------------------------------------------------------------------
 // Add quest form (inline in Backlog column)
@@ -49,9 +55,10 @@ function AddQuestForm({ onAdd }: AddQuestFormProps): React.JSX.Element {
         type="text"
         value={title}
         onChange={(e) => setTitle(e.target.value)}
+        aria-label="Add an item"
         placeholder="Add an item"
         disabled={loading}
-        className="flex-1 text-xs rounded-md px-2.5 py-1.5 outline-none focus:ring-1 focus:ring-running disabled:opacity-50"
+        className="min-w-0 flex-1 text-xs rounded-md px-2.5 py-1.5 outline-none placeholder:text-text-muted focus:ring-1 focus:ring-running disabled:opacity-50"
         style={{
           background: 'var(--color-bg-raised)',
           border: '1px solid var(--color-border)',
@@ -89,19 +96,19 @@ export function QuestBoard(): React.JSX.Element {
   // Visual-only within-column order. Quests have no `order` column in the
   // schema, so a within-column drag reorders this local map but is never
   // persisted — it resets to created_at order on next refresh()/reload.
-  const [localOrder, setLocalOrder] = React.useState<Record<QuestStatus, string[]>>({
+  const [localOrder, setLocalOrder] = React.useState<Record<QuestColumn, string[]>>({
     backlog: [],
-    active: [],
     cleared: []
   })
   const [activeId, setActiveId] = React.useState<string | null>(null)
 
   const projectPath = project?.path ?? ''
+  const shownProjects = React.useMemo(() => (project != null ? [project] : []), [project])
+  const runs = useBoardRuns(shownProjects)
 
   React.useEffect(() => {
     setLocalOrder({
-      backlog: quests.filter((q) => q.status === 'backlog').map((q) => q.id),
-      active: quests.filter((q) => q.status === 'active').map((q) => q.id),
+      backlog: quests.filter((q) => columnOf(q) === 'backlog').map((q) => q.id),
       cleared: quests.filter((q) => q.status === 'cleared').map((q) => q.id)
     })
   }, [quests])
@@ -166,24 +173,24 @@ export function QuestBoard(): React.JSX.Element {
     if (!activeQuest) return
 
     const overId = over.id as string
-    const targetStatus: QuestStatus = overId.startsWith('col-')
-      ? (overId.slice(4) as QuestStatus)
-      : (quests.find((q) => q.id === overId)?.status ?? activeQuest.status)
+    const overQuest = quests.find((q) => q.id === overId)
+    const target: QuestColumn = overId.startsWith('col-')
+      ? (overId.slice(4) as QuestColumn)
+      : columnOf(overQuest ?? activeQuest)
 
-    if (targetStatus !== activeQuest.status) {
-      // Cross-column drag changes status — persisted server-side, which also
-      // enforces the max-1-active invariant atomically.
-      void handleMove(activeQuestId, targetStatus)
+    if (target !== columnOf(activeQuest)) {
+      // Cross-column drag changes status, which is saved.
+      void handleMove(activeQuestId, target)
       return
     }
 
     // Same-column drag — reorder visually only (not persisted, see localOrder comment).
     setLocalOrder((prev) => {
-      const list = prev[targetStatus]
+      const list = prev[target]
       const oldIndex = list.indexOf(activeQuestId)
       const newIndex = overId.startsWith('col-') ? list.length - 1 : list.indexOf(overId)
       if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) return prev
-      return { ...prev, [targetStatus]: arrayMove(list, oldIndex, newIndex) }
+      return { ...prev, [target]: arrayMove(list, oldIndex, newIndex) }
     })
   }
 
@@ -193,8 +200,8 @@ export function QuestBoard(): React.JSX.Element {
     return map
   }, [quests])
 
-  function orderedQuestsFor(status: QuestStatus): Quest[] {
-    return localOrder[status]
+  function orderedQuestsFor(column: QuestColumn): Quest[] {
+    return localOrder[column]
       .map((id) => questsById.get(id))
       .filter((q): q is Quest => q != null)
   }
@@ -210,8 +217,9 @@ export function QuestBoard(): React.JSX.Element {
   }
 
   const backlog = orderedQuestsFor('backlog')
-  const active = orderedQuestsFor('active')
   const cleared = orderedQuestsFor('cleared')
+
+  const runsIn = (column: RunColumn): BoardRun[] => runs.filter((r) => r.column === column)
 
   return (
     <div className="flex flex-col h-full bg-bg">
@@ -223,7 +231,7 @@ export function QuestBoard(): React.JSX.Element {
         <div>
           <h1 className="text-lg font-bold text-text">Board</h1>
           <p className="text-xs text-text-muted mt-0.5">
-            {project.name} · {quests.length} item{quests.length !== 1 ? 's' : ''}
+            {project.name} · {quests.length + runs.length} item{quests.length + runs.length !== 1 ? 's' : ''}
           </p>
         </div>
         <button
@@ -248,23 +256,25 @@ export function QuestBoard(): React.JSX.Element {
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
       >
-        <div className="flex-1 flex overflow-hidden">
+        <div className="flex-1 flex overflow-x-auto overflow-y-hidden">
           <SwimlaneColumn
+            label="Backlog"
             status="backlog"
             quests={backlog}
+            emptyMessage="Nothing in the backlog"
             onMove={handleMove}
             onDelete={handleDelete}
             addForm={<AddQuestForm onAdd={handleAdd} />}
           />
+          <SwimlaneColumn label="Running" runs={runsIn('running')} emptyMessage="Nothing running" />
+          <SwimlaneColumn label="Needs you" runs={runsIn('needs-you')} emptyMessage="Nothing needs you" />
+          <SwimlaneColumn label="In review" runs={runsIn('review')} emptyMessage="Nothing to review" />
           <SwimlaneColumn
-            status="active"
-            quests={active}
-            onMove={handleMove}
-            onDelete={handleDelete}
-          />
-          <SwimlaneColumn
+            label="Done"
             status="cleared"
             quests={cleared}
+            runs={runsIn('done')}
+            emptyMessage="Nothing finished yet"
             onMove={handleMove}
             onDelete={handleDelete}
           />

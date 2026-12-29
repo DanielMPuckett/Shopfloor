@@ -1,29 +1,21 @@
-import React, { useEffect, useState } from 'react'
-import { Play, CheckCircle2, XCircle, Loader2, GitBranch } from 'lucide-react'
+import * as React from 'react'
+import { Button } from '@components/ui/Button'
+import { StateLabel } from '@components/ui/StateLabel'
+import { Textarea } from '@components/ui/Textarea'
+import { errorReason } from '@renderer/lib/error-reason'
 import type { CodeTaskStageSummary } from '@shared/ipc-types'
-import { T } from '@components/pipeline/graph/tokens'
 
-// ---------------------------------------------------------------------------
-// M6-14 — the learner-facing code-task panel from LessonCodeTask.stories.tsx,
-// wired to M6-10's real `code-task:submit-stage` IPC channel (which runs a
-// real disposable worktree via `gradeStage`) instead of the story's mocked
-// setTimeout transitions. Grading is explicit-submit only ("Check my work")
-// — never on save, never continuous (grill decision #29) — and stage N+1 is
-// gated behind stage N's own submit passing (grill decision #31), tracked
-// here as session-local state: this panel has no IPC to read PAST stage
-// progress back (none exists yet — `code_task_stage_progress` is written by
-// `gradeStage` but nothing reads it back per-stage), so a learner who
-// reloads mid-task restarts the gate at stage 1 for this session. Documented
-// as a deliberate scope limit in the implementation summary, not silently
-// guessed past.
-//
-// Reuses the pipeline graph's literal state-color tokens per the story's own
-// "Key decisions" (not reinvented similar colors) — the dark "floor" switch
-// is the whole point: it should look like dropping into the real execution
-// engine, not a lesser simulation.
-// ---------------------------------------------------------------------------
+// The learner's side of a code task: the stage's starting files to edit, and an explicit
+// "Check my work" that runs the hidden check against them in a disposable copy (never on
+// save). Stage N+1 opens once stage N passes. Progress is kept for this visit only: nothing
+// reads past stage results back yet.
 
-type StageState = 'idle' | 'running' | 'passed' | 'failed'
+type CheckState = 'idle' | 'running' | 'passed' | 'failed'
+
+interface SourceFile {
+  path: string
+  content: string
+}
 
 export interface LessonCodeTaskPanelProps {
   codeTaskLessonId: string
@@ -36,193 +28,128 @@ export function LessonCodeTaskPanel({
   isRealProjectCourse,
   onAllStagesPassed
 }: LessonCodeTaskPanelProps): React.JSX.Element | null {
-  const [stages, setStages] = useState<CodeTaskStageSummary[] | null>(null)
-  const [stageIndex, setStageIndex] = useState(0)
-  const [state, setState] = useState<StageState>('idle')
-  const [output, setOutput] = useState('')
+  const [stages, setStages] = React.useState<CodeTaskStageSummary[] | null>(null)
+  const [stageIndex, setStageIndex] = React.useState(0)
+  const [files, setFiles] = React.useState<SourceFile[]>([])
+  const [state, setState] = React.useState<CheckState>('idle')
+  const [output, setOutput] = React.useState('')
+  const [hintsShown, setHintsShown] = React.useState(0)
+  const [loadError, setLoadError] = React.useState<string | null>(null)
 
-  useEffect(() => {
+  React.useEffect(() => {
     setStages(null)
     setStageIndex(0)
-    setState('idle')
-    setOutput('')
-    void window.shopfloor.codeTask.listStages(codeTaskLessonId).then(setStages)
+    window.shopfloor.codeTask.listStages(codeTaskLessonId).then(setStages, (err: unknown) =>
+      setLoadError(errorReason(err, 'The task could not be read.'))
+    )
   }, [codeTaskLessonId])
 
-  if (stages == null) return null
-  if (stages.length === 0) return null
+  const stage = stages?.[stageIndex]
+  const stageId = stage?.id
 
-  const stage = stages[stageIndex]
+  React.useEffect(() => {
+    setFiles([])
+    setState('idle')
+    setOutput('')
+    setHintsShown(0)
+    if (stageId === undefined) return
+    let cancelled = false
+    window.shopfloor.codeTask.startingFiles(stageId).then(
+      (found) => {
+        if (!cancelled) setFiles(found)
+      },
+      (err: unknown) => {
+        if (!cancelled) setLoadError(errorReason(err, 'The starting files could not be read.'))
+      }
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [stageId])
+
+  if (loadError != null) return <p role="alert" className="text-sm text-error">{loadError}</p>
+  if (stages == null || stage == null) return null
+
   const isLastStage = stageIndex === stages.length - 1
 
-  async function runStage(): Promise<void> {
+  async function check(id: string): Promise<void> {
     setState('running')
     setOutput('')
     try {
-      const result = await window.shopfloor.codeTask.submitStage(stage.id)
+      const result = await window.shopfloor.codeTask.submitStage(id, files)
       setOutput(result.output)
-      if (result.passed) {
-        setState('passed')
-        if (isLastStage) {
-          onAllStagesPassed()
-        }
-      } else {
-        setState('failed')
-      }
+      setState(result.passed ? 'passed' : 'failed')
+      if (result.passed && isLastStage) onAllStagesPassed()
     } catch (err) {
       setState('failed')
-      setOutput(err instanceof Error ? err.message : String(err))
+      setOutput(errorReason(err, 'The check could not run.'))
     }
   }
 
-  function retry(): void {
-    setState('idle')
-    setOutput('')
-  }
-
-  function nextStage(): void {
-    setStageIndex((i) => i + 1)
-    setState('idle')
-    setOutput('')
-  }
-
   return (
-    <div
-      style={{
-        fontFamily: T.font,
-        background: T.floor,
-        border: `1px solid ${T.line}`,
-        borderRadius: 6,
-        color: T.ink,
-        maxWidth: 640,
-        overflow: 'hidden'
-      }}
-    >
-      <div
-        style={{
-          padding: '10px 14px',
-          borderBottom: `1px solid ${T.line}`,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between'
-        }}
-      >
-        <div style={{ fontSize: 13, fontWeight: 600 }}>
-          Code task{stages.length > 1 ? ` — stage ${stageIndex + 1} of ${stages.length}` : ''}
-        </div>
-        {state === 'idle' && (
-          <button
-            onClick={() => void runStage()}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              background: T.running,
-              color: T.floor,
-              border: 'none',
-              borderRadius: 4,
-              padding: '5px 12px',
-              fontFamily: T.font,
-              fontSize: 12,
-              cursor: 'pointer'
+    <section aria-label="Code task" className="flex flex-col gap-3 border-y border-border py-3">
+      {stages.length > 1 && (
+        <h3 className="text-sm font-semibold text-text">
+          Stage {stageIndex + 1} of {stages.length}
+        </h3>
+      )}
+
+      {isRealProjectCourse && <p className="text-sm text-text-muted">This check runs against your own project.</p>}
+
+      {files.map((file) => (
+        <label key={file.path} className="flex flex-col gap-1">
+          <span className="font-mono text-xs text-text-muted">{file.path}</span>
+          <Textarea
+            className="min-h-40 font-mono text-xs"
+            spellCheck={false}
+            value={file.content}
+            onChange={(e) => {
+              const content = e.target.value
+              setFiles((prev) => prev.map((f) => (f.path === file.path ? { ...f, content } : f)))
+              if (state === 'failed') setState('idle')
             }}
-          >
-            <Play size={12} /> Check my work
-          </button>
-        )}
-        {state === 'failed' && (
-          <button
-            onClick={retry}
-            style={{
-              background: 'transparent',
-              color: T.muted,
-              border: `1px solid ${T.muted}`,
-              borderRadius: 4,
-              padding: '5px 12px',
-              fontFamily: T.font,
-              fontSize: 12,
-              cursor: 'pointer'
-            }}
-          >
-            Retry in a fresh sandbox
-          </button>
-        )}
+          />
+        </label>
+      ))}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Button size="sm" loading={state === 'running'} onClick={() => void check(stage.id)}>
+          Check my work
+        </Button>
         {state === 'passed' && !isLastStage && (
-          <button
-            onClick={nextStage}
-            style={{
-              background: T.done,
-              color: T.floor,
-              border: 'none',
-              borderRadius: 4,
-              padding: '5px 12px',
-              fontFamily: T.font,
-              fontSize: 12,
-              cursor: 'pointer'
-            }}
-          >
+          <Button size="sm" variant="outline" onClick={() => setStageIndex((i) => i + 1)}>
             Next stage
-          </button>
+          </Button>
         )}
+        {hintsShown < stage.hints.length && (
+          <Button size="sm" variant="ghost" onClick={() => setHintsShown((n) => n + 1)}>
+            Show a hint
+          </Button>
+        )}
+        <span role="status" className="text-sm">
+          {state === 'running' && <StateLabel state="running">Checking</StateLabel>}
+          {state === 'passed' && <StateLabel state="done">{isLastStage ? 'All stages passed' : 'Stage passed'}</StateLabel>}
+          {state === 'failed' && <StateLabel state="failed">Not passing yet</StateLabel>}
+        </span>
       </div>
 
-      {state === 'idle' && (
-        <div style={{ padding: 14, fontSize: 12.5, color: T.muted }}>
-          Checking this runs a real, disposable {isRealProjectCourse ? 'run against your project' : 'sandbox'} —
-          grading only happens when you click "Check my work."
-        </div>
+      {hintsShown > 0 && (
+        <ul className="list-disc pl-5 text-sm text-text-muted">
+          {stage.hints.slice(0, hintsShown).map((hint) => (
+            <li key={hint}>{hint}</li>
+          ))}
+        </ul>
       )}
 
-      {state !== 'idle' && (
-        <>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '8px 14px',
-              fontSize: 11.5,
-              color: T.muted,
-              borderBottom: `1px solid ${T.line}`
-            }}
-          >
-            <GitBranch size={12} />
-            {state === 'running'
-              ? isRealProjectCourse
-                ? 'Running in your project'
-                : 'Running in sandbox'
-              : isRealProjectCourse
-                ? 'Ran in your project'
-                : 'Ran in sandbox'}
-            {state === 'running' && <Loader2 size={12} className="animate-spin" style={{ marginLeft: 2 }} />}
-          </div>
-          <pre
-            style={{
-              margin: 0,
-              padding: 12,
-              fontFamily: T.mono,
-              fontSize: 11.5,
-              lineHeight: 1.6,
-              color: T.muted,
-              background: T.ground,
-              maxHeight: 160,
-              overflow: 'auto'
-            }}
-          >
-            {output || (state === 'running' ? 'Running…' : '')}
-          </pre>
-          <div style={{ padding: 14, display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
-            {state === 'passed' && <CheckCircle2 size={14} color={T.done} />}
-            {state === 'failed' && <XCircle size={14} color={T.failed} />}
-            {state === 'running' && <Loader2 size={14} color={T.muted} className="animate-spin" />}
-            <span style={{ color: state === 'failed' ? T.failed : T.ink }}>
-              {state === 'passed' && (isLastStage ? 'All stages passed.' : 'Stage passed.')}
-              {state === 'failed' && 'Acceptance check failed.'}
-              {state === 'running' && 'Checking acceptance criteria…'}
-            </span>
-          </div>
-        </>
+      {output !== '' && (
+        <pre
+          tabIndex={0}
+          aria-label="Check output"
+          className="max-h-48 overflow-auto bg-floor p-3 font-mono text-xs whitespace-pre-wrap text-text-muted"
+        >
+          {output}
+        </pre>
       )}
-    </div>
+    </section>
   )
 }

@@ -14,6 +14,7 @@ import {
 } from '@shared/pipeline-rules'
 import { errorReason } from '@renderer/lib/error-reason'
 import { Button } from '../ui/Button'
+import { Hint } from '../ui/Hint'
 import { Input } from '../ui/Input'
 import { Select } from '../ui/Select'
 import { FieldRow } from './FieldRow'
@@ -48,7 +49,10 @@ export function RulesField({ node, nodes, edges, onChange }: RulesFieldProps): R
 
   return (
     <section aria-label="Rules">
-      <h3 className="mb-1 text-xs font-medium text-text-muted">Rules</h3>
+      <div className="mb-1 flex items-center gap-1">
+        <h3 className="text-xs font-medium text-text-muted">Rules</h3>
+        <Hint label="rules">A rule is checked every time this step ends. You choose what happens if the check fails.</Hint>
+      </div>
       <ul className="flex flex-col">
         {node.rules.map((rule) => {
           const text = describeRule(rule, nodes, edges)
@@ -248,7 +252,11 @@ function RuleForm({
             </div>
           )}
           {settings.otherwise !== 'go-back' && (
-            <FieldRow label="How strict" group>
+            <FieldRow
+              label="How strict"
+              group
+              hint="Locked can never be bypassed. Overridable stops until you let it pass. Recommended only warns."
+            >
               <Select
                 ariaLabel="How strict"
                 value={settings.tier}

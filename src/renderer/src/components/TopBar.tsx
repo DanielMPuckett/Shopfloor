@@ -1,7 +1,10 @@
+import { CircleHelp } from 'lucide-react'
+import { HelpDialog } from './HelpDialog'
+import { toast } from './ui/Toast'
 import * as React from 'react'
 import * as RadixDropdown from '@radix-ui/react-dropdown-menu'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ChevronDown, Settings, Plus, Library as LibraryIcon, Moon, Sun, Monitor, Zap } from 'lucide-react'
+import { ChevronDown, Settings, Plus, Library as LibraryIcon, Moon, Sun, Monitor } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
 import { AVAILABLE_THEMES, type PersistedTheme } from '@stores/appStore'
 import { useChallengeGuardStore } from '@stores/challengeGuardStore'
@@ -49,23 +52,6 @@ function themeLabel(persistedTheme: PersistedTheme): string {
   return 'System theme'
 }
 
-/** XP readout shown inside the More menu — relocated verbatim from Sidebar.tsx's XPFooter. */
-function MoreMenuXp(): React.JSX.Element | null {
-  const [xp, setXp] = React.useState<number | null>(null)
-
-  React.useEffect(() => {
-    window.shopfloor.mastery.getXp().then(setXp).catch(() => {})
-  }, [])
-
-  if (xp === null || xp === 0) return null
-
-  return (
-    <div className="flex items-center gap-2 px-2 py-1.5 text-xs" style={{ color: 'var(--color-text-faint)' }}>
-      <Zap size={13} /> {xp.toLocaleString()} XP
-    </div>
-  )
-}
-
 function MoreMenu({
   persistedTheme,
   onThemeToggle,
@@ -79,10 +65,15 @@ function MoreMenu({
   onSettingsClick: () => void
   onLibraryClick: () => void
 }): React.JSX.Element {
+  const [helpOpen, setHelpOpen] = React.useState(false)
+  const trigger = React.useRef<HTMLButtonElement>(null)
+
   return (
+    <>
+    <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} returnFocusTo={trigger} />
     <RadixDropdown.Root>
       <RadixDropdown.Trigger asChild>
-        <button className="flex shrink-0 items-center gap-1 px-2.5 text-sm font-semibold text-text-muted transition-colors hover:text-text">
+        <button ref={trigger} className="flex shrink-0 items-center gap-1 px-2.5 text-sm font-semibold text-text-muted transition-colors hover:text-text">
           More <ChevronDown size={14} />
         </button>
       </RadixDropdown.Trigger>
@@ -124,11 +115,17 @@ function MoreMenu({
               {themeIcon(persistedTheme, 15)} {themeLabel(persistedTheme)}
             </RadixDropdown.Item>
           )}
-          <div className="my-1 h-px" style={{ background: 'var(--color-border)' }} />
-          <MoreMenuXp />
+          <RadixDropdown.Item
+            onSelect={() => setHelpOpen(true)}
+            className="flex items-center gap-2 px-2 py-1.5 text-sm rounded-sm outline-none cursor-pointer hover:bg-bg-raised"
+            style={{ color: 'var(--color-text)' }}
+          >
+            <CircleHelp size={15} /> Help
+          </RadixDropdown.Item>
         </RadixDropdown.Content>
       </RadixDropdown.Portal>
     </RadixDropdown.Root>
+    </>
   )
 }
 
@@ -155,21 +152,23 @@ export function TopBar({
   const location = useLocation()
   const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
 
-  // Always-mounted listener, so a ready challenge is surfaced even while the
-  // More menu, which holds the XP readout, is closed.
+  // Always-mounted listener, so a ready challenge is surfaced on any page.
   React.useEffect(() => {
     const unsub = window.shopfloor.mastery.onChallengeReady(({ challengeId }) => {
-      navigate(`/mastery/challenge/${challengeId}`)
+      toast.info('A mastery challenge is ready', {
+        duration: Number.POSITIVE_INFINITY,
+        action: { label: 'Start', onClick: () => guardNavigate(() => navigate(`/mastery/challenge/${challengeId}`)) }
+      })
     })
     return unsub
-  }, [navigate])
+  }, [navigate, guardNavigate])
 
   const go = (path: string) => (): void => guardNavigate(() => navigate(path))
 
   return (
     <header
       data-testid="top-bar"
-      className="flex min-h-[52px] shrink-0 flex-wrap items-stretch gap-x-1 border-b border-border bg-bg-subtle px-4"
+      className="flex min-h-[52px] shrink-0 flex-wrap items-stretch gap-x-1 border-b border-border bg-bg-subtle px-5"
     >
       <nav aria-label="Shopfloor" className="flex h-[52px] items-stretch">
         <button

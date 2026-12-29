@@ -1,0 +1,430 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-29T01:19:04+00:00",
+  "title": "Design System: Shopfloor",
+  "extensions": {
+    "colorMeta": {
+      "ground": {
+        "role": "neutral",
+        "displayName": "Ground",
+        "canonical": "#2b3235",
+        "tonalRamp": [
+          "#0b0c0d",
+          "#131618",
+          "#1c2022",
+          "#252a2d",
+          "#2b3235",
+          "#606568",
+          "#a0a3a4",
+          "#dfe0e1"
+        ]
+      },
+      "floor": {
+        "role": "neutral",
+        "displayName": "Floor",
+        "canonical": "#1e2427",
+        "tonalRamp": [
+          "#08090a",
+          "#0e1012",
+          "#141719",
+          "#1a1f21",
+          "#1e2427",
+          "#565b5d",
+          "#9a9c9e",
+          "#dddedf"
+        ]
+      },
+      "side": {
+        "role": "neutral",
+        "displayName": "Side",
+        "canonical": "#252b2e",
+        "tonalRamp": [
+          "#090b0c",
+          "#111315",
+          "#181c1e",
+          "#1f2527",
+          "#252b2e",
+          "#5c6062",
+          "#9da0a1",
+          "#dedfe0"
+        ]
+      },
+      "raised": {
+        "role": "neutral",
+        "displayName": "Raised",
+        "canonical": "#333b3f",
+        "tonalRamp": [
+          "#0d0f10",
+          "#171b1c",
+          "#212629",
+          "#2b3236",
+          "#333b3f",
+          "#666c6f",
+          "#a3a7a9",
+          "#e0e2e2"
+        ]
+      },
+      "node": {
+        "role": "neutral",
+        "displayName": "Node",
+        "canonical": "#3d474c",
+        "tonalRamp": [
+          "#0f1213",
+          "#1b2022",
+          "#282e31",
+          "#343c41",
+          "#3d474c",
+          "#6e7579",
+          "#a8acae",
+          "#e2e3e4"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Line",
+        "canonical": "#414b4f",
+        "tonalRamp": [
+          "#101314",
+          "#1d2224",
+          "#2a3133",
+          "#374043",
+          "#414b4f",
+          "#70787b",
+          "#aaaeb0",
+          "#e2e4e5"
+        ]
+      },
+      "ink": {
+        "role": "primary",
+        "displayName": "Ink",
+        "canonical": "#e9ece7",
+        "tonalRamp": [
+          "#3a3b3a",
+          "#696a68",
+          "#979996",
+          "#c6c9c4",
+          "#e9ece7",
+          "#eef1ed",
+          "#f5f6f4",
+          "#fcfcfb"
+        ]
+      },
+      "ink-hover": {
+        "role": "primary",
+        "displayName": "Ink hover",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#404040",
+          "#737373",
+          "#a6a6a6",
+          "#d9d9d9",
+          "#ffffff",
+          "#ffffff",
+          "#ffffff",
+          "#ffffff"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "canonical": "#9eabaf",
+        "tonalRamp": [
+          "#282b2c",
+          "#474d4f",
+          "#676f72",
+          "#869195",
+          "#9eabaf",
+          "#b6c0c3",
+          "#d3d9db",
+          "#f0f2f3"
+        ]
+      },
+      "faint": {
+        "role": "neutral",
+        "displayName": "Faint",
+        "canonical": "#9aa7ab",
+        "tonalRamp": [
+          "#262a2b",
+          "#454b4d",
+          "#646d6f",
+          "#838e91",
+          "#9aa7ab",
+          "#b3bdc0",
+          "#d2d7d9",
+          "#f0f2f2"
+        ]
+      },
+      "waiting": {
+        "role": "state",
+        "displayName": "Waiting",
+        "canonical": "#6f7c81",
+        "tonalRamp": [
+          "#1c1f20",
+          "#32383a",
+          "#485154",
+          "#5e696e",
+          "#6f7c81",
+          "#939da0",
+          "#bec4c6",
+          "#e9ebec"
+        ]
+      },
+      "running": {
+        "role": "state",
+        "displayName": "Running",
+        "canonical": "#5aa9e6",
+        "tonalRamp": [
+          "#162a3a",
+          "#284c67",
+          "#3a6e96",
+          "#4c90c4",
+          "#5aa9e6",
+          "#83beec",
+          "#b5d8f4",
+          "#e6f2fb"
+        ]
+      },
+      "done": {
+        "role": "state",
+        "displayName": "Done",
+        "canonical": "#4fb3a9",
+        "tonalRamp": [
+          "#142d2a",
+          "#24514c",
+          "#33746e",
+          "#439890",
+          "#4fb3a9",
+          "#7bc6be",
+          "#b0ddd8",
+          "#e5f4f2"
+        ]
+      },
+      "needs-you": {
+        "role": "state",
+        "displayName": "Needs you",
+        "canonical": "#f2b705",
+        "tonalRamp": [
+          "#3c2e01",
+          "#6d5202",
+          "#9d7703",
+          "#ce9c04",
+          "#f2b705",
+          "#f5c944",
+          "#f9df8e",
+          "#fdf4da"
+        ]
+      },
+      "failed": {
+        "role": "state",
+        "displayName": "Failed",
+        "canonical": "#e4572e",
+        "tonalRamp": [
+          "#39160c",
+          "#672715",
+          "#94391e",
+          "#c24a27",
+          "#e4572e",
+          "#eb8162",
+          "#f3b3a1",
+          "#fbe6e0"
+        ]
+      },
+      "info-text": {
+        "role": "state",
+        "displayName": "Info text",
+        "canonical": "#7bbbee",
+        "tonalRamp": [
+          "#1f2f3c",
+          "#37546b",
+          "#507a9b",
+          "#699fca",
+          "#7bbbee",
+          "#9cccf2",
+          "#c4e0f7",
+          "#ebf5fc"
+        ]
+      },
+      "success-text": {
+        "role": "state",
+        "displayName": "Success text",
+        "canonical": "#6cc4bb",
+        "tonalRamp": [
+          "#1b312f",
+          "#315854",
+          "#467f7a",
+          "#5ca79f",
+          "#6cc4bb",
+          "#91d3cc",
+          "#bde4e0",
+          "#e9f6f5"
+        ]
+      },
+      "error-text": {
+        "role": "state",
+        "displayName": "Error text",
+        "canonical": "#f79a83",
+        "tonalRamp": [
+          "#3e2621",
+          "#6f453b",
+          "#a16455",
+          "#d2836f",
+          "#f79a83",
+          "#f9b3a2",
+          "#fbd2c7",
+          "#fef0ec"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "brand": {
+        "displayName": "Brand",
+        "purpose": "The product name only."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Page heading."
+      },
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "Region heading."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default text, buttons and fields."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Small buttons and detail."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Code, file names and paths."
+      }
+    },
+    "shadows": [
+      {
+        "name": "menu",
+        "value": "0 6px 16px rgb(0 0 0 / 0.35)",
+        "purpose": "Dropdowns and select lists."
+      },
+      {
+        "name": "dialog",
+        "value": "0 12px 32px rgb(0 0 0 / 0.45)",
+        "purpose": "Dialogs."
+      }
+    ],
+    "motion": [
+      {
+        "name": "lamp",
+        "value": "1.4s ease-in-out infinite",
+        "purpose": "Pulses a lamp while something is running."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "stack-columns",
+        "value": "900px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "description": "The one main action in a region.",
+      "html": "<button class=\"ds-btn-primary\">Start task</button>",
+      "css": ".ds-btn-primary{font-family:'Barlow Semi Condensed',ui-sans-serif,system-ui,sans-serif;display:inline-flex;align-items:center;height:36px;padding:0 16px;border-radius:3px;font-size:16px;font-weight:600;cursor:pointer;background:#e9ece7;color:#1e2427;border:0;} .ds-btn-primary:hover{background:#fff} .ds-btn-primary:focus-visible{outline:2px solid #5aa9e6;outline-offset:2px} .ds-btn-primary:active{transform:scale(.97)}",
+      "refersTo": "button-primary"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "description": "An equal alternative to another action.",
+      "html": "<button class=\"ds-btn-secondary\">Clone from a URL</button>",
+      "css": ".ds-btn-secondary{font-family:'Barlow Semi Condensed',ui-sans-serif,system-ui,sans-serif;display:inline-flex;align-items:center;height:36px;padding:0 16px;border-radius:3px;font-size:16px;font-weight:600;cursor:pointer;background:#3d474c;color:#e9ece7;border:0;} .ds-btn-secondary:hover{background:#414b4f} .ds-btn-secondary:focus-visible{outline:2px solid #5aa9e6;outline-offset:2px} .ds-btn-secondary:active{transform:scale(.97)}",
+      "refersTo": "button-secondary"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "description": "A lesser action on a row.",
+      "html": "<button class=\"ds-btn-outline\">Open</button>",
+      "css": ".ds-btn-outline{font-family:'Barlow Semi Condensed',ui-sans-serif,system-ui,sans-serif;display:inline-flex;align-items:center;height:36px;padding:0 16px;border-radius:3px;font-size:16px;font-weight:600;cursor:pointer;background:transparent;color:#e9ece7;border:1px solid #414b4f;} .ds-btn-outline:hover{background:#ffffff0d} .ds-btn-outline:focus-visible{outline:2px solid #5aa9e6;outline-offset:2px} .ds-btn-outline:active{transform:scale(.97)}"
+    },
+    {
+      "name": "Destructive Button",
+      "kind": "button",
+      "description": "Confirms something that cannot be undone.",
+      "html": "<button class=\"ds-btn-destructive\">Leave anyway</button>",
+      "css": ".ds-btn-destructive{font-family:'Barlow Semi Condensed',ui-sans-serif,system-ui,sans-serif;display:inline-flex;align-items:center;height:36px;padding:0 16px;border-radius:3px;font-size:16px;font-weight:600;cursor:pointer;background:#f79a83;color:#1e2427;border:0;} .ds-btn-destructive:hover{opacity:.9} .ds-btn-destructive:focus-visible{outline:2px solid #5aa9e6;outline-offset:2px} .ds-btn-destructive:active{transform:scale(.97)}",
+      "refersTo": "button-destructive"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "A single line of input.",
+      "html": "<input class=\"ds-input\" aria-label=\"Title\" placeholder=\"Title\">",
+      "css": ".ds-input{font-family:'Barlow Semi Condensed',ui-sans-serif,system-ui,sans-serif;height:36px;padding:0 12px;border:1px solid #414b4f;border-radius:3px;background:#333b3f;color:#e9ece7;font-size:16px} .ds-input::placeholder{color:#9eabaf} .ds-input:focus-visible{outline:2px solid #5aa9e6;outline-offset:1px}"
+    },
+    {
+      "name": "State Label",
+      "kind": "custom",
+      "description": "A status lamp with its name.",
+      "html": "<span class=\"ds-state\"><i></i>Needs you</span>",
+      "css": ".ds-state{font-family:'Barlow Semi Condensed',ui-sans-serif,system-ui,sans-serif;display:inline-flex;align-items:center;gap:6px;color:#f2b705;font-weight:500;font-size:14px} .ds-state i{width:8px;height:8px;border-radius:50%;background:#f2b705}"
+    },
+    {
+      "name": "Top Bar Link",
+      "kind": "nav",
+      "description": "Navigation in the top bar; underlined when current.",
+      "html": "<button class=\"ds-nav\" aria-current=\"page\">All boards</button>",
+      "css": ".ds-nav{font-family:'Barlow Semi Condensed',ui-sans-serif,system-ui,sans-serif;background:none;border:0;border-bottom:3px solid #e9ece7;color:#e9ece7;height:44px;padding:3px 10px 0;font-size:16px;font-weight:600;cursor:pointer} .ds-nav:hover{color:#fff} .ds-nav:focus-visible{outline:2px solid #5aa9e6;outline-offset:-2px}"
+    },
+    {
+      "name": "List Row",
+      "kind": "custom",
+      "refersTo": "list-row",
+      "description": "One ruled row in a list.",
+      "html": "<button class=\"ds-row\"><b>Add release notes</b><span>default pipeline</span></button>",
+      "css": ".ds-row{font-family:'Barlow Semi Condensed',ui-sans-serif,system-ui,sans-serif;display:flex;flex-direction:column;width:280px;padding:12px 20px;border:0;border-bottom:1px solid #414b4f;background:transparent;color:#e9ece7;text-align:left;font-size:16px;cursor:pointer} .ds-row span{color:#9eabaf;font-size:14px} .ds-row:hover{background:#333b3f} .ds-row:focus-visible{outline:2px solid #5aa9e6;outline-offset:-2px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Workbench",
+    "overview": "Plain tools laid out the same way every time, so that knowing one means knowing the next. The bench is quiet. Lines separate its parts, the main action is plain ink, and a colour appears only when a piece of work has a state to report.",
+    "keyCharacteristics": [
+      "Flat and ruled: no cards, and shadows only under things that float.",
+      "Dark only, on cool slate surfaces.",
+      "Five states, each shown as a lamp with its name.",
+      "One narrow interface face, set a little larger to suit it."
+    ],
+    "rules": [
+      {
+        "name": "The Lamp Rule",
+        "body": "A hue means a state. Never use one to decorate, to brand or to tell item types apart.",
+        "section": "colors"
+      },
+      {
+        "name": "The Name Beside It Rule",
+        "body": "State never depends on colour alone: show it with `ui/StateLabel`.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "**Do** reuse the components in `components/ui` before writing a control.",
+      "**Do** show state with `ui/StateLabel`.",
+      "**Do** confirm, or offer undo, before anything is lost."
+    ],
+    "donts": [
+      "**Don't** write literal colours, font sizes or corner sizes.",
+      "**Don't** use a state colour for anything but that state.",
+      "**Don't** wrap a region in a card or add a shadow to make it stand out."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "71f1b0b449253836be17942e54a7ec2d49be3e2f6c32713912aafa5678d3b19a"
+  }
+}

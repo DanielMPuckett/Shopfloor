@@ -1,7 +1,11 @@
+import { NativeSelect } from '@components/ui/NativeSelect'
 import * as React from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Button } from '@components/ui/Button'
 import { useAppStore } from '@stores/appStore'
 import type { Project, Quest, QuestStatus } from '@shared/ipc-types'
 import { SwimlaneColumn } from '@components/quest-board/QuestBoardPrimitives'
+import { useBoardRuns, type BoardRun, type RunColumn } from '@renderer/lib/board-runs'
 
 // ---------------------------------------------------------------------------
 // CrossProjectBoard — M3-08. App-wide view of quests/tasks across every
@@ -33,10 +37,9 @@ interface LoadedQuest {
   project: Project
 }
 
-const STATUSES: QuestStatus[] = ['backlog', 'active', 'cleared']
-
 export function CrossProjectBoard(): React.JSX.Element {
   const projects = useAppStore((s) => s.projects)
+  const navigate = useNavigate()
 
   const [loaded, setLoaded] = React.useState<LoadedQuest[]>([])
   const [failedProjects, setFailedProjects] = React.useState<Project[]>([])
@@ -85,11 +88,11 @@ export function CrossProjectBoard(): React.JSX.Element {
     [loaded, projectFilter]
   )
 
-  const questsByStatus = React.useMemo(() => {
-    const map: Record<QuestStatus, Quest[]> = { backlog: [], active: [], cleared: [] }
-    for (const { quest } of visible) map[quest.status].push(quest)
-    return map
-  }, [visible])
+  const allRuns = useBoardRuns(projects)
+  const runs = projectFilter === 'all' ? allRuns : allRuns.filter((r) => r.projectId === projectFilter)
+  const runsIn = (column: RunColumn): BoardRun[] => runs.filter((r) => r.column === column)
+  const openQuests = visible.filter((l) => l.quest.status !== 'cleared').map((l) => l.quest)
+  const doneQuests = visible.filter((l) => l.quest.status === 'cleared').map((l) => l.quest)
 
   const projectLabelByQuestId = React.useMemo(() => {
     const map = new Map<string, string>()
@@ -118,7 +121,7 @@ export function CrossProjectBoard(): React.JSX.Element {
     await refresh()
   }
 
-  const totalCount = visible.length
+  const totalCount = visible.length + runs.length
 
   return (
     <div className="flex flex-col h-full bg-bg">
@@ -134,16 +137,10 @@ export function CrossProjectBoard(): React.JSX.Element {
             {totalCount !== 1 ? 's' : ''}
           </p>
         </div>
-        <select
+        <NativeSelect
           aria-label="Show one project"
           value={projectFilter}
           onChange={(e) => setProjectFilter(e.target.value)}
-          className="text-xs rounded-md px-2.5 py-1.5 outline-none"
-          style={{
-            background: 'var(--color-bg-raised)',
-            border: '1px solid var(--color-border)',
-            color: 'var(--color-text)'
-          }}
         >
           <option value="all">All projects</option>
           {projects.map((p) => (
@@ -151,7 +148,7 @@ export function CrossProjectBoard(): React.JSX.Element {
               {p.name}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
 
       {/* Partial-failure warning */}
@@ -163,21 +160,35 @@ export function CrossProjectBoard(): React.JSX.Element {
 
       {projects.length === 0 ? (
         <div className="flex-1 flex items-center justify-center text-text-muted text-sm">
-          No projects registered yet.
+          <Button size="sm" variant="outline" onClick={() => navigate('/empty')}>
+            Add a project
+          </Button>
         </div>
       ) : (
-        <div className="flex-1 flex overflow-hidden">
-          {STATUSES.map((status) => (
-            <SwimlaneColumn
-              key={status}
-              status={status}
-              quests={questsByStatus[status]}
-              onMove={handleMove}
-              onDelete={handleDelete}
-              interactive={false}
-              projectLabelFor={(q) => projectLabelByQuestId.get(q.id)}
-            />
-          ))}
+        <div className="flex-1 flex overflow-x-auto overflow-y-hidden">
+          <SwimlaneColumn
+            label="Backlog"
+            quests={openQuests}
+            emptyMessage="Nothing in the backlog"
+            onMove={handleMove}
+            onDelete={handleDelete}
+            interactive={false}
+            projectLabelFor={(q) => projectLabelByQuestId.get(q.id)}
+          />
+          <SwimlaneColumn label="Running" runs={runsIn('running')} emptyMessage="Nothing running" showProject />
+          <SwimlaneColumn label="Needs you" runs={runsIn('needs-you')} emptyMessage="Nothing needs you" showProject />
+          <SwimlaneColumn label="In review" runs={runsIn('review')} emptyMessage="Nothing to review" showProject />
+          <SwimlaneColumn
+            label="Done"
+            quests={doneQuests}
+            runs={runsIn('done')}
+            emptyMessage="Nothing finished yet"
+            onMove={handleMove}
+            onDelete={handleDelete}
+            interactive={false}
+            projectLabelFor={(q) => projectLabelByQuestId.get(q.id)}
+            showProject
+          />
         </div>
       )}
 

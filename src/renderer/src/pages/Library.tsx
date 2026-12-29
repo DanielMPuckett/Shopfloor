@@ -204,8 +204,7 @@ export function Library(): React.JSX.Element {
 
       <div className="p-5 border-b shrink-0 flex items-center gap-3" style={{ borderColor: 'var(--color-border)' }}>
         <p className="text-xs flex-1" style={{ color: 'var(--color-text-muted)' }}>
-          Import skills/agents from a <code>.claude/</code> directory, or rules from a Cursor rules
-          directory. Nothing is added to the library until you review and confirm below.
+          From a <code>.claude/</code> or Cursor rules directory. You confirm before anything is added.
         </p>
         <Button
           variant="secondary"

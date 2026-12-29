@@ -33,51 +33,6 @@ function TypeBadge({ type }: { type: ChallengeTypeKey }): React.JSX.Element {
   )
 }
 
-function XPBadge({ xp }: { xp: number }): React.JSX.Element {
-  return (
-    <span
-      style={{
-        fontSize: 'var(--text-2xs)',
-        fontWeight: 700,
-        padding: '3px 10px',
-        borderRadius: 999,
-        background: 'color-mix(in srgb, var(--color-running) 15%, transparent)',
-        color: 'var(--color-running)',
-      }}
-    >
-      +{xp} XP
-    </span>
-  )
-}
-
-function XPGainAnimation(): React.JSX.Element {
-  return (
-    <div
-      style={{
-        position: 'absolute',
-        top: '40%',
-        left: '50%',
-        transform: 'translateX(-50%)',
-        zIndex: 200,
-        pointerEvents: 'none',
-      }}
-    >
-      <style>{`@keyframes xp-float { 0%{opacity:1;transform:translateY(0) translateX(-50%)} 100%{opacity:0;transform:translateY(-60px) translateX(-50%)} }`}</style>
-      <div
-        style={{
-          fontSize: 'var(--text-xl)',
-          fontWeight: 800,
-          color: 'var(--color-running)',
-          animation: 'xp-float 1.5s ease-out forwards',
-          whiteSpace: 'nowrap',
-        }}
-      >
-        +{100} XP
-      </div>
-    </div>
-  )
-}
-
 // ---------------------------------------------------------------------------
 // Main component
 // ---------------------------------------------------------------------------
@@ -101,7 +56,6 @@ export function MasteryChallenge({
   const [userCode, setUserCode] = React.useState('')
   const [testState, setTestState] = React.useState<TestState>('idle')
   const [testFeedback, setTestFeedback] = React.useState('')
-  const [showXP, setShowXP] = React.useState(false)
   const [isDone, setIsDone] = React.useState(false)
 
   React.useEffect(() => {
@@ -153,12 +107,9 @@ export function MasteryChallenge({
 
   const handleComplete = React.useCallback(() => {
     if (!challenge || testState !== 'passed') return
-    setShowXP(true)
-    setTimeout(() => {
-      setIsDone(true)
-      onComplete(challenge.xpReward)
-      navigate(-1)
-    }, 1500)
+    setIsDone(true)
+    onComplete(challenge.xpReward)
+    navigate(-1)
   }, [challenge, testState, onComplete, navigate])
 
   const handleDismiss = React.useCallback(async () => {
@@ -204,8 +155,6 @@ export function MasteryChallenge({
       className="absolute inset-0 flex flex-col"
       style={{ background: 'var(--color-bg)', zIndex: 100 }}
     >
-      {showXP && <XPGainAnimation />}
-
       {/* Top bar */}
       <div
         className="flex items-center justify-between px-5 py-3 border-b shrink-0"
@@ -216,7 +165,6 @@ export function MasteryChallenge({
           <span className="text-sm font-bold text-text">{challenge.title}</span>
         </div>
         <div className="flex items-center gap-3">
-          <XPBadge xp={challenge.xpReward} />
           <button
             onClick={handleDismiss}
             className="text-xs text-text-faint hover:text-text transition-colors"
@@ -380,7 +328,7 @@ export function MasteryChallenge({
               border: 'none',
             }}
           >
-            Complete +{challenge.xpReward} XP
+            Complete
           </button>
         </div>
       </div>

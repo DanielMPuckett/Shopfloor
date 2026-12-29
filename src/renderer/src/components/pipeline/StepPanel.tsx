@@ -1,3 +1,4 @@
+import { NativeSelect } from '@components/ui/NativeSelect'
 import * as React from 'react'
 import { Plus, Trash2, X } from 'lucide-react'
 import type { Edge, GraphNode, McpServerDefinition, PipelineData, PipelineStep, Port } from '@shared/pipeline-types'
@@ -68,17 +69,16 @@ function PortList({
       {ports.map((port) => (
         <div key={port.id} className="mb-1.5 flex items-center gap-1.5">
           <PortType side={side} port={port} onCommit={(type) => setType(port, type)} />
-          <select
+          <NativeSelect
             aria-label={`How many ${itemTypeInfo(port.type).label}`}
             value={port.maxItems === 1 ? 'one' : 'many'}
             onChange={(e) =>
               onChange(ports.map((p) => (p.id === port.id ? { ...p, maxItems: e.target.value === 'one' ? 1 : null } : p)))
             }
-            className="h-8 rounded-md border border-border bg-bg-raised px-1 text-xs"
           >
             <option value="one">one</option>
             <option value="many">many</option>
-          </select>
+          </NativeSelect>
           <button
             type="button"
             aria-label={`Remove ${itemTypeInfo(port.type).label}`}
@@ -163,7 +163,7 @@ export function StepPanel({
         <Button variant="ghost" size="sm" leftIcon={<Trash2 size={14} />} onClick={onRemove}>Remove step</Button>
         <Button variant="ghost" size="sm" aria-label="Close settings" onClick={onClose}><X size={16} /></Button>
       </header>
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(260px,5fr)_minmax(210px,3fr)_minmax(280px,4fr)] gap-8 overflow-y-auto px-4 pb-4 pt-3">
+      <div className="relative grid min-h-0 flex-1 grid-cols-1 gap-8 overflow-y-auto px-4 pb-4 pt-3 min-[900px]:grid-cols-[minmax(260px,5fr)_minmax(210px,3fr)_minmax(280px,4fr)]">
         <div>
           <div className="mb-4">
             <Input

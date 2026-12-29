@@ -1,6 +1,7 @@
+import { StateLabel } from '@components/ui/StateLabel'
 import React, { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { GraduationCap, FolderOpen, Upload, CheckCircle2, BookOpen } from 'lucide-react'
+import { GraduationCap, FolderOpen, Upload, BookOpen } from 'lucide-react'
 import type { LearnerCourseSummary, ReconciliationSummary } from '@shared/ipc-types'
 import { VersionUpdateModal } from './VersionUpdateModal'
 
@@ -37,54 +38,34 @@ function SourceChip({ source }: { source: LearnerCourseSummary['source'] }): Rea
   )
 }
 
-function CourseCard({
+function CourseRow({
   course,
   onOpen
 }: {
   course: LearnerCourseSummary
   onOpen: () => void
 }): React.JSX.Element {
-  const pct = course.totalLessons === 0 ? 0 : Math.round((course.completedLessons / course.totalLessons) * 100)
   const complete = course.totalLessons > 0 && course.completedLessons === course.totalLessons
   return (
-    <button
-      onClick={onOpen}
-      className="rounded-lg overflow-hidden flex flex-col text-left"
-      style={{
-        border: '1px solid var(--color-border)',
-        borderLeft: `3px solid ${course.source === 'set' ? 'var(--color-accent)' : 'var(--color-text-faint)'}`,
-        backgroundColor: 'var(--color-bg-subtle)'
-      }}
-    >
-      <div className="p-3 flex-1">
-        <div className="flex items-center justify-between mb-2">
-          <SourceChip source={course.source} />
-          {complete && <CheckCircle2 size={16} color="var(--color-success)" />}
-        </div>
-        <div className="text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
-          {course.title}
-        </div>
-        {course.description != null && (
-          <div className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
-            {course.description}
-          </div>
-        )}
-      </div>
-      <div className="px-3 pb-3">
-        <div className="h-1.5 rounded-full overflow-hidden mb-1" style={{ backgroundColor: 'var(--color-border)' }}>
-          <div
-            className="h-full rounded-full"
-            style={{
-              width: `${pct}%`,
-              backgroundColor: complete ? 'var(--color-success)' : 'var(--color-accent)'
-            }}
-          />
-        </div>
-        <div className="text-2xs" style={{ color: 'var(--color-text-faint)' }}>
-          {course.completedLessons}/{course.totalLessons} lessons
-        </div>
-      </div>
-    </button>
+    <li className="border-b border-border">
+      <button
+        onClick={onOpen}
+        className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-3 py-3 text-left -outline-offset-2 hover:bg-bg-raised"
+      >
+        <span className="min-w-56 flex-1">
+          <span className="block text-base font-semibold text-text">{course.title}</span>
+          {course.description != null && <span className="block text-sm text-text-muted">{course.description}</span>}
+        </span>
+        <SourceChip source={course.source} />
+        <span className="w-32 text-right text-xs text-text-muted">
+          {complete ? (
+            <StateLabel state="done">Complete</StateLabel>
+          ) : (
+            `${course.completedLessons} of ${course.totalLessons} lessons`
+          )}
+        </span>
+      </button>
+    </li>
   )
 }
 
@@ -177,11 +158,11 @@ export function CourseListPage(): React.JSX.Element {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-4">
+          <ul role="list" className="border-t border-border">
             {courses.map((c) => (
-              <CourseCard key={c.id} course={c} onOpen={() => navigate(`/learn/${c.id}`)} />
+              <CourseRow key={c.id} course={c} onOpen={() => navigate(`/learn/${c.id}`)} />
             ))}
-          </div>
+          </ul>
         )}
       </div>
 

@@ -17,6 +17,7 @@ function installShopfloorMock(overrides: {
       },
       runs: {
         get: vi.fn(async (taskId: string) => overrides.runsByTaskId[taskId] ?? null),
+        listFiles: vi.fn(async () => []),
         getActivePauses: vi.fn(async (projectId: string) => overrides.pausesByProject[projectId] ?? [])
       },
       github: {
@@ -109,41 +110,37 @@ describe('hubStore', () => {
     expect(pausedItem?.to).toBe('/projects/proj-a/tasks?taskId=task-a1')
     expect(pausedItem?.detail).toContain('File overlap')
 
-    const queuedItem = items.find((i) => i.kind === 'queued-run')
-    expect(queuedItem).toBeDefined()
-    expect(queuedItem?.projectId).toBe('proj-b')
-    expect(queuedItem?.title).toBe('Queued task')
-    expect(queuedItem?.to).toBe('/projects/proj-b/tasks?taskId=task-b1')
-
-    // Cross-attribution never happens: project A has no queued-run item,
-    // project B has no paused-run item.
-    expect(items.some((i) => i.kind === 'queued-run' && i.projectId === 'proj-a')).toBe(false)
+    // A queued run waits its turn, not for the person.
+    expect(items.some((i) => i.projectId === 'proj-b')).toBe(false)
     expect(items.some((i) => i.kind === 'paused-run' && i.projectId === 'proj-b')).toBe(false)
 
     expect(useHubStore.getState().failedProjectNames).toEqual([])
   })
 
-  it('sorts a paused-run item ahead of a queued-run item within the same project', async () => {
-    const project = makeProject('proj-a', 'Project A')
-
-    const pausedTask = makeTask('task-1', 'proj-a', 'Paused task', 'running')
-    const pausedRun = makeRun('run-1', 'task-1', 'running')
-    const pause = makePause('pause-1', 'run-1', 'build', 'risky-action')
-
-    const queuedTask = makeTask('task-2', 'proj-a', 'Queued task', 'pending')
-    const queuedRun = makeRun('run-2', 'task-2', 'queued')
+  it('lists failed runs after paused ones, and leaves out stopped and dismissed runs', async () => {
+    const quiet = makeProject('proj-a', 'A')
+    const blocked = makeProject('proj-b', 'B')
 
     installShopfloorMock({
-      tasksByProject: { 'proj-a': [pausedTask, queuedTask] },
-      runsByTaskId: { 'task-1': pausedRun, 'task-2': queuedRun },
-      pausesByProject: { 'proj-a': [pause] }
+      tasksByProject: {
+        'proj-a': [makeTask('task-1', 'proj-a', 'Broke', 'failed'), makeTask('task-2', 'proj-a', 'Stopped', 'failed')],
+        'proj-b': [makeTask('task-3', 'proj-b', 'Paused', 'running')]
+      },
+      runsByTaskId: {
+        'task-1': makeRun('run-1', 'task-1', 'failed'),
+        'task-2': { ...makeRun('run-2', 'task-2', 'failed'), stopped: true },
+        'task-3': makeRun('run-3', 'task-3', 'running')
+      },
+      pausesByProject: { 'proj-b': [makePause('pause-1', 'run-3', 'build', 'risky-action')] }
     })
 
     const { useHubStore } = await import('../hubStore')
-    await useHubStore.getState().refresh([project])
+    await useHubStore.getState().refresh([quiet, blocked])
 
-    const kinds = useHubStore.getState().items.map((i) => i.kind)
-    expect(kinds.indexOf('paused-run')).toBeLessThan(kinds.indexOf('queued-run'))
+    expect(useHubStore.getState().items.map((i) => i.title)).toEqual(['Paused', 'Broke'])
+
+    useHubStore.getState().dismissFailedRun(useHubStore.getState().items[1])
+    expect(useHubStore.getState().items.map((i) => i.title)).toEqual(['Paused'])
   })
 
   it('counts live runs per project without paused ones, and says when it was last active', async () => {

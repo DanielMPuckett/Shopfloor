@@ -1,3 +1,6 @@
+import { Input } from '@components/ui/Input'
+import { Textarea } from '@components/ui/Textarea'
+import { NativeSelect } from '@components/ui/NativeSelect'
 import * as React from 'react'
 import { Paperclip, X } from 'lucide-react'
 import { Button } from '@components/ui/Button'
@@ -217,15 +220,7 @@ export function TaskSubmitForm({
         }}
       />
 
-      <h3
-        style={{
-          fontSize: 'var(--text-xs)',
-          fontWeight: 600,
-          color: 'var(--color-text-muted)'
-        }}
-      >
-        New Task
-      </h3>
+      <h2 className="text-sm font-semibold text-text">New task</h2>
 
       {sourceIssue != null && (
         <div
@@ -267,7 +262,7 @@ export function TaskSubmitForm({
         >
           Title
         </label>
-        <input
+        <Input
           id="task-title"
           data-testid="task-title-input"
           type="text"
@@ -276,22 +271,6 @@ export function TaskSubmitForm({
           placeholder="e.g. Add dark mode toggle"
           disabled={loading}
           required
-          style={{
-            padding: '0.5rem 0.75rem',
-            fontSize: 'var(--text-sm)',
-            border: '1px solid var(--color-border)',
-            borderRadius: 'var(--radius-md)',
-            backgroundColor: 'var(--color-bg-subtle)',
-            color: 'var(--color-text)',
-            outline: 'none',
-            width: '100%'
-          }}
-          onFocus={(e): void => {
-            e.currentTarget.style.borderColor = 'var(--color-running)'
-          }}
-          onBlur={(e): void => {
-            e.currentTarget.style.borderColor = 'var(--color-border)'
-          }}
         />
       </div>
 
@@ -302,7 +281,7 @@ export function TaskSubmitForm({
         >
           Description
         </label>
-        <textarea
+        <Textarea
           id="task-description"
           data-testid="task-description-input"
           value={description}
@@ -317,25 +296,6 @@ export function TaskSubmitForm({
           disabled={loading}
           required
           rows={3}
-          style={{
-            padding: '0.5rem 0.75rem',
-            fontSize: 'var(--text-sm)',
-            border: '1px solid var(--color-border)',
-            borderRadius: 'var(--radius-md)',
-            backgroundColor: 'var(--color-bg-subtle)',
-            color: 'var(--color-text)',
-            outline: 'none',
-            width: '100%',
-            resize: 'vertical',
-            fontFamily: 'var(--font-sans)',
-            minHeight: '4.5rem'
-          }}
-          onFocus={(e): void => {
-            e.currentTarget.style.borderColor = 'var(--color-running)'
-          }}
-          onBlur={(e): void => {
-            e.currentTarget.style.borderColor = 'var(--color-border)'
-          }}
         />
       </div>
 
@@ -348,29 +308,19 @@ export function TaskSubmitForm({
             htmlFor="task-quest-link"
             style={{ fontSize: 'var(--text-xs)', fontWeight: 500, color: 'var(--color-text-muted)' }}
           >
-            Link to Quest (optional)
+            Board item (optional)
           </label>
-          <select
+          <NativeSelect
             id="task-quest-link"
             value={selectedQuestId}
             onChange={(e): void => setSelectedQuestId(e.target.value)}
             disabled={loading}
-            style={{
-              padding: '0.5rem 0.75rem',
-              fontSize: 'var(--text-sm)',
-              border: '1px solid var(--color-border)',
-              borderRadius: 'var(--radius-md)',
-              backgroundColor: 'var(--color-bg-subtle)',
-              color: 'var(--color-text)',
-              outline: 'none',
-              width: '100%'
-            }}
           >
             <option value="">— none —</option>
             {activeQuests.map((q) => (
               <option key={q.id} value={q.id}>{q.title}</option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
       )}
 
@@ -517,7 +467,7 @@ export function TaskSubmitForm({
             }
           }}
         >
-          {loading ? 'Submitting…' : 'Submit Task'}
+          {loading ? 'Submitting…' : 'Submit task'}
         </button>
       </div>
     </form>

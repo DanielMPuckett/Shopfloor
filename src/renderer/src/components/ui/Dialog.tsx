@@ -51,6 +51,8 @@ export interface DialogContentProps extends React.HTMLAttributes<HTMLDivElement>
   footer?: React.ReactNode
   hideCloseButton?: boolean
   onEscapeKeyDown?: (e: KeyboardEvent) => void
+  /** Overrides where the focus goes on closing. */
+  onCloseAutoFocus?: (e: Event) => void
   onPointerDownOutside?: DismissableLayerProps['onPointerDownOutside']
 }
 
@@ -64,6 +66,7 @@ function DialogContent({
   children,
   onEscapeKeyDown,
   onPointerDownOutside,
+  onCloseAutoFocus,
   ...props
 }: DialogContentProps): React.JSX.Element {
   const opener = React.useRef<Element | null>(null)
@@ -84,6 +87,7 @@ function DialogContent({
           onEscapeKeyDown={onEscapeKeyDown}
           onPointerDownOutside={onPointerDownOutside}
           onCloseAutoFocus={(e) => {
+            if (onCloseAutoFocus != null) return onCloseAutoFocus(e)
             // Most dialogs here open without a Radix trigger, which would leave the focus on the page body
             if (!(opener.current instanceof HTMLElement) || !opener.current.isConnected) return
             e.preventDefault()

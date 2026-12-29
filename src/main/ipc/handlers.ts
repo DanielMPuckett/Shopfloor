@@ -141,6 +141,7 @@ import { buildTutorInvocationContext } from '../courses/tutor-rules-service'
 import { listStages, saveStages } from '../courses/code-task-authoring-service'
 import {
   gradeStage,
+  loadStartingFiles,
   checkPublishGate,
   setCourseSandboxMode,
   ensureEnrollment
@@ -2618,6 +2619,11 @@ integrations:
     }
   )
 
+  ipcMain.handle(IPC_CHANNELS.CODE_TASK_STARTING_FILES, (_event, { stageId }: { stageId: string }) => {
+    assertNonEmptyString(stageId, 'stageId')
+    return loadStartingFiles(db, stageId)
+  })
+
   // ---- code-task:dry-run-stage ----------------------------------------------------
   // M6-09's mandatory pre-publish dry run — real worktree execution against
   // the author's own starting files (the same real-execution model M6-10
@@ -2659,11 +2665,16 @@ integrations:
       if (!lessonRow) throw new Error(`Lesson not found: ${stageRow.lesson_id}`)
       const enrollmentId = ensureEnrollment(db, lessonRow.course_id)
       const realProject = getRealProjectForEnrollment(db, lessonRow.course_id) ?? undefined
+      // Only the stage's own starting files can be replaced, so a submission can't write anywhere else.
+      const starting = loadStartingFiles(db, stageId)
       return gradeStage(db, stageId, {
         mode: 'submit',
         enrollmentId,
         realProject,
-        learnerFiles,
+        learnerFiles: starting.map((file) => ({
+          path: file.path,
+          content: learnerFiles?.find((f) => f.path === file.path)?.content ?? file.content
+        })),
         sandboxRootDir: courseSandboxRootDir(),
         getProjectDb
       })

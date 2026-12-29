@@ -327,6 +327,7 @@ declare global {
       codeTask: {
         listStages: (lessonId: string) => Promise<CodeTaskStageSummary[]>
         saveStages: (lessonId: string, stages: CodeTaskStageInput[]) => Promise<CodeTaskStageSummary[]>
+        startingFiles: (stageId: string) => Promise<Array<{ path: string; content: string }>>
         dryRunStage: (stageId: string) => Promise<CodeTaskCheckRunResult>
         submitStage: (
           stageId: string,

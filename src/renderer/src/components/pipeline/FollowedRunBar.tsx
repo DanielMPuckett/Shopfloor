@@ -2,10 +2,12 @@ import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
 import { X } from 'lucide-react'
 import { errorReason } from '@renderer/lib/error-reason'
+import { runState } from '@renderer/lib/run-state'
 import { isGoing, type FollowedRun } from '@renderer/lib/use-followed-run'
+import { RunError } from '../RunError'
 import { GateControl, pauseToGatePrompt, TakeOverButton } from '../GateControl'
 import { Button } from '../ui/Button'
-import { StateLabel, type WorkState } from '../ui/StateLabel'
+import { StateLabel } from '../ui/StateLabel'
 import { toast } from '../ui/Toast'
 
 interface FollowedRunBarProps {
@@ -16,20 +18,11 @@ interface FollowedRunBarProps {
   onClose: () => void
 }
 
-function outcome({ run, pauses }: FollowedRun): [WorkState, string] {
-  if (pauses.length > 0) return ['needs-you', 'Needs you']
-  if (run.status === 'queued') return ['waiting', 'Waiting for another run']
-  if (isGoing(run)) return ['running', 'Running']
-  if (run.stopped) return ['waiting', 'Stopped']
-  if (run.status === 'failed') return ['failed', 'Failed']
-  return ['done', run.noChanges ? 'Finished without changing anything' : 'Done']
-}
-
 /** The run shown on the flowchart: what it is doing, and what it needs from the person. */
 export function FollowedRunBar({ followed, projectId, projectPath, onAnswered, onClose }: FollowedRunBarProps): React.JSX.Element {
   const navigate = useNavigate()
   const { run, steps, pauses } = followed
-  const [state, label] = outcome(followed)
+  const { state, label } = runState(run, pauses.length > 0)
   const paused = new Set(pauses.map((p) => p.stepName))
   const running = [...steps.values()].filter((s) => s.status === 'running' && !paused.has(s.stepName))
 
@@ -77,7 +70,7 @@ export function FollowedRunBar({ followed, projectId, projectPath, onAnswered, o
           />
         </div>
       ))}
-      {run.error != null && !run.stopped && <p role="alert" className="mt-1 text-sm text-error [overflow-wrap:anywhere]">{run.error}</p>}
+      {run.error != null && !run.stopped && <RunError error={run.error} className="mt-1 text-sm" />}
     </section>
   )
 }

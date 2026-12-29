@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { dismissRun, dismissedRuns } from './dismissed-runs'
 import { IPC_CHANNELS } from '@shared/ipc-types'
 import type { RunPause, RunWithTitle, WaveStep } from '@shared/ipc-types'
 
@@ -43,7 +44,9 @@ export function useFollowedRun(
       if (shown.current != null && run?.id !== shown.current && (run == null || !isGoing(run))) {
         run = (await runs.getLatest(projectId, projectPath, pipelineName, shown.current)) ?? run
       }
-      const show = run != null && !closed.current.has(run.id) && (isGoing(run) || run.id === shown.current)
+      // A failure stays on the flowchart until it is closed, even if it ended before the page was open.
+      const failed = run?.status === 'failed' && !run.stopped
+      const show = run != null && !closed.current.has(run.id) && !(failed && dismissedRuns().has(run.id) && run.id !== shown.current) && (isGoing(run) || failed || run.id === shown.current)
       if (run == null || !show) {
         if (request === latestRequest.current) setFollowed(null)
         return
@@ -72,7 +75,10 @@ export function useFollowedRun(
   }, [refresh, openedRunId])
 
   const close = (): void => {
-    if (followed != null) closed.current.add(followed.run.id)
+    if (followed != null) {
+      closed.current.add(followed.run.id)
+      if (followed.run.status === 'failed') dismissRun(followed.run.id)
+    }
     shown.current = undefined
     setFollowed(null)
   }

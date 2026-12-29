@@ -568,6 +568,7 @@ export const IPC_CHANNELS = {
   // M6-09: the code-task authoring editor's stage/hint CRUD, dry-run
   // execution, and mandatory pre-publish gate.
   CODE_TASK_LIST_STAGES: 'code-task:list-stages',
+  CODE_TASK_STARTING_FILES: 'code-task:starting-files',
   CODE_TASK_SAVE_STAGES: 'code-task:save-stages',
   CODE_TASK_DRY_RUN_STAGE: 'code-task:dry-run-stage',
   CODE_TASK_SUBMIT_STAGE: 'code-task:submit-stage',

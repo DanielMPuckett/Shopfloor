@@ -153,6 +153,12 @@ export function loadStageExecutionFiles(
   return [...starting, ...check]
 }
 
+/** The files a learner is given for a stage. The acceptance check stays hidden. */
+export function loadStartingFiles(db: Database.Database, stageId: string): ExecutionFile[] {
+  const ref = getStageRow(db, stageId).starting_files_ref
+  return ref == null ? [] : readDirRecursive(join(ref, 'starting'))
+}
+
 // ---------------------------------------------------------------------------
 // Stage grading (dry run + learner submit) — M6-09/M6-10/M6-11 meeting point
 // ---------------------------------------------------------------------------

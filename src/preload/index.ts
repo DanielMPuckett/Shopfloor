@@ -610,6 +610,10 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.CODE_TASK_SAVE_STAGES, { lessonId, stages }) as Promise<
         CodeTaskStageSummary[]
       >,
+    startingFiles: (stageId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.CODE_TASK_STARTING_FILES, { stageId }) as Promise<
+        Array<{ path: string; content: string }>
+      >,
     dryRunStage: (stageId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.CODE_TASK_DRY_RUN_STAGE, { stageId }) as Promise<CodeTaskCheckRunResult>,
     submitStage: (stageId: string, learnerFiles?: Array<{ path: string; content: string }>) =>

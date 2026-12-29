@@ -505,6 +505,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
         codeTask: {
           listStages: async () => [],
           saveStages: async () => [],
+          startingFiles: () => Promise.resolve([]),
           dryRunStage: async () => ({ passed: true, output: '' }),
           submitStage: async () => ({ passed: true, output: '' }),
           checkPublishGate: async () => ({ canPublish: true, failingStages: [] })

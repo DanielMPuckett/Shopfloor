@@ -16,3 +16,9 @@ export function errorMessage(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err)
   return message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
 }
+
+/** The end of a path, which is the part that tells projects apart. Show the whole path on hover. */
+export function shortPath(path: string): string {
+  const parts = path.split(/[\\/]/).filter(Boolean)
+  return parts.length <= 2 ? path : `…/${parts.slice(-2).join('/')}`
+}

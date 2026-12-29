@@ -36,7 +36,7 @@ export function StepTypePicker({ open, anchor, onClose, onSelect }: StepTypePick
               {(['after', 'beside'] as const).map((option) => (
                 <label key={option} className="flex items-center gap-2">
                   <input type="radio" name="placement" checked={where === option} onChange={() => setWhere(option)} />
-                  {option === 'after' ? `After ${anchor.name}` : `At the same time as ${anchor.name}`}
+                  {option === 'after' ? `After “${anchor.name}”` : `At the same time as “${anchor.name}”`}
                 </label>
               ))}
             </fieldset>

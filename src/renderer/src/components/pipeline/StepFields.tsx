@@ -1,3 +1,4 @@
+import { NativeSelect } from '@components/ui/NativeSelect'
 import React from 'react'
 import { X, Plus, Wrench, Eye, ScanText } from 'lucide-react'
 import { supportsVision } from '@shared/vision'
@@ -340,35 +341,32 @@ function IfGradeBelowEditor({
         />
       </FieldRow>
       <FieldRow label="Threshold Grade">
-        <select
+        <NativeSelect
           value={step.threshold}
           onChange={(e) => onChange({ ...step, threshold: e.target.value })}
-          className="w-full px-3 py-1.5 text-sm bg-[var(--color-bg-subtle)] border border-[var(--color-border)] rounded-[var(--radius-md)] outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
         >
           {GRADE_OPTIONS.map((g) => (
             <option key={g} value={g}>{g}</option>
           ))}
-        </select>
+        </NativeSelect>
       </FieldRow>
       <FieldRow label="Then Pipeline">
-        <select
+        <NativeSelect
           value={step.then_pipeline ?? ''}
           onChange={(e) => onChange({ ...step, then_pipeline: e.target.value || undefined })}
-          className="w-full px-3 py-1.5 text-sm bg-[var(--color-bg-subtle)] border border-[var(--color-border)] rounded-[var(--radius-md)] outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
         >
           <option value="">— none —</option>
           {pipelineNames.map((p) => <option key={p} value={p}>{p}</option>)}
-        </select>
+        </NativeSelect>
       </FieldRow>
       <FieldRow label="Else Pipeline">
-        <select
+        <NativeSelect
           value={step.else_pipeline ?? ''}
           onChange={(e) => onChange({ ...step, else_pipeline: e.target.value || undefined })}
-          className="w-full px-3 py-1.5 text-sm bg-[var(--color-bg-subtle)] border border-[var(--color-border)] rounded-[var(--radius-md)] outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
         >
           <option value="">— none —</option>
           {pipelineNames.map((p) => <option key={p} value={p}>{p}</option>)}
-        </select>
+        </NativeSelect>
       </FieldRow>
     </>
   )
@@ -408,9 +406,6 @@ function CustomStepEditor({
   )
 }
 
-const SELECT_CLASS =
-  'w-full px-3 py-1.5 text-sm bg-bg-raised border border-border rounded-md outline-none focus:ring-1 focus:ring-running'
-
 function PipelineSelect({
   label,
   value,
@@ -424,14 +419,14 @@ function PipelineSelect({
 }): React.JSX.Element {
   return (
     <FieldRow label={label}>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className={SELECT_CLASS}>
+      <NativeSelect value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">Choose a pipeline</option>
         {/* A name from the file that isn't in the list is shown, not silently replaced. */}
         {value !== '' && !names.includes(value) && <option value={value}>{value}</option>}
         {names.map((name) => (
           <option key={name} value={name}>{name}</option>
         ))}
-      </select>
+      </NativeSelect>
     </FieldRow>
   )
 }

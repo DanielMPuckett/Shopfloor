@@ -36,7 +36,7 @@ export function GithubIssuePicker({
       <DialogTrigger asChild>
         <Button variant="secondary" type="button">
           <Github size={14} style={{ marginRight: '0.375rem' }} />
-          From GitHub Issue
+          From GitHub issue
         </Button>
       </DialogTrigger>
       <DialogContent title="Import a GitHub Issue" size="md">

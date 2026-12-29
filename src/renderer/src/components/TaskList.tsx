@@ -1,37 +1,7 @@
 import * as React from 'react'
 import type { Task, Run } from '@shared/ipc-types'
-import { StateLabel, type WorkState } from '@components/ui/StateLabel'
-
-// ---------------------------------------------------------------------------
-// Status badge
-// ---------------------------------------------------------------------------
-
-interface StatusBadgeProps {
-  status: Task['status'] | 'stopped' | 'no-changes'
-}
-
-function badgeOf(task: Task, run: Run | null | undefined): StatusBadgeProps['status'] {
-  if (task.status === 'failed' && run?.stopped === true) return 'stopped'
-  if (task.status === 'success' && run?.noChanges === true) return 'no-changes'
-  return task.status
-}
-
-function StatusBadge({ status }: StatusBadgeProps): React.JSX.Element {
-  const states: Record<StatusBadgeProps['status'], { state: WorkState; label: string }> = {
-    pending: { state: 'waiting', label: 'Pending' },
-    running: { state: 'running', label: 'Running' },
-    success: { state: 'done', label: 'Success' },
-    stopped: { state: 'waiting', label: 'Stopped' },
-    'no-changes': { state: 'needs-you', label: 'No changes' },
-    failed: { state: 'failed', label: 'Failed' }
-  }
-
-  return (
-    <StateLabel state={states[status].state} className="text-2xs">
-      {states[status].label}
-    </StateLabel>
-  )
-}
+import { StateLabel } from '@components/ui/StateLabel'
+import { taskState } from '@renderer/lib/run-state'
 
 // ---------------------------------------------------------------------------
 // Props
@@ -41,6 +11,8 @@ interface TaskListProps {
   tasks: Task[]
   selectedTaskId: string | null
   runs: Record<string, Run | null>
+  /** Runs that are waiting for the person. */
+  pausedRunIds?: ReadonlySet<string>
   onTaskSelect: (taskId: string) => void
 }
 
@@ -48,7 +20,7 @@ interface TaskListProps {
 // Component
 // ---------------------------------------------------------------------------
 
-export function TaskList({ tasks, selectedTaskId, runs, onTaskSelect }: TaskListProps): React.JSX.Element {
+export function TaskList({ tasks, selectedTaskId, runs, pausedRunIds, onTaskSelect }: TaskListProps): React.JSX.Element {
   if (tasks.length === 0) {
     return (
       <div
@@ -79,34 +51,44 @@ export function TaskList({ tasks, selectedTaskId, runs, onTaskSelect }: TaskList
       role="listbox"
       aria-label="Tasks"
       style={{
-        flex: 1,
+        flex: '1 0 12rem',
         listStyle: 'none',
         margin: 0,
-        padding: '0.5rem',
+        padding: 0,
         overflowY: 'auto',
         display: 'flex',
-        flexDirection: 'column',
-        gap: '0.25rem'
+        flexDirection: 'column'
       }}
     >
       {tasks.map((task) => {
         const run = runs[task.id]
         const isSelected = task.id === selectedTaskId
-        const hasActiveRun = run !== null && run !== undefined && (run.status === 'running' || run.status === 'pending')
+        const { state, label } = taskState(task, run, run != null && pausedRunIds?.has(run.id))
 
         return (
           <li
             key={task.id}
             role="option"
             aria-selected={isSelected}
+            tabIndex={task.id === (selectedTaskId ?? tasks[0]?.id) ? 0 : -1}
             onClick={() => onTaskSelect(task.id)}
+            onKeyDown={(e) => {
+              const move = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+              if (move !== 0) {
+                e.preventDefault()
+                const next = (move === 1 ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling) as HTMLElement | null
+                next?.focus()
+                next?.click()
+              } else if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onTaskSelect(task.id)
+              }
+            }}
             style={{
               padding: '0.75rem',
-              borderRadius: 'var(--radius-md)',
               cursor: 'pointer',
-              border: isSelected
-                ? '1px solid var(--color-accent)'
-                : '1px solid var(--color-border)',
+              borderBottom: '1px solid var(--color-border)',
+              outlineOffset: -2,
               backgroundColor: isSelected
                 ? 'var(--color-accent-subtle)'
                 : 'var(--color-bg)',
@@ -148,7 +130,7 @@ export function TaskList({ tasks, selectedTaskId, runs, onTaskSelect }: TaskList
               >
                 {task.title}
               </span>
-              <StatusBadge status={badgeOf(task, run)} />
+              <StateLabel state={state} className="text-2xs">{label}</StateLabel>
             </div>
 
             {/* Description preview */}
@@ -168,30 +150,6 @@ export function TaskList({ tasks, selectedTaskId, runs, onTaskSelect }: TaskList
             </p>
 
             {run?.pipelineName != null && <span className="text-2xs text-text-muted">{run.pipelineName} pipeline</span>}
-
-            {/* Running indicator */}
-            {hasActiveRun && (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.375rem',
-                  fontSize: 'var(--text-2xs)',
-                  color: 'var(--color-accent)'
-                }}
-              >
-                <span
-                  style={{
-                    width: '6px',
-                    height: '6px',
-                    borderRadius: '50%',
-                    backgroundColor: 'var(--color-accent)',
-                    animation: 'pulse 1.5s ease-in-out infinite'
-                  }}
-                />
-                <span>Pipeline running…</span>
-              </div>
-            )}
           </li>
         )
       })}

@@ -3,6 +3,9 @@ import { useNavigate } from 'react-router-dom'
 import { CheckCircle2, Circle, Lock, GraduationCap, ChevronLeft, ChevronRight, PartyPopper } from 'lucide-react'
 import type { CourseSummary, LessonBlock, PlayerSidebar, SidebarLessonEntry } from '@shared/ipc-types'
 import { LessonCodeTaskPanel } from './LessonCodeTaskPanel'
+import { Button } from '@components/ui/Button'
+import { Dialog, DialogContent } from '@components/ui/Dialog'
+import { LessonQuiz } from './LessonQuiz'
 import { RealProjectPicker } from './RealProjectPicker'
 
 // ---------------------------------------------------------------------------
@@ -21,6 +24,13 @@ const STATUS_ICON: Record<SidebarLessonEntry['status'], React.ReactNode> = {
   current: <Circle size={14} color="var(--color-accent)" fill="var(--color-accent)" />,
   available: <Circle size={14} color="var(--color-text-faint)" />,
   locked: <Lock size={12} color="var(--color-text-faint)" />
+}
+
+const STATUS_NAME: Record<SidebarLessonEntry['status'], string> = {
+  done: 'Done',
+  current: 'Current',
+  available: 'Available',
+  locked: 'Locked'
 }
 
 function Sidebar({
@@ -53,7 +63,9 @@ function Sidebar({
               cursor: locked ? 'default' : 'pointer'
             }}
           >
-            {STATUS_ICON[l.status]}
+            <span role="img" aria-label={STATUS_NAME[l.status]} className="flex w-4 shrink-0 justify-center">
+              {STATUS_ICON[l.status]}
+            </span>
             <span className="truncate">{l.title}</span>
             {l.trackName != null && (
               <span
@@ -72,50 +84,44 @@ function Sidebar({
 
 function TrackChoiceModal({
   tracks,
-  onChoose
+  onChoose,
+  onLeave
 }: {
   tracks: Array<{ name: string; color: string | null }>
   onChoose: (trackName: string) => void
+  onLeave: () => void
 }): React.JSX.Element {
   return (
-    <div
-      className="fixed inset-0 flex items-center justify-center z-50"
-      style={{ backgroundColor: 'var(--color-scrim)' }}
-      role="dialog"
-      aria-modal="true"
-    >
-      <div className="rounded-lg w-full max-w-sm p-5" style={{ backgroundColor: 'var(--color-bg)', border: '1px solid var(--color-border)' }}>
-        <div className="text-sm font-semibold mb-1.5" style={{ color: 'var(--color-text)' }}>
-          Choose your path
-        </div>
-        <div className="text-sm leading-relaxed mb-3" style={{ color: 'var(--color-text-muted)' }}>
-          This course branches here. You can switch tracks later without losing progress.
-        </div>
+    <Dialog open onOpenChange={(open) => !open && onLeave()}>
+      <DialogContent
+        size="sm"
+        title="Choose your path"
+        description="This course splits here."
+        onPointerDownOutside={(e) => e.preventDefault()}
+      >
         <div className="flex flex-col gap-2">
           {tracks.map((t) => (
-            <button
-              key={t.name}
-              onClick={() => onChoose(t.name)}
-              className="rounded-md px-3 py-2 text-sm text-left"
-              style={{ backgroundColor: t.color ?? 'var(--color-accent)', color: 'var(--color-floor)' }}
-            >
+            <Button key={t.name} variant="outline" onClick={() => onChoose(t.name)}>
               {t.name}
-            </button>
+            </Button>
           ))}
+          <Button variant="ghost" onClick={onLeave}>
+            Back to courses
+          </Button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 
 function LessonBodyBlocks({
   blocks,
   isRealProjectCourse,
-  onCodeTaskComplete
+  onLessonComplete
 }: {
   blocks: LessonBlock[]
   isRealProjectCourse: boolean
-  onCodeTaskComplete: () => void
+  onLessonComplete: () => void
 }): React.JSX.Element {
   return (
     <div className="flex flex-col gap-4">
@@ -137,26 +143,11 @@ function LessonBodyBlocks({
               key={block.id}
               codeTaskLessonId={block.codeTaskLessonId ?? block.id}
               isRealProjectCourse={isRealProjectCourse}
-              onAllStagesPassed={onCodeTaskComplete}
+              onAllStagesPassed={onLessonComplete}
             />
           )
         }
-        // quiz — minimal read-only rendering of prompts; full grading loop
-        // (MC-local + open-ended via DimensionGrade) is M6-06/M6-13's own
-        // scope, not re-implemented here. See implementation summary.
-        return (
-          <div
-            key={block.id}
-            className="rounded-md p-3"
-            style={{ border: '1px solid var(--color-border)', backgroundColor: 'var(--color-bg-subtle)' }}
-          >
-            {(block.questions ?? []).map((q) => (
-              <div key={q.id} className="text-sm mb-1" style={{ color: 'var(--color-text)' }}>
-                {q.prompt}
-              </div>
-            ))}
-          </div>
-        )
+        return <LessonQuiz key={block.id} questions={block.questions ?? []} onPassed={onLessonComplete} />
       })}
     </div>
   )
@@ -213,6 +204,21 @@ export function CoursePlayer({ courseId }: { courseId: string }): React.JSX.Elem
     void window.shopfloor.courses.completeLesson(courseId, selectedLessonId).then(reloadSidebar)
   }
 
+  const canFinishByReading = selectedLesson?.completionKind === 'view' && selectedLesson.status !== 'done'
+
+  // Reading a lesson finishes it, so moving on is what marks it.
+  async function handleNext(): Promise<void> {
+    if (!canFinishByReading || selectedLessonId == null) {
+      setSelectedLessonId(visibleLessons[selectedPos + 1]?.id ?? null)
+      return
+    }
+    await window.shopfloor.courses.completeLesson(courseId, selectedLessonId)
+    const next = await window.shopfloor.courses.getSidebar(courseId)
+    setSidebar(next)
+    const after = next.lessons.slice(next.lessons.findIndex((l) => l.id === selectedLessonId) + 1)
+    setSelectedLessonId(after.find((l) => l.status !== 'locked')?.id ?? selectedLessonId)
+  }
+
   function handleChooseTrack(trackName: string): void {
     void window.shopfloor.courses.chooseTrack(courseId, trackName).then(reloadSidebar)
   }
@@ -254,7 +260,7 @@ export function CoursePlayer({ courseId }: { courseId: string }): React.JSX.Elem
       <div className="flex flex-1 min-h-0">
         <Sidebar lessons={sidebar.lessons} selectedId={selectedLessonId} onSelect={setSelectedLessonId} />
 
-        <div className="flex-1 p-6 max-w-2xl overflow-y-auto">
+        <div className="flex-1 p-6 max-w-[72ch] overflow-y-auto">
           {sidebar.courseComplete ? (
             <div className="flex-1 flex flex-col items-center justify-center text-center">
               <PartyPopper size={36} color="var(--color-success)" />
@@ -277,17 +283,8 @@ export function CoursePlayer({ courseId }: { courseId: string }): React.JSX.Elem
               <LessonBodyBlocks
                 blocks={blocks}
                 isRealProjectCourse={course.sandboxMode === 'real-project'}
-                onCodeTaskComplete={handleCompleteLesson}
+                onLessonComplete={handleCompleteLesson}
               />
-              {selectedLesson.completionKind === 'view' && selectedLesson.status !== 'done' && (
-                <button
-                  onClick={handleCompleteLesson}
-                  className="mt-4 text-sm rounded-md px-3 py-1.5"
-                  style={{ backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)' }}
-                >
-                  Mark lesson complete
-                </button>
-              )}
             </>
           )}
         </div>
@@ -303,16 +300,16 @@ export function CoursePlayer({ courseId }: { courseId: string }): React.JSX.Elem
           <ChevronLeft size={14} /> Previous
         </button>
         <button
-          disabled={selectedPos < 0 || selectedPos >= visibleLessons.length - 1}
-          onClick={() => setSelectedLessonId(visibleLessons[selectedPos + 1]?.id ?? null)}
+          disabled={!canFinishByReading && (selectedPos < 0 || selectedPos >= visibleLessons.length - 1)}
+          onClick={() => void handleNext()}
           className="inline-flex items-center gap-1 text-sm rounded-md px-3 py-1.5 disabled:opacity-40"
           style={{ backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)' }}
         >
-          Next <ChevronRight size={14} />
+          {canFinishByReading && sidebar.lessons.at(-1)?.id === selectedLessonId ? 'Finish' : 'Next'} <ChevronRight size={14} />
         </button>
       </div>
 
-      {sidebar.trackChoice != null && <TrackChoiceModal tracks={sidebar.trackChoice.tracks} onChoose={handleChooseTrack} />}
+      {sidebar.trackChoice != null && <TrackChoiceModal tracks={sidebar.trackChoice.tracks} onChoose={handleChooseTrack} onLeave={() => navigate('/learn')} />}
     </div>
   )
 }

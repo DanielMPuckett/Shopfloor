@@ -1,8 +1,9 @@
 import * as React from 'react'
+import { useNavigate } from 'react-router-dom'
+import { GripVertical } from 'lucide-react'
 import type { Quest, QuestStatus } from '@shared/ipc-types'
 import {
-  useDroppable,
-  type UniqueIdentifier
+  useDroppable
 } from '@dnd-kit/core'
 import {
   SortableContext,
@@ -10,6 +11,9 @@ import {
   useSortable
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
+import { StateLabel } from '@components/ui/StateLabel'
+import type { BoardRun } from '@renderer/lib/board-runs'
+import { useChallengeGuardStore } from '@stores/challengeGuardStore'
 
 // ---------------------------------------------------------------------------
 // Shared Kanban presentational pieces — extracted from QuestBoard.tsx (M3-08)
@@ -19,32 +23,6 @@ import { CSS } from '@dnd-kit/utilities'
 // presentational pieces moved here verbatim (plus the small, documented
 // additions below).
 // ---------------------------------------------------------------------------
-
-export const STATUS_COLUMN: Record<QuestStatus, { label: string; isActive: boolean }> = {
-  backlog: { label: 'Backlog', isActive: false },
-  active: { label: 'Active', isActive: true },
-  cleared: { label: 'Done', isActive: false },
-}
-
-export function XPBadge({ xp }: { xp: number }): React.JSX.Element {
-  return (
-    <span
-      className="text-2xs font-medium text-text-faint whitespace-nowrap"
-    >
-      +{xp} XP
-    </span>
-  )
-}
-
-export function ProgressBar({ completed }: { completed: boolean }): React.JSX.Element {
-  return (
-    <div className="h-[3px] rounded-full overflow-hidden" style={{ background: 'var(--color-border)' }}>
-      {completed && (
-        <div className="h-full w-full rounded-full" style={{ background: 'var(--color-success)' }} />
-      )}
-    </div>
-  )
-}
 
 // ---------------------------------------------------------------------------
 // Quest card
@@ -97,11 +75,11 @@ export function QuestCard({
             style={{ cursor: 'grab', touchAction: 'none' }}
             title="Drag to reorder or move"
           >
-            ⠿
+            <GripVertical size={14} aria-hidden="true" />
           </span>
         )}
         <span className="text-sm font-semibold text-text flex-1">{quest.title}</span>
-        <XPBadge xp={quest.xpReward} />
+        {quest.status === 'active' && <span className="text-2xs text-text-muted whitespace-nowrap">In progress</span>}
       </div>
       {projectLabel && (
         <div className="mb-1.5">
@@ -126,7 +104,6 @@ export function QuestCard({
           {quest.description}
         </p>
       )}
-      <ProgressBar completed={isCleared} />
       <div className="flex items-center justify-between mt-2">
         <div className="flex gap-1">
           {next && (
@@ -135,7 +112,7 @@ export function QuestCard({
               className="text-2xs font-semibold px-2 py-1 rounded-md transition-colors text-text-muted hover:text-text hover:bg-bg-raised"
               style={{ border: '1px solid var(--color-border)' }}
             >
-              {next === 'active' ? 'Start →' : 'Clear →'}
+              {next === 'active' ? 'Start' : 'Mark done'}
             </button>
           )}
           {isCleared && (
@@ -192,86 +169,80 @@ export function SortableQuestCard({ quest, onMove, onDelete, projectLabel }: Que
 // ---------------------------------------------------------------------------
 
 export interface SwimlaneColumnProps {
-  status: QuestStatus
-  quests: Quest[]
-  onMove: (questId: string, status: QuestStatus) => void
-  onDelete: (questId: string) => void
+  label: string
+  /** The column a dragged card lands in; left out for columns that runs fill. */
+  status?: QuestStatus
+  quests?: Quest[]
+  runs?: BoardRun[]
+  emptyMessage: string
+  onMove?: (questId: string, status: QuestStatus) => void
+  onDelete?: (questId: string) => void
   addForm?: React.ReactNode
-  /**
-   * Added for the cross-project board (M3-08): when false, cards render
-   * read-only/non-draggable (no SortableContext, no drag handle) since
-   * dragging a card between projects' separate per-project databases isn't
-   * a supported operation. QuestBoard.tsx's per-project usage always passes
-   * true (the default) and is otherwise unchanged.
-   */
+  /** False on the cross-project board: a card can't move between projects' databases. */
   interactive?: boolean
-  /** Droppable id override — lets callers avoid id collisions when several
-   * SwimlaneColumn instances for the same status exist on one page. */
-  droppableId?: UniqueIdentifier
-  /** Per-card project label lookup, keyed by quest id (cross-project board only). */
+  /** Per-card project name (cross-project board only). */
   projectLabelFor?: (quest: Quest) => string | undefined
+  showProject?: boolean
+}
+
+function RunCard({ run, showProject }: { run: BoardRun; showProject: boolean }): React.JSX.Element {
+  const navigate = useNavigate()
+  const guardNavigate = useChallengeGuardStore((s) => s.guardNavigate)
+  return (
+    <button
+      type="button"
+      onClick={() => guardNavigate(() => navigate(run.to))}
+      className="flex flex-col items-start gap-1 border-b border-border px-3 py-3 text-left -outline-offset-2 hover:bg-bg-raised"
+    >
+      <span className="text-sm font-semibold text-text [overflow-wrap:anywhere]">{run.title}</span>
+      {showProject && <span className="text-2xs text-text-muted">{run.projectName}</span>}
+      <StateLabel state={run.state} className="text-2xs">{run.label}</StateLabel>
+    </button>
+  )
 }
 
 export function SwimlaneColumn({
+  label,
   status,
-  quests,
-  onMove,
-  onDelete,
+  quests = [],
+  runs = [],
+  emptyMessage,
+  onMove = () => {},
+  onDelete = () => {},
   addForm,
   interactive = true,
-  droppableId,
-  projectLabelFor
+  projectLabelFor,
+  showProject = false
 }: SwimlaneColumnProps): React.JSX.Element {
-  const { setNodeRef, isOver } = useDroppable({ id: droppableId ?? `col-${status}` })
-  const { label, isActive } = STATUS_COLUMN[status]
-  const totalXP = quests.reduce((s, q) => s + q.xpReward, 0)
-
-  const emptyMessages: Record<QuestStatus, string> = {
-    backlog: 'Nothing in the backlog',
-    active: 'Nothing active',
-    cleared: 'Nothing finished yet',
-  }
+  const droppable = interactive && status != null
+  const { setNodeRef, isOver } = useDroppable({ id: status != null ? `col-${status}` : `runs-${label}`, disabled: !droppable })
+  const count = quests.length + runs.length
 
   return (
-    <div
-      ref={interactive ? setNodeRef : undefined}
-      className="flex-1 min-w-0 flex flex-col border-l first:border-l-0 transition-colors duration-150"
+    <section
+      ref={droppable ? setNodeRef : undefined}
+      aria-label={label}
+      className="flex-1 min-w-40 flex flex-col border-l border-border first:border-l-0 transition-colors duration-150"
       style={{
-        background: interactive && isOver
+        background: droppable && isOver
           ? 'color-mix(in srgb, var(--color-running) 8%, transparent)'
-          : 'transparent',
-        borderColor: 'var(--color-border)'
+          : 'transparent'
       }}
     >
-      {/* Column header */}
-      <div className="px-3.5 py-2.5 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span
-            className="text-sm font-semibold"
-            style={{ color: isActive ? 'var(--color-text)' : 'var(--color-text-muted)' }}
-          >
-            {label}
-          </span>
-          <span
-            className="text-xs text-text-faint"
-          >
-            {quests.length}
-          </span>
-        </div>
-        {totalXP > 0 && (
-          <span className="text-2xs text-text-faint">{totalXP} XP</span>
-        )}
-      </div>
+      <h2 className="px-3.5 py-2.5 flex items-center gap-2 text-sm font-semibold text-text">
+        {label}
+        <span className="text-xs font-normal text-text-faint">{count}</span>
+      </h2>
 
-      {/* Column body */}
       <div className="flex-1 overflow-y-auto flex flex-col">
         {addForm}
-        {quests.length === 0 && addForm == null && (
-          <div className="flex flex-col items-center justify-center py-8 text-center">
-            <div className="text-xs text-text-faint">{emptyMessages[status]}</div>
-          </div>
+        {runs.map((run) => (
+          <RunCard key={run.runId} run={run} showProject={showProject} />
+        ))}
+        {count === 0 && addForm == null && (
+          <div className="py-8 px-3 text-center text-xs text-text-faint">{emptyMessage}</div>
         )}
-        {interactive ? (
+        {droppable ? (
           <SortableContext items={quests.map((q) => q.id)} strategy={verticalListSortingStrategy}>
             {quests.map((q) => (
               <SortableQuestCard
@@ -285,16 +256,10 @@ export function SwimlaneColumn({
           </SortableContext>
         ) : (
           quests.map((q) => (
-            <QuestCard
-              key={q.id}
-              quest={q}
-              onMove={onMove}
-              onDelete={onDelete}
-              projectLabel={projectLabelFor?.(q)}
-            />
+            <QuestCard key={q.id} quest={q} onMove={onMove} onDelete={onDelete} projectLabel={projectLabelFor?.(q)} />
           ))
         )}
       </div>
-    </div>
+    </section>
   )
 }

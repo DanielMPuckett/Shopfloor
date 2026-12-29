@@ -155,11 +155,21 @@ describe('Milestone 6 — full learner path through the primary starter course',
     const stages = await invoke<CodeTaskStageSummary[]>('code-task:list-stages', { lessonId: 'sc-primary-l3-count-items' })
     expect(stages.length).toBeGreaterThanOrEqual(2)
 
-    const stage1Result = await invoke<CodeTaskCheckRunResult>('code-task:submit-stage', { stageId: stages[0].id })
-    expect(stage1Result.passed).toBe(true) // real `spawn`, real worktree, real exit code
+    // The starting files alone don't pass.
+    const untouched = await invoke<CodeTaskCheckRunResult>('code-task:submit-stage', { stageId: stages[0].id })
+    expect(untouched.passed).toBe(false)
 
-    const stage2Result = await invoke<CodeTaskCheckRunResult>('code-task:submit-stage', { stageId: stages[1].id })
-    expect(stage2Result.passed).toBe(true)
+    const solutions = [
+      { path: 'count.js', content: 'exports.countItems = (items) => items.length' },
+      { path: 'matching.js', content: 'exports.countMatching = (items, value) => items.filter((i) => i === value).length' }
+    ]
+    for (const [i, stage] of [stages[0], stages[1]].entries()) {
+      const result = await invoke<CodeTaskCheckRunResult>('code-task:submit-stage', {
+        stageId: stage.id,
+        learnerFiles: [solutions[i]]
+      })
+      expect(result.passed).toBe(true) // real `spawn`, real worktree, real exit code
+    }
 
     // The player calls this once every stage has passed.
     await invoke('courses:complete-lesson', { courseId, lessonId: 'sc-primary-l3-count-items' })

@@ -111,13 +111,21 @@ export function listCoursesForLearner(db: Database.Database): LearnerCourseSumma
     .all() as CourseRow[]
 
   return courses.map((course) => {
-    const totalLessons = (
-      db.prepare(`SELECT COUNT(*) as n FROM lessons WHERE course_id = ?`).get(course.id) as { n: number }
-    ).n
-
     const enrollment = db
-      .prepare(`SELECT id FROM course_enrollments WHERE course_id = ?`)
-      .get(course.id) as { id: string } | undefined
+      .prepare(`SELECT id, current_track FROM course_enrollments WHERE course_id = ?`)
+      .get(course.id) as { id: string; current_track: string | null } | undefined
+
+    const track = enrollment?.current_track ?? null
+    const totalLessons = (
+      db
+        .prepare(
+          `SELECT COUNT(*) as n FROM lessons l WHERE l.course_id = ? AND (
+             ? IS NULL OR l.track_name IS NULL OR l.track_name = ? OR EXISTS (
+               SELECT 1 FROM lesson_progress p
+               WHERE p.lesson_id = l.id AND p.enrollment_id = ? AND p.completed_at IS NOT NULL))`
+        )
+        .get(course.id, track, track, enrollment?.id ?? null) as { n: number }
+    ).n
 
     const completedLessons =
       enrollment == null
@@ -363,8 +371,13 @@ export function getPlayerSidebar(db: Database.Database, courseId: string): Playe
     }
   })
 
-  const totalLessons = lessonIds.length
-  const completedLessons = lessonIds.filter((id) => doneSet.has(id)).length
+  // Lessons on the track not taken are not part of this learner's course.
+  const counted = lessonIds.filter((id) => {
+    const track = lessonById.get(id)?.track_name
+    return doneSet.has(id) || track == null || currentTrack == null || track === currentTrack
+  })
+  const totalLessons = counted.length
+  const completedLessons = counted.filter((id) => doneSet.has(id)).length
 
   return {
     courseTitle: courseRow.title,

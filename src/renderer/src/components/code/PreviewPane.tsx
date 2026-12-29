@@ -110,7 +110,7 @@ export function PreviewPane({ projectPath, worktreeSessionId }: PreviewPaneProps
   let body: React.JSX.Element
   if (worktreeSessionId === null) {
     body = (
-      <EmptyState testId="preview-pane-empty" message="No worktree selected." />
+      <EmptyState testId="preview-pane-empty" message="Nothing to preview yet." />
     )
   } else if (!loaded) {
     body = <EmptyState testId="preview-pane-loading" message="Checking dev server status…" />
@@ -118,7 +118,7 @@ export function PreviewPane({ projectPath, worktreeSessionId }: PreviewPaneProps
     body = (
       <EmptyState
         testId="preview-pane-not-running"
-        message="No dev server running for this worktree. Configure environment.start in shopfloor.yaml to enable a live preview."
+        message="No preview yet. Add a start command to the project's shopfloor.yaml, then start the server."
       />
     )
   } else {
@@ -157,7 +157,7 @@ export function PreviewPane({ projectPath, worktreeSessionId }: PreviewPaneProps
               data-testid="preview-pane-start"
               onClick={startServer}
               disabled={worktreeSessionId === null || busy || !hasStartScript}
-              title={!hasStartScript ? 'Configure environment.start in shopfloor.yaml to enable a dev server.' : undefined}
+              title={!hasStartScript ? 'Add a start command to shopfloor.yaml first' : undefined}
               className="rounded-md px-2 py-1 text-xs font-medium disabled:opacity-50"
               style={{ border: '1px solid var(--color-border)', background: 'var(--color-bg)', color: 'var(--color-text)' }}
             >
