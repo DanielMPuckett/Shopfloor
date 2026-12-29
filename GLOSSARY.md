@@ -28,9 +28,7 @@ do. **Persona**: who the agent is told to be. Projects hold their own copy of ea
 **Rule**: a plain-English requirement with an agent instruction and an enforced check.
 Locked (never overridden), overridable (needs a recorded reason) or recommended (advice).
 
-**Quest**: a light PRD holding related tasks on the board. The name can be changed.
-
-**Task**: one piece of work that enters a pipeline.
+**Task**: one piece of work that enters a pipeline. Every card on the board is one.
 
 **Hub**: the home screen: everything waiting on the user, and every project, pipeline and run.
 

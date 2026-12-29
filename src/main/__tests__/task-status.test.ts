@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { getDatabase } from '../db/database'
 import { failInterruptedRuns, recordPauseResolved, recordPauseStart } from '../pipeline/run-concurrency-service'
-import { listTasks } from '../tasks/task-status'
+import { recordRunMerge } from '../game/held-after-merge'
+import { deleteTask, listTasks, updateTask } from '../tasks/task-status'
 
 vi.mock('electron', () => ({ app: { getPath: vi.fn(() => ':memory:') } }))
 
@@ -68,5 +69,63 @@ describe("a task's status", () => {
     expect(listTasks(db, 'p')[0].updatedAt).toBe(5)
     addRun('r1', 'success', { started: 10, completed: 20 })
     expect(listTasks(db, 'p')[0].updatedAt).toBe(20)
+  })
+})
+
+describe("a task's column on the board", () => {
+  const stage = (): string => listTasks(db, 'p')[0].stage
+  const set = (columns: string, id = 'r1'): void => void db.prepare(`UPDATE runs SET ${columns} WHERE id = ?`).run(id)
+
+  it('moves with its run', () => {
+    expect(stage()).toBe('backlog')
+    addRun('r1', 'queued')
+    expect(stage()).toBe('running')
+    set("status = 'running'")
+    expect(stage()).toBe('running')
+    recordPauseStart(db, 'r1', 'check', 'human-gate')
+    expect(stage()).toBe('needs-you')
+    recordPauseResolved(db, 'r1', 'check', 'approve')
+    set("status = 'success', completed_at = 20, branch_name = 'b'")
+    expect(stage()).toBe('in-review')
+    recordRunMerge(db, 'r1', 'abc')
+    expect(stage()).toBe('done')
+  })
+
+  it.each([
+    ["status = 'failed'", 'needs-you'],
+    ["status = 'failed', stopped = 1", 'backlog'],
+    ["status = 'success', no_changes = 1", 'needs-you'],
+    ["status = 'success'", 'done']
+  ])('after a run with %s is %s', (columns, expected) => {
+    addRun('r1', 'running')
+    set(columns)
+    expect(stage()).toBe(expected)
+  })
+
+  it('is where a person put it, until a run changes something again', () => {
+    updateTask(db, 't', { stage: 'in-review' })
+    expect(stage()).toBe('in-review')
+    addRun('r1', 'running')
+    expect(stage()).toBe('running')
+    expect(() => updateTask(db, 't', { stage: 'done' })).toThrow(/Stop the run/)
+    set("status = 'failed', completed_at = 20")
+    expect(stage()).toBe('in-review')
+    updateTask(db, 't', { stage: 'done' })
+    expect(stage()).toBe('done')
+    addRun('r2', 'failed', { completed: Date.now() + 1000 })
+    expect(stage()).toBe('needs-you')
+  })
+
+  it('stays when only the text changes', () => {
+    expect(updateTask(db, 't', { title: ' New ', description: 'More' })).toMatchObject({ title: 'New', description: 'More', stage: 'backlog' })
+    expect(() => updateTask(db, 't', { title: ' ' })).toThrow(/title/)
+  })
+
+  it('only a task that never ran can be deleted', () => {
+    addRun('r1', 'failed')
+    expect(() => deleteTask(db, '/p', 't')).toThrow(/has runs/)
+    db.prepare('DELETE FROM runs').run()
+    deleteTask(db, '/p', 't')
+    expect(listTasks(db, 'p')).toEqual([])
   })
 })

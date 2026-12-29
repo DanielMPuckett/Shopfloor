@@ -1,36 +1,6 @@
 import * as React from 'react'
 import type { Task, Run } from '@shared/ipc-types'
-import { StateLabel, type WorkState } from '@components/ui/StateLabel'
-
-// ---------------------------------------------------------------------------
-// Status badge
-// ---------------------------------------------------------------------------
-
-interface StatusBadgeProps {
-  status: Task['status'] | 'no-changes'
-}
-
-function badgeOf(task: Task, run: Run | null | undefined): StatusBadgeProps['status'] {
-  return task.status === 'done' && run?.noChanges === true ? 'no-changes' : task.status
-}
-
-const BADGES: Record<StatusBadgeProps['status'], { state: WorkState; label?: string }> = {
-  waiting: { state: 'waiting' },
-  running: { state: 'running' },
-  'needs-you': { state: 'needs-you' },
-  done: { state: 'done' },
-  stopped: { state: 'waiting', label: 'Stopped' },
-  'no-changes': { state: 'needs-you', label: 'No changes' },
-  failed: { state: 'failed' }
-}
-
-function StatusBadge({ status }: StatusBadgeProps): React.JSX.Element {
-  return (
-    <StateLabel state={BADGES[status].state} className="text-2xs">
-      {BADGES[status].label}
-    </StateLabel>
-  )
-}
+import { TaskState } from '@components/TaskState'
 
 // ---------------------------------------------------------------------------
 // Props
@@ -147,7 +117,7 @@ export function TaskList({ tasks, selectedTaskId, runs, onTaskSelect }: TaskList
               >
                 {task.title}
               </span>
-              <StatusBadge status={badgeOf(task, run)} />
+              <TaskState task={task} className="text-2xs" />
             </div>
 
             {/* Description preview */}

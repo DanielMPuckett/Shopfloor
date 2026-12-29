@@ -52,7 +52,6 @@ import {
   getWaveSteps
 } from '../game/wave-service'
 import { recordGradeBranchRoute } from '../game/rework-signals'
-import { checkAndAutoClearQuestsForRun } from '../game/quest-service'
 import { generateChallenge } from '../game/critic-agent'
 import { getRecommendations, insertRecommendationIfNew } from '../game/recommendation-engine'
 import { buildTranscript, gradeRun, saveGradeResults } from '../game/grading-engine'
@@ -551,9 +550,9 @@ export interface PipelineContext {
   // `tasks.is_evaluation`, which only governs Hub/Board visibility of the
   // synthetic task row. `executePipeline` reads this flag to gate
   // every *external-world*, persistent post-run side effect that isn't the
-  // run's own transcript/metrics (branch/PR push, quest XP, mastery
+  // run's own transcript/metrics (branch/PR push, mastery
   // challenge, recommendations, the automatic trigger orchestrator) — an
-  // evaluation run must never push a real branch/PR, grant real quest/
+  // evaluation run must never push a real branch/PR, grant real
   // mastery rewards, or rewrite a real skill file, purely for a disposable
   // quality/cost comparison. Grading and usage/metrics capture (what the
   // comparison view actually needs) are untouched by this flag. Omitted
@@ -1834,15 +1833,12 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
 
     // M5-09 (changes-requested fix): every side effect below this point is
     // external-world/persistent and beyond the run's own transcript/metrics
-    // (real quest XP, a real mastery challenge, a real skill rewrite via the
+    // (a real mastery challenge, a real skill rewrite via the
     // automatic trigger orchestrator, a real branch push/PR) — none of it
     // must fire for a throwaway evaluation run (`ctx.isEvaluation`). Grading
     // and usage/metrics capture (what the comparison view needs) already
     // happened in `runGraph` above and are untouched by this gate.
     if (!ctx.isEvaluation) {
-      // Auto-clear any quests whose linked runs all did their work
-      checkAndAutoClearQuestsForRun(db, runId)
-
       // Evaluate the automatic trigger orchestrator (non-fatal)
       try {
         await maybeRunAutomaticGrading(ctx)
