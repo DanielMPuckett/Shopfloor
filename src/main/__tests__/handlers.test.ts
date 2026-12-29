@@ -792,21 +792,17 @@ describe('rewrite-skill-proposals handlers', () => {
     expect(result[0]).toMatchObject({ dimension: 'spec_adherence', status: 'pending' })
   })
 
-  it('approving a proposal writes new_content to target_path and marks it approved', () => {
+  it('approving a proposal writes new_content to target_path and marks it approved', async () => {
     const id = insertProposal()
-    const approved = invoke('rewrite-skill-proposals:approve', { projectPath: projectDir, id }) as {
-      status: string
-    }
-    expect(approved.status).toBe('approved')
+    expect(await invoke('rewrite-skill-proposals:approve', { projectPath: projectDir, id })).toEqual({ tryingAgain: false })
+    expect(invoke('rewrite-skill-proposals:list', { projectPath: projectDir, projectId })).toMatchObject([{ id, status: 'approved' }])
     expect(readFileSync(targetPath(), 'utf8')).toBe('new content')
   })
 
-  it('rejecting a proposal marks it rejected and never writes to disk', () => {
+  it('rejecting a proposal marks it rejected and never writes to disk', async () => {
     const id = insertProposal()
-    const rejected = invoke('rewrite-skill-proposals:reject', { projectPath: projectDir, id }) as {
-      status: string
-    }
-    expect(rejected.status).toBe('rejected')
+    expect(await invoke('rewrite-skill-proposals:reject', { projectPath: projectDir, id })).toEqual({ tryingAgain: false })
+    expect(invoke('rewrite-skill-proposals:list', { projectPath: projectDir, projectId })).toMatchObject([{ id, status: 'rejected' }])
     expect(() => readFileSync(targetPath(), 'utf8')).toThrow()
   })
 })

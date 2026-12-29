@@ -70,10 +70,11 @@ import {
   saveGradeResults,
   getGradesForRun,
   getMostRecentGradedRunId,
-  getGradeHistory
+  getGradeHistory,
+  recordTriggerAction
 } from '../game/grading-engine'
 import { checkOutRunWork, deleteUnfinishedWork, listRunFiles } from '../output/unfinished-work'
-import { resolveGate, stopRun, submitRun, requestManualTakeover } from '../pipeline/runner'
+import { resolveGate, stopRun, submitRun, tryAgain, requestManualTakeover } from '../pipeline/runner'
 import { getRuleOverridesForRun } from '../pipeline/rule-override-service'
 import { getActivePausesForProject, getRunLimit, setRunLimit } from '../pipeline/run-concurrency-service'
 import { listNotifications, dismissNotification } from '../game/notifications'
@@ -88,10 +89,13 @@ import {
   confirmSuggestedFlag,
   rejectSuggestedFlag
 } from '../game/held-after-merge'
+import { dispatchTriggerActions, LockedRewriteTargetError } from '../game/trigger-orchestrator'
 import {
   listRewriteSkillProposals,
   approveRewriteSkillProposal,
-  rejectRewriteSkillProposal
+  rejectRewriteSkillProposal,
+  runToTryAgain,
+  type RewriteSkillProposal
 } from '../game/rewrite-skill-proposals'
 import { getPipelineMetrics } from '../pipeline/metrics-service'
 import { runEvaluation } from '../pipeline/evaluation-service'
@@ -1062,6 +1066,13 @@ export function registerHandlers(
     IPC_CHANNELS.GRADING_RUN_NOW,
     async (_event, { projectPath }: { projectPath: string }): Promise<DimensionGrade[]> => {
       const projectDb = getProjectDb(projectPath)
+      const runRow = projectDb
+        .prepare(
+          `SELECT r.id, r.task_id, r.pipeline_name, t.project_id FROM runs r JOIN tasks t ON t.id = r.task_id
+           WHERE t.is_evaluation = 0 AND r.status IN ('success', 'failed') ORDER BY r.rowid DESC LIMIT 1`
+        )
+        .get() as { id: string; task_id: string; pipeline_name: string | null; project_id: string } | undefined
+      if (!runRow) return []
 
       const yamlPath = join(projectPath, 'shopfloor.yaml')
       const { config, errors } = parseShopfloorYaml(readFileSync(yamlPath, 'utf8'))
@@ -1070,19 +1081,36 @@ export function registerHandlers(
       }
 
       const dimensions = config.improvement_loop.dimensions.map((d) => d.name)
-      const model = config.pipelines.default.steps.find((s) => s.type === 'invoke-model') as
+      const pipeline = config.pipelines[runRow.pipeline_name ?? 'default'] as (typeof config.pipelines)[string] | undefined
+      const model = pipeline?.steps.find((s) => s.type === 'invoke-model') as
         | { model?: string }
         | undefined
       if (model?.model == null) throw new Error('No invoke-model step found to grade with')
 
-      const runRow = projectDb.prepare('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1').get() as
-        | { id: string }
-        | undefined
-      if (!runRow) return []
-
       const transcript = buildTranscript(projectDb, runRow.id)
       const grades = await gradeRun(transcript, dimensions, model.model)
       saveGradeResults(projectDb, runRow.id, grades)
+
+      // What a low grade leads to is the same as after an automatic one.
+      const win = BrowserWindow.getAllWindows()[0]
+      const where = { db: projectDb, globalDb: db, win, projectId: runRow.project_id, projectPath }
+      try {
+        await dispatchTriggerActions(
+          {
+            ...where,
+            runId: runRow.id,
+            taskId: runRow.task_id,
+            model: model.model,
+            config,
+            tryAgain: () => tryAgain(where, runRow.id)
+          },
+          config.improvement_loop.dimensions,
+          grades
+        )
+      } catch (err) {
+        // Already told in a notification
+        if (!(err instanceof LockedRewriteTargetError)) throw err
+      }
       return grades
     }
   )
@@ -1427,13 +1455,27 @@ export function registerHandlers(
   // ---- rewrite-skill-proposals:approve ---------------------------------------
   // M5-10: writes the proposed `newContent` to `targetPath` and marks the
   // proposal resolved — the only place this file write happens.
+  /** The answer to a skill change can be what a second try was waiting for. */
+  const afterAnswer = async (projectPath: string, proposal: RewriteSkillProposal): Promise<{ tryingAgain: boolean }> => {
+    const projectDb = getProjectDb(projectPath)
+    const runId = runToTryAgain(projectDb, proposal)
+    if (runId == null) return { tryingAgain: false }
+    try {
+      await tryAgain({ db: projectDb, globalDb: db, win: BrowserWindow.getAllWindows()[0], projectId: proposal.projectId, projectPath }, runId)
+    } catch (err) {
+      throw new Error(`Your answer is saved, but the task could not start again. ${err instanceof Error ? err.message : String(err)}`)
+    }
+    recordTriggerAction(projectDb, runId, proposal.dimension, 'retry_task')
+    return { tryingAgain: true }
+  }
+
   ipcMain.handle(
     IPC_CHANNELS.REWRITE_SKILL_PROPOSALS_APPROVE,
     (
       _event,
       { projectPath, id }: { projectPath: string; id: string }
-    ): import('@shared/ipc-types').RewriteSkillProposal => {
-      return approveRewriteSkillProposal(getProjectDb(projectPath), id)
+    ): Promise<{ tryingAgain: boolean }> => {
+      return afterAnswer(projectPath, approveRewriteSkillProposal(getProjectDb(projectPath), id))
     }
   )
 
@@ -1444,8 +1486,8 @@ export function registerHandlers(
     (
       _event,
       { projectPath, id }: { projectPath: string; id: string }
-    ): import('@shared/ipc-types').RewriteSkillProposal => {
-      return rejectRewriteSkillProposal(getProjectDb(projectPath), id)
+    ): Promise<{ tryingAgain: boolean }> => {
+      return afterAnswer(projectPath, rejectRewriteSkillProposal(getProjectDb(projectPath), id))
     }
   )
 

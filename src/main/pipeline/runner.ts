@@ -1,6 +1,7 @@
 import type { ChildProcess } from 'child_process'
 import { createInterface } from 'readline'
 import { readFile, mkdir } from 'fs/promises'
+import { readFileSync } from 'fs'
 import { join, basename } from 'path'
 import type Database from 'better-sqlite3'
 import type { BrowserWindow } from 'electron'
@@ -68,6 +69,7 @@ import {
 } from '../game/trigger-orchestrator'
 import { runToolLoop, type McpTool } from '../mcp/tool-loop'
 import { TERMINAL_SERVER } from '../../shared/tool-servers'
+import { readImprovedSkills } from '../game/improved-skills'
 import { startToolServers } from '../mcp/tool-server'
 import { createTerminalExecTool } from '../mcp/terminal-tool'
 import { getDatabase } from '../db/database'
@@ -843,7 +845,10 @@ async function executeStep(
     // would corrupt the in-memory config (and, for `if-grade-below`/`per-item`
     // sub-pipelines, is the exact same object graph) for every subsequent run
     // in this process, not just this one.
-    const libraryItems = findStepLibraryItems(db, invokeStep.library ?? [])
+    const libraryItems = [
+      ...findStepLibraryItems(db, invokeStep.library ?? []),
+      ...readImprovedSkills(projectPath, ctx.config.improvement_loop.dimensions)
+    ]
     const effectiveStep = withRules(
       withLibraryItems(
         ctx.modelOverride != null ? { ...invokeStep, model: ctx.modelOverride } : invokeStep,
@@ -2110,6 +2115,8 @@ export interface SubmitRunParams {
   isEvaluation?: boolean
   /** What started the run, in words, when no person did. */
   startedBy?: string
+  /** The run with a low grade that this one tries again. */
+  retryOf?: string
 }
 
 // M3-02: a queued run's full launch params, kept in-process until a freed
@@ -2192,7 +2199,8 @@ export async function submitRun(params: SubmitRunParams): Promise<{ runId: strin
     modelOverride: params.modelOverride,
     inputItems: params.inputItems,
     startChain: params.startChain,
-    uncommitted: params.uncommitted
+    uncommitted: params.uncommitted,
+    retryOf: params.retryOf
   }
   const launchParamsJson = JSON.stringify(stored)
 
@@ -2229,6 +2237,35 @@ export async function submitRun(params: SubmitRunParams): Promise<{ runId: strin
   return { runId }
 }
 
+function launchParamsOf(db: Database.Database, runId: string): StoredLaunchParams {
+  const json = db.prepare('SELECT launch_params FROM runs WHERE id = ?').pluck().get(runId) as string | null | undefined
+  return json == null ? {} : (JSON.parse(json) as StoredLaunchParams)
+}
+
+/** Starts the task of a finished run once more, the way that run was started, with the project's pipelines and skills of now. */
+export async function tryAgain(
+  where: Pick<SubmitRunParams, 'db' | 'globalDb' | 'win' | 'projectId' | 'projectPath'>,
+  runId: string
+): Promise<{ runId: string }> {
+  const run = where.db.prepare('SELECT task_id, pipeline_name FROM runs WHERE id = ?').get(runId) as
+    | { task_id: string; pipeline_name: string | null }
+    | undefined
+  if (run == null) throw new Error('The run to try again is gone.')
+  const pipelineName = run.pipeline_name ?? 'default'
+  const { config, errors } = parseShopfloorYaml(readFileSync(join(where.projectPath, 'shopfloor.yaml'), 'utf8'), pipelineName)
+  if (config == null || errors.length > 0) throw new Error(`Invalid shopfloor.yaml: ${errors[0]?.message ?? 'parse failed'}`)
+  if (!Object.hasOwn(config.pipelines, pipelineName)) throw new Error(`This project has no pipeline named "${pipelineName}".`)
+  return submitRun({
+    ...launchParamsOf(where.db, runId),
+    ...where,
+    taskId: run.task_id,
+    config,
+    pipelineName,
+    startedBy: 'a low grade on the try before',
+    retryOf: runId
+  })
+}
+
 // Evaluates the automatic (non-manual) trigger orchestrator after a
 // successful run and, if due, grades the run and dispatches each triggered
 // dimension's on_trigger actions. Non-fatal — the run itself already
@@ -2237,7 +2274,9 @@ async function maybeRunAutomaticGrading(ctx: PipelineContext): Promise<void> {
   const { db, win, config, projectId, projectPath, runId, taskId } = ctx
   const state = recordRunCompleted(db, projectId)
   const now = Date.now()
-  if (!shouldAutoTrigger(config.improvement_loop.triggers, state, now)) return
+  // A second try is always graded: that shows whether the new skill helped.
+  const isSecondTry = launchParamsOf(db, runId).retryOf != null
+  if (!isSecondTry && !shouldAutoTrigger(config.improvement_loop.triggers, state, now)) return
 
   const dimensions = config.improvement_loop.dimensions
   const dimensionNames = dimensions.map((d) => d.name)
@@ -2261,19 +2300,8 @@ async function maybeRunAutomaticGrading(ctx: PipelineContext): Promise<void> {
       taskId,
       model: model.model,
       config,
-      resubmitRun: (resubmitTaskId, pipelineName) =>
-        submitRun({
-          db,
-          globalDb: ctx.globalDb,
-          win,
-          projectId,
-          projectPath,
-          taskId: resubmitTaskId,
-          config,
-          pipelineName,
-          // Another pipeline wouldn't know what to do with these.
-          inputItems: pipelineName === ctx.pipelineName ? ctx.inputItems : undefined
-        })
+      isSecondTry,
+      tryAgain: () => tryAgain({ db, globalDb: ctx.globalDb, win, projectId, projectPath }, runId)
     },
     dimensions,
     grades

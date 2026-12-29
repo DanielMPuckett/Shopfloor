@@ -174,6 +174,8 @@ export interface StoredLaunchParams {
   startChain?: string[]
   /** Works on the project as it is now, with what is not committed yet. Nothing is pushed. */
   uncommitted?: boolean
+  /** The run with a low grade that this one tries again. */
+  retryOf?: string
 }
 
 export interface QueuedRun {

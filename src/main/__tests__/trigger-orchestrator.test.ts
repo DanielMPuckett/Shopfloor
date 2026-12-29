@@ -21,7 +21,7 @@ vi.mock('../providers/registry', () => ({
   }
 }))
 
-import { mkdirSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { providerRegistry } from '../providers/registry'
 import {
   isTriggerConditionMet,
@@ -188,7 +188,7 @@ describe('dispatchTriggerActions', () => {
       taskId: 'task-1',
       model: 'llama3',
       config: makeConfig(),
-      resubmitRun: vi.fn().mockResolvedValue({ runId: 'run-2' }),
+      tryAgain: vi.fn(async () => undefined),
       ...overrides
     }
   }
@@ -209,14 +209,14 @@ describe('dispatchTriggerActions', () => {
     const passingGrades: DimensionGrade[] = [{ dimension: 'spec_adherence', grade: 'B', rationale: 'fine' }]
     await dispatchTriggerActions(ctx, dimensions, passingGrades)
     expect(mockWriteFileSync).not.toHaveBeenCalled()
-    expect(ctx.resubmitRun).not.toHaveBeenCalled()
+    expect(ctx.tryAgain).not.toHaveBeenCalled()
     expect(ctx.win.webContents.send).not.toHaveBeenCalled()
     ctx.db.close()
   })
 
   it('rewrite_skill creates a pending proposal instead of writing the skill file directly (M5-10)', async () => {
     mockGetProvider.mockReturnValue(makeProvider('# Rewritten skill\n\nBe more precise.'))
-    const ctx = makeCtx({ resubmitRun: vi.fn().mockResolvedValue({ runId: 'run-2' }) })
+    const ctx = makeCtx()
     await dispatchTriggerActions(ctx, dimensions, grades)
 
     // No direct file write — that only happens once a proposal is approved.
@@ -277,13 +277,42 @@ describe('dispatchTriggerActions', () => {
     ctx.db.close()
   })
 
-  it('retry_task re-queues the original task', async () => {
+  it('retry_task waits for the better skill when one is written', async () => {
     mockGetProvider.mockReturnValue(makeProvider('skill content'))
-    const resubmitRun = vi.fn().mockResolvedValue({ runId: 'run-2' })
-    const ctx = makeCtx({ resubmitRun })
+    const ctx = makeCtx()
     await dispatchTriggerActions(ctx, dimensions, grades)
 
-    expect(resubmitRun).toHaveBeenCalledWith('task-1', 'default')
+    expect(ctx.tryAgain).not.toHaveBeenCalled()
+    expect(ctx.db.prepare('SELECT run_id, retry FROM rewrite_skill_proposals').get()).toEqual({ run_id: 'run-1', retry: 1 })
+    ctx.db.close()
+  })
+
+  it('retry_task alone starts one second try, and never a third', async () => {
+    const two: ImprovementDimension[] = ['spec_adherence', 'tests'].map((name) => ({ name, trigger_rewrite_below: 'C', on_trigger: ['retry_task'] }))
+    const low: DimensionGrade[] = two.map(({ name }) => ({ dimension: name, grade: 'D', rationale: '' }))
+    const first = makeCtx()
+    await dispatchTriggerActions(first, two, low)
+    expect(first.tryAgain).toHaveBeenCalledOnce()
+    first.db.close()
+
+    const second = makeCtx({ isSecondTry: true })
+    await dispatchTriggerActions(second, two, low)
+    expect(second.tryAgain).not.toHaveBeenCalled()
+    expect(second.db.prepare('SELECT suggested_action FROM notifications').pluck().get()).toContain('second try was graded D')
+    second.db.close()
+  })
+
+  it('rewrite_skill gives the skill of now to the model, and says so when nothing comes back', async () => {
+    vi.mocked(existsSync).mockReturnValue(true)
+    vi.mocked(readFileSync).mockReturnValue('Always add a test.')
+    const execute = vi.fn(async function* (_step: { system_prompt?: string }) {})
+    mockGetProvider.mockReturnValue({ name: 'mock', execute })
+    const ctx = makeCtx()
+    await dispatchTriggerActions(ctx, dimensions, grades)
+    expect(execute.mock.calls[0][0].system_prompt).toContain('Always add a test.')
+    expect(ctx.db.prepare('SELECT 1 FROM rewrite_skill_proposals').get()).toBeUndefined()
+    expect(ctx.db.prepare('SELECT suggested_action FROM notifications').pluck().get()).toBe('No better skill could be written for "spec_adherence".')
+    vi.mocked(existsSync).mockReturnValue(false)
     ctx.db.close()
   })
 
@@ -302,7 +331,7 @@ describe('dispatchTriggerActions', () => {
     expect(row?.grade).toBe('D')
     expect(ctx.win.webContents.send).toHaveBeenCalledOnce()
     expect(mockWriteFileSync).not.toHaveBeenCalled()
-    expect(ctx.resubmitRun).not.toHaveBeenCalled()
+    expect(ctx.tryAgain).not.toHaveBeenCalled()
     ctx.db.close()
   })
 

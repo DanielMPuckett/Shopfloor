@@ -1008,6 +1008,10 @@ export interface RewriteSkillProposal {
   newContent: string
   rationale: string
   status: RewriteSkillProposalStatus
+  /** The run with the low grade. Null on changes from before this was stored. */
+  runId: string | null
+  /** The task is tried again once the change is accepted. */
+  retry: boolean
   createdAt: number
   resolvedAt: number | null
 }

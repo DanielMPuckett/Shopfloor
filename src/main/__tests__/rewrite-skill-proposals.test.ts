@@ -6,6 +6,8 @@ import type Database from 'better-sqlite3'
 import { getDatabase } from '../db/database'
 import {
   createRewriteSkillProposal,
+  runToTryAgain,
+  type RewriteSkillProposal,
   listRewriteSkillProposals,
   getPendingRewriteSkillProposals,
   approveRewriteSkillProposal,
@@ -112,6 +114,17 @@ describe('rewrite-skill-proposals', () => {
       status: string
     }
     expect(row.status).toBe('approved')
+  })
+
+  it('lets the task be tried again after the last answer, when a change was accepted', () => {
+    const propose = (dimension: string, runId = 'run-1', retry = true): RewriteSkillProposal =>
+      createRewriteSkillProposal(db, { projectId: 'proj-1', dimension, targetPath: join(dir, dimension), newContent: 'x', rationale: '', runId, retry })
+    const [one, two] = [propose('one'), propose('two')]
+    const [three, four] = [propose('three', 'run-2'), propose('four', 'run-3', false)]
+    expect(runToTryAgain(db, approveRewriteSkillProposal(db, one.id))).toBeNull()
+    expect(runToTryAgain(db, rejectRewriteSkillProposal(db, two.id))).toBe('run-1')
+    expect(runToTryAgain(db, rejectRewriteSkillProposal(db, three.id))).toBeNull()
+    expect(runToTryAgain(db, approveRewriteSkillProposal(db, four.id))).toBeNull()
   })
 
   it('reject marks the proposal rejected and never writes to disk', () => {

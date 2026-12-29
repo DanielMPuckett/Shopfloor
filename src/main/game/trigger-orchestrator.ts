@@ -1,4 +1,5 @@
-import { join } from 'path'
+import { existsSync, readFileSync } from 'fs'
+import { tmpdir } from 'os'
 import type Database from 'better-sqlite3'
 import { CronExpressionParser } from 'cron-parser'
 import { sendToWindow } from '../send-to-window'
@@ -6,6 +7,7 @@ import type { ShopfloorConfig, ImprovementDimension } from '../../shared/pipelin
 import { IPC_CHANNELS } from '../../shared/ipc-types'
 import { providerRegistry } from '../providers/registry'
 import { isGradeBelow, recordTriggerAction, type DimensionGrade } from './grading-engine'
+import { improvedSkillPath } from './improved-skills'
 import { createRewriteSkillProposal } from './rewrite-skill-proposals'
 
 type Triggers = ShopfloorConfig['improvement_loop']['triggers']
@@ -94,11 +96,10 @@ export interface TriggerActionContext {
   // about to propose a rewrite for is governed by a locked rule, without
   // re-parsing the pipeline config from disk.
   config: ShopfloorConfig
-  resubmitRun: (taskId: string, pipelineName: string) => Promise<{ runId: string }>
-}
-
-function slugify(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
+  /** This run is itself a second try, so it does not start another one by itself. */
+  isSecondTry?: boolean
+  /** Starts the run's task again, the way the run was started. */
+  tryAgain: () => Promise<unknown>
 }
 
 /**
@@ -142,29 +143,33 @@ function isDimensionGovernedByLockedRule(config: ShopfloorConfig, dimension: str
   return false
 }
 
-async function rewriteSkill(ctx: TriggerActionContext, grade: DimensionGrade): Promise<void> {
+/** Returns whether there is now a change for a person to look at. */
+async function rewriteSkill(ctx: TriggerActionContext, grade: DimensionGrade, retry: boolean): Promise<boolean> {
   const onlineName = ctx.model.includes('/') ? ctx.model.slice(0, ctx.model.indexOf('/')) : ctx.model
   const provider = providerRegistry.get(onlineName)
-  if (provider == null) return
+  if (provider == null) return false
+  const targetPath = improvedSkillPath(ctx.projectPath, grade.dimension)
+  const current = existsSync(targetPath) ? readFileSync(targetPath, 'utf8').trim() : ''
 
   const prompt = [
     `A pipeline run was graded "${grade.grade}" on the dimension "${grade.dimension}".`,
     `Rationale: ${grade.rationale}`,
     '',
-    'Rewrite the skill instructions for this dimension to address the rationale above.',
+    ...(current === '' ? ['There is no skill for this dimension yet. Write one that addresses the rationale above.'] : [
+      'This is the skill for this dimension now:', '', current, '',
+      'Rewrite it to address the rationale above. Keep what is still right.'
+    ]),
     'Return ONLY the new skill file content (markdown), no commentary.'
   ].join('\n')
 
   let content = ''
   for await (const msg of provider.execute(
     { type: 'invoke-model', name: 'rewrite-skill', model: ctx.model, system_prompt: prompt },
-    { taskTitle: 'Rewrite skill', taskDescription: grade.rationale, runId: ctx.runId, worktreePath: ctx.projectPath, portEnv: {} }
+    { taskTitle: 'Rewrite skill', taskDescription: grade.rationale, runId: ctx.runId, worktreePath: tmpdir(), portEnv: {} }
   )) {
     if (msg.type === 'token') content += msg.content
   }
-  if (content.trim() === '') return
-
-  const targetPath = join(ctx.projectPath, '.claude', 'skills', slugify(grade.dimension), 'SKILL.md')
+  if (content.trim() === '') return false
 
   // Hard-refuse — throw, don't silently skip — if the target backs a locked
   // rule. Never queue the proposal anyway. Also recorded as a visible
@@ -183,16 +188,15 @@ async function rewriteSkill(ctx: TriggerActionContext, grade: DimensionGrade): P
     dimension: grade.dimension,
     targetPath,
     newContent: content,
-    rationale: grade.rationale
+    rationale: grade.rationale,
+    runId: ctx.runId,
+    retry
   })
 
   // Same IPC-push pattern `notifyUser` below already uses: a new pending
   // item the developer needs to act on, surfaced live if the window's open.
   sendToWindow(ctx.win, IPC_CHANNELS.REWRITE_SKILL_PROPOSAL_CREATED, proposal)
-}
-
-async function retryTask(ctx: TriggerActionContext): Promise<void> {
-  await ctx.resubmitRun(ctx.taskId, 'default')
+  return true
 }
 
 function createNotification(ctx: TriggerActionContext, grade: DimensionGrade, suggestedAction: string): void {
@@ -225,15 +229,32 @@ export async function dispatchTriggerActions(
   dimensions: ImprovementDimension[],
   grades: DimensionGrade[]
 ): Promise<void> {
+  let triedAgain = false
   for (const grade of grades) {
     const dimension = dimensions.find((d) => d.name === grade.dimension)
     if (dimension?.trigger_rewrite_below == null) continue
     if (!isGradeBelow(grade.grade, dimension.trigger_rewrite_below)) continue
 
-    for (const action of dimension.on_trigger ?? []) {
-      if (action === 'rewrite_skill') await rewriteSkill(ctx, grade)
-      else if (action === 'retry_task') await retryTask(ctx)
-      else if (action === 'notify_user') notifyUser(ctx, grade)
+    const actions = dimension.on_trigger ?? []
+    const rewrites = actions.includes('rewrite_skill')
+    for (const action of actions) {
+      if (action === 'rewrite_skill') {
+        const proposed = await rewriteSkill(ctx, grade, actions.includes('retry_task'))
+        if (!proposed) {
+          createNotification(ctx, grade, `No better skill could be written for "${grade.dimension}".`)
+          continue
+        }
+      } else if (action === 'retry_task') {
+        // Without the better skill a second try would only repeat the first, so it
+        // waits until a person accepts it (runToTryAgain).
+        if (rewrites || triedAgain) continue
+        if (ctx.isSecondTry === true) {
+          createNotification(ctx, grade, `The second try was graded ${grade.grade} on "${grade.dimension}" too. It was not started again.`)
+          continue
+        }
+        await ctx.tryAgain()
+        triedAgain = true
+      } else if (action === 'notify_user') notifyUser(ctx, grade)
       recordTriggerAction(ctx.db, ctx.runId, grade.dimension, action)
     }
   }

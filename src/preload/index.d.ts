@@ -88,8 +88,8 @@ declare global {
       // M5-10: the `rewrite_skill` approval-gate queue.
       rewriteSkillProposals: {
         list: (projectPath: string, projectId: string) => Promise<RewriteSkillProposal[]>
-        approve: (projectPath: string, id: string) => Promise<RewriteSkillProposal>
-        reject: (projectPath: string, id: string) => Promise<RewriteSkillProposal>
+        approve: (projectPath: string, id: string) => Promise<{ tryingAgain: boolean }>
+        reject: (projectPath: string, id: string) => Promise<{ tryingAgain: boolean }>
         onCreated: (callback: (proposal: RewriteSkillProposal) => void) => () => void
       }
       metrics: {

@@ -691,6 +691,15 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
         failures TEXT NOT NULL
       )`
     ]
+  },
+  {
+    version: 24,
+    statements: [
+      // The run whose low grade led to a skill change, and whether its task is
+      // tried again once the change is accepted.
+      `ALTER TABLE rewrite_skill_proposals ADD COLUMN run_id TEXT`,
+      `ALTER TABLE rewrite_skill_proposals ADD COLUMN retry INTEGER NOT NULL DEFAULT 0`
+    ]
   }
 ]
 

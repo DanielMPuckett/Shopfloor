@@ -716,10 +716,7 @@ improvement_loop:
     expect(proposal.rationale).toBe('docs were thin')
 
     // Approve through the real handler — only now does the file write happen.
-    const approved = invoke('rewrite-skill-proposals:approve', { projectPath, id: proposal.id }) as {
-      status: string
-    }
-    expect(approved.status).toBe('approved')
+    expect(await invoke('rewrite-skill-proposals:approve', { projectPath, id: proposal.id })).toEqual({ tryingAgain: false })
     expect(existsSync(targetPath)).toBe(true)
     expect(readFileSync(targetPath, 'utf8')).toContain('Be more thorough')
   })

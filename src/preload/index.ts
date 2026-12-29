@@ -130,13 +130,9 @@ const shopfloorAPI = {
         RewriteSkillProposal[]
       >,
     approve: (projectPath: string, id: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.REWRITE_SKILL_PROPOSALS_APPROVE, { projectPath, id }) as Promise<
-        RewriteSkillProposal
-      >,
+      ipcRenderer.invoke(IPC_CHANNELS.REWRITE_SKILL_PROPOSALS_APPROVE, { projectPath, id }) as Promise<{ tryingAgain: boolean }>,
     reject: (projectPath: string, id: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.REWRITE_SKILL_PROPOSALS_REJECT, { projectPath, id }) as Promise<
-        RewriteSkillProposal
-      >,
+      ipcRenderer.invoke(IPC_CHANNELS.REWRITE_SKILL_PROPOSALS_REJECT, { projectPath, id }) as Promise<{ tryingAgain: boolean }>,
     onCreated: (callback: (proposal: RewriteSkillProposal) => void) => {
       const handler = (_event: unknown, proposal: RewriteSkillProposal): void => callback(proposal)
       ipcRenderer.on(IPC_CHANNELS.REWRITE_SKILL_PROPOSAL_CREATED, handler)
