@@ -21,9 +21,24 @@
       "output": "release"
     },
     "files": [
-      "out/**/*",
+      "out/{main,preload,renderer}/**/*",
       "package.json",
-      "!**/node_modules/@tesseract.js-data/eng/4.0.0/**"
+      "!**/*.{map,d.mts,d.cts}",
+      "!**/node_modules/{@dnd-kit,@floating-ui,@fontsource,@monaco-editor,@radix-ui}/**",
+      "!**/node_modules/{dompurify,lucide-react,marked,monaco-editor,react-dom,react-router,react-router-dom,sonner,tailwind-merge}/**",
+      "!**/node_modules/@anthropic-ai/claude-agent-sdk-!(${platform}-${arch})/**",
+      "!**/node_modules/@anthropic-ai/sdk/{src,CHANGELOG.md}/**",
+      "!**/node_modules/@tesseract.js-data/eng/4.0.0/**",
+      "!**/node_modules/better-sqlite3/{deps,src}/**",
+      "!**/node_modules/better-sqlite3/prebuilds/!(${platform}-${arch}).node",
+      "!**/node_modules/node-pty/prebuilds/!(${platform}-${arch})/**",
+      "!**/node_modules/tesseract.js-core/*.wasm.js",
+      "!**/node_modules/tesseract.js-core/*-lstm.*",
+      "!**/node_modules/zod/src/**"
+    ],
+    "electronLanguages": [
+      "en-US",
+      "en"
     ],
     "asarUnpack": [
       "**/*.node",

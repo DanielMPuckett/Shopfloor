@@ -15,6 +15,8 @@ on:
       - 'src/shared/testing/**'
       - 'e2e/packaged-smoke.spec.ts'
       - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'scripts/app-size.mjs'
       - '.github/workflows/real-agents.yml'
 
 permissions:
@@ -113,4 +115,6 @@ jobs:
       - run: pnpm install
       - run: pnpm run prepackage
       - run: pnpm exec electron-builder --linux dir
+      - name: Warn when the app has grown
+        run: node scripts/app-size.mjs
       - run: xvfb-run --auto-servernum pnpm run smoke:packaged

@@ -41,6 +41,25 @@ Exception: the Claude Agent SDK, which includes Claude Code, has
 [Anthropic's own terms](https://code.claude.com/docs/en/legal-and-compliance). They allow shipping
 it unchanged, when each person signs in with an account or key of their own.
 
+**Size of the app**: Installed on Linux, the app takes 642 MB, and the download is 295 MB. It was
+1,173 MB and 504 MB in December 2026, before `build.files` in `package.json` left out what the
+installed app never uses. What takes the space now:
+
+| Part | MB |
+|---|---|
+| Claude Code, which runs the Claude steps | 311 |
+| Electron: the browser and Node.js | 268 |
+| Shopfloor's own pages, with the code editor and the fonts | 20 |
+| Text recognition for images | 17 |
+| Everything else | 26 |
+
+Claude Code and Electron are one program each and can't be made smaller. A package that only the
+pages use is already inside `out/renderer`, so add it to the left-out list in `build.files`. A
+package that `src/main` uses has to stay. The packaged app test notices when too much is left out.
+
+The checks warn when the app has grown by more than 10 percent. If there is a good reason for it,
+change `EXPECTED` in `scripts/app-size.mjs` and the numbers here.
+
 ---
 
 ## 2. Platform Support Matrix

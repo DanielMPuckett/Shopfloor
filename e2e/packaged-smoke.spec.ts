@@ -1,6 +1,7 @@
 import { execSync } from 'child_process'
-import { existsSync, writeFileSync } from 'fs'
+import { existsSync, readFileSync, writeFileSync } from 'fs'
 import path from 'path'
+import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures/packaged-electron'
 import { createTempProject } from './fixtures/temp-project'
 
@@ -106,9 +107,53 @@ test.describe('Packaged build smoke test', () => {
   // be started there at all. Only its model is a stand-in here.
   test('Claude starts and changes a file', async ({ page, electronApp, claudeModel }) => {
     const { projectDir, cleanup } = await createTempProject()
-    writeFileSync(
-      path.join(projectDir, 'shopfloor.yaml'),
-      `version: 1
+    claudeModel.answers.push({
+      type: 'tool_use',
+      name: 'Bash',
+      input: { command: 'echo hello > hello.txt', description: 'Write a file' }
+    })
+    try {
+      const branchName = await runClaude(page, projectDir, 'claude-sonnet-5-5')
+      expect(execSync(`git show ${branchName}:hello.txt`, { cwd: projectDir, encoding: 'utf8' })).toContain('hello')
+    } finally {
+      // Close the app first: Windows can't delete the project's open database.
+      await electronApp.close()
+      await cleanup()
+    }
+  })
+
+  // Only some of the text recognition's files are put in the installed app.
+  test('text in an attached image reaches a model that can\'t see images', async ({ page, electronApp, claudeModel }) => {
+    const { projectDir, cleanup } = await createTempProject()
+    const image = readFileSync(path.join(__dirname, '../src/main/__tests__/fixtures/ocr-sample.png'))
+    claudeModel.answers.push({
+      type: 'tool_use',
+      name: 'Bash',
+      input: { command: 'echo hello > hello.txt', description: 'Write a file' }
+    })
+    try {
+      await runClaude(page, projectDir, 'claude-without-vision', [
+        { name: 'error.png', dataUrl: `data:image/png;base64,${image.toString('base64')}` }
+      ])
+      // The requests are too long to show when this fails.
+      expect(claudeModel.requests.some((request) => request.includes('Payment failed: card expired'))).toBe(true)
+    } finally {
+      await electronApp.close()
+      await cleanup()
+    }
+  })
+})
+
+/** Runs a task with one Claude step, and returns the branch with its result. */
+async function runClaude(
+  page: Page,
+  projectDir: string,
+  model: string,
+  images: Array<{ name: string; dataUrl: string }> = []
+): Promise<string> {
+  writeFileSync(
+    path.join(projectDir, 'shopfloor.yaml'),
+    `version: 1
 project:
   name: test-project
   output:
@@ -118,34 +163,23 @@ pipelines:
     steps:
       - type: invoke-model
         name: agent
-        model: anthropic/claude-sonnet-5-5
+        model: anthropic/${model}
 `
-    )
-    claudeModel.answers.push({
-      type: 'tool_use',
-      name: 'Bash',
-      input: { command: 'echo hello > hello.txt', description: 'Write a file' }
-    })
-    try {
-      const run = (): Promise<{ status?: string; error?: string | null; branchName?: string | null }> =>
-        page.evaluate(async (dir) => {
-          const project = await window.shopfloor.projects.register(dir)
-          const [existing] = await window.shopfloor.tasks.list(project.id)
-          if (existing != null) return (await window.shopfloor.runs.get(existing.id)) ?? {}
-          const task = await window.shopfloor.tasks.create(project.id, { title: 'Claude', description: '' })
-          await window.shopfloor.runs.submit(task.id, 'default')
-          return {}
-        }, projectDir)
-      await expect.poll(async () => (await run()).status, { timeout: 30000 }).toMatch(/success|failed/)
-      expect((await run()).error ?? null).toBeNull()
-      // The branch is saved shortly after the run counts as a success.
-      await expect.poll(async () => (await run()).branchName, { timeout: 30000 }).toBeTruthy()
-      const { branchName } = await run()
-      expect(execSync(`git show ${branchName}:hello.txt`, { cwd: projectDir, encoding: 'utf8' })).toContain('hello')
-    } finally {
-      // Close the app first: Windows can't delete the project's open database.
-      await electronApp.close()
-      await cleanup()
-    }
-  })
-})
+  )
+  const taskId = await page.evaluate(
+    async ({ dir, images }) => {
+      const project = await window.shopfloor.projects.register(dir)
+      const task = await window.shopfloor.tasks.create(project.id, { title: 'Claude', description: '', images })
+      await window.shopfloor.runs.submit(task.id, 'default')
+      return task.id
+    },
+    { dir: projectDir, images }
+  )
+  const run = (): Promise<{ status?: string; error?: string | null; branchName?: string | null }> =>
+    page.evaluate(async (id) => (await window.shopfloor.runs.get(id)) ?? {}, taskId)
+  await expect.poll(async () => (await run()).status, { timeout: 30000 }).toMatch(/success|failed/)
+  expect((await run()).error ?? null).toBeNull()
+  // The branch is saved shortly after the run counts as a success.
+  await expect.poll(async () => (await run()).branchName, { timeout: 30000 }).toBeTruthy()
+  return (await run()).branchName as string
+}
