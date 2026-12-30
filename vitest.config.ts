@@ -7,13 +7,10 @@ export default defineConfig({
   plugins: [react(), licenseList()],
   test: {
     environment: 'node',
-    // 'threads' instead of the default 'forks': this Windows dev box hits a
-    // native better-sqlite3/tinypool worker-crash flake under 'forks'
-    // ("Worker exited unexpectedly") that never reproduced under 'threads'
-    // across repeated verification during Milestone 4 (docs/MAINTENANCE.md
-    // §8) — confirmed as the actual root cause of that flake, not just a
-    // workaround to retry with.
-    pool: 'threads',
+    // On Windows, two threads that start a program at the same moment can give each other's program the
+    // same pipe. The first then only seems to end when the second does, which held up git for 30 seconds
+    // and more. A process per file rules that out. See docs/MAINTENANCE.md section 8.
+    pool: process.platform === 'win32' ? 'forks' : 'threads',
     // Many tests run the real git, and starting a program takes far longer on Windows.
     // So does preparing and clearing up, which wait for the same git and disk.
     testTimeout: process.platform === 'win32' ? 30_000 : 5_000,
