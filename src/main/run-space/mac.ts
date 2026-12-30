@@ -92,7 +92,7 @@ export const mac: SpaceSystem = {
     }
   },
   startProblem: () => null,
-  gaps: []
+  gaps: ['When a program is blocked many times in a row, macOS can lose the attempt after that. It was still blocked.']
 }
 
 const follow: Watch['follow'] = (pid, onMemory) => {
