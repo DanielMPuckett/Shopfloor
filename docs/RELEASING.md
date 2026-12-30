@@ -48,6 +48,13 @@ Codex and Grok Build need to be installed, but not signed in: your own settings 
 used. Ollama needs to run with a context length of 16k or more, and the model `qwen3:4b`. `REAL_OLLAMA_MODEL` chooses another one, for
 example `ollama/llama3.1:8b`.
 
+One more test runs the sample project in the app, with a real model that repairs a circuit. It takes up to 45 minutes without a graphics card:
+
+```sh
+pnpm build
+REAL_OLLAMA_URL=http://127.0.0.1:11434 REAL_OLLAMA_MODEL=qwen3:4b pnpm test:e2e three-tools -g 'a real model'
+```
+
 Then the files that were tested go to a GitHub Release for the tag. The tag has to be the version in
 `package.json`, or it stops there. A version with a hyphen, such as `v0.2.0-beta.1`, becomes a
 pre-release.

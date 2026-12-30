@@ -26,6 +26,7 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.DIALOG_OPEN_PROJECT) as Promise<Project | null>,
     clone: (repoUrl: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_CLONE, repoUrl) as Promise<Project>,
+    createSample: (model: string) => ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_CREATE_SAMPLE, model) as Promise<{ project: Project; taskId: string }>,
     createPractice: () => ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_CREATE_PRACTICE) as Promise<Project>,
     createNew: (name: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_CREATE_NEW, name) as Promise<Project>,

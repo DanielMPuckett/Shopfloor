@@ -163,6 +163,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           openDialog: async () => sampleProject,
           clone: async () => sampleProject,
           createPractice: async () => sampleProject,
+          createSample: async () => ({ project: sampleProject, taskId: 't' }),
           createNew: async () => sampleProject,
           getFacts: async () => ({ hasPipelines: false, testCommand: 'npm test', hasRemote: true }),
           createYaml: async () => undefined

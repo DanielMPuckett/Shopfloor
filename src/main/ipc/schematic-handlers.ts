@@ -11,12 +11,16 @@ import { kicadFiles } from '../tools/schematic-editor/export'
 import { addSchematic, createSchematic, listSchematics, markOfSchematic, openSchematic, saveSchematic } from '../tools/schematic-editor/files'
 import { openKicad } from '../tools/schematic-editor/import-kicad'
 
-/** The Schematic editor's files. `projects` are the ones in the user's list. */
-export function registerSchematicHandlers(projects: () => Array<{ id: string; path: string }>): void {
-  const pathOf = (projectId: string): string => {
+/** The Schematic editor's files. `projects` are the ones in the user's list, and `copyOf` gives the folder a run works in. */
+export function registerSchematicHandlers(projects: () => Array<{ id: string; path: string }>, copyOf: (projectPath: string, runId: string) => string | undefined): void {
+  const pathOf = (place: string): string => {
+    const [projectId, runId] = place.split('/runs/')
     const project = projects().find((p) => p.id === projectId)
     if (project == null) throw new Error('This project is not in your list.')
-    return project.path
+    if (runId == null) return project.path
+    const copy = copyOf(project.path, runId)
+    if (copy == null || !existsSync(copy)) throw new Error('The run no longer has a copy of the project.')
+    return copy
   }
   const api: SchematicsApi = {
     list: (id) => listSchematics(pathOf(id)),

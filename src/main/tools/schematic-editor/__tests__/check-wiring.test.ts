@@ -34,6 +34,13 @@ it('doesn’t pass with errors, and hands them on', async () => {
   expect(items.map(itemProblem)).toEqual([null, null, null])
 })
 
+it('hands on warnings too when none may be left', async () => {
+  const { passed, items = [] } = await run({ file: 'hardware/sensor-node.kicad_sch', strict: true })
+  expect(passed).toBe(false)
+  expect(items.map((item) => (item.value as { severity?: string }).severity)).toEqual([undefined, 'high', 'high', 'medium'])
+  expect(items.map(itemProblem)).toEqual([null, null, null, null])
+})
+
 it('checks what it received, or else every schematic of the project', async () => {
   save('circuits/one.circuit.yaml')
   save('circuits/two.circuit.yaml')

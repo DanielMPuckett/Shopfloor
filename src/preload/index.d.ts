@@ -22,6 +22,8 @@ declare global {
         list: () => Promise<Project[]>
         openDialog: () => Promise<Project | null>
         clone: (repoUrl: string) => Promise<Project>
+        /** Makes the project that shows how tools work together, with its task. */
+        createSample: (model: string) => Promise<{ project: Project; taskId: string }>
         createPractice: () => Promise<Project>
         createNew: (name: string) => Promise<Project>
         getFacts: (projectPath: string) => Promise<ProjectFacts>

@@ -68,13 +68,14 @@ import {
   getWorktreeSessionById
 } from '../worktree/manager'
 import { DB_PATH_ENV_VAR, dbPathForWorktree } from '../worktree/env-conventions'
-import { cloneProject, newProjectYaml, scaffoldNewProject, scaffoldPracticeProject, type ScaffoldedProject } from '../projects/project-creation'
+import { cloneProject, newProjectYaml, scaffoldNewProject, scaffoldPracticeProject, scaffoldSampleProject, type ScaffoldedProject } from '../projects/project-creation'
 import { readProjectFacts } from '../projects/project-facts'
 import { commitSetup, startRepository } from '../projects/project-git'
 import type { ProjectFacts, ProjectSetup } from '@shared/starter-pipelines'
 import { getBoard } from '../tasks/board-setup'
 import { noteMoves } from '../tasks/task-moves'
 import { blockersOf, getTask, listTasks, updateTask, deleteTask } from '../tasks/task-status'
+import { SAMPLE_TASK } from '../../shared/sample-project'
 import { insertTask } from '../tasks/insert-task'
 import { attachSentItem, openItem } from '../tasks/task-items'
 import { saveTaskImages, getTaskImages } from '../tasks/task-images'
@@ -681,6 +682,16 @@ export function registerHandlers(
   ipcMain.handle(IPC_CHANNELS.PROJECTS_CREATE_PRACTICE, async (): Promise<Project> => {
     const { files, ...project } = scaffoldPracticeProject()
     return startProject(project, files)
+  })
+
+  // ---- projects:create-sample -----------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.PROJECTS_CREATE_SAMPLE, async (_event, model: string): Promise<{ project: Project; taskId: string }> => {
+    const { files, ...made } = scaffoldSampleProject(model)
+    const project = await startProject(made, files)
+    const projectDb = getProjectDb(project.path)
+    const taskId = insertTask(projectDb, project.id, SAMPLE_TASK)
+    updateTask(projectDb, taskId, { doneWhen: SAMPLE_TASK.doneWhen })
+    return { project, taskId }
   })
 
   // ---- project:facts --------------------------------------------------------
@@ -1824,7 +1835,7 @@ export function registerHandlers(
 
   const listProjects = (): Array<{ id: string; name: string; path: string }> => db.prepare('SELECT id, name, path FROM projects').all() as Array<{ id: string; name: string; path: string }>
   registerToolLibraryHandlers(listProjects)
-  registerSchematicHandlers(listProjects)
+  registerSchematicHandlers(listProjects, (project, runId) => getSessionForRun(getProjectDb(project), runId)?.path)
   registerCaptureHandlers(listProjects)
   registerBoardHandlers((projectId) => openProject(projectId).projectDb)
   registerAuthorizedTargetsHandlers(listProjects)
