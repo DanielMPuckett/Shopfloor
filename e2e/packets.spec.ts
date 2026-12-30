@@ -28,7 +28,7 @@ async function scrollToTalk(page: Page, name: RegExp): Promise<Locator> {
   return button
 }
 
-test('a person opens a capture and finds the packet that refused a connection', async ({ page }) => {
+test('a person opens a capture and finds the packet that refused a connection', async ({ page, electronApp }) => {
   const { projectDir, cleanup } = await createTempProject()
   writeFileSync(path.join(projectDir, 'garden.pcapng'), exampleCapture())
   writeFileSync(path.join(projectDir, 'damaged.pcapng'), exampleCapture().subarray(0, 3000))
@@ -110,11 +110,12 @@ test('a person opens a capture and finds the packet that refused a connection', 
     await page.getByRole('button', { name: /^damaged\.pcapng/ }).click()
     await expect(page.getByText(/The file is cut off in packet \d+/)).toBeVisible()
   } finally {
+    await electronApp.close()
     await cleanup()
   }
 })
 
-test('the app goes on while a large capture is read', async ({ page }) => {
+test('the app goes on while a large capture is read', async ({ page, electronApp }) => {
   test.setTimeout(400_000)
   const { projectDir, cleanup } = await createTempProject()
   // The same packets again and again. BIG_CAPTURE_MB=1000 tries it with a gigabyte.
@@ -181,11 +182,12 @@ test('the app goes on while a large capture is read', async ({ page }) => {
     process.stdout.write(`${JSON.stringify({ count, longest, took })}\n`)
     await shot(page, 'large')
   } finally {
+    await electronApp.close()
     await cleanup()
   }
 })
 
-test('a person learns how a web page reaches their computer', async ({ page }) => {
+test('a person learns how a web page reaches their computer', async ({ page, electronApp }) => {
   const { projectDir, cleanup } = await createTempProject()
   try {
     await open(page, projectDir)
@@ -229,6 +231,7 @@ test('a person learns how a web page reaches their computer', async ({ page }) =
     await next.click()
     await expect(lesson.getByText('You finished this lesson.')).toBeVisible()
   } finally {
+    await electronApp.close()
     await cleanup()
   }
 })

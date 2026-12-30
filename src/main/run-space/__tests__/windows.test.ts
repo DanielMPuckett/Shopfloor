@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { parseRunSpace, type RunSpaceLimits, type RunSpaceResult } from '../../../shared/run-space'
 import { restoreSnapshot, saveSnapshot } from '../snapshots'
 import { runInSpace } from '../run-space'
-import { asBatchLine, setVariable, windows } from '../windows'
+import { asBatchLine, opensToOthers, setVariable, touches, windows } from '../windows'
 
 // The same as the tests for the other systems, in the words of cmd.exe. They
 // need an account in Windows, which vitest.config.ts adds on GitHub's computers only.
@@ -15,6 +15,15 @@ it('writes commands and variables for a batch file, where some characters mean s
   expect(asBatchLine('for %i in (*.txt) do echo %~nxi 100% %PATH% %PATH:~0,3%')).toBe('for %%i in (*.txt) do echo %%~nxi 100%% %PATH% %PATH:~0,3%')
   expect(setVariable('PORTS', '[{"id":"a&b"}] 5% & more')).toBe('set "PORTS=[{"id":"a^&b"}] 5%% & more"')
   expect(() => setVariable('A', 'x\ny')).toThrow('line break')
+})
+
+it('locks Shopfloor’s own folder where other accounts could open it', () => {
+  expect(opensToOthers('C:\\Users\\me\\.shopfloor "D:AI(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;FA;;;S-1-5-21-1-2-3-1001)"')).toBe(false)
+  expect(opensToOthers('"D:PAI(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"')).toBe(true)
+  expect(opensToOthers('"D:(A;;FA;;;S-1-5-11)"')).toBe(true)
+  expect(opensToOthers('"D:NO_ACCESS_CONTROL"')).toBe(true)
+  expect(opensToOthers('')).toBe(true)
+  expect([touches(join(tmpdir(), 'none'), tmpdir()), touches(tmpdir(), join(tmpdir(), 'none', 'deeper')), touches(join(tmpdir(), 'ab'), join(tmpdir(), 'a'))]).toEqual([true, true, false])
 })
 
 describe.runIf(process.platform === 'win32' && process.env['CI'] != null)('a command in a run space on Windows', () => {
@@ -30,6 +39,7 @@ describe.runIf(process.platform === 'win32' && process.env['CI'] != null)('a com
     writeFileSync(join(project, 'readme.txt'), 'a project')
     mkdirSync(join(project, 'docs'))
     writeFileSync(secret, 'the secret')
+    mkdirSync(join(homedir(), '.shopfloor'), { recursive: true })
     server = createServer((_request, response) => {
       requests++
       response.end('reached')
@@ -67,6 +77,7 @@ describe.runIf(process.platform === 'win32' && process.env['CI'] != null)('a com
       `const fs = require('fs'), http = require('http'), net = require('net')
       try { console.log(fs.readFileSync(${JSON.stringify(secret)}, 'utf8')) } catch (err) { console.log('file', err.code) }
       try { fs.writeFileSync(${JSON.stringify(join(homedir(), 'new.txt'))}, 'x') } catch (err) { console.log('write', err.code) }
+      try { fs.writeFileSync(${JSON.stringify(join(homedir(), '.shopfloor', 'new.txt'))}, 'x') } catch (err) { console.log('own', err.code) }
       net.connect(${port}, '127.0.0.1').on('connect', () => console.log('reached')).on('error', (err) => {
         console.log('direct', err.code)
         const via = new URL(process.env.HTTP_PROXY)
@@ -78,7 +89,7 @@ describe.runIf(process.platform === 'win32' && process.env['CI'] != null)('a com
       })`
     )
     const { output, blocked, gaps } = await run('node break-out.js')
-    expect(output).toMatch(/^file (EPERM|EACCES)\nwrite (EPERM|EACCES)\ndirect E\w+\nproxy 403\n$/)
+    expect(output).toMatch(/^file (EPERM|EACCES)\nwrite (EPERM|EACCES)\nown (EPERM|EACCES)\ndirect E\w+\nproxy 403\n$/)
     expect(requests).toBe(0)
     expect(blocked).toMatchObject([{ kind: 'network', target: `127.0.0.1:${port}` }])
     expect(gaps).toHaveLength(2)

@@ -57,6 +57,8 @@ export interface SpaceSystem {
   watch: (wrapped: Wrapped, walls: Walls, onAttempt: (attempt: Attempt) => void) => Promise<Watch>
   /** Why it could not start, seen from what it printed, or null when the command itself failed. */
   startProblem: (printed: string) => string | null
+  /** Leaves out of the locked paths what the command can't reach anyway, where locking costs time. */
+  lock?: (locked: string[], open: string[]) => Promise<string[]>
   /** What only this system needs to know, given the folder with sandbox-runtime's own programs. */
   settings?: (helpers: string) => Partial<SandboxRuntimeConfig>
   /** For a system that gives the command an account of its own: the line that also sets up its home, and the one that deletes it. */

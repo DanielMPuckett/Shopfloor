@@ -481,6 +481,8 @@ describe('an agent that uses Shopfloor’s tools', () => {
     expect(await run(graph([worker([CHECK])]))).toEqual(ok)
     expect(JSON.parse(answers[0])).toMatchObject({ passed: true, summary: 'Ready to start: 1' })
     expect(answers[1]).toMatch(/^Error: Item 1: /)
+    // What it needs to do it right, which it is only told now
+    expect(answers[1]).toContain('as JSON Schema: {')
     expect(answers[2]).toBe('Error: There is no setting "speed".')
     const uses = lastTry()?.toolUses
     expect(uses).toMatchObject([

@@ -77,7 +77,7 @@ async function start({ command, limits, cwd, env = {}, input = '', onOutput, sig
   const helpers = helperFolder()
   const writable = [...(system.ownHome == null ? [home, temp] : []), ...folders.write]
   const visible = [...system.programFolders(process.env), helpers, sockets, ...system.readable(folders.read, writable)]
-  const locked = lockedPaths(cwd)
+  const locked = (await system.lock?.(lockedPaths(cwd), [...visible, ...writable])) ?? lockedPaths(cwd)
   const tidyUp = await system.prepare?.({ cwd, visible, writable, locked })
   const walls: SandboxRuntimeConfig = {
     ...system.settings?.(helpers),

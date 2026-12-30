@@ -127,7 +127,7 @@ async function use(tool: BuiltTool, action: ToolAction, args: Record<string, unk
     record({ result: done.result })
     const { passed, summary, measures } = done.result
     // The task comes back with everything attached to it. The agent only needs what is new.
-    const answer = JSON.stringify({ passed, summary, measures, items: done.items.filter((item) => item.type !== 'task') }, null, 2)
+    const answer = JSON.stringify({ passed, summary, measures, items: done.items.filter((item) => item.type !== 'task') })
     return answer.length <= MAX_ANSWER ? answer : `${answer.slice(0, MAX_ANSWER)}\n(The rest is left out. The complete items are attached to the task.)`
   } finally {
     await rm(folder, { recursive: true, force: true })
@@ -139,7 +139,10 @@ function readItems(items: unknown): PortItem[] | string {
   for (const [i, item] of items.entries()) {
     const { type, value } = (item ?? {}) as { type?: unknown; value?: unknown }
     const problem = typeof type !== 'string' || value === undefined ? 'needs "type" and "value"' : itemProblem({ type, value })
-    if (problem != null) return `Item ${i + 1}: ${problem}`
+    if (problem != null) {
+      const format = typeof type === 'string' && isKnownItemType(type) ? ` The format of a ${type} item, as JSON Schema: ${JSON.stringify(itemFormat(type))}` : ''
+      return `Item ${i + 1}: ${problem.replace(/\.$/, '')}.${format}`
+    }
   }
   return items as PortItem[]
 }
@@ -171,10 +174,10 @@ const OPTION_TYPE: Record<ToolOption['kind'], string> = { text: 'string', number
 function inputSchema(tool: BuiltTool, action: ToolAction): McpToolInputSchema {
   const options = action.options ?? []
   const types = ['task', ...tool.accepts].filter(isKnownItemType)
-  const item =
-    tool.accepts.includes('any') || types.length > 6
-      ? { type: 'object', properties: { type: { type: 'string' }, value: {} }, required: ['type', 'value'] }
-      : { anyOf: types.map((type) => ({ type: 'object', properties: { type: { const: type }, value: itemFormat(type) }, required: ['type', 'value'] })) }
+  // Their formats are long, and most uses pass no items: a model on the person's own computer reads and thinks
+  // about each for minutes. So an agent gets the format of a type once it makes a wrong one.
+  const known = tool.accepts.includes('any') ? {} : { enum: types }
+  const item = { type: 'object', properties: { type: { type: 'string', ...known }, value: {} }, required: ['type', 'value'] }
   return {
     type: 'object',
     properties: {

@@ -75,7 +75,7 @@ test('a card starts as a task and moves with its run', async ({ page, electronAp
   }
 })
 
-test('a person changes the stages and fields of a board', async ({ page }) => {
+test('a person changes the stages and fields of a board', async ({ page, electronApp }) => {
   const { projectDir, cleanup } = await createTempProject()
   try {
     await page.evaluate(async (dir) => {
@@ -123,11 +123,12 @@ test('a person changes the stages and fields of a board', async ({ page }) => {
     await expect(page.getByRole('region', { name: 'Backlog', exact: true }).getByText('Fix the door')).toBeVisible()
     expect((await stages()).map((s) => s.replace(/\d+$/, ''))).toEqual(['Backlog', 'Running', 'Needs you', 'In review', 'Done'])
   } finally {
+    await electronApp.close()
     await cleanup()
   }
 })
 
-test('a person puts tasks in order, and plans and finishes a sprint', async ({ page }) => {
+test('a person puts tasks in order, and plans and finishes a sprint', async ({ page, electronApp }) => {
   const { projectDir, cleanup } = await createTempProject()
   try {
     await page.evaluate(async (dir) => {
@@ -202,11 +203,12 @@ test('a person puts tasks in order, and plans and finishes a sprint', async ({ p
     await expect(page.getByRole('region', { name: 'Sprint 2', exact: true }).getByRole('listitem')).toHaveText([/Paint/])
     await shoot('plan-finished')
   } finally {
+    await electronApp.close()
     await cleanup()
   }
 })
 
-test('a task shows what it waits for and the bugs found in it', async ({ page }) => {
+test('a task shows what it waits for and the bugs found in it', async ({ page, electronApp }) => {
   const { projectDir, cleanup } = await createTempProject()
   try {
     await page.evaluate(async (dir) => {
@@ -233,11 +235,12 @@ test('a task shows what it waits for and the bugs found in it', async ({ page })
     await page.getByRole('menuitem', { name: 'Move to Done' }).click()
     await expect(paint).not.toContainText('Blocked')
   } finally {
+    await electronApp.close()
     await cleanup()
   }
 })
 
-test('moving a task starts a pipeline, and it gets to Done only when everything is true', async ({ page }) => {
+test('moving a task starts a pipeline, and it gets to Done only when everything is true', async ({ page, electronApp }) => {
   const { projectDir, cleanup } = await createTempProject()
   try {
     const file = path.join(projectDir, 'shopfloor.yaml')
@@ -298,6 +301,7 @@ test('moving a task starts a pipeline, and it gets to Done only when everything 
     await moves.last().scrollIntoViewIfNeeded()
     if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/moves.png` })
   } finally {
+    await electronApp.close()
     await cleanup()
   }
 })
@@ -339,6 +343,7 @@ test('tasks come in from a table and from Trello', async ({ page, electronApp })
     await open(path.join(__dirname, '../src/main/tasks/import/__tests__/trello-board.json'))
     await expect(dialog.getByRole('button', { name: 'Nothing to add' })).toBeDisabled()
   } finally {
+    await electronApp.close()
     await cleanup()
   }
 })
