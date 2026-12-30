@@ -1,9 +1,10 @@
 import { UNREADABLE, CaptureIndex } from './index-file'
 import { packetTest, readFilter } from './filter'
+import { follow, type Followed } from './follow'
 import { PROTOCOLS } from './protocols'
 import { rowOf, showPacket, type PacketRow, type ShownPacket } from './read-packet'
 import { PROBLEM_BITS } from './tcp-notes'
-import { repeatsIn, troublesOf } from './troubles'
+import { firstWith, repeatsIn, troublesOf, type Trouble } from './troubles'
 import type { CaptureSummary, CaptureView, TalkRow, TimeMark, ViewSpec } from '../captures'
 import type { Source } from './file'
 
@@ -106,8 +107,16 @@ export class CaptureSession {
       bytes: t.bytes,
       from: packets.time[t.first] / 1e9,
       to: packets.time[t.last] / 1e9,
-      troubles: troublesOf(t)
+      troubles: this.troubles(i)
     }
+  }
+
+  /** With the packet that shows each. */
+  troubles(i: number): Trouble[] {
+    return troublesOf(this.index.talks[i]).map((t) => {
+      const no = t.bits != null ? firstWith(this.index, i, t.bits) : t.no
+      return { id: t.id, isSerious: t.isSerious, text: t.text, about: t.about, ...(no != null ? { no } : {}) }
+    })
   }
 
   view(spec: ViewSpec): CaptureView {
@@ -181,6 +190,22 @@ export class CaptureSession {
   rows(view: number, from: number, count: number): PacketRow[] {
     const { rows, count: all } = this.viewOf(view)
     return [...rows.subarray(from, Math.min(all, from + Math.min(count, 1000)))].map((i) => rowOf(this.index, i))
+  }
+
+  find(view: number, no: number): number | null {
+    const { rows, count } = this.viewOf(view)
+    let [from, to] = [0, count]
+    while (from < to) {
+      const middle = (from + to) >> 1
+      if (rows[middle] < no - 1) from = middle + 1
+      else to = middle
+    }
+    return from < count && rows[from] === no - 1 ? from : null
+  }
+
+  follow(talk: number): Followed {
+    if (!(talk in this.index.talks)) throw new Error('There is no such conversation.')
+    return follow(this.index, talk)
   }
 
   packet(no: number): ShownPacket {

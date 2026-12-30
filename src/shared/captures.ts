@@ -1,6 +1,7 @@
 import type { FileLink } from './item-types'
 import type { PortItem } from './pipeline-types'
 import type { PacketRow, ShownPacket } from './capture/read-packet'
+import type { Followed } from './capture/follow'
 import type { Trouble } from './capture/troubles'
 
 // ---------------------------------------------------------------------------
@@ -93,12 +94,18 @@ export interface CapturesApi {
   more: (id: string, view: number) => Promise<CaptureView>
   rows: (id: string, view: number, from: number, count: number) => Promise<PacketRow[]>
   packet: (id: string, no: number) => Promise<ShownPacket>
+  /** Where a packet is in the list, or null when the filter leaves it out. */
+  find: (id: string, view: number, no: number) => Promise<number | null>
+  /** What the two sides of a conversation said. */
+  follow: (id: string, talk: number) => Promise<Followed>
   /** The capture as an item for other tools. One from outside the project is copied first. */
   item: (id: string) => Promise<PortItem>
+  /** One conversation as evidence: the capture, with what went wrong in words. */
+  evidence: (id: string, talk: number) => Promise<PortItem>
   close: (id: string) => Promise<void>
 }
 
-export const CAPTURE_METHODS = ['list', 'open', 'pick', 'talks', 'view', 'more', 'rows', 'packet', 'item', 'close'] as const satisfies ReadonlyArray<keyof CapturesApi>
+export const CAPTURE_METHODS = ['list', 'open', 'pick', 'talks', 'view', 'more', 'rows', 'packet', 'find', 'follow', 'item', 'evidence', 'close'] as const satisfies ReadonlyArray<keyof CapturesApi>
 
 /** How far the reading of a capture is, from 0 to 1. */
 export interface CaptureProgress {

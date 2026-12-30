@@ -129,6 +129,7 @@ const finding = z.object({
   rule: z.string().optional()
 })
 export type FindingItem = z.infer<typeof finding>
+export type EvidenceItem = { name: string; source: string; at: string; file: FileLink & { sha256: string }; note?: string }
 
 const SCHEMAS = {
   text: z.string(),

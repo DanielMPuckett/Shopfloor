@@ -5,7 +5,7 @@ Captures and decodes network traffic.
 - **Group:** Network lab and packet analyzer, IT
 - **Who uses it:** Network engineers, Red team, Blue team
 - **Existing products:** Wireshark, tcpdump
-- **Status:** Selected, not built
+- **Status:** Being built. Opening and reading captures works, recording and the lesson follow.
 
 ## What it must do
 
@@ -34,10 +34,10 @@ When a connection test fails, the pipeline records a short capture and an agent 
 ```yaml
 - type: custom
   name: packet-analyzer
-  exec: shopfloor tool packet-analyzer analyze
+  exec: shopfloor tool packet-analyzer analyze --expect=192.168.1.0/24 --repeats=3
 ```
 
-This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
+See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

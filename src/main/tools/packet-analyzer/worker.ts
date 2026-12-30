@@ -9,7 +9,7 @@ import { openCaptureFile } from './open-file'
 
 export interface Ask {
   n: number
-  method: 'read' | 'talks' | 'view' | 'more' | 'rows' | 'packet'
+  method: 'read' | 'talks' | 'view' | 'more' | 'rows' | 'packet' | 'find' | 'follow' | 'talk'
   args: unknown[]
 }
 export type Reply = { n: number; result: unknown } | { n: number; error: string } | { done: number }

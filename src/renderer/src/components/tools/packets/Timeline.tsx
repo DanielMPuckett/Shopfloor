@@ -1,13 +1,8 @@
 import * as React from 'react'
+import { duration } from '@shared/capture/troubles'
 import type { CaptureView, TimeMark } from '@shared/captures'
 
 const LANE = 24
-
-/** "0.4 ms", "12 s" or "3 min": as short as it can be. */
-export function duration(seconds: number): string {
-  const [n, unit] = seconds < 0.001 ? [seconds * 1e6, 'µs'] : seconds < 1 ? [seconds * 1000, 'ms'] : seconds < 120 ? [seconds, 's'] : seconds < 7200 ? [seconds / 60, 'min'] : [seconds / 3600, 'h']
-  return `${Number(n.toPrecision(n < 100 ? 2 : 4)).toLocaleString('en-US')} ${unit}`
-}
 
 /** A time in the capture, with as many digits as tell the ends of the timeline apart. */
 function clockAt(seconds: number, view: CaptureView): string {

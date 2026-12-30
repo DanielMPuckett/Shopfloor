@@ -23,6 +23,9 @@ export function testCaptures(files: Record<string, Uint8Array>): CapturesApi {
     more: async (id, view) => get(id).more(view),
     rows: async (id, view, from, count) => get(id).rows(view, from, count),
     packet: async (id, no) => get(id).packet(no),
+    find: async (id, view, no) => get(id).find(view, no),
+    follow: async (id, talk) => get(id).follow(talk),
+    evidence: async () => { throw new Error('Not in a test') },
     item: async () => { throw new Error('Not in a test') },
     close: async (id) => void open.delete(id)
   }

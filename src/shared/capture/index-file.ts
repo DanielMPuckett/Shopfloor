@@ -346,7 +346,7 @@ export class CaptureIndex {
     } else if (talk.opened === 'agreed' && flags & ACK) {
       talk.opened = 'open'
       if (live.askedAt != null) talk.trip = time - live.askedAt
-    }
+    } else if (talk.opened === 'asked') talk.opened = 'open' // It goes on, so the answer was only not recorded
     if (flags & FIN) talk.ended ??= 'closed'
 
     const stream = live.streams[side]

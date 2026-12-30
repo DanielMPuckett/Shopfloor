@@ -200,7 +200,18 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
     accepts: ['capture', 'host'],
     produces: ['capture', 'evidence', 'dataset'],
     worksWith: ['network-intrusion-detector', 'web-traffic-inspector', 'network-troubleshooting-kit'],
-    actions: []
+    actions: [
+      {
+        id: 'analyze',
+        name: 'Look for problems in a capture',
+        summary: 'Passes when the capture has no unexpected address, no packet that was sent again and no connection that failed.',
+        options: [
+          { name: 'file', kind: 'text', summary: 'The capture to look at. When left out, the one it received, or else all of the project.' },
+          { name: 'expect', kind: 'text', summary: 'The addresses and networks that may be in it, such as 192.168.1.0/24, 203.0.113.7. Any address is fine when left out.' },
+          { name: 'repeats', kind: 'number', summary: 'How many packets may be sent again. None when left out.' }
+        ]
+      }
+    ]
   },
   {
     id: 'work-board-and-backlog',

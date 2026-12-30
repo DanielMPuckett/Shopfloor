@@ -2,7 +2,7 @@ import * as React from 'react'
 import { FolderOpen } from 'lucide-react'
 import { ResultBar } from '@components/tools/ResultBar'
 import type { ToolScreenProps } from '@components/tools/screens'
-import { SendItem } from '@components/tools/SendItem'
+import { SendItem, type ItemToMake } from '@components/tools/SendItem'
 import { ToolFrame } from '@components/tools/ToolFrame'
 import { Button } from '@components/ui/Button'
 import { StateLabel } from '@components/ui/StateLabel'
@@ -10,14 +10,16 @@ import { errorReason } from '@renderer/lib/error-reason'
 import { relativeTime } from '@renderer/lib/relative-time'
 import type { ShownPacket } from '@shared/capture/read-packet'
 import { isExpression } from '@shared/capture/filter'
-import { times } from '@shared/capture/troubles'
+import { duration, times } from '@shared/capture/troubles'
 import type { CaptureEntry, CaptureSummary, CaptureView, TalkRow } from '@shared/captures'
 import type { CaptureItem } from '@shared/item-types'
+import type { PortItem } from '@shared/pipeline-types'
+import { Conversation, TalkHead } from './Conversation'
 import { FilterBox } from './FilterBox'
 import { PacketDetails, type Part } from './PacketDetails'
 import { PacketList, useRows } from './PacketList'
 import { RawBytes } from './RawBytes'
-import { duration, Timeline } from './Timeline'
+import { Timeline } from './Timeline'
 import { VirtualRows } from './VirtualRows'
 
 export const TOOL_ID = 'packet-analyzer'
@@ -108,6 +110,13 @@ export function PacketsScreen({ project, opened }: ToolScreenProps): React.JSX.E
   )
 }
 
+/** The item is made once it is sent: a large capture takes a while. */
+const sent = (type: string, name: string, make: () => Promise<PortItem>): ItemToMake => ({
+  name,
+  type,
+  make: async () => ({ name, type, item: await make(), from: { tool: 'Packet analyzer', madeBy: 'you', at: new Date().toISOString() } })
+})
+
 interface OpenCaptureProps {
   project: ToolScreenProps['project']
   capture: { id: string; summary: CaptureSummary }
@@ -130,16 +139,33 @@ function OpenCapture({ project, capture: { id, summary }, workingOn, actions, st
   const [packet, setPacket] = React.useState<ShownPacket | null>(null)
   const [part, setPart] = React.useState<Part | null>(null)
   const [error, setError] = React.useState<string | null>(null)
+  const [reading, setReading] = React.useState(false)
   const { row, load } = useRows(id, view?.view ?? -1, view?.count ?? 0)
   const no = view != null ? row(selected)?.no : undefined
 
+  /** A packet to select once the list that has it is there. */
+  const wanted = React.useRef<number | null>(null)
+  const showPacket = (next: number): void => {
+    setReading(false)
+    void (async () => {
+      const at = view != null ? await captures.find(id, view.view, next).catch(() => null) : null
+      if (at != null) return setSelected(at)
+      // The filter leaves it out
+      wanted.current = next
+      setTyped('')
+      setFilter('')
+    })()
+  }
   React.useEffect(() => {
     let isOld = false
     void (async () => {
       try {
         let next = await captures.view(id, { ...(talk != null ? { talk: talk.talk } : {}), ...(filter !== '' ? { filter } : {}) })
         if (isOld) return
-        setSelected(0)
+        const at = wanted.current != null ? await captures.find(id, next.view, wanted.current) : null
+        if (isOld) return
+        wanted.current = null
+        setSelected(at ?? 0)
         setView(next)
         while (next.done < 1) {
           next = await captures.more(id, next.view)
@@ -191,28 +217,33 @@ function OpenCapture({ project, capture: { id, summary }, workingOn, actions, st
       result={
         notice ?? (error != null ? <ResultBar state="failed" reason={error} /> : (
           <ResultBar state={state} reason={<><span className="font-semibold">{summary.name}</span>: {[what, ...found].join('. ')}.</>}>
-            {!isEmpty && <SendItem
-              projectId={project.id}
-              currentToolId={TOOL_ID}
-              variant="secondary"
-              source={{ name: summary.name, type: 'capture', make: async () => ({ name: summary.name, type: 'capture', item: await captures.item(id), from: { tool: 'Packet analyzer', madeBy: 'you', at: new Date().toISOString() } }) }}
-            />}
+            {!isEmpty && <SendItem projectId={project.id} currentToolId={TOOL_ID} variant="secondary" source={sent('capture', summary.name, () => captures.item(id))} />}
           </ResultBar>
         ))
       }
       sideLabel="Conversations"
-      side={isEmpty ? undefined : <Talks id={id} count={summary.talks} selected={talk?.talk ?? null} onSelect={setTalk} packets={summary.packets} />}
+      side={isEmpty ? undefined : <Talks id={id} count={summary.talks} selected={talk?.talk ?? null} onSelect={(next) => {
+        setTalk(next)
+        setReading(false)
+      }} packets={summary.packets} />}
       detailsLabel="Packet details"
       details={packet != null && no != null ? <PacketDetails packet={packet} selected={part} onSelect={setPart} onFilter={(text) => setTyped(typed.trim() !== '' && isExpression(typed) ? `(${typed.trim()}) && ${text}` : text)} /> : undefined}
     >
       {isEmpty ? <p className="p-6 text-sm text-text-muted">There are no packets in this capture</p> : view != null && (
         <div className="flex h-full flex-col">
+          {talk != null && (
+            <TalkHead talk={talk} isReading={reading} onRead={setReading} onShow={showPacket}>
+              <SendItem projectId={project.id} currentToolId={TOOL_ID} source={sent('evidence', `${talk.a} to ${talk.b}`, () => captures.evidence(id, talk.talk))} />
+            </TalkHead>
+          )}
+          {talk != null && reading ? <Conversation id={id} talk={talk} onShow={showPacket} /> : <>
           <FilterBox value={typed} onChange={setTyped} onApply={setFilter} />
           <Timeline view={view} selected={packet ?? undefined} onSelect={(mark) => setSelected(mark.row)} />
           {view.done < 1 && <p role="status" className="border-b border-border px-5 py-1.5 text-xs text-text-muted">Looked at {Math.floor(view.done * 100)}% of the packets</p>}
           {view.count === 0 && view.done === 1 && <p className="flex-1 px-5 py-8 text-center text-sm text-text-muted">No packets fit “{filter}”</p>}
           {view.count > 0 && <PacketList key={view.view} count={view.count} selected={selected} onSelect={setSelected} row={row} onShow={load} />}
           {view.count > 0 && packet != null ? <RawBytes packet={packet} selected={part} onSelect={setPart} /> : <div className="h-52 shrink-0 border-t border-border bg-floor" />}
+          </>}
         </div>
       )}
     </ToolFrame>

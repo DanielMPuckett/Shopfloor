@@ -2,9 +2,9 @@ import { createHash } from 'crypto'
 import { constants, createReadStream, existsSync, realpathSync, statSync } from 'fs'
 import { copyFile, mkdir, readdir, stat } from 'fs/promises'
 import { basename, dirname, join, relative, resolve, sep } from 'path'
-import type { CaptureItem } from '../../../shared/item-types'
+import type { CaptureItem, EvidenceItem } from '../../../shared/item-types'
 import type { PortItem } from '../../../shared/pipeline-types'
-import type { CaptureEntry, CaptureSummary } from '../../../shared/captures'
+import type { CaptureEntry, CaptureSummary, TalkRow } from '../../../shared/captures'
 import { dataFolder } from '../../data-files'
 import { git } from '../../git'
 import { isInside } from '../schematic-editor/import-kicad'
@@ -60,4 +60,21 @@ export async function captureItem(project: string, { path, name, packets, second
   }
   const value: CaptureItem = { name, kind: 'network', file: link, packets, durationSeconds: seconds, ...(startedAt != null ? { startedAt } : {}) }
   return { type: 'capture', version: 1, value }
+}
+
+/** What went wrong in one conversation, with the capture that shows it. */
+export function evidenceItem({ value }: PortItem, { a, b, protocol, packets, troubles }: TalkRow): PortItem {
+  const { name, file } = value as CaptureItem
+  const what = troubles.map((t) => `${t.text}${t.no != null ? ` (packet ${t.no})` : ''}. ${t.about}`)
+  return {
+    type: 'evidence',
+    version: 1,
+    value: {
+      name: `${a} to ${b}${troubles.length > 0 ? `: ${troubles[0].text}` : ''}`,
+      source: 'Packet analyzer',
+      at: new Date().toISOString(),
+      file: { ...file, sha256: file.sha256 ?? '' },
+      note: [`${packets} packets of ${protocol} between ${a} and ${b}, in ${name}.`, ...what].join('\n')
+    } satisfies EvidenceItem
+  }
 }
