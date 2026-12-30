@@ -52,7 +52,7 @@ One more test runs the sample project in the app, with a real model that repairs
 
 ```sh
 pnpm build
-REAL_OLLAMA_URL=http://127.0.0.1:11434 REAL_OLLAMA_MODEL=qwen3:4b pnpm test:e2e three-tools -g 'a real model'
+REAL_OLLAMA_URL=http://127.0.0.1:11434 REAL_OLLAMA_MODEL=ministral-3:3b pnpm test:e2e three-tools -g 'a real model'
 ```
 
 Then the files that were tested go to a GitHub Release for the tag. The tag has to be the version in

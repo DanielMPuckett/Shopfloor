@@ -36,8 +36,9 @@ jobs:
           - { part: checked items, tests: 'returns a checked item' }
           # Also every task that is added later
           - { part: the rest, tests: '^(?!.*(changes a file|calls a tool server|returns a checked item))' }
-          # In the app itself, with three of its tools (#138)
-          - { part: three tools, app: true }
+          # In the app itself, with three of its tools (#138). Without a graphics card, qwen3 thinks for up to
+          # 25 minutes before each thing it does. This one answers at once, and needs 3 minutes for all.
+          - { part: three tools, app: true, model: 'ministral-3:3b' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -57,7 +58,7 @@ jobs:
           sudo systemctl stop ollama || true
           OLLAMA_CONTEXT_LENGTH=16384 nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
           timeout 60 sh -c 'until ollama list; do sleep 1; done'
-          ollama pull qwen3:4b
+          ollama pull ${{ matrix.model || 'qwen3:4b' }}
       - name: Run the sample project in the app
         if: matrix.app
         run: |
@@ -66,7 +67,7 @@ jobs:
           xvfb-run --auto-servernum pnpm test:e2e three-tools -g 'a real model' --retries 0
         env:
           REAL_OLLAMA_URL: http://127.0.0.1:11434
-          REAL_OLLAMA_MODEL: qwen3:4b
+          REAL_OLLAMA_MODEL: ${{ matrix.model }}
       - name: Show what the page looked like when it failed
         if: failure() && matrix.app
         run: find test-results -name error-context.md -print -exec cat {} + || true

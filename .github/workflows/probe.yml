@@ -5,9 +5,13 @@ on:
 permissions:
   contents: read
 jobs:
-  win:
-    runs-on: windows-latest
-    timeout-minutes: 30
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        m: ['ministral-3:3b', 'ministral-3:3b ', 'ministral-3:3b  ', 'ministral-3:3b   ']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,6 +21,20 @@ jobs:
         with:
           version: 10
       - run: pnpm install
-      - run: pnpm exec playwright install chromium
-      - run: pnpm build
-      - run: pnpm test:e2e board packets three-tools --reporter list
+      - run: sh scripts/allow-sandboxes.sh
+      - run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama || true
+          OLLAMA_CONTEXT_LENGTH=16384 nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          timeout 60 sh -c 'until ollama list; do sleep 1; done'
+          ollama pull ${{ matrix.m }}
+          pnpm exec playwright install --with-deps chromium
+          pnpm build
+          nohup node proxy.mjs > /dev/null 2>&1 &
+          sleep 1
+          timeout ${PROBE_MINUTES:-34}m xvfb-run --auto-servernum pnpm test:e2e three-tools -g 'a real model' --retries 0 | tail -80 || true
+          cat /tmp/proxy.log
+          grep -iE "truncat|error|warn|context" "$RUNNER_TEMP/ollama.log" | tail -20 || true
+        env:
+          REAL_OLLAMA_URL: http://127.0.0.1:11500
+          REAL_OLLAMA_MODEL: ministral-3:3b
