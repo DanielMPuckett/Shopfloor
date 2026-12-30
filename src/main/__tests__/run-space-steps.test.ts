@@ -105,12 +105,12 @@ describe('an agent step in the run space', () => {
       expect(tools).toEqual(['run_command'])
       answers = [
         await command('node -e "require(\'fs\').writeFileSync(\'made.txt\', \'made\')" && echo done'),
-        await command(`echo no > ${JSON.stringify(outside)}`),
+        await command(`echo no> "${outside}"`),
         await command('exit 3'),
         // Its git data, a hook that git would run outside, and settings of the next agent
         await command('echo gitdir: /elsewhere > .git'),
         await command('mkdir -p .claude && echo {} > .claude/settings.json'),
-        await command(`printf '#!/bin/sh\\necho escaped > ${outside}\\n' > .husky/pre-commit`)
+        await command(process.platform === 'win32' ? 'echo exit 1 > .husky\\pre-commit' : `printf '#!/bin/sh\\necho escaped > ${outside}\\n' > .husky/pre-commit`)
       ]
       return 'Finished.'
     }

@@ -1,7 +1,7 @@
 name: Probe
 on:
   push:
-    branches: ['claude/run-space-win-101']
+    branches: ['claude/run-space-agents-105']
 jobs:
   probe:
     runs-on: windows-latest
@@ -13,4 +13,4 @@ jobs:
       - uses: pnpm/action-setup@v4
         with: { version: 10 }
       - run: pnpm install --ignore-scripts
-      - run: pnpm exec vitest run src/main/run-space src/main/tools/isolated-run-space
+      - run: pnpm exec vitest run src/main/run-space src/main/tools/isolated-run-space src/main/__tests__/run-space-steps.test.ts
