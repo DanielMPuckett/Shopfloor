@@ -205,3 +205,34 @@ test('a person puts tasks in order, and plans and finishes a sprint', async ({ p
     await cleanup()
   }
 })
+
+test('a task shows what it waits for and the bugs found in it', async ({ page }) => {
+  const { projectDir, cleanup } = await createTempProject()
+  try {
+    await page.evaluate(async (dir) => {
+      const project = await window.shopfloor.projects.register(dir)
+      for (const title of ['Paint', 'Saw']) await window.shopfloor.tasks.create(project.id, { title, description: '' })
+      window.dispatchEvent(new CustomEvent('shopfloor:refresh-projects'))
+      window.location.hash = `#/projects/${project.id}/board`
+    }, projectDir)
+    const paint = page.getByRole('listitem', { name: 'Paint' })
+    await paint.getByText('Paint').click()
+    const dialog = page.getByRole('dialog', { name: 'Paint' })
+    await dialog.getByLabel('Task to link').selectOption('Saw')
+    await dialog.getByRole('button', { name: 'Add link' }).click()
+    await expect(dialog.getByRole('listitem', { name: 'Saw' })).toContainText('Is blocked by')
+    await dialog.getByLabel('New bug').fill('It drips')
+    await dialog.getByLabel('New bug').press('Enter')
+    await expect(dialog.getByRole('listitem', { name: 'It drips' })).toContainText('Backlog')
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/task-work.png` })
+    await page.keyboard.press('Escape')
+    await expect(paint).toContainText('Blocked by Saw')
+    await expect(page.getByRole('listitem', { name: 'It drips' })).toContainText('Bug')
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/blocked.png` })
+    await page.getByRole('button', { name: 'Actions for Saw' }).click()
+    await page.getByRole('menuitem', { name: 'Move to Done' }).click()
+    await expect(paint).not.toContainText('Blocked')
+  } finally {
+    await cleanup()
+  }
+})

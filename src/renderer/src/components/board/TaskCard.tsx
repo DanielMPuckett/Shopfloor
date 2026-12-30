@@ -8,12 +8,15 @@ import { TaskState } from '@components/TaskState'
 import { Button } from '@components/ui/Button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@components/ui/DropdownMenu'
 import { isUnfinished } from '@renderer/lib/task-status'
+import { StateLabel } from '@components/ui/StateLabel'
 import { cn } from '@renderer/lib/utils'
 
 export interface BoardTask {
   task: Task
   project: Project
   board: BoardSetup
+  /** The titles of the unfinished tasks that it waits for. */
+  waitsFor?: readonly string[]
 }
 
 /** What a card says about a task without opening it: its type, labels and dates. */
@@ -25,6 +28,8 @@ const shortFields = ({ task, board }: BoardTask): string[] =>
 
 export interface TaskCardActions {
   onOpen: (item: BoardTask) => void
+  /** Its text, fields and everything that belongs to it. */
+  onDetails: (item: BoardTask) => void
   onStart: (item: BoardTask) => void
   onMove: (item: BoardTask, stage: string) => void
   onDelete: (item: BoardTask) => void
@@ -35,7 +40,7 @@ export interface TaskCardProps extends TaskCardActions {
   showProject: boolean
 }
 
-export function TaskCard({ item, showProject, onOpen, onStart, onMove, onDelete }: TaskCardProps): React.JSX.Element {
+export function TaskCard({ item, showProject, onOpen, onDetails, onStart, onMove, onDelete }: TaskCardProps): React.JSX.Element {
   const { task, project, board } = item
   const fields = shortFields(item)
   // While a run is going, it alone says where the task is
@@ -59,6 +64,7 @@ export function TaskCard({ item, showProject, onOpen, onStart, onMove, onDelete 
           <span className="mt-0.5 line-clamp-2 text-xs text-text-muted">{task.description}</span>
         )}
         {fields.length > 0 && <span className="mt-1 block text-xs text-text-muted">{fields.join(' · ')}</span>}
+        {item.waitsFor != null && item.waitsFor.length > 0 && <StateLabel state="waiting" className="mt-1 text-xs [white-space:normal]">Blocked by {item.waitsFor.join(', ')}</StateLabel>}
         <AttachedChips items={task.items} />
         {saysMore && <TaskState task={task} className="mt-1 text-xs" />}
       </button>
@@ -70,7 +76,8 @@ export function TaskCard({ item, showProject, onOpen, onStart, onMove, onDelete 
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {!going && <DropdownMenuItem onSelect={() => onStart(item)}>{task.started ? 'Run again' : 'Start'}</DropdownMenuItem>}
-          <DropdownMenuItem onSelect={() => onOpen(item)}>{task.started ? 'Open run' : 'Edit'}</DropdownMenuItem>
+          {task.started && <DropdownMenuItem onSelect={() => onOpen(item)}>Open run</DropdownMenuItem>}
+          <DropdownMenuItem onSelect={() => onDetails(item)}>{task.started ? 'Details' : 'Edit'}</DropdownMenuItem>
           {!going && <DropdownMenuSeparator />}
           {!going &&
             board.stages.filter(({ id }) => id !== runStage(board) && id !== task.stage).map(({ id, name }) => (

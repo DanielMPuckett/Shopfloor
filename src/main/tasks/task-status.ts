@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3'
 import { rmSync } from 'fs'
 import { join } from 'path'
 import { listAttachedItems } from './task-items'
+import { listLinks } from './task-links'
 import { runStage, type BoardEvent, type BoardSetup } from '../../shared/board'
 import { fieldValues, getBoard, setFields } from './board-setup'
 import type { Task, TaskChanges } from '../../shared/ipc-types'
@@ -93,9 +94,11 @@ export function listTasks(db: Database.Database, projectId: string): Task[] {
   const items = listAttachedItems(db, projectId)
   const board = getBoard(db)
   const fields = fieldValues(db, { projectId })
+  const links = listLinks(db)
   return rows.map((row) => {
     const attached = items.get(row.id)
-    return { ...rowToTask(row, board, fields), ...(attached != null ? { items: attached } : {}) }
+    const linked = links.get(row.id)
+    return { ...rowToTask(row, board, fields), ...(linked != null ? { links: linked } : {}), ...(attached != null ? { items: attached } : {}) }
   })
 }
 

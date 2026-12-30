@@ -6,19 +6,26 @@ import { Dialog, DialogContent } from '@components/ui/Dialog'
 import { Input } from '@components/ui/Input'
 import { Textarea } from '@components/ui/Textarea'
 import { errorReason } from '@renderer/lib/error-reason'
+import { isUnfinished } from '@renderer/lib/task-status'
 import { usePipelineChoice } from '@renderer/lib/use-pipeline-choice'
+import type { Task } from '@shared/ipc-types'
 import { FieldInputs, type FieldValues } from './FieldInputs'
 import type { BoardTask } from './TaskCard'
+import { TaskWork } from './TaskWork'
 
 export interface TaskDialogProps {
   item: BoardTask
+  /** Every task of its project. */
+  tasks: readonly Task[]
+  onOpenRun: () => void
+  onOpenTask: (task: Task) => void
   /** After anything was saved. */
   onChanged: () => void
   onClose: () => void
 }
 
 /** A task's text, and the pipeline to start it with. */
-export function TaskDialog({ item: { task, project, board }, onChanged, onClose }: TaskDialogProps): React.JSX.Element {
+export function TaskDialog({ item: { task, project, board }, tasks, onOpenRun, onOpenTask, onChanged, onClose }: TaskDialogProps): React.JSX.Element {
   const [title, setTitle] = React.useState(task.title)
   const [description, setDescription] = React.useState(task.description)
   const [atFirst] = React.useState<FieldValues>(task.fields ?? {})
@@ -47,6 +54,7 @@ export function TaskDialog({ item: { task, project, board }, onChanged, onClose 
     }
   }
 
+  const isGoing = isUnfinished(task)
   const disabled = busy != null || title.trim() === ''
   return (
     <Dialog open onOpenChange={onClose}>
@@ -55,9 +63,9 @@ export function TaskDialog({ item: { task, project, board }, onChanged, onClose 
         description={project.name}
         footer={
           <>
-            <div className="mr-auto"><PipelineSelect choice={pipeline} disabled={busy != null} /></div>
+            <div className="mr-auto">{!isGoing && <PipelineSelect choice={pipeline} disabled={busy != null} />}</div>
             <Button variant="outline" loading={busy === 'save'} disabled={disabled} onClick={() => void save(false)}>Save</Button>
-            <Button loading={busy === 'start'} disabled={disabled} onClick={() => void save(true)}>{task.started ? 'Run again' : 'Start'}</Button>
+            {!isGoing && <Button loading={busy === 'start'} disabled={disabled} onClick={() => void save(true)}>{task.started ? 'Run again' : 'Start'}</Button>}
           </>
         }
       >
@@ -66,6 +74,7 @@ export function TaskDialog({ item: { task, project, board }, onChanged, onClose 
           <Textarea label="Description" className="min-h-[140px]" value={description} onChange={(e) => setDescription(e.target.value)} />
           <FieldInputs fields={board.fields} values={fields} onChange={setFields} />
           <AttachedItems items={task.items} task={task} />
+          <TaskWork task={task} board={board} tasks={tasks} onOpenRun={onOpenRun} onOpenTask={onOpenTask} onChanged={onChanged} />
           {error != null && <p role="alert" className="text-sm text-error [overflow-wrap:anywhere]">{error}</p>}
         </div>
       </DialogContent>

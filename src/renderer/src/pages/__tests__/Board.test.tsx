@@ -3,7 +3,7 @@ import * as React from 'react'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BoardSetup } from '@shared/board'
+import type { BoardSetup, OnGithub, TaskRun } from '@shared/board'
 import type { Task } from '@shared/ipc-types'
 import { plainBoard } from '@shared/testing/board'
 import { PROJECT, renderPage, stubApi } from '@renderer/testing/render-page'
@@ -22,7 +22,11 @@ const board = {
   addStage: vi.fn(async () => setup),
   orderStages: vi.fn(async () => setup),
   removeStage: vi.fn(async () => setup),
-  changeField: vi.fn(async () => setup)
+  changeField: vi.fn(async () => setup),
+  runsOf: vi.fn(async (): Promise<TaskRun[]> => []),
+  onGithub: vi.fn(async (): Promise<OnGithub[]> => []),
+  linkTask: vi.fn(async () => setup),
+  reportBug: vi.fn(async () => setup)
 }
 const tasks = {
   list: vi.fn(async (_projectId: string) => list),
@@ -92,6 +96,40 @@ describe('Board', () => {
     await userEvent.clear(screen.getByLabelText('Size'))
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(tasks.update).toHaveBeenCalledWith('/demo', 'Idea', expect.objectContaining({ fields: { type: 'Feature', f: null } }))
+  })
+
+  it('shows all the work of a task in one place', async () => {
+    list = [
+      task('Idea', { stage: 'done', status: 'done', started: true, links: [{ taskId: 'Loose', kind: 'bug' }, { taskId: 'Base', kind: 'blocked-by' }] }),
+      task('Loose'), task('Base'), task('Roof', { links: [{ taskId: 'Base', kind: 'blocked-by' }] })
+    ]
+    board.runsOf.mockResolvedValue([
+      { id: 'r2', pipeline: 'default', state: 'done', startedAt: 1, completedAt: Date.now(), branch: 'b' },
+      { id: 'r1', pipeline: 'default', state: 'stopped', startedAt: 1, completedAt: 2, branch: null }
+    ])
+    board.onGithub.mockResolvedValueOnce([{ kind: 'pull', number: 7, title: 'Idea', url: 'https://github.com/a/b/pull/7', state: 'merged' }])
+    show()
+    expect(within(await screen.findByRole('listitem', { name: 'Roof' })).getByText('Blocked by Base')).toBeTruthy()
+    // One that is done waits for nothing
+    expect(within(screen.getByRole('listitem', { name: 'Idea' })).queryByText(/Blocked/)).toBeNull()
+    await choose('Idea', 'Details')
+    const dialog = within(screen.getByRole('dialog'))
+    const part = async (name: string): Promise<(string | null)[]> => within(await dialog.findByRole('region', { name })).getAllByRole('listitem').map((li) => li.textContent)
+    expect(await part('Runs')).toEqual(['defaultJust nowDone', expect.stringMatching(/^default.*Stopped$/)])
+    expect((await part('On GitHub'))[0]).toBe('Pull request 7IdeaMerged')
+    expect((await part('Bugs'))[0]).toBe('LooseBacklog')
+    expect((await part('Linked tasks'))[0]).toBe('Is blocked byBaseBacklog')
+
+    await userEvent.type(dialog.getByLabelText('New bug'), 'Creaks{Enter}')
+    expect(board.reportBug).toHaveBeenCalledWith('p', 'Idea', 'Creaks')
+    await userEvent.selectOptions(dialog.getByLabelText('How it is linked'), 'Blocks')
+    await userEvent.selectOptions(dialog.getByLabelText('Task to link'), 'Roof')
+    board.linkTask.mockRejectedValueOnce(new Error('The other task waits for this one already.'))
+    await userEvent.click(dialog.getByRole('button', { name: 'Add link' }))
+    expect(board.linkTask).toHaveBeenCalledWith('p', 'Idea', { kind: 'blocks', taskId: 'Roof' })
+    expect((await dialog.findByRole('alert')).textContent).toContain('waits for this one already')
+    await userEvent.click(dialog.getByRole('button', { name: 'Loose' }))
+    expect(await screen.findByRole('dialog', { name: 'Loose' })).toBeTruthy()
   })
 
   it('says what happens to the tasks before a stage or an option goes away', async () => {

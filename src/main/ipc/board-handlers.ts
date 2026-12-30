@@ -4,6 +4,8 @@ import { BOARD_METHODS, type BoardApi, type BoardSetup } from '../../shared/boar
 import { IPC_CHANNELS } from '../../shared/ipc-types'
 import { addField, addStage, changeField, changeStage, getBoard, orderFields, orderStages, removeField, removeStage } from '../tasks/board-setup'
 import { addSprint, changeSprint, finishSprint, placeTask, removeSprint, startSprint } from '../tasks/sprints'
+import { linkTask, reportBug, unlinkTask } from '../tasks/task-links'
+import { runsOfTask, taskOnGithub } from '../tasks/task-work'
 
 /** What a person changes about the Board of a project. */
 export function registerBoardHandlers(dbOf: (projectId: string) => Database.Database): void {
@@ -23,6 +25,11 @@ export function registerBoardHandlers(dbOf: (projectId: string) => Database.Data
     orderFields: change(orderFields),
     removeField: change(removeField),
     placeTask: change(placeTask),
+    linkTask: change(linkTask),
+    unlinkTask: change(unlinkTask),
+    reportBug: change((db, taskId: string, title: string) => reportBug(db, taskId, title)),
+    runsOf: async (projectId, taskId) => runsOfTask(dbOf(projectId), taskId),
+    onGithub: async (projectId, taskId) => taskOnGithub(dbOf(projectId), taskId),
     addSprint: change(addSprint),
     changeSprint: change(changeSprint),
     removeSprint: change(removeSprint),

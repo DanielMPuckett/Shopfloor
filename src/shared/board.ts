@@ -74,6 +74,37 @@ export interface BoardSetup {
   sprints: Sprint[]
 }
 
+/** How a task is connected to another one, as this task sees it. `bug` is one that was found in it. */
+export type LinkKind = 'blocked-by' | 'blocks' | 'bug' | 'bug-of' | 'relates'
+export const LINK_KINDS: ReadonlyArray<{ id: LinkKind; label: string }> = [
+  { id: 'blocked-by', label: 'Is blocked by' },
+  { id: 'blocks', label: 'Blocks' },
+  { id: 'bug', label: 'Has the bug' },
+  { id: 'bug-of', label: 'Is a bug in' },
+  { id: 'relates', label: 'Relates to' }
+]
+export interface TaskLink {
+  taskId: string
+  kind: LinkKind
+}
+
+export interface TaskRun {
+  id: string
+  pipeline: string | null
+  state: 'waiting' | 'running' | 'needs-you' | 'done' | 'failed' | 'stopped'
+  startedAt: number | null
+  completedAt: number | null
+  branch: string | null
+}
+/** What GitHub says now. */
+export interface OnGithub {
+  kind: 'pull' | 'issue'
+  number: number
+  title: string
+  url: string
+  state: 'open' | 'draft' | 'merged' | 'closed'
+}
+
 export interface BoardApi {
   get: (projectId: string) => Promise<BoardSetup>
   addStage: (projectId: string, name: string) => Promise<BoardSetup>
@@ -90,6 +121,14 @@ export interface BoardApi {
   removeField: (projectId: string, id: string) => Promise<BoardSetup>
   /** Puts a task before another one, or last in its sprint. Without a sprint it is in the backlog. */
   placeTask: (projectId: string, taskId: string, place: { sprint: string | null; before: string | null }) => Promise<BoardSetup>
+  linkTask: (projectId: string, taskId: string, link: TaskLink) => Promise<BoardSetup>
+  unlinkTask: (projectId: string, taskId: string, link: TaskLink) => Promise<BoardSetup>
+  /** Makes a task for a bug that was found in this one. */
+  reportBug: (projectId: string, taskId: string, title: string) => Promise<BoardSetup>
+  /** The newest first. */
+  runsOf: (projectId: string, taskId: string) => Promise<TaskRun[]>
+  /** The pull requests of its runs and the issue it came from. This asks GitHub, unless the task has neither. */
+  onGithub: (projectId: string, taskId: string) => Promise<OnGithub[]>
   addSprint: (projectId: string, plan: SprintPlan) => Promise<BoardSetup>
   changeSprint: (projectId: string, id: string, plan: SprintPlan) => Promise<BoardSetup>
   /** Only one that didn't start. Its tasks go back to the backlog. */
@@ -100,7 +139,7 @@ export interface BoardApi {
   finishSprint: (projectId: string, id: string, to: string | null) => Promise<BoardSetup>
 }
 
-export const BOARD_METHODS = ['get', 'addStage', 'changeStage', 'orderStages', 'removeStage', 'addField', 'changeField', 'orderFields', 'removeField', 'placeTask', 'addSprint', 'changeSprint', 'removeSprint', 'startSprint', 'finishSprint'] as const satisfies ReadonlyArray<keyof BoardApi>
+export const BOARD_METHODS = ['get', 'addStage', 'changeStage', 'orderStages', 'removeStage', 'addField', 'changeField', 'orderFields', 'removeField', 'placeTask', 'linkTask', 'unlinkTask', 'reportBug', 'runsOf', 'onGithub', 'addSprint', 'changeSprint', 'removeSprint', 'startSprint', 'finishSprint'] as const satisfies ReadonlyArray<keyof BoardApi>
 
 /** Whether a task in this stage is finished: runs that went well end there. */
 export const isDoneStage = ({ moves }: BoardSetup, stage: string): boolean => stage === moves.merged || stage === moves.passed

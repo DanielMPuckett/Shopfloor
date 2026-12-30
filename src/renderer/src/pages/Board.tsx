@@ -2,7 +2,7 @@ import * as React from 'react'
 import { DndContext, DragOverlay, PointerSensor, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { Plus, Settings2 } from 'lucide-react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { runStage, type BoardSetup } from '@shared/board'
+import { isDoneStage, runStage, type BoardSetup } from '@shared/board'
 import type { Project, Task } from '@shared/ipc-types'
 import { BoardSettings } from '@components/board/BoardSettings'
 import { PlanView } from '@components/board/PlanView'
@@ -25,6 +25,12 @@ import { useAppStore } from '@stores/appStore'
 
 const REFRESH_MS = 2000
 
+const blockersOf = (task: Task, tasks: readonly Task[], board: BoardSetup): string[] =>
+  isDoneStage(board, task.stage) ? [] : (task.links ?? []).flatMap(({ kind, taskId }) => {
+    const other = kind === 'blocked-by' ? tasks.find((t) => t.id === taskId) : undefined
+    return other != null && !isDoneStage(board, other.stage) ? [other.title] : []
+  })
+
 /** The tasks of these projects, read again and again so that cards move with their runs. */
 function useBoardTasks(projects: Project[]): { items: BoardTask[] | null; boards: ReadonlyMap<string, BoardSetup>; loaded: Project[]; unreadable: Project[]; refresh: () => Promise<void> } {
   const [items, setItems] = React.useState<BoardTask[] | null>(null)
@@ -38,7 +44,7 @@ function useBoardTasks(projects: Project[]): { items: BoardTask[] | null; boards
     const lists = await Promise.allSettled(projects.map(async (p) => ({ tasks: await window.shopfloor.tasks.list(p.id), board: await window.shopfloor.board.get(p.id) })))
     // One that was asked for later has the newer answer
     if (turn !== latest.current) return
-    setItems(lists.flatMap((list, i) => (list.status === 'fulfilled' ? list.value.tasks.map((task) => ({ task, project: projects[i], board: list.value.board })) : [])))
+    setItems(lists.flatMap((list, i) => (list.status === 'fulfilled' ? list.value.tasks.map((task) => ({ task, project: projects[i], board: list.value.board, waitsFor: blockersOf(task, list.value.tasks, list.value.board) })) : [])))
     setBoards(new Map(lists.flatMap((list, i) => (list.status === 'fulfilled' ? [[projects[i].id, list.value.board] as const] : []))))
     setLoaded(projects)
     setUnreadable(projects.filter((_, i) => lists[i].status === 'rejected'))
@@ -193,6 +199,7 @@ export function Board(): React.JSX.Element {
       if (item.task.started) void navigate(`/projects/${item.project.id}/tasks?taskId=${item.task.id}`)
       else setEditing(item)
     },
+    onDetails: setEditing,
     onStart: setEditing,
     onMove: (item, stage) => {
       if (stage === item.task.stage) return
@@ -257,7 +264,7 @@ export function Board(): React.JSX.Element {
             {view === 'plan' && id != null && board != null ? (
               <PlanView projectId={id} board={board} tasks={inOrder.map(({ task }) => task)} onChanged={refresh} onOpen={(task) => {
                 const item = items.find((i) => i.task.id === task.id)
-                if (item != null) actions.onOpen(item)
+                if (item != null) actions.onDetails(item)
               }} />
             ) : <div className="flex min-h-0 min-w-0 flex-1 overflow-x-auto">
               {columns.map(({ key, label, stages }) => (
@@ -284,7 +291,11 @@ export function Board(): React.JSX.Element {
         </DndContext>
       )}
       {isChanging && board != null && items != null && <BoardSettings projectId={shown} board={board} tasks={items.map(({ task }) => task)} onChanged={() => void refresh()} onClose={() => setIsChanging(false)} />}
-      {editing != null && <TaskDialog key={editing.task.id} item={editing} onChanged={() => void refresh()} onClose={() => setEditing(null)} />}
+      {editing != null && <TaskDialog key={editing.task.id} item={items?.find(({ task }) => task.id === editing.task.id) ?? editing}
+        tasks={(items ?? []).flatMap(({ task, project }) => (project.id === editing.project.id ? [task] : []))}
+        onOpenRun={() => void navigate(`/projects/${editing.project.id}/tasks?taskId=${editing.task.id}`)}
+        onOpenTask={(task) => setEditing(items?.find((i) => i.task.id === task.id) ?? null)}
+        onChanged={() => void refresh()} onClose={() => setEditing(null)} />}
       {sent != null && id != null && items != null && (
         <AttachItemDialog
           projectId={id}

@@ -1,6 +1,6 @@
 // Shared IPC types — used by both main process and renderer via preload bridge
 
-import type { FieldValue } from './board'
+import type { FieldValue, TaskLink } from './board'
 import type { PipelineData, PortItem } from './pipeline-types'
 import type { AttachedFrom } from './item-types'
 import type { ToolResult } from './tools'
@@ -44,6 +44,8 @@ export interface Task {
   /** The task with the lowest comes first. */
   position?: number
   sprintId?: string
+  /** Its connections with other tasks, when it has any. */
+  links?: TaskLink[]
   /** By the id of the field, when it has any. */
   fields?: Record<string, FieldValue>
   /** What tools attached to it. */

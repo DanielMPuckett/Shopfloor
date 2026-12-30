@@ -783,6 +783,19 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       )`,
       `ALTER TABLE tasks ADD COLUMN sprint_id TEXT REFERENCES sprints(id) ON DELETE SET NULL`
     ]
+  },
+  {
+    version: 31,
+    statements: [
+      // from blocks to, from relates to to, or to is a bug found in from.
+      `CREATE TABLE task_links (
+        from_task TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        to_task TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('blocks', 'relates', 'bug')),
+        PRIMARY KEY (from_task, to_task, kind)
+      )`,
+      `CREATE INDEX idx_task_links_to ON task_links(to_task)`
+    ]
   }
 ]
 
