@@ -1,43 +1,43 @@
-import { execFile, execFileSync } from 'child_process'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'fs'
-import { homedir, tmpdir } from 'os'
-import { join, dirname } from 'path'
-import { promisify } from 'util'
+import cp from 'child_process'
+import { syncBuiltinESMExports } from 'module'
+import { appendFileSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import { it } from 'vitest'
-import { showFolders } from './src/main/run-space/windows'
-const run = promisify(execFile)
-const say = (...t: unknown[]): void => void process.stdout.write(`PROBE ${t.map(String).join(' ')}\n`)
-async function meanwhile(name: string, act: () => Promise<unknown>): Promise<void> {
-  let going = true
-  let slowest = 0
-  const loop = (async () => {
-    while (going) {
-      const at = Date.now()
-      const dir = mkdtempSync(join(tmpdir(), 'g-'))
-      await run('git', ['-C', dir, 'init', '-q'])
-      slowest = Math.max(slowest, Date.now() - at)
-    }
-  })()
+const log = join(tmpdir(), 'probe.log')
+const say = (...t: unknown[]): void => appendFileSync(log, `PROBE ${t.map(String).join(' ')}\n`)
+const t0 = Date.now()
+const real = { spawn: cp.spawn, spawnSync: cp.spawnSync }
+const show = (args: unknown): string => JSON.stringify(args)?.slice(0, 700)
+cp.spawnSync = ((file: string, args: string[], o: { input?: string }) => {
   const at = Date.now()
-  await act()
-  const took = Date.now() - at
-  going = false
-  await loop
-  say(name, 'took', took, 'slowest git init', slowest)
-}
+  const r = real.spawnSync(file, args, o as never)
+  say(at - t0, 'sync', Date.now() - at, 'ms', file.slice(-14), show(args), 'IN', show(o?.input ?? '').slice(0, 1500), 'OUT', String(r.stdout).slice(0, 300))
+  return r
+}) as never
+cp.spawn = ((file: string, args: string[], o: never) => {
+  const at = Date.now()
+  const c = real.spawn(file, args, o)
+  c.on('close', () => say(at - t0, 'async', Date.now() - at, 'ms', String(file).slice(-14), show(args)?.slice(0, 300)))
+  return c
+}) as never
+syncBuiltinESMExports()
 it('probe', async () => {
-  const sid = 'S-1-5-32-546'
-  const base = mkdtempSync(join(tmpdir(), 'many-'))
-  for (let i = 0; i < 40; i++) { mkdirSync(join(base, `d${i}`)); for (let j = 0; j < 250; j++) writeFileSync(join(base, `d${i}`, `f${j}`), 'x') }
-  const folders: string[] = []
-  for (let up = tmpdir().replace('RUNNER~1', 'runneradmin'); up.length > homedir().length; up = dirname(up)) folders.unshift(up)
-  say('home', homedir(), 'folders', folders.join(' | '))
-  await meanwhile('nothing', () => new Promise((r) => setTimeout(r, 5000)))
-  for (const f of folders) say('before', execFileSync('icacls', [f]).toString())
-  await meanwhile('new way', () => showFolders(sid, folders))
-  for (const f of folders) say('after new', execFileSync('icacls', [f]).toString())
-  say('child', execFileSync('icacls', [join(base, 'd1', 'f1')]).toString())
-  for (const f of folders) await meanwhile(`icacls remove ${f}`, () => run('icacls', [f, '/remove', `*${sid}`]))
-  for (const f of folders) await meanwhile(`icacls grant ${f}`, () => run('icacls', [f, '/grant', `*${sid}:(RA,S)`]))
-  for (const f of folders) await run('icacls', [f, '/remove', `*${sid}`])
+  say('PATH', process.env['PATH'])
+  const { runInSpace } = await import('./src/main/run-space/run-space')
+  const { parseRunSpace } = await import('./src/shared/run-space')
+  const project = realpathSync.native(mkdtempSync(join(tmpdir(), 'run-space-test-')))
+  writeFileSync(join(project, 'shopfloor.yaml'), 'version: 1')
+  // In another process, so that it goes on while this one is blocked
+  const loop = join(tmpdir(), 'loop.cjs')
+  writeFileSync(loop, `const cp=require('child_process'),fs=require('fs'),os=require('os'),p=require('path');for(;;){const at=Date.now();const d=fs.mkdtempSync(p.join(os.tmpdir(),'g-'));const made=Date.now()-at;cp.execFileSync('git',['-C',d,'init','-q']);const took=Date.now()-at;if(took>800)fs.appendFileSync(${JSON.stringify(log)},'PROBE '+(at-${t0})+' SLOW git '+took+' mkdir '+made+'\\n');cp.execFileSync(process.execPath,['-e','setTimeout(()=>0,200)'])}`)
+  const other = real.spawn(process.execPath, [loop], { stdio: 'ignore' })
+  for (let i = 1; i <= 2; i++) {
+    const at = Date.now()
+    say('--- run', i)
+    const r = await runInSpace({ command: 'echo hi', cwd: project, input: '', env: {}, limits: parseRunSpace(undefined), onOutput: () => undefined })
+    say('--- run', i, 'exit', r.exitCode, 'took', Date.now() - at)
+  }
+  other.kill()
+  process.stdout.write(readFileSync(log, 'utf8'))
 })
