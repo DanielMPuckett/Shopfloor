@@ -118,7 +118,7 @@ test('an exported course can be imported and finished', async ({ page, electronA
     await page.getByRole('button', { name: 'Check my work' }).click()
     await expect(page.getByText('Course finished')).toBeVisible({ timeout: 30_000 })
   } finally {
-    rmSync(folder, { recursive: true, force: true })
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5 })
   }
 })
 

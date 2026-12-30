@@ -29,7 +29,7 @@ beforeEach(() => {
   h.newerKey = false
   h.backend = 'gnome_libsecret'
 })
-afterEach(() => rmSync(h.home, { recursive: true, force: true }))
+afterEach(() => rmSync(h.home, { recursive: true, force: true, maxRetries: 5 }))
 
 describe('saved keys', () => {
   it('are stored encrypted, each on its own, and can be removed', async () => {

@@ -207,7 +207,7 @@ describe('Milestone 2 — integration & regression sweep (M2-11)', () => {
   afterEach(() => {
     globalDb.close()
     for (const db of projectDbs.values()) db.close()
-    rmSync(scratchRoot, { recursive: true, force: true })
+    rmSync(scratchRoot, { recursive: true, force: true, maxRetries: 5 })
   })
 
   // -------------------------------------------------------------------------

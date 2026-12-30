@@ -70,7 +70,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  rmSync(scratchRoot, { recursive: true, force: true })
+  rmSync(scratchRoot, { recursive: true, force: true, maxRetries: 5 })
 })
 
 // ---------------------------------------------------------------------------
