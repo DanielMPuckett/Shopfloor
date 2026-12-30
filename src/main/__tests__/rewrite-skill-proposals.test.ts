@@ -33,7 +33,7 @@ describe('rewrite-skill-proposals', () => {
 
   afterEach(() => {
     db.close()
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
   })
 
   function targetPath(): string {

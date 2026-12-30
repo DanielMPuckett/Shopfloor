@@ -35,7 +35,7 @@ function install(folder: string): string {
     const disk = path.join(HOME, 'disk')
     const app = path.join(HOME, 'Shopfloor.app')
     execFileSync('hdiutil', ['attach', installer(process.arch === 'arm64' ? /arm64\.dmg$/ : /\d\.dmg$/), '-nobrowse', '-mountpoint', disk])
-    rmSync(app, { recursive: true, force: true })
+    rmSync(app, { recursive: true, force: true, maxRetries: 5 })
     execFileSync('cp', ['-R', path.join(disk, 'Shopfloor.app'), app])
     execFileSync('hdiutil', ['detach', disk, '-force'])
     return path.join(app, 'Contents/MacOS/Shopfloor')

@@ -21,7 +21,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs()
-  rmSync(dir, { recursive: true, force: true })
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
 })
 
 function installCodex(events: object[], { exitCode = 0, stderr = '', hang = false } = {}): void {

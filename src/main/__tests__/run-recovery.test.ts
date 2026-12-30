@@ -95,7 +95,7 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const db of open) db.close()
-  rmSync(root, { recursive: true, force: true })
+  rmSync(root, { recursive: true, force: true, maxRetries: 5 })
   vi.restoreAllMocks()
 })
 
