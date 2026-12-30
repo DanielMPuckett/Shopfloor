@@ -1,7 +1,8 @@
 import { createHash } from 'crypto'
 import { constants, createReadStream, existsSync, realpathSync, statSync } from 'fs'
-import { copyFile, mkdir, readdir, stat } from 'fs/promises'
+import { copyFile, mkdir, readdir, stat, writeFile } from 'fs/promises'
 import { basename, dirname, join, relative, resolve, sep } from 'path'
+import { EXAMPLE_NAME, exampleCapture } from '../../../shared/capture/example'
 import type { CaptureItem, EvidenceItem } from '../../../shared/item-types'
 import type { PortItem } from '../../../shared/pipeline-types'
 import type { CaptureEntry, CaptureSummary, TalkRow } from '../../../shared/captures'
@@ -35,6 +36,14 @@ export function captureAt(project: string, file: CaptureEntry['file']): string {
   if (!existsSync(path)) throw new Error(`${file.path} is no longer there.`)
   // A link could lead out of it
   if (!isInside(realpathSync.native(root), realpathSync.native(path))) throw new Error('This capture is outside of the project.')
+  return path
+}
+
+/** Writes the sample of the lesson, again each time, and returns its path. */
+export async function sampleCapture(project: string): Promise<string> {
+  const path = join(dataFolder(project), KEPT, EXAMPLE_NAME)
+  await mkdir(dirname(path), { recursive: true })
+  await writeFile(path, exampleCapture())
   return path
 }
 

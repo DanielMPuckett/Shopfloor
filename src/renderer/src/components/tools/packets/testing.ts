@@ -1,3 +1,4 @@
+import { EXAMPLE_NAME, exampleCapture } from '@shared/capture/example'
 import { CaptureSession, finish } from '@shared/capture/session'
 import { sourceOf } from '@shared/capture/testing'
 import type { CapturesApi } from '@shared/captures'
@@ -10,13 +11,15 @@ export function testCaptures(files: Record<string, Uint8Array>): CapturesApi {
     if (session == null) throw new Error('This capture was closed.')
     return session
   }
+  const openIt = async (id: string, path: string, bytes: Uint8Array): ReturnType<CapturesApi['open']> => {
+    const session = new CaptureSession({ ...sourceOf(bytes), close: () => undefined }, { name: path, path: `/demo/${path}` })
+    open.set(id, session)
+    return finish(session.read())
+  }
   return {
     list: async () => Object.entries(files).map(([path, { length }]) => ({ file: { path }, name: path, bytes: length, at: '2026-01-01T10:00:00Z' })),
-    open: async (_project, id, { path }) => {
-      const session = new CaptureSession({ ...sourceOf(files[path]), close: () => undefined }, { name: path, path: `/demo/${path}` })
-      open.set(id, session)
-      return finish(session.read())
-    },
+    open: (_project, id, { path }) => openIt(id, path, files[path]),
+    sample: (_project, id) => openIt(id, EXAMPLE_NAME, exampleCapture()),
     pick: async () => null,
     recordSetup: async () => ({ cards: [{ id: 'Wi-Fi', address: '192.168.1.20', isInternal: false }, { id: 'lo', address: '127.0.0.1', isInternal: true }], missing: null, asksPassword: true }),
     record: async () => null,

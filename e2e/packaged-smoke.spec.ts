@@ -177,6 +177,27 @@ test.describe('Packaged build smoke test', () => {
     }
   })
 
+  // Both need files that only they use: the thread that reads a capture, and the letters of a PDF
+  test('a capture opens, and a schematic becomes a PDF', async ({ page, electronApp }) => {
+    const { projectDir, cleanup } = await createTempProject()
+    try {
+      const capture = await page.evaluate(async (dir) => {
+        const project = await window.shopfloor.projects.register(dir)
+        await window.shopfloor.schematics.create(project.id, 'Lamp')
+        return window.shopfloor.captures.sample(project.id, 'sample')
+      }, projectDir)
+      expect(capture).toMatchObject({ packets: 44, failed: 3 })
+      const { program, app } = await electronApp.evaluate(({ app }) => ({ program: process.execPath, app: app.getAppPath() }))
+      const { stdout, stderr } = spawnSync(program, [path.join(app, 'out/main/cli.js'), 'tool', 'schematic-editor', 'export', '--as=pdf', '--to=made'], { cwd: projectDir, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8' })
+      expect({ stdout, stderr }).toMatchObject({ stderr: '' })
+      const [pdf] = readdirSync(path.join(projectDir, 'made')).filter((file) => file.endsWith('.pdf'))
+      expect(readFileSync(path.join(projectDir, 'made', pdf)).subarray(0, 5).toString()).toBe('%PDF-')
+    } finally {
+      await electronApp.close()
+      await cleanup()
+    }
+  })
+
   test('a command runs in an isolated run space', async ({ electronApp }) => {
     const { projectDir, cleanup } = await createTempProject()
     try {

@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { Circle, FolderOpen } from 'lucide-react'
+import type { PacketLessonState } from '@components/tools/lessons/packets'
 import { ResultBar } from '@components/tools/ResultBar'
 import type { ToolScreenProps } from '@components/tools/screens'
 import { SendItem, type ItemToMake } from '@components/tools/SendItem'
@@ -98,6 +99,8 @@ export function PacketsScreen({ project, opened }: ToolScreenProps): React.JSX.E
     if (sent != null) void openFile({ path: sent.path, ...(sent.in != null ? { in: sent.in } : {}) })
   }, [sent, openFile])
 
+  // It is on both pages, the list and an open capture
+  const onMake = (): Promise<void> => show('the sample', (id) => captures.sample(project.id, id)).then(list)
   const startRecording = (ask: RecordAsk): void => {
     setSetup(null)
     // Only this dialog, where the person said that they may, leads here
@@ -123,13 +126,13 @@ export function PacketsScreen({ project, opened }: ToolScreenProps): React.JSX.E
 
   const dialog = setup != null && <RecordDialog setup={setup} address={host} onStart={startRecording} onClose={() => setSetup(null)} />
 
-  if (open != null) return <>{dialog}<OpenCapture key={open.id} project={project} capture={open} workingOn={workingOn} actions={actions} startFilter={host} notice={notice} onClose={() => {
+  if (open != null) return <>{dialog}<OpenCapture key={open.id} project={project} capture={open} workingOn={workingOn} actions={actions} startFilter={host} notice={notice} onMake={onMake} onClose={() => {
     void captures.close(open.id)
     current.current = null
     setOpen(null)
   }} /></>
   return (
-    <ToolFrame name="Packet analyzer" workingOn={workingOn} actions={actions} result={notice}>
+    <ToolFrame name="Packet analyzer" lesson={{ toolId: TOOL_ID, state: {} satisfies PacketLessonState, onMake }} workingOn={workingOn} actions={actions} result={notice}>
       {dialog}
       {entries == null ? null : entries.length === 0 ? (
         <p className="p-6 text-sm text-text-muted">No captures in this project yet</p>
@@ -167,10 +170,12 @@ interface OpenCaptureProps {
   startFilter: string
   /** Something about another capture, in place of the result of this one. */
   notice?: React.ReactNode
+  /** Opens what the lesson is about. */
+  onMake: () => Promise<void>
   onClose: () => void
 }
 
-function OpenCapture({ project, capture: { id, summary }, workingOn, actions, startFilter, notice, onClose }: OpenCaptureProps): React.JSX.Element {
+function OpenCapture({ project, capture: { id, summary }, workingOn, actions, startFilter, notice, onMake, onClose }: OpenCaptureProps): React.JSX.Element {
   const { captures } = window.shopfloor
   const [talk, setTalk] = React.useState<TalkRow | null>(null)
   const [typed, setTyped] = React.useState(startFilter)
@@ -244,10 +249,19 @@ function OpenCapture({ project, capture: { id, summary }, workingOn, actions, st
   ]
   const state = summary.failed > 0 ? 'failed' : found.length > 0 ? 'needs-you' : 'done'
   const isEmpty = summary.packets === 0
+  const lesson: PacketLessonState = {
+    capture: summary.name,
+    isReading: talk != null && reading,
+    filter,
+    ...(talk != null ? { talk: { a: talk.a, b: talk.b } } : {}),
+    // Not one that is still shown from before
+    ...(packet != null && packet.no === no ? { packet: { no: packet.no, info: packet.info } } : {})
+  }
 
   return (
     <ToolFrame
       name="Packet analyzer"
+      lesson={{ toolId: TOOL_ID, state: lesson, onMake }}
       workingOn={workingOn}
       actions={
         <>

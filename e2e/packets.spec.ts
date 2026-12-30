@@ -144,3 +144,47 @@ test('the app goes on while a large capture is read', async ({ page }) => {
     await cleanup()
   }
 })
+
+test('a person learns how a web page reaches their computer', async ({ page }) => {
+  const { projectDir, cleanup } = await createTempProject()
+  try {
+    await open(page, projectDir)
+    await page.getByRole('main').getByRole('button', { name: 'Learn', exact: true }).click()
+    const lesson = page.getByRole('complementary', { name: 'Lesson' })
+    const next = lesson.getByRole('button', { name: /^(Next|Finish)$/ })
+    const did = async (): Promise<void> => {
+      await expect(lesson.getByText('You did it')).toBeVisible()
+      await next.click()
+    }
+    const packets = page.getByRole('grid', { name: 'Packets' })
+    const talks = page.getByRole('complementary', { name: 'Conversations' })
+    await next.click()
+    await expect(next).toBeDisabled()
+    await lesson.getByRole('button', { name: 'Open the sample capture' }).click()
+    await expect(page.getByText(/^garden-and-shop\.pcapng/).or(page.getByText('garden-and-shop.pcapng'))).toBeVisible()
+    await shot(page, 'lesson-sample')
+    await did()
+    await packets.getByText('garden.example (A) is 192.0.2.80').click()
+    await did()
+    await talks.getByRole('button', { name: /^192\.168\.1\.20:51000/ }).click()
+    await did()
+    await page.getByRole('button', { name: 'What they said' }).click()
+    await shot(page, 'lesson-read')
+    await did()
+    await talks.getByRole('button', { name: /^192\.168\.1\.20:51003/ }).click()
+    await did()
+    await expect(next).toBeDisabled()
+    await page.getByRole('list', { name: 'Problems' }).getByRole('button', { name: /^Packet/ }).click()
+    await shot(page, 'lesson-why')
+    await did()
+    await next.click()
+    await talks.getByRole('button', { name: /^All packets/ }).click()
+    await page.getByPlaceholder(/^Filter/).fill('shop.example')
+    await expect(packets.getByRole('row')).toHaveCount(3)
+    await did()
+    await next.click()
+    await expect(lesson.getByText('You finished this lesson.')).toBeVisible()
+  } finally {
+    await cleanup()
+  }
+})

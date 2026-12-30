@@ -5,7 +5,7 @@ Captures and decodes network traffic.
 - **Group:** Network lab and packet analyzer, IT
 - **Who uses it:** Network engineers, Red team, Blue team
 - **Existing products:** Wireshark, tcpdump
-- **Status:** Being built. The lesson follows.
+- **Status:** Built
 
 ## What it must do
 

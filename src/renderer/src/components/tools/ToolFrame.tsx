@@ -12,8 +12,8 @@ export interface ToolEvent {
 export interface ToolFrameProps {
   /** The tool's name, as people see it everywhere. */
   name: string
-  /** Set by a tool's own screen: its id, and what its lesson's steps check. Adds Learn. */
-  lesson?: { toolId: string; state: unknown }
+  /** Set by a tool's own screen: its id, what its lesson's steps check, and what makes something to practise on. Adds Learn. */
+  lesson?: { toolId: string; state: unknown; onMake?: () => Promise<void> }
   /** The item this tool is working on, when it was sent one. */
   workingOn?: WorkItem
   onOpenWorkingOn?: (item: WorkItem) => void
@@ -94,7 +94,7 @@ export function ToolFrame({
         </section>
         {/* One column for both, so that the tool keeps its room beside a lesson */}
         <div className="flex min-h-0 shrink-0 flex-col max-lg:contents">
-          {lesson != null && <LessonPanel toolId={lesson.toolId} state={lesson.state} className={details != null ? 'lg:max-h-3/5 lg:border-b' : 'lg:flex-1'} />}
+          {lesson != null && <LessonPanel toolId={lesson.toolId} state={lesson.state} onMake={lesson.onMake} className={details != null ? 'lg:max-h-3/5 lg:border-b' : 'lg:flex-1'} />}
           {details != null && (
             <aside aria-label={detailsLabel} className="min-h-0 w-80 flex-1 overflow-auto border-l border-border bg-bg-subtle max-lg:w-full max-lg:flex-none max-lg:border-l-0 max-lg:border-t">
               {details}

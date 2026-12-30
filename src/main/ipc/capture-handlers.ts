@@ -2,7 +2,7 @@ import { ipcMain, type WebContents } from 'electron'
 import { CAPTURE_METHODS, type CaptureProgress, type CapturesApi, type CaptureSummary, type TalkRow } from '../../shared/captures'
 import { IPC_CHANNELS } from '../../shared/ipc-types'
 import { pickPath } from '../open-dialog'
-import { captureAt, captureItem, evidenceItem, listCaptures } from '../tools/packet-analyzer/files'
+import { captureAt, captureItem, evidenceItem, listCaptures, sampleCapture } from '../tools/packet-analyzer/files'
 import { OpenCapture } from '../tools/packet-analyzer/open-captures'
 import { record, recordSetup } from '../tools/packet-analyzer/record'
 
@@ -74,6 +74,7 @@ export function registerCaptureHandlers(projects: () => Array<{ id: string; path
       const path = await pickPath({ properties: ['openFile'], filters: [{ name: 'Captures', extensions: ['pcapng', 'pcap', 'cap'] }, { name: 'All files', extensions: ['*'] }] })
       return path == null ? null : read(page, projectId, id, path)
     },
+    sample: async (projectId, id) => read(page, projectId, id, await sampleCapture(pathOf(projectId))),
     recordSetup: () => recordSetup(),
     record: async (projectId, id, ask) => {
       const path = await recorded(page, projectId, id, ask)

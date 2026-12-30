@@ -424,6 +424,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           list: async () => [],
           open: async () => { throw new Error('Not available in Storybook') },
           pick: async () => null,
+          sample: async () => { throw new Error('Not available in Storybook') },
           recordSetup: async () => ({ cards: [], missing: null, asksPassword: false }),
           record: async () => null,
           stopRecording: async () => undefined,
