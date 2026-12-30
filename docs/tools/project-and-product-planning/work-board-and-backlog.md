@@ -5,7 +5,7 @@ Tracks tasks through custom stages, with sprints and automation.
 - **Group:** Project and product planning, Project and product planning
 - **Who uses it:** Developers, project managers, product owners
 - **Existing products:** Jira, Linear, Trello, Asana
-- **Status:** Selected, not built
+- **Status:** Built
 
 ## What it must do
 

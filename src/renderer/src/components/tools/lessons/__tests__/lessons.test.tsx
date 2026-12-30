@@ -6,13 +6,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PROJECT, renderPage, stubApi } from '@renderer/testing/render-page'
 import { useAppStore } from '@stores/appStore'
 import type { Task, ToolLessonProgress } from '@shared/ipc-types'
+import type { PipelineAST } from '@shared/pipeline-types'
 import { BUILT_TOOLS, UNFINISHED_TOOLS } from '@shared/tools'
 import { ToolFrame } from '../../ToolFrame'
 import { TOOL_LESSONS } from '..'
 import { defineLesson, LEVELS } from '../lesson'
 import { LessonList } from '../LessonList'
 import { LearnButton, LessonPanel } from '../LessonPanel'
-import { workBoardFirstTask, type WorkBoardState } from '../work-board'
+import { addPracticePipeline, PRACTICE_PIPELINE, workBoardFirstTask, workBoardSplitGoal, type WorkBoardState } from '../work-board'
 
 let progress: ToolLessonProgress[]
 const save = vi.fn(async (lessonId: string, stepsDone: number, finished: boolean) => {
@@ -132,12 +133,34 @@ describe('the lessons on Learn', () => {
   })
 })
 
-describe('the lesson of the Work board', () => {
+describe('the lessons of the Work board', () => {
   const task = (over: Partial<Task>): Task => ({ id: 'a', projectId: 'p', title: 'T', description: '', status: 'waiting', stage: 'backlog', started: false, noChanges: false, createdAt: 0, updatedAt: 0, sourceIssueNumber: null, sourceIssueUrl: null, ...over })
   const check = (step: number, now: Partial<Task>[], start: Partial<Task>[]): boolean | undefined => {
     const state = (tasks: Partial<Task>[]): WorkBoardState => ({ tasks: tasks.map(task) })
     return workBoardFirstTask.steps[step].done?.(state(now), state(start))
   }
+  it('checks how a goal is split, and how its first task gets to Done', () => {
+    const split = (title: string, now: Partial<Task>[], start: Partial<Task>[] = [], hasPractice = false): boolean | undefined =>
+      workBoardSplitGoal.steps.find((s) => s.title === title)?.done?.({ tasks: now.map(task), hasPractice }, { tasks: start.map(task) })
+    const three = [{ id: 'a' }, { id: 'b' }, { id: 'c' }]
+    expect([split('Split it into three tasks', three, [{ id: 'a' }]), split('Split it into three tasks', three)]).toEqual([false, true])
+    const waits = { links: [{ kind: 'blocked-by' }] as Task['links'] }
+    expect([split('Say what has to wait', [waits], [waits]), split('Say what has to wait', [waits], [{}])]).toEqual([false, true])
+    const doneWhen = [{ text: 'greeting.txt says hello' }] as Task['doneWhen']
+    expect([split('Say when it is finished', [{ doneWhen }]), split('Say when it is finished', [{ doneWhen, description: 'Friendly' }])]).toEqual([false, true])
+    expect([split('Get a pipeline', []), split('Get a pipeline', [], [], true)]).toEqual([false, true])
+    const ticked = doneWhen?.map((d) => ({ ...d, done: true }))
+    expect([split('Check it, then finish it', [{ stage: 'done', doneWhen }]), split('Check it, then finish it', [{ stage: 'done', doneWhen: ticked }])]).toEqual([false, true])
+  })
+  it('adds the practice pipeline once, beside those of the project', async () => {
+    let ast = { version: 1, pipelines: { own: { steps: [] } } } as unknown as PipelineAST
+    const update = vi.fn(async (_: string, next: PipelineAST) => void (ast = next))
+    stubApi({ pipeline: { load: async () => ast, update } })
+    await addPracticePipeline('/demo')
+    await addPracticePipeline('/demo')
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(Object.keys(ast.pipelines)).toEqual(['own', PRACTICE_PIPELINE])
+  })
   it('checks each thing it asks for', () => {
     expect([check(1, [{}], [{}]), check(1, [{}, { id: 'b' }], [{}])]).toEqual([false, true])
     expect([check(2, [{ description: 'x' }], [{ description: 'x' }]), check(2, [{ description: 'y' }], [{}])]).toEqual([false, true])
