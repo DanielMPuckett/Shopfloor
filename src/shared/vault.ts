@@ -6,7 +6,7 @@ import { z } from 'zod'
 export const SECRET_KINDS = ['login', 'key', 'certificate', 'note'] as const
 export type SecretKind = (typeof SECRET_KINDS)[number]
 
-interface SecretField {
+export interface SecretField {
   id: string
   label: string
   /** Never shown or sent without being asked for. The others help to find a secret. */
@@ -77,3 +77,57 @@ export interface VaultState {
 export const MIN_PASSWORD = 12
 export const LOCK_AFTER = [5, 15, 30, 60, 240] as const
 export const DEFAULT_LOCK_AFTER = 15
+
+// ---------------------------------------------------------------------------
+// Secrets of a pipeline step: `secrets: { DEPLOY_KEY: server-key }`. Its command
+// gets each one in the variable on the left. On the right is the name of a
+// secret, or `name/field` for one part of it, such as `database/username`.
+// ---------------------------------------------------------------------------
+
+export interface SecretUse {
+  /** As the step names it. */
+  ref: string
+  name: string
+  field?: string
+}
+
+/** Shorter values can't be kept out of a log: they are in many other words. */
+export const SHORTEST_VALUE = 4
+
+const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/
+const COMMANDS = ['run-shell', 'run-tests', 'custom']
+
+export function readSecretRef(ref: string): SecretUse | null {
+  const [name, field, ...more] = ref.split('/')
+  if (more.length > 0 || !secretName.safeParse(name).success || (field != null && !/^[a-z-]+$/.test(field))) return null
+  return { ref, name, ...(field != null ? { field } : {}) }
+}
+
+/** By the variable that gets it. */
+export function secretsOf(step: { [key: string]: unknown } | object): Record<string, string> {
+  const secrets = (step as { secrets?: unknown }).secrets
+  return secrets != null && typeof secrets === 'object' && !Array.isArray(secrets) ? (secrets as Record<string, string>) : {}
+}
+
+/** What is wrong with the secrets that a step names, in words for the person. */
+export function secretProblems(step: { type: string }): string[] {
+  const secrets = Object.entries(secretsOf(step))
+  if (secrets.length === 0) return []
+  if (step.type === 'invoke-model') return ['An agent never gets a secret. Give it to a step that runs a command']
+  if (!COMMANDS.includes(step.type)) return ['Only a step that runs a command can get a secret']
+  return secrets.flatMap(([variable, ref]) => {
+    if (!VARIABLE.test(variable)) return [`"${variable}" can't be the name of a variable. Use letters, digits and underscores`]
+    if (variable.toUpperCase() === 'PATH' || variable.toUpperCase().startsWith('SHOPFLOOR_')) return [`${variable} is taken. Choose another variable for the secret`]
+    return typeof ref !== 'string' || readSecretRef(ref) == null ? [`${variable} needs the name of a secret`] : []
+  })
+}
+
+/** Names the variable with what the app found out for `check-refs`, as JSON. */
+export const SECRET_FINDINGS_ENV = 'SHOPFLOOR_SECRET_FINDINGS'
+
+export interface RefFinding {
+  ref: string
+  /** Null when it is in the vault. */
+  problem: string | null
+  inLog: boolean
+}

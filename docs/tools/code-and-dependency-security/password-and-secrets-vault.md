@@ -5,7 +5,7 @@ Stores logins, keys and certificates and hands them to pipelines safely.
 - **Group:** Code and dependency security, Cyber security
 - **Who uses it:** Everyone
 - **Existing products:** 1Password, Bitwarden, KeePassXC, HashiCorp Vault
-- **Status:** Selected, not built
+- **Status:** Being built. Pipelines can use it, its screen comes next
 
 ## What it must do
 
@@ -37,7 +37,18 @@ A deploy step asks for a named key. The vault gives it to that step alone and th
   exec: shopfloor tool password-and-secrets-vault check-refs
 ```
 
-This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
+The deploy step before it names the secret. Its command gets the value in the variable on the left.
+
+```yaml
+- type: run-shell
+  name: deploy
+  command: ./deploy.sh
+  secrets:
+    DEPLOY_KEY: deploy-key
+    DATABASE_USER: database/username
+```
+
+See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

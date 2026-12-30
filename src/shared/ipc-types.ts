@@ -250,6 +250,10 @@ export type StopGateKind =
   | 'file-overlap'
   // An agent, or a tool's own step, wants to use an action that a person has to allow.
   | 'tool-approval'
+  // A step names a secret for the first time, or since its command changed.
+  | 'secret-use'
+  // Goes on by itself once the vault is open.
+  | 'vault-locked'
 
 export interface RunGatePendingPayload {
   runId: string

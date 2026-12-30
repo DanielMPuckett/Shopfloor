@@ -1,12 +1,13 @@
 import { randomBytes } from 'crypto'
 import type { PortItem } from '../../../shared/pipeline-types'
-import { COMMAND_ENV, howItEnded, type RunSpaceLimits, type RunSpaceResult } from '../../../shared/run-space'
+import { COMMAND_ENV, COMMAND_SECRETS, howItEnded, type RunSpaceLimits, type RunSpaceResult } from '../../../shared/run-space'
 import type { ToolMeasure } from '../../../shared/tools'
 import { saveDataFile } from '../../data-files'
 import { readLimits } from '../../run-space/limits'
 import { runInSpace } from '../../run-space/run-space'
 import { deleteSnapshot, restoreSnapshot, saveSnapshot } from '../../run-space/snapshots'
 import { RECORDS, recordItems, whatHappened } from '../../run-space/records'
+import { Mask } from '../../vault/mask'
 import type { RunToolAction } from '../actions'
 
 /** Ctrl+C, or the app that started this and ended its line to it. Otherwise the command would go on by itself. */
@@ -21,20 +22,26 @@ export const run: RunToolAction = async ({ items, options, cwd, onOutput }) => {
   const limits = readLimits(cwd)
   const input = items.flatMap(({ type, value }) => (type === 'text' ? [String(value)] : [])).join('\n')
   const env = JSON.parse(process.env[COMMAND_ENV] ?? '{}') as Record<string, string>
+  const mask = new Mask(JSON.parse(process.env[COMMAND_SECRETS] ?? '{}') as Record<string, string>)
   const before = options['reset'] === true ? `Before a run, ${randomBytes(4).toString('hex')}` : null
   if (before != null) await saveSnapshot({ cwd, limits }, before)
   const stopped = new AbortController()
   const stop = (): void => stopped.abort(new Error('The command was stopped.'))
   let output = ''
+  const pieces = mask.inPieces()
+  const print = (text: string): void => {
+    if (text === '') return
+    onOutput?.(text)
+    output = (output + text).slice(-KEPT_OUTPUT)
+  }
   for (const ask of ASKED_TO_STOP) process.once(ask, stop)
   const began = new Date()
   let passed = false
   let result: RunSpaceResult
   try {
-    result = await runInSpace({ command, limits, cwd, env, input, signal: stopped.signal, onOutput: (text) => {
-      onOutput?.(text)
-      output = (output + text).slice(-KEPT_OUTPUT)
-    } })
+    result = await runInSpace({ command, limits, cwd, env, input, signal: stopped.signal, onOutput: (text) => print(pieces.add(text)) })
+    print(pieces.end())
+    result = mask.all(result)
     passed = result.stoppedBy == null && result.exitCode === expected && result.blocked.length === 0
   } finally {
     for (const ask of ASKED_TO_STOP) process.off(ask, stop)

@@ -26,6 +26,8 @@ export interface AgentToolContext {
   signal?: AbortSignal
   /** Waits for a person. False when they refuse. */
   approve: (question: string) => Promise<boolean>
+  /** Variables with what only the app can tell the tool. */
+  findings?: (action: string, items: PortItem[]) => Promise<Record<string, string>>
   onUse: (use: AgentToolUse) => void
   onItems: (items: PortItem[]) => void
 }
@@ -90,6 +92,13 @@ async function use(tool: BuiltTool, action: ToolAction, args: Record<string, unk
     if (!(await context.approve(question))) return refuse('A person did not allow this. Carry on without it, or say why it is needed.')
   }
 
+  let findings: Record<string, string>
+  try {
+    findings = (await context.findings?.(`${tool.id}/${action.id}`, [...context.received, ...given])) ?? {}
+  } catch (err) {
+    return refuse(err instanceof Error ? err.message : String(err))
+  }
+
   const { env } = context
   const folder = await mkdtemp(join(tmpdir(), 'shopfloor-agent-tool-'))
   try {
@@ -101,6 +110,7 @@ async function use(tool: BuiltTool, action: ToolAction, args: Record<string, unk
       cwd: context.cwd,
       signal: context.signal,
       env: {
+        ...findings,
         SHOPFLOOR_INPUT_ITEMS_PATH: inputPath,
         SHOPFLOOR_OUTPUT_ITEMS_PATH: outputPath,
         ...(task != null ? { SHOPFLOOR_TASK_PATH: taskPath } : {}),
