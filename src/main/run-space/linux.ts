@@ -29,6 +29,7 @@ function readText(path: string): string {
   }
 }
 
+const BWRAP_PROFILE = '/etc/apparmor.d/bwrap-userns-restrict'
 const LINUX_PACKAGES = { bwrap: 'bubblewrap', socat: 'socat', rg: 'ripgrep', strace: 'strace' }
 
 export const linux: SpaceSystem = {
@@ -51,9 +52,13 @@ export const linux: SpaceSystem = {
   },
   startProblem: (printed) => {
     if (/^strace: .*(PTRACE|ptrace|Operation not permitted)/m.test(printed)) return 'This computer doesn’t let programs be watched, which a run space needs to record what it blocks. To allow it until the next restart: sudo sysctl -w kernel.yama.ptrace_scope=1'
-    return /^(bwrap|apply-seccomp): /m.test(printed) && readText('/proc/sys/kernel/apparmor_restrict_unprivileged_userns').trim() === '1'
-      ? 'This computer stops programs from making a run space, as Ubuntu does since 24.04. To allow it until the next restart: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0'
-      : null
+    if (!/^(bwrap|apply-seccomp): /m.test(printed)) return null
+    const commands = [
+      ...(readText('/proc/sys/kernel/apparmor_restrict_unprivileged_userns').trim() === '1' ? ['sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0'] : []),
+      // A second rule for bubblewrap alone, since Ubuntu 25.04. Only this error comes from it.
+      ...(/^apply-seccomp: .*Permission denied/m.test(printed) && existsSync(BWRAP_PROFILE) ? [`sudo apparmor_parser -R ${BWRAP_PROFILE}`] : [])
+    ]
+    return commands.length > 0 ? `This computer stops programs from making a run space, as Ubuntu does since 24.04. To allow it until the next restart: ${commands.join(' && ')}` : null
   },
   // Everything it started ends with it: they share a space for processes
   follow: (pid, onMemory) => {
