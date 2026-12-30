@@ -39,7 +39,7 @@ jobs:
           - { part: three tools, app: true, model: 'ministral-3:3b' }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
       - uses: pnpm/action-setup@v4
@@ -85,7 +85,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
       - uses: pnpm/action-setup@v4
@@ -110,7 +110,7 @@ jobs:
       fail-fast: false
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
       - uses: pnpm/action-setup@v4
