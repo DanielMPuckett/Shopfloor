@@ -216,7 +216,7 @@ describe('Milestone 3 — integration & regression sweep (M3-10)', () => {
   afterEach(() => {
     globalDb.close()
     for (const db of projectDbs.values()) db.close()
-    rmSync(scratchRoot, { recursive: true, force: true })
+    rmSync(scratchRoot, { recursive: true, force: true, maxRetries: 5 })
     vi.unstubAllGlobals()
   })
 

@@ -10,7 +10,7 @@ beforeEach(async () => {
   folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'schematics-')))
   await git(folder, 'init', '-q')
 })
-afterEach(() => rmSync(folder, { recursive: true, force: true }))
+afterEach(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }))
 
 describe('the schematics of a project', () => {
   it('get a file of their own, also with the same name', async () => {

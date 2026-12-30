@@ -38,7 +38,7 @@ describe('file-service', () => {
   })
 
   afterEach(() => {
-    rmSync(tmpDir, { recursive: true, force: true })
+    rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5 })
   })
 
   describe('resolveScoped', () => {

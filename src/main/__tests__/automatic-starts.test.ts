@@ -65,7 +65,7 @@ beforeEach(() => {
 afterEach(() => {
   globalDb.close()
   db.close()
-  rmSync(root, { recursive: true, force: true })
+  rmSync(root, { recursive: true, force: true, maxRetries: 5 })
 })
 
 /** Turned on the day before, and seen by the app. */

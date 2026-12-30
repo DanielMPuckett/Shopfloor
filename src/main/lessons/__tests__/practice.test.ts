@@ -13,7 +13,7 @@ beforeEach(() => {
   mkdirSync(join(project, '.git'), { recursive: true })
   writeFileSync(join(project, 'shopfloor.yaml'), 'version: 1\n')
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }))
 
 it('makes a program that gets everything when nothing holds it, and changes nothing even then', async () => {
   const command = await preparePractice('isolated-run-space-break-out', project, { home: dir })
