@@ -427,6 +427,7 @@ test('a beginner lights an LED in the lesson, and repairs a mistake', async ({ p
   /** Clicks this far from a part, in millimetres. */
   const clickAt = async (ref: string, dx: number, dy: number): Promise<void> => {
     const part = (parse(readFileSync(file, 'utf8')) as { sheets: { main: SavedSheet } }).sheets.main.parts?.find((p) => p.ref === ref)
+    await drawing.scrollIntoViewIfNeeded()
     const area = await drawing.boundingBox()
     const [left, top, width] = ((await drawing.getAttribute('viewBox')) ?? '').split(' ').map(Number)
     if (part == null || area == null) throw new Error(`${ref} is not on the drawing`)
@@ -448,11 +449,13 @@ test('a beginner lights an LED in the lesson, and repairs a mistake', async ({ p
     await page.getByRole('button', { name: 'Create' }).click()
     await goOn()
 
-    const area = await drawing.boundingBox()
-    if (area == null) throw new Error('The drawing has no size')
     for (const [name, x, y] of [['Battery', 0.25, 0.5], ['Resistor', 0.5, 0.25], ['LED', 0.75, 0.5]] as const) {
       await expect(next).toBeDisabled()
       await page.getByRole('button', { name: `Place ${name}`, exact: true }).click()
+      // A small window scrolls between the parts and the drawing
+      await drawing.scrollIntoViewIfNeeded()
+      const area = await drawing.boundingBox()
+      if (area == null) throw new Error('The drawing has no size')
       await page.mouse.click(area.x + area.width * x, area.y + area.height * y)
     }
     await shot('parts')

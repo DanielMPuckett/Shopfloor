@@ -377,7 +377,8 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
           <span className="mx-1 h-5 border-l border-border" />
           <IconButton icon={Undo2} label="Undo" disabled={!history.canUndo} onClick={undo} />
           <IconButton icon={Redo2} label="Redo" disabled={!history.canRedo} onClick={redo} />
-          <span className="flex min-w-0 flex-1 items-center justify-center gap-3 text-sm">
+          {/* It keeps this room, so that a narrow toolbar has two rows from the start */}
+          <span className="flex min-w-60 flex-1 items-center justify-center gap-3 text-sm">
             {asked != null && (
               <>
                 <span role="status" className="truncate">{asked}</span>
