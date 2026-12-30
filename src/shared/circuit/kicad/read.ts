@@ -1,5 +1,6 @@
 import type { PartPin, PartValue } from '../../item-types'
 import { MAIN, designText, emptySheet, readDesign, type CircuitDesign, type KeptPart, type NetLabel, type PartText, type PlacedPart, type Sheet } from '../design'
+import { CHECK_RULES, RULE_IDS } from '../rules'
 import { tidy, type Drawing, type PartSymbol, type Point, type SymbolPin } from '../symbol'
 import { all, isNamed, isSet, one, readSx, word, type Named, type Sx } from './sexpr'
 
@@ -226,7 +227,7 @@ export function readKicad(file: string, read: ReadFile): KicadImport {
   if (/\.sch$/i.test(file)) throw new Error('This file is from KiCad 5 or older. Open it in a newer KiCad and save it, then import it again.')
   const projectName = file.slice(folderOf(file).length).replace(/\.kicad_sch$/i, '')
   const settings = projectSettings(read(file.replace(/\.kicad_sch$/i, '.kicad_pro')))
-  const design: CircuitDesign = { format: 1, name: settings.name || projectName || 'Circuit', library: { part: {} }, busGroups: settings.busGroups, sheets: {} }
+  const design: CircuitDesign = { format: 1, name: settings.name || projectName || 'Circuit', library: { part: {} }, busGroups: settings.busGroups, ...(Object.keys(settings.check).length > 0 ? { check: settings.check } : {}), sheets: {} }
   const left = new Map<string, { count: number; sheets: Set<string> }>()
   const files = new Map<string, SheetFile>()
 
@@ -301,12 +302,13 @@ interface Settings {
   name: string
   variables: Record<string, string>
   busGroups: Record<string, string[]>
+  check: NonNullable<CircuitDesign['check']>
 }
 
 function projectSettings(text: string | null): Settings {
-  const settings: Settings = { name: '', variables: {}, busGroups: {} }
+  const settings: Settings = { name: '', variables: {}, busGroups: {}, check: {} }
   if (text == null) return settings
-  let project: { text_variables?: Record<string, unknown>; schematic?: { bus_aliases?: unknown } }
+  let project: { text_variables?: Record<string, unknown>; schematic?: { bus_aliases?: unknown }; erc?: { rule_severities?: Record<string, unknown> } }
   try {
     project = JSON.parse(text)
   } catch {
@@ -314,6 +316,13 @@ function projectSettings(text: string | null): Settings {
   }
   for (const [key, value] of Object.entries(project.text_variables ?? {})) if (typeof value === 'string') settings.variables[key] = value
   for (const [key, members] of Object.entries(project.schematic?.bus_aliases ?? {})) if (Array.isArray(members)) settings.busGroups[key] = members.map(String)
+  for (const id of RULE_IDS) {
+    const { kicad, severity } = CHECK_RULES[id]
+    const theirs = project.erc?.rule_severities?.[kicad]
+    if (theirs === 'ignore') settings.check[id] = 'off'
+    // Which pins clash how much is in a table of its own, so there the usual value says nothing
+    else if ((theirs === 'error' || theirs === 'warning') && theirs !== severity && id !== 'clash') settings.check[id] = theirs
+  }
   return settings
 }
 

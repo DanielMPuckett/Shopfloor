@@ -1,4 +1,5 @@
 import * as React from 'react'
+import type { Problem } from '@shared/circuit/check'
 import type { CircuitDesign, NetLabel, SheetUse } from '@shared/circuit/design'
 import { boxOf, drawBlock, drawDot, drawLabel, drawLine, drawNote, drawPart, grown, type Box } from '@shared/circuit/draw'
 import { addBlock } from '@shared/circuit/edit-blocks'
@@ -7,10 +8,12 @@ import {
   type Clip, type Placed, type SheetPin, type Thing
 } from '@shared/circuit/edit'
 import { isOn } from '@shared/circuit/nets'
+import { CHECK_RULES } from '@shared/circuit/rules'
 import { GRID, type Placement, type Point } from '@shared/circuit/symbol'
 import type { PartValue } from '@shared/item-types'
 import type { KeptEntry } from '@shared/library/kinds'
 import { Marks } from '@components/circuit/Marks'
+import { StateLabel, WORK_STATE, type WorkState } from '@components/ui/StateLabel'
 import { SheetMarks } from './SheetMarks'
 
 /** What the next click or Enter does. */
@@ -37,6 +40,8 @@ export interface CanvasHandle {
   zoom: (by: number) => void
   /** Brings a thing into view, with the cursor on it. */
   show: (thing: Thing) => void
+  /** Brings a place into view, with the cursor on it. */
+  goTo: (at: Point) => void
   /** Begins a wire at a pin. */
   wireFrom: (pin: SheetPin) => void
 }
@@ -45,6 +50,10 @@ export interface SheetCanvasProps {
   design: CircuitDesign
   use: SheetUse
   selection: readonly Thing[]
+  /** What the wiring check found on this sheet. */
+  problems?: readonly Problem[]
+  /** The one that is explained. */
+  problem?: Problem
   mode: Mode
   onMode: (mode: Mode) => void
   onSelect: (things: readonly Thing[]) => void
@@ -78,8 +87,26 @@ const ARROWS: Record<string, Point> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], 
 
 type Gesture = { kind: 'pan'; x: number; y: number; view: View } | { kind: 'drag'; things: readonly Thing[]; at: Point } | { kind: 'box'; at: Point; keep: readonly Thing[] } | { kind: 'wire'; at: Point }
 
+export const STATE_OF: Record<Problem['severity'], WorkState> = { error: 'failed', warning: 'needs-you' }
+
+/** What is wrong, beside the place on the drawing. */
+function Explained({ problem, at: [x, y], size }: { problem: Problem; at: Point; size: { w: number; h: number } }): React.JSX.Element | null {
+  if (x < 0 || y < 0 || x > size.w || y > size.h) return null
+  const [isLeft, isAbove] = [x > size.w / 2, y > size.h / 2]
+  return (
+    <div
+      role="note"
+      className="pointer-events-none absolute z-10 w-72 rounded-md border border-border bg-bg px-3 py-2 text-sm shadow-lg"
+      style={{ [isLeft ? 'right' : 'left']: (isLeft ? size.w - x : x) + 18, [isAbove ? 'bottom' : 'top']: Math.max(8, (isAbove ? size.h - y : y) - 12) }}
+    >
+      <StateLabel state={STATE_OF[problem.severity]}>{CHECK_RULES[problem.rule].name}</StateLabel>
+      <p>{problem.text}</p>
+    </div>
+  )
+}
+
 /** A sheet to draw on, with the mouse or with the keyboard alone. */
-export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(function SheetCanvas({ design, use, selection, mode, onMode, onSelect, onChange, onOpenBlock, onAdd, onUndo, onRedo }, ref) {
+export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(function SheetCanvas({ design, use, selection, problems = [], problem, mode, onMode, onSelect, onChange, onOpenBlock, onAdd, onUndo, onRedo }, ref) {
   const svg = React.useRef<SVGSVGElement>(null)
   const [size, setSize] = React.useState<{ w: number; h: number }>({ w: 800, h: 600 })
   const [view, setView] = React.useState<View | null>(null)
@@ -89,6 +116,7 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
   const [box, setBox] = React.useState<Box | null>(null)
   const gesture = React.useRef<Gesture | null>(null)
   const isSpaceDown = React.useRef(false)
+  const [pointedAt, setPointedAt] = React.useState<Problem | null>(null)
   const sheetId = use.sheet
   const sheet = design.sheets[sheetId]
 
@@ -171,6 +199,7 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
       const found = boxOfThing(design, sheetId, thing, use.path)
       if (found != null) go(onGrid([(found.left + found.right) / 2, (found.top + found.bottom) / 2]))
     },
+    goTo: (at) => go(at),
     wireFrom: (pin) => {
       wireFrom(pin)
       setWithKeys(true)
@@ -447,6 +476,8 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
   // ---- Drawing ----
 
   const thin = 1.5 / scale
+  // One that was solved in the meantime is gone
+  const told = mode.kind !== 'select' ? undefined : pointedAt != null && problems.includes(pointedAt) ? pointedAt : problem
   const overPin = mode.kind === 'select' || mode.kind === 'wire' ? pinAt(cursor) : undefined
   const chosen = stillThere(preview.sheets[sheetId], mode.kind === 'move' ? mode.things : selection)
   return (
@@ -497,6 +528,14 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
           const { left, top, right, bottom } = grown(around, 0.35)
           return <rect key={thing} data-selected={thing} x={left} y={top} width={right - left} height={bottom - top} rx={2 / scale} fill="var(--color-accent-subtle)" stroke="var(--color-text)" strokeWidth={thin} />
         })}
+        {problems.map((p, i) => (
+          <g key={i} data-problem={p.rule} stroke={WORK_STATE[STATE_OF[p.severity]].lamp} fill="none" onPointerEnter={() => setPointedAt(p)} onPointerLeave={() => setPointedAt(null)}>
+            {(p === told ? p.at : p.at.slice(0, 1)).map(([x, y], j) => (
+              // Seen through, but still hit by the mouse
+              <circle key={j} cx={x} cy={y} r={(p === told ? 11 : 8) / scale} strokeWidth={(p === told ? 3 : 2) / scale} fill="transparent" />
+            ))}
+          </g>
+        ))}
         {ghost.length > 0 && <g opacity={0.6}><Marks marks={ghost} /></g>}
         {mode.kind === 'wire' && mode.corners.length > 0 && (
           <>
@@ -509,6 +548,7 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
         )}
         {box != null && <rect x={box.left} y={box.top} width={box.right - box.left} height={box.bottom - box.top} fill="var(--color-accent-subtle)" stroke="var(--color-text-muted)" strokeWidth={1 / scale} />}
       </svg>
+      {told != null && <Explained problem={told} at={[(told.at[0][0] - shown.x) * scale, (told.at[0][1] - shown.y) * scale]} size={size} />}
       <p className="sr-only" aria-live="polite">{spoken}</p>
     </div>
   )

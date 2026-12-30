@@ -156,9 +156,18 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
     field: 'Electrical engineering',
     summary: 'Draws circuits from a parts library and checks the wiring.',
     accepts: ['project-files', 'text', 'part', 'circuit'],
-    produces: ['circuit'],
+    produces: ['circuit', 'finding'],
     worksWith: ['circuit-simulator', 'board-layout-editor', 'virtual-circuit-board'],
     actions: [
+      {
+        id: 'check-wiring',
+        name: 'Check the wiring',
+        summary: 'Passes when no schematic has an error, such as a pin without a connection, outputs that clash or missing power.',
+        options: [
+          { name: 'file', kind: 'text', summary: 'The schematic to check, also one of KiCad. When left out, the one it received, or else all of the project.' },
+          { name: 'strict', kind: 'flag', summary: 'Do not pass with warnings either.' }
+        ]
+      },
       {
         id: 'import-kicad',
         name: 'Import a KiCad project',

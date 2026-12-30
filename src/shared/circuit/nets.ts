@@ -20,6 +20,8 @@ export interface Island {
   unused: Point[]
   /** Their places in the sheet's list of wires. */
   wires: number[]
+  /** Whether it leaves a bus. */
+  tapped?: true
 }
 
 export interface Net {
@@ -185,7 +187,10 @@ export function touching(sheet: Sheet, { library, busGroups }: Pick<CircuitDesig
   for (const p of sheet.unused) island(wires.find(p)).unused.push(p)
   for (const [a, b] of sheet.taps) {
     const [aOn, bOn] = [onBus(a), onBus(b)]
-    if (aOn !== bOn) bus(aOn ? a : b).taps.push(island(wires.find(aOn ? b : a)))
+    if (aOn === bOn) continue
+    const wire = island(wires.find(aOn ? b : a))
+    wire.tapped = true
+    bus(aOn ? a : b).taps.push(wire)
   }
   return { islands: [...islands.values()].filter((i) => i.pins.length + i.labels.length + i.blockPins.length + i.unused.length + i.wires.length > 0), buses: [...busIslands.values()] }
 }

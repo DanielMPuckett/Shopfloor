@@ -2,6 +2,7 @@ import { parse } from 'yaml'
 import { z } from 'zod'
 import { entryId, partValue, type PartPin, type PartValue } from '../item-types'
 import { yamlText } from '../library/yaml'
+import { RULE_IDS } from './rules'
 import { boxSymbol, drawing, placed, point, type PartSymbol, type Point, type SymbolPin } from './symbol'
 
 // ---------------------------------------------------------------------------
@@ -109,6 +110,8 @@ const design = z.strictObject({
   library: z.strictObject({ part: z.record(entryId, keptPart).default({}) }).default({ part: {} }),
   /** Names for groups of wires, such as USB for D+ and D-. */
   busGroups: z.record(name, z.array(name)).default({}),
+  /** Rules of the wiring check that count more, less or not at all here. */
+  check: z.partialRecord(z.enum(RULE_IDS), z.enum(['error', 'warning', 'off'])).optional(),
   sheets: z.record(entryId, sheet)
 })
 export type CircuitDesign = z.infer<typeof design>
@@ -157,7 +160,7 @@ const isEmpty = (value: unknown): boolean => value == null || (typeof value === 
 const byKey = <T>(record: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(record).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
 
 /** The text of a file. The same design always gives the same text, so that Git shows only real changes. */
-export function designText({ format, name: designName, library, busGroups, sheets }: CircuitDesign): string {
+export function designText({ format, name: designName, library, busGroups, check, sheets }: CircuitDesign): string {
   const short = <T extends object>(value: T): Partial<T> => Object.fromEntries(Object.entries(value).filter(([, v]) => !isEmpty(v))) as Partial<T>
   return yamlText(
     short({
@@ -165,6 +168,7 @@ export function designText({ format, name: designName, library, busGroups, sheet
       name: designName,
       sheets: Object.fromEntries(Object.entries(sheets).map(([key, value]) => [key, short(value)])),
       busGroups: byKey(busGroups),
+      ...(check != null ? { check: byKey(check) } : {}),
       library: short({ part: byKey(library.part) })
     }),
     { lines: ['dots', 'unused', 'texts', 'uses'] }
