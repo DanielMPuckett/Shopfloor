@@ -115,7 +115,7 @@ test('a person opens a capture and finds the packet that refused a connection', 
 })
 
 test('the app goes on while a large capture is read', async ({ page }) => {
-  test.setTimeout(120_000)
+  test.setTimeout(400_000)
   const { projectDir, cleanup } = await createTempProject()
   // The same packets again and again. BIG_CAPTURE_MB=1000 tries it with a gigabyte.
   const [whole, mb] = [exampleCapture(), Number(process.env.BIG_CAPTURE_MB ?? 60)]
@@ -153,7 +153,32 @@ test('the app goes on while a large capture is read', async ({ page }) => {
     await page.keyboard.press('End')
     const count = Number(await packets.getAttribute('aria-rowcount')) - 1
     await expect(packets.getByRole('row', { selected: true })).toContainText(String(count))
-    test.info().annotations.push({ type: "time", description: JSON.stringify({ count, longest }) })
+    // Filters look at every packet, and stay quick
+    const took: Record<string, { first: number; all: number; found: number }> = {}
+    for (const filter of ['dns', 'shop.example', 'tcp.flags.reset == 1']) {
+      await page.getByRole('combobox', { name: 'Filter packets' }).fill('')
+      await page.keyboard.press('Enter')
+      await expect(packets).toHaveAttribute('aria-rowcount', String(count + 1))
+      const began = Date.now()
+      await page.getByRole('combobox', { name: 'Filter packets' }).fill(filter)
+      await page.keyboard.press('Enter')
+      // The first ones show at once, and the rest follow
+      const rows = async (): Promise<number> => Number(await packets.getAttribute('aria-rowcount')) - 1
+      await expect.poll(rows, { intervals: [50], timeout: 90_000 }).toBeLessThan(count)
+      const first = Date.now() - began
+      let [last, since] = [-1, Date.now()]
+      while (Date.now() - since < 1000) {
+        const now = await rows()
+        if (now !== last) {
+          last = now
+          since = Date.now()
+        }
+        await page.waitForTimeout(50)
+      }
+      expect(first, filter).toBeLessThan(5000)
+      took[filter] = { first, all: since - began, found: last }
+    }
+    process.stdout.write(`${JSON.stringify({ count, longest, took })}\n`)
     await shot(page, 'large')
   } finally {
     await cleanup()
