@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        m: ['qwen3:4b']
+        m: ['qwen3:4b', 'ministral-3:3b']
         n: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
@@ -31,9 +31,10 @@ jobs:
           ollama pull ${{ matrix.m }}
           nohup node proxy.mjs > /dev/null 2>&1 &
           sleep 1
-          timeout 34m pnpm test:real providers -t 'calls a tool server' | grep -v '^token: ' | tail -60 || true
+          timeout 50m pnpm test:real providers -t "${{ matrix.m == 'qwen3:4b' && 'uses a Shopfloor tool' || '.' }}" | grep -v '^token: ' | tail -60 || true
           cat /tmp/proxy.log
           grep -iE "truncat|error|warn|context" "$RUNNER_TEMP/ollama.log" | tail -20 || true
         env:
           OLLAMA_BASE_URL: http://127.0.0.1:11500
           REAL_TOOLS: ollama
+          REAL_OLLAMA_MODEL: ollama/${{ matrix.m }}
