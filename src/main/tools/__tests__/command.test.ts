@@ -11,7 +11,7 @@ import { shopfloorCommandFolder, withShopfloorCommand } from '../shopfloor-comma
 
 let dir: string
 beforeAll(() => (dir = mkdtempSync(join(tmpdir(), 'shopfloor-tool-test-'))))
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }))
 
 const ready = { title: 'Fix the sensor', description: 'It reads 0', doneWhen: [{ text: 'It reads 21' }] }
 let printed: string[]

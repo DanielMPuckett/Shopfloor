@@ -41,7 +41,7 @@ describe.runIf(process.platform === 'win32' && process.env['CI'] != null)('a com
   afterAll(() => {
     server?.close()
     rmSync(secret, { force: true })
-    rmSync(project, { recursive: true, force: true })
+    rmSync(project, { recursive: true, force: true, maxRetries: 5 })
   })
 
   const run = async (command: string, over: Partial<RunSpaceLimits> = {}, input = '', env: Record<string, string> = {}): Promise<RunSpaceResult & { output: string }> => {

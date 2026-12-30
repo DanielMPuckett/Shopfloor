@@ -23,7 +23,7 @@ beforeAll(() => {
   writeFileSync(join(project, 'readme.txt'), 'a project')
   writeFileSync(join(dir, 'forbidden.txt'), 'the secret')
 })
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }))
 
 const linux = process.platform === 'linux'
 
