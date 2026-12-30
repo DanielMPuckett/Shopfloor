@@ -409,3 +409,82 @@ test('a sheet with 500 parts stays smooth', async ({ page, electronApp }) => {
     await cleanup()
   }
 })
+
+test('a beginner lights an LED in the lesson, and repairs a mistake', async ({ page, electronApp }) => {
+  test.setTimeout(120_000)
+  const { projectDir, cleanup } = await createTempProject()
+  const shot = async (name: string): Promise<void> => {
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/schematic-lesson-${name}.png` })
+  }
+  const file = path.join(projectDir, 'circuits', 'lamp.circuit.yaml')
+  const drawing = page.getByRole('application', { name: 'Drawing of Lamp' })
+  const lesson = page.getByRole('complementary', { name: 'Lesson' })
+  const next = lesson.getByRole('button', { name: 'Next' })
+  const goOn = async (): Promise<void> => {
+    await expect(lesson.getByText('You did it')).toBeVisible()
+    await next.click()
+  }
+  /** Clicks this far from a part, in millimetres. */
+  const clickAt = async (ref: string, dx: number, dy: number): Promise<void> => {
+    const part = (parse(readFileSync(file, 'utf8')) as { sheets: { main: SavedSheet } }).sheets.main.parts?.find((p) => p.ref === ref)
+    const area = await drawing.boundingBox()
+    const [left, top, width] = ((await drawing.getAttribute('viewBox')) ?? '').split(' ').map(Number)
+    if (part == null || area == null) throw new Error(`${ref} is not on the drawing`)
+    const scale = area.width / width
+    await page.mouse.click(area.x + (part.at[0] + dx - left) * scale, area.y + (part.at[1] + dy - top) * scale)
+  }
+  try {
+    await page.evaluate(async (dir) => {
+      await window.shopfloor.projects.register(dir)
+      window.dispatchEvent(new CustomEvent('shopfloor:refresh-projects'))
+      window.location.hash = '#/learn'
+    }, projectDir)
+    await page.getByRole('listitem', { name: 'Light an LED, and find a mistake' }).getByRole('button').click()
+    await next.click()
+
+    await expect(next).toBeDisabled()
+    await page.getByRole('button', { name: 'New schematic' }).click()
+    await page.getByLabel('Name').fill('Lamp')
+    await page.getByRole('button', { name: 'Create' }).click()
+    await goOn()
+
+    const area = await drawing.boundingBox()
+    if (area == null) throw new Error('The drawing has no size')
+    for (const [name, x, y] of [['Battery', 0.25, 0.5], ['Resistor', 0.5, 0.25], ['LED', 0.75, 0.5]] as const) {
+      await expect(next).toBeDisabled()
+      await page.getByRole('button', { name: `Place ${name}`, exact: true }).click()
+      await page.mouse.click(area.x + area.width * x, area.y + area.height * y)
+    }
+    await shot('parts')
+    await goOn()
+
+    await expect.poll(() => readFileSync(file, 'utf8')).toContain('D1')
+    await clickAt('R1', 0, 0)
+    await page.getByRole('complementary', { name: 'Details' }).getByLabel('Value').fill('100')
+    await page.keyboard.press('Enter')
+    await goOn()
+
+    await clickAt('BT1', 0, -5.08)
+    await clickAt('R1', 0, -3.81)
+    await expect(next).toBeDisabled()
+    await clickAt('R1', 0, 3.81)
+    await clickAt('D1', 3.81, 0)
+    await goOn()
+
+    await expect(next).toBeDisabled()
+    await page.getByRole('button', { name: 'Check wiring' }).click()
+    await shot('mistake')
+    await goOn()
+
+    await expect(next).toBeDisabled()
+    await clickAt('D1', -3.81, 0)
+    await clickAt('BT1', 0, 5.08)
+    await shot('repaired')
+    await goOn()
+    await lesson.getByRole('button', { name: 'Finish' }).click()
+    await expect(lesson.getByText('You finished this lesson.')).toBeVisible()
+  } finally {
+    await electronApp.close()
+    await cleanup()
+  }
+})

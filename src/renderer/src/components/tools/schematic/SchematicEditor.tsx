@@ -2,6 +2,7 @@ import * as React from 'react'
 import { Cable, ChevronDown, ChevronRight, FlipHorizontal2, Layers, Minus, Plus, Redo2, RotateCcwSquare, Scan, Spline, Tag, Trash2, Type, Undo2 } from 'lucide-react'
 import { EntryEditor } from '@components/library/EntryEditor'
 import { ToolLibrary } from '@components/library/ToolLibrary'
+import type { SchematicLessonState } from '@components/tools/lessons/schematic'
 import { ResultBar } from '@components/tools/ResultBar'
 import { ToolFrame, type ToolFrameProps } from '@components/tools/ToolFrame'
 import { Button } from '@components/ui/Button'
@@ -279,6 +280,7 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
   return (
     <ToolFrame
       name="Schematic editor"
+      lesson={{ toolId: 'schematic-editor', state: { design: settled, ...(isChecking ? { problems } : {}) } satisfies SchematicLessonState }}
       workingOn={workingOn}
       sideLabel="Parts library"
       detailsLabel="Details"

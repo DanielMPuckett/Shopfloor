@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Button } from '@components/ui/Button'
 import { toast } from '@components/ui/Toast'
 import { errorReason } from '@renderer/lib/error-reason'
+import { cn } from '@renderer/lib/utils'
 import { TOOL_LESSONS } from '.'
 import type { LessonPage, ToolLesson } from './lesson'
 import { toolScreen } from '@renderer/lib/send-to'
@@ -53,12 +54,12 @@ export function LearnButton({ toolId, lessons = TOOL_LESSONS }: ToolLessonProps)
 }
 
 /** The open lesson, to the right of the tool. `state` is what its steps check. */
-export function LessonPanel({ toolId, state, here = 'tool', onMake, lessons = TOOL_LESSONS }: ToolLessonProps & { state: unknown; here?: LessonPage; onMake?: () => Promise<void> }): React.JSX.Element | null {
+export function LessonPanel({ toolId, state, here = 'tool', onMake, className, lessons = TOOL_LESSONS }: ToolLessonProps & { state: unknown; here?: LessonPage; onMake?: () => Promise<void>; className?: string }): React.JSX.Element | null {
   const { own, open, show } = useOpenLesson(toolId, lessons)
-  return open == null ? null : <OpenLesson key={open.id} lesson={open} others={own.filter((l) => l !== open)} state={state} here={here} onMake={onMake} onShow={show} />
+  return open == null ? null : <OpenLesson key={open.id} lesson={open} others={own.filter((l) => l !== open)} state={state} here={here} onMake={onMake} onShow={show} className={className} />
 }
 
-function OpenLesson({ lesson, others, state, here, onMake, onShow }: { lesson: ToolLesson; others: ToolLesson[]; state: unknown; here: LessonPage; onMake?: () => Promise<void>; onShow: (id: string | null) => void }): React.JSX.Element {
+function OpenLesson({ lesson, others, state, here, onMake, onShow, className }: { lesson: ToolLesson; others: ToolLesson[]; state: unknown; here: LessonPage; onMake?: () => Promise<void>; onShow: (id: string | null) => void; className?: string }): React.JSX.Element {
   const { steps } = lesson
   /** Null until it is known how far the learner was. */
   const [at, setAt] = React.useState<number | null>(null)
@@ -101,7 +102,7 @@ function OpenLesson({ lesson, others, state, here, onMake, onShow }: { lesson: T
   }
 
   return (
-    <aside aria-label="Lesson" className="flex w-80 shrink-0 flex-col overflow-auto border-l border-border bg-bg-subtle p-4 max-lg:max-h-1/2 max-lg:w-full max-lg:border-l-0 max-lg:border-t">
+    <aside aria-label="Lesson" className={cn('flex w-80 shrink-0 flex-col overflow-auto border-l border-border bg-bg-subtle p-4 max-lg:max-h-1/2 max-lg:w-full max-lg:border-l-0 max-lg:border-t', className)}>
       <div className="flex items-start gap-2">
         <h2 className="min-w-0 flex-1 text-sm font-semibold text-text">{lesson.title}</h2>
         <Button variant="ghost" size="sm" aria-label="Close lesson" onClick={() => onShow(null)}>

@@ -102,6 +102,7 @@ export function SchematicScreen({ project, opened }: ToolScreenProps): React.JSX
     <>
       <ToolFrame
         name="Schematic editor"
+        lesson={{ toolId: 'schematic-editor', state: {} }}
         workingOn={workingOn}
         actions={
           <>
