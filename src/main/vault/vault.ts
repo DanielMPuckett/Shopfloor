@@ -1,10 +1,11 @@
 import { randomUUID } from 'crypto'
 import { isDeepStrictEqual } from 'util'
 import { z } from 'zod'
-import { DEFAULT_LOCK_AFTER, LOCK_AFTER, mainField, MIN_PASSWORD, newSecret, SECRET_FIELDS, storedSecret, WARNING_KINDS, type NewSecret, type SecretField, type SecretInfo, type SecretUse, type SecretWarning, type StoredSecret, type VaultState } from '../../shared/vault'
+import { DEFAULT_LOCK_AFTER, LOCK_AFTER, mainField, MIN_PASSWORD, newSecret, SECRET_FIELDS, storedSecret, WARNING_KINDS, type ImportItem, type NewSecret, type SecretField, type SecretInfo, type SecretUse, type SecretWarning, type StoredSecret, type VaultState } from '../../shared/vault'
 import { checkedValue, findWarnings } from './warnings'
 import { forget, keyFromPassword, newKey, newPasswordWork, open, seal } from './crypto'
-import { readVault, useSecondCopy, VaultError, vaultExists, vaultPath, writeVault, type VaultFile } from './vault-file'
+import type { FoundSecret } from './read-export'
+import { parse, readVault, toText, useSecondCopy, VaultError, vaultExists, vaultPath, writeVault, type VaultFile } from './vault-file'
 
 // ---------------------------------------------------------------------------
 // The Password and secrets vault (ADR-023). One key encrypts everything in it,
@@ -173,6 +174,46 @@ export class Vault {
     })
   }
 
+  /** What the person sees before anything is added. */
+  async compare(found: FoundSecret[]): Promise<ImportItem[]> {
+    const { secrets } = await this.read()
+    const seen = new Map(secrets.map((secret) => [identity(secret), `${secret.name} in the vault`]))
+    const names = secrets.map(({ name }) => name)
+    return found.map((secret) => {
+      const { username, website } = secret.fields
+      const name = freeName(secret.name, names)
+      names.push(name)
+      const same = seen.get(identity(secret))
+      if (same == null) seen.set(identity(secret), `${name} in this file`)
+      return { name, kind: secret.kind, ...(username != null ? { username } : {}), ...(website != null ? { website } : {}), ...(same != null ? { same } : {}) }
+    })
+  }
+
+  /** All or none. A name that is taken gets a number. */
+  addAll(found: FoundSecret[]): Promise<void> {
+    return this.change((now) => {
+      const names = now.secrets.map(({ name }) => name)
+      const at = Date.now()
+      for (const { changedAt, ...given } of found) {
+        const { name, kind, fields } = checkNamed({ ...given, name: freeName(given.name, names) })
+        names.push(name)
+        now.secrets.push({ id: randomUUID(), name, kind, fields, createdAt: at, changedAt: at, secretChangedAt: Math.min(changedAt ?? at, at) })
+      }
+    })
+  }
+
+  /** Everything, for an export. Asks for the password: an open vault on an unattended computer isn't enough to carry it away. */
+  async everything(password: string): Promise<StoredSecret[]> {
+    const file = await readVault(this.path)
+    const key = await unlockWith(password, file)
+    try {
+      this.touch()
+      return (await openContent(file, key)).secrets
+    } finally {
+      forget(key)
+    }
+  }
+
   /** Fields that are left out stay as they are, so a screen doesn't need the old values. */
   edit(id: string, { name, fields }: { name: string; fields: Record<string, string> }): Promise<SecretInfo> {
     return this.change((now) => {
@@ -291,6 +332,41 @@ export class Vault {
   }
 }
 
+/** An encrypted export is a small vault with a password of its own. */
+export async function sealCopy(secrets: StoredSecret[], password: string): Promise<string> {
+  checkPassword(password)
+  const key = await newKey()
+  try {
+    return toText({ format: 'shopfloor-vault', version: 1, password: await lockWith(password, key), content: await sealContent({ lockAfterMinutes: DEFAULT_LOCK_AFTER, secrets, allowed: [], dismissed: [] }, key) })
+  } finally {
+    forget(key)
+  }
+}
+
+export async function openCopy(text: string, password: string): Promise<FoundSecret[]> {
+  const file = parse(text)
+  const key = await unlockWith(password, file).catch((err: unknown) => {
+    throw err instanceof VaultError && err.reason === 'wrong-password' ? new VaultError('wrong-password', 'This is not the password of the export.') : err
+  })
+  try {
+    return (await openContent(file, key)).secrets.map(({ name, kind, fields, secretChangedAt }) => ({ name, kind, fields, changedAt: secretChangedAt }))
+  } finally {
+    forget(key)
+  }
+}
+
+/** Two secrets with the same identity are one secret twice, whatever they are called. */
+const identity = ({ kind, fields }: Pick<StoredSecret, 'kind' | 'fields'>): string =>
+  JSON.stringify([kind, fields[mainField(kind)], fields['username'] ?? '', (fields['website'] ?? '').replace(/^https?:\/\/(www\.)?|\/+$/gi, '').toLowerCase()])
+
+function freeName(name: string, taken: string[]): string {
+  const free = (wanted: string): boolean => !taken.some((other) => same(other, wanted))
+  if (free(name)) return name
+  let n = 2
+  while (!free(`${name.slice(0, 58)}-${n}`)) n++
+  return `${name.slice(0, 58)}-${n}`
+}
+
 const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
 
 function find({ secrets }: Content, nameOrId: string, wanted?: string): { secret: StoredSecret; field: SecretField; value: string } {
@@ -311,6 +387,15 @@ function check(given: NewSecret): NewSecret {
   if (parsed.success) return parsed.data
   // Without the value: it could be a secret, and errors end up in logs
   throw new VaultError('refused', parsed.error.issues[0].message)
+}
+
+/** For many at once: says which one is wrong. */
+function checkNamed(given: NewSecret): NewSecret {
+  try {
+    return check(given)
+  } catch (err) {
+    throw new VaultError('refused', `"${given.name}" can’t be added. ${(err as Error).message}`)
+  }
 }
 
 function refuseTaken({ secrets }: Content, name: string, own?: string): void {

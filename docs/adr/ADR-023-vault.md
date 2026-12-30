@@ -40,6 +40,13 @@ model is no place for them. The vault keeps them on this computer, for all proje
   year. Security advice no longer asks for regular changes, so each warning can be dismissed, and it stays
   away until the value changes.
 
+- **An import shows what it found before it adds anything.** It reads the exports of 1Password, Bitwarden,
+  KeePass, KeePassXC and the browsers. What has no field here, such as one-time codes, goes into the notes. Values
+  stay out of the page, and are forgotten when the preview closes or the vault locks. An export that
+  Bitwarden encrypted and a KeePass database can't be read. The message says what to export instead.
+- **An export asks for the vault's password,** also while the vault is open. The first choice is an encrypted
+  file with a password of its own, which only Shopfloor reads. The readable ones carry a warning.
+
 ## Secrets in a pipeline
 
 - **A step names what it needs.** `secrets: { DEPLOY_KEY: deploy-key }` gives the command of that step, and
@@ -71,4 +78,4 @@ JavaScript can't overwrite text, so a value that was shown or used can stay in m
 
 - The app holds the key, not the pages it shows. A page gets a value only when the person asks for it.
 - A later version can ask for more work from the password: the file says how much was used.
-- The vault needs a backup of its own. An encrypted export makes one (#112).
+- The vault needs a backup of its own. An encrypted export makes one.

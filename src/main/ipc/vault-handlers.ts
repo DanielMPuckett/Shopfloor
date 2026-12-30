@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import { IPC_CHANNELS } from '../../shared/ipc-types'
 import type { VaultApi } from '../../shared/vault'
 import { appVault, copyForAWhile, vaultChanged } from '../vault/app-vault'
+import { addImported, deleteImported, exportTo, forgetImport, openImport, readImport } from '../vault/transfer'
 import { usersOfSecrets } from '../vault/users'
 
 export function registerVaultHandlers(projects: () => Array<{ id: string; name: string; path: string }>): void {
@@ -29,6 +30,12 @@ export function registerVaultHandlers(projects: () => Array<{ id: string; name: 
     add: (secret) => changing(vault.add(secret)),
     edit: (id, change) => changing(vault.edit(id, change)),
     remove: (id) => changing(vault.remove(id)),
+    readImport: () => readImport(vault),
+    openImport: (password) => openImport(vault, password),
+    addImported: (places) => changing(addImported(vault, places)),
+    deleteImported,
+    forgetImport: async () => forgetImport(),
+    exportTo: (format, password, newPassword) => exportTo(vault, format, password, newPassword),
     setLockAfter: (minutes) => changing(vault.setLockAfter(minutes)),
     changePassword: (old, password) => vault.changePassword(old, password),
     setSystemUnlock: (on) => changing(vault.setSystemUnlock(on)),

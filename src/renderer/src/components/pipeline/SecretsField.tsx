@@ -47,7 +47,7 @@ export function SecretsField({ type, secrets, onChange }: SecretsFieldProps): Re
   return (
     <FieldRow label="Secrets" group>
       <datalist id={list}>
-        {known.flatMap(({ name, kind }) => [name, ...(SECRET_FIELDS[kind].length > 1 ? SECRET_FIELDS[kind].map(({ id }) => `${name}/${id}`) : [])]).map((ref) => <option key={ref} value={ref} />)}
+        {known.flatMap(({ name, kind }) => [name, ...(kind === 'login' || kind === 'certificate' ? SECRET_FIELDS[kind].filter(({ id }) => id !== 'notes').map(({ id }) => `${name}/${id}`) : [])]).map((ref) => <option key={ref} value={ref} />)}
       </datalist>
       {rows.length > 0 && (
         <ul aria-label="Secrets of this step" className="mb-2 flex flex-col gap-3">

@@ -10,8 +10,9 @@ import { toast } from '@components/ui/Toast'
 import { errorReason } from '@renderer/lib/error-reason'
 import { useVault } from '@renderer/lib/use-vault'
 import { cn } from '@renderer/lib/utils'
-import { isUsedBy, type SecretInfo, type SecretUser, type SecretWarning } from '@shared/vault'
+import { isUsedBy, type ImportPreview, type SecretInfo, type SecretUser, type SecretWarning } from '@shared/vault'
 import { KIND_ICONS, KIND_LABELS } from './kinds'
+import { ImportSecrets } from './ImportSecrets'
 import { OpenVault } from './OpenVault'
 import { SecretForm } from './SecretForm'
 import { SecretView } from './SecretView'
@@ -19,7 +20,7 @@ import { VaultSettings } from './VaultSettings'
 import { Warnings } from './Warnings'
 
 const TOOL_ID = 'password-and-secrets-vault'
-type Showing = { what: 'secret'; id: string } | { what: 'edit'; id: string } | { what: 'new'; given?: string } | { what: 'warnings' } | null
+type Showing = { what: 'secret'; id: string } | { what: 'edit'; id: string } | { what: 'new'; given?: string } | { what: 'warnings' } | { what: 'import'; found: ImportPreview | 'password'; at: number } | null
 
 const has = (secret: SecretInfo, text: string): boolean => [secret.name, KIND_LABELS[secret.kind], ...Object.values(secret.shown)].some((part) => part.toLowerCase().includes(text.toLowerCase()))
 
@@ -43,6 +44,13 @@ export function VaultScreen({ project, opened }: ToolScreenProps): React.JSX.Ele
       left = true
     }
   }, [secrets])
+
+  // The values of a file that was read are kept only while its preview is open
+  const importing = showing?.what === 'import'
+  React.useEffect(() => {
+    if (!importing) return
+    return () => void window.shopfloor.vault.forgetImport().catch(() => undefined)
+  }, [importing])
 
   // A name that was sent here opens that secret
   const asked = opened?.item.type === 'secret-ref' ? (opened.item.value as { name: string }).name : null
@@ -126,7 +134,7 @@ export function VaultScreen({ project, opened }: ToolScreenProps): React.JSX.Ele
           </>
         )
       }
-      details={unlocked && <VaultSettings state={state} />}
+      details={unlocked && <VaultSettings state={state} onImport={(found) => setShowing({ what: 'import', found, at: Date.now() })} />}
     >
       {state == null ? null : !unlocked ? (
         <div className="p-6"><OpenVault state={state} /></div>
@@ -138,6 +146,8 @@ export function VaultScreen({ project, opened }: ToolScreenProps): React.JSX.Ele
           onSaved={({ id }) => setShowing({ what: 'secret', id })}
           onCancel={() => setShowing(now.what === 'edit' ? { what: 'secret', id: now.id } : null)}
         />
+      ) : now?.what === 'import' ? (
+        <ImportSecrets key={now.at} found={now.found} onClose={() => setShowing(null)} />
       ) : now?.what === 'warnings' ? (
         <Warnings warnings={warnings} secrets={secrets} onOpen={(id) => setShowing({ what: 'secret', id })} />
       ) : chosen != null ? (

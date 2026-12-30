@@ -15,18 +15,23 @@ export interface SecretField {
   long?: boolean
 }
 
+/** Hidden too: people keep recovery codes in there. */
+const NOTES: SecretField = { id: 'notes', label: 'Notes', hidden: true, long: true }
+
 /** The first hidden field is the secret itself: what a step gets when it names no field. */
 export const SECRET_FIELDS: Readonly<Record<SecretKind, readonly SecretField[]>> = {
   login: [
     { id: 'username', label: 'User name', hidden: false },
     { id: 'password', label: 'Password', hidden: true },
-    { id: 'website', label: 'Website', hidden: false }
+    { id: 'website', label: 'Website', hidden: false },
+    NOTES
   ],
-  key: [{ id: 'value', label: 'Key', hidden: true, long: true }],
+  key: [{ id: 'value', label: 'Key', hidden: true, long: true }, NOTES],
   certificate: [
     { id: 'certificate', label: 'Certificate', hidden: false, long: true },
     { id: 'private-key', label: 'Private key', hidden: true, long: true },
-    { id: 'passphrase', label: 'Passphrase of the key', hidden: true }
+    { id: 'passphrase', label: 'Passphrase of the key', hidden: true },
+    NOTES
   ],
   note: [{ id: 'text', label: 'Note', hidden: true, long: true }]
 }
@@ -88,6 +93,30 @@ export interface SecretWarning {
 }
 export const OLD_AFTER_DAYS = 365
 
+/** One secret of an export, without what is hidden in it. */
+export interface ImportItem {
+  name: string
+  kind: SecretKind
+  username?: string
+  website?: string
+  /** What it is the same as, in the vault or earlier in the file. */
+  same?: string
+}
+
+export interface ImportPreview {
+  /** The name of the file. */
+  file: string
+  /** The password manager that wrote it. */
+  from: string
+  items: ImportItem[]
+  /** How many entries had nothing in them. */
+  empty: number
+}
+
+/** `encrypted` is Shopfloor's own. The others are for other password managers, and anyone can read them. */
+export const EXPORT_FORMATS = ['encrypted', 'json', 'csv'] as const
+export type ExportFormat = (typeof EXPORT_FORMATS)[number]
+
 /** A step that names a secret, in any project of this person. */
 export interface SecretUser {
   projectId: string
@@ -115,6 +144,16 @@ export interface VaultApi {
   add: (secret: NewSecret) => Promise<SecretInfo>
   edit: (id: string, change: { name: string; fields: Record<string, string> }) => Promise<SecretInfo>
   remove: (id: string) => Promise<void>
+  /** Asks for a file. Null when the person cancels, and 'password' when it is an encrypted export: `openImport` goes on. */
+  readImport: () => Promise<ImportPreview | 'password' | null>
+  openImport: (password: string) => Promise<ImportPreview>
+  /** By their place in the preview. Returns how many were added. */
+  addImported: (places: number[]) => Promise<number>
+  /** Deletes the file that was imported. */
+  deleteImported: () => Promise<void>
+  forgetImport: () => Promise<void>
+  /** Asks where to save it, and returns that, or null when the person cancels. */
+  exportTo: (format: ExportFormat, password: string, newPassword?: string) => Promise<string | null>
   setLockAfter: (minutes: number) => Promise<void>
   changePassword: (old: string, password: string) => Promise<void>
   setSystemUnlock: (on: boolean) => Promise<void>

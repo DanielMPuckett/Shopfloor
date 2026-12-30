@@ -35,6 +35,7 @@ export function SecretForm({ secret, given = '', onSaved, onCancel }: SecretForm
   const [kind, setKind] = React.useState<SecretKind>(secret?.kind ?? (given.includes('\n') ? 'note' : 'key'))
   const [name, setName] = React.useState(secret?.name ?? '')
   const [fields, setFields] = React.useState<Record<string, string>>(() => secret?.shown ?? (given !== '' ? { [mainField(kind)]: given } : {}))
+  const [cleared, setCleared] = React.useState<string[]>([])
   const [seen, setSeen] = React.useState(false)
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
@@ -44,7 +45,7 @@ export function SecretForm({ secret, given = '', onSaved, onCancel }: SecretForm
     setBusy(true)
     setError(null)
     // The fields of another kind may be filled in from before
-    const own = Object.fromEntries(SECRET_FIELDS[kind].flatMap(({ id, hidden }) => (fields[id] != null && !(hidden && secret != null && fields[id] === '') ? [[id, fields[id]]] : [])))
+    const own = Object.fromEntries(SECRET_FIELDS[kind].flatMap(({ id, hidden }) => (cleared.includes(id) ? [[id, '']] : fields[id] != null && !(hidden && secret != null && fields[id] === '') ? [[id, fields[id]]] : [])))
     try {
       const { vault } = window.shopfloor
       onSaved(secret == null ? await vault.add({ name: name.trim(), kind, fields: own }) : await vault.edit(secret.id, { name: name.trim(), fields: own }))
@@ -72,14 +73,33 @@ export function SecretForm({ secret, given = '', onSaved, onCancel }: SecretForm
       )}
       <Input label="Name" autoFocus className="font-mono" placeholder="deploy-key" hint="Pipelines ask for it by this name" value={name} onChange={(event) => setName(event.target.value)} />
       {SECRET_FIELDS[kind].map(({ id, label, hidden, long }) => {
+        const isKept = hidden && secret?.hidden.includes(id) === true
         const common = {
           label,
           value: fields[id] ?? '',
           autoComplete: 'off',
-          placeholder: hidden && secret?.hidden.includes(id) === true ? 'Stays as it is' : undefined,
-          onChange: ({ target }: { target: { value: string } }) => setFields((now) => ({ ...now, [id]: target.value }))
+          placeholder: isKept ? (cleared.includes(id) ? 'Will be empty' : 'Stays as it is') : undefined,
+          onChange: ({ target }: { target: { value: string } }) => {
+            setCleared((now) => now.filter((other) => other !== id))
+            setFields((now) => ({ ...now, [id]: target.value }))
+          }
         }
-        if (long === true) return <Textarea key={id} {...common} rows={4} spellCheck={false} className="font-mono" />
+        const empty = isKept && id !== mainField(kind) && !cleared.includes(id) && (
+          <Button type="button" size="sm" variant="ghost" className="self-start" aria-label={`Empty ${label}`} onClick={() => {
+            setFields((now) => ({ ...now, [id]: '' }))
+            setCleared((now) => [...now, id])
+          }}>
+            Empty
+          </Button>
+        )
+        if (long === true) {
+          return (
+            <div key={id} className="flex flex-col gap-1">
+              <Textarea {...common} rows={id === 'notes' ? 2 : 4} spellCheck={false} className="font-mono" />
+              {empty}
+            </div>
+          )
+        }
         return (
           <div key={id} className="flex items-end gap-2">
             <div className="min-w-0 flex-1"><Input {...common} type={hidden && !seen ? 'password' : 'text'} className={hidden ? 'font-mono' : undefined} /></div>
@@ -88,6 +108,7 @@ export function SecretForm({ secret, given = '', onSaved, onCancel }: SecretForm
                 <Button type="button" size="icon" variant="ghost" aria-label={seen ? `Hide ${label}` : `Show ${label}`} aria-pressed={seen} onClick={() => setSeen(!seen)}>
                   {seen ? <EyeOff size={16} /> : <Eye size={16} />}
                 </Button>
+                {empty}
                 {kind === 'login' && (
                   <Button type="button" variant="secondary" leftIcon={<Dices size={14} aria-hidden="true" />} onClick={() => {
                     setFields((now) => ({ ...now, [id]: newPassword() }))
