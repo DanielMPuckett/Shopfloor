@@ -153,6 +153,68 @@ test('a person makes a block and uses it twice', async ({ page, electronApp }) =
   }
 })
 
+test('a person finds the mistakes in a circuit and repairs one', async ({ page, electronApp }) => {
+  test.setTimeout(120_000)
+  const { projectDir, cleanup } = await createTempProject()
+  const shot = async (name: string): Promise<void> => {
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/schematic-${name}.png` })
+  }
+  const pins = [{ number: '1', name: 'IN', kind: 'input' }, { number: '2', name: 'OUT', kind: 'output' }]
+  const file = path.join(projectDir, 'gates.circuit.yaml')
+  const [g, [x, y]] = [1.27, [40, 40]]
+  try {
+    writeFileSync(file, JSON.stringify({
+      format: 1,
+      name: 'Gates',
+      library: { part: { gate: { name: 'Gate', version: 1, value: { prefix: 'U', pins } } } },
+      sheets: {
+        main: { name: 'Main', parts: [{ id: 'a', part: 'gate', ref: 'U1', at: [x * g, y * g] }, { id: 'b', part: 'gate', ref: 'U2', at: [x * g, (y + 16) * g] }], blocks: [{ id: 'c', sheet: 'more', name: 'More', at: [(x + 30) * g, y * g], size: [20 * g, 10 * g] }] },
+        more: { name: 'More', parts: [{ id: 'a', part: 'gate', ref: 'U3', at: [x * g, y * g] }] }
+      }
+    }))
+    await open(page, projectDir)
+    await page.getByRole('list', { name: 'Schematics' }).getByRole('button', { name: /Gates/ }).click()
+    const drawing = page.getByRole('application', { name: /^Drawing of Gates/ })
+    const details = page.getByRole('complementary', { name: 'Details' })
+    await expect(drawing).toBeVisible()
+    await page.getByRole('button', { name: 'Check wiring' }).click()
+    // Two pins of three gates, and an open input has no signal either
+    await expect(page.getByText('9 errors in the wiring')).toBeVisible()
+    await expect(drawing.locator('[data-problem]')).toHaveCount(6)
+    await shot('check')
+
+    await page.getByRole('button', { name: 'Next' }).click()
+    await expect(page.getByText('1 of 9')).toBeVisible()
+    await expect(page.getByRole('note')).toContainText('of U1')
+    await shot('check-one')
+    // The last one is inside the block
+    await page.getByRole('button', { name: 'Previous' }).click()
+    await expect(page.getByRole('application', { name: 'Drawing of Gates, More' })).toBeVisible()
+    await expect(page.getByRole('note')).toContainText('of U3')
+    await shot('check-block')
+
+    // An output that nothing uses is fine once a person says so
+    await page.getByRole('button', { name: /Pin 2 \(OUT\) of U3/ }).click()
+    await drawing.focus()
+    await page.keyboard.press('q')
+    await expect(page.getByText('8 errors in the wiring')).toBeVisible()
+
+    // A rule can count less in this schematic
+    await page.getByRole('button', { name: /Input without a signal.*U3/ }).click()
+    await details.getByRole('combobox', { name: 'In this schematic it counts as' }).click()
+    await page.getByRole('option', { name: 'Nothing' }).click()
+    await expect(page.getByText('5 errors in the wiring')).toBeVisible()
+    await expect.poll(() => readFileSync(file, 'utf8')).toContain('no-signal: off')
+    await expect(details.getByRole('button', { name: 'Turn on Input without a signal' })).toBeVisible()
+    await shot('check-off')
+    await page.getByRole('button', { name: 'Close' }).click()
+    await expect(drawing.locator('[data-problem]')).toHaveCount(0)
+  } finally {
+    await electronApp.close()
+    await cleanup()
+  }
+})
+
 test('a sheet with 500 parts stays smooth', async ({ page, electronApp }) => {
   test.setTimeout(180_000)
   const { projectDir, cleanup } = await createTempProject()

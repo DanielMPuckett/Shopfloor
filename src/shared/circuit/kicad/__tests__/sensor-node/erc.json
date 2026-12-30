@@ -1,0 +1,6 @@
+[
+  {"sheet": "/", "rule": "label_dangling", "severity": "error", "at": [[57.15, 86.36]]},
+  {"sheet": "/", "rule": "label_dangling", "severity": "error", "at": [[62.23, 86.36]]},
+  {"sheet": "/", "rule": "undefined_netclass", "severity": "error", "at": [[162.56, 91.44]]},
+  {"sheet": "/", "rule": "unconnected_wire_endpoint", "severity": "warning", "at": [[59.69, 83.82]]}
+]

@@ -23,6 +23,9 @@ use. Many people have their circuits in KiCad, and must get the same circuit aft
   Positions are in millimetres on the same grid.
 - **A supply symbol is a part with `supply`.** It is placed and drawn like others, but it isn't in lists of
   parts. Its value names the wire.
+- **The wiring check has KiCad's rules too** (`src/shared/circuit/check.ts`). It runs in the editor while a
+  person draws, and as the action `check-wiring`. A file can say that a rule counts more, less or not at all,
+  under `check`. An import takes that over from the KiCad project.
 - **An import lists what it leaves out,** also things that KiCad adds after this was written. KiCad 6 and
   newer can be read. Older files have to be saved in a newer KiCad first.
 
@@ -31,6 +34,9 @@ command line program.
 
 ## Consequences
 
+- On the 35 example projects of KiCad 10, the check finds all 2,002 things that KiCad's own check finds, apart
+  from libraries, footprints and net classes, which Shopfloor doesn't check. KiCad says 49 of them twice.
+  Shopfloor also finds parts that have the same number or none, which KiCad checks elsewhere.
 - The connections of a large design take a moment to work out: 0.2 seconds for 1,500 parts on 37 sheets.
 - A file of that size has 2 MB and takes 2 seconds to open.
 - Two people who change the same sheet can get a conflict in Git, but only where they changed the same things.

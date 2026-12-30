@@ -11,6 +11,7 @@ import { toast } from '@components/ui/Toast'
 import { errorReason } from '@renderer/lib/error-reason'
 import { useAutosave } from '@renderer/lib/use-autosave'
 import { cn } from '@renderer/lib/utils'
+import { checkWiring, type Problem } from '@shared/circuit/check'
 import { sheetUses, type CircuitDesign } from '@shared/circuit/design'
 import { mirror, remove, stillThere, turnLeft, type Thing } from '@shared/circuit/edit'
 import type { Project } from '@shared/ipc-types'
@@ -20,6 +21,7 @@ import { Details } from './Details'
 import { PartsPanel } from './PartsPanel'
 import { AddDialog } from './AddDialog'
 import { BUS, SELECT, SheetCanvas, WIRE, type CanvasHandle, type Mode } from './SheetCanvas'
+import { Problems } from './Problems'
 import { useHistory } from './use-history'
 
 export interface SchematicEditorProps {
@@ -55,6 +57,10 @@ const KEYS: ReadonlyArray<[string, string]> = [
   ['+, −, 0', 'zoom, show all']
 ]
 
+/** Stays the same while the person works on something else. */
+const nameOf = ({ rule, path, at }: Problem): string => `${rule} ${path} ${at[0].join()}`
+const counted = (n: number, what: string): string[] => (n === 0 ? [] : [`${n} ${what}${n === 1 ? '' : 's'}`])
+
 function IconButton({ icon: Icon, label, className, ...props }: { icon: LucideIcon; label: string } & React.ButtonHTMLAttributes<HTMLButtonElement>): React.JSX.Element {
   return (
     <button type="button" aria-label={label} title={label} className={cn('grid size-8 place-items-center rounded-md text-text-muted hover:bg-accent-subtle hover:text-text disabled:pointer-events-none disabled:opacity-50 aria-pressed:bg-accent-subtle aria-pressed:text-text', className)} {...props}>
@@ -64,7 +70,7 @@ function IconButton({ icon: Icon, label, className, ...props }: { icon: LucideIc
 }
 
 /** One schematic, with the parts to place on the left and what is selected on the right. */
-export function SchematicEditor({ project, opened, workingOn, start, onStarted, files, problem, onOpen, onNew, onImport }: SchematicEditorProps): React.JSX.Element {
+export function SchematicEditor({ project, opened, workingOn, start, onStarted, files, problem: importProblem, onOpen, onNew, onImport }: SchematicEditorProps): React.JSX.Element {
   const { schematics, toolLibrary } = window.shopfloor
   const { file } = opened
   const history = useHistory(opened.design)
@@ -81,6 +87,16 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
   const [showing, setShowing] = React.useState<'sheet' | 'library' | 'new-part' | LibraryEntry>('sheet')
   const [adding, setAdding] = React.useState<'label' | 'block' | 'note' | null>(null)
   const canvas = React.useRef<CanvasHandle>(null)
+
+  // ---- The wiring check, which goes on while the person draws ----
+
+  const [isChecking, setIsChecking] = React.useState(false)
+  // Drawing goes first
+  const settled = React.useDeferredValue(design)
+  const problems = React.useMemo(() => (isChecking ? checkWiring(settled) : []), [isChecking, settled])
+  const here = React.useMemo(() => problems.filter((p) => p.path === use.path), [problems, use])
+  const [told, setTold] = React.useState<string | null>(null)
+  const problem = problems.find((p) => nameOf(p) === told)
 
   React.useEffect(() => {
     // What was sent goes on this schematic, and not on the next one as well
@@ -219,6 +235,19 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
     setMode(SELECT)
     canvas.current?.focus()
   }
+  const explain = (next: Problem): void => {
+    if (next.path !== use.path) go(next.path)
+    setMode(SELECT)
+    setChosen([])
+    setTold(nameOf(next))
+    // Another sheet has to be drawn first
+    setTimeout(() => canvas.current?.goTo(next.at[0]), 0)
+  }
+  const step = (by: 1 | -1): void => {
+    const now = problem != null ? problems.indexOf(problem) : by > 0 ? -1 : 0
+    explain(problems[(now + by + problems.length) % problems.length])
+  }
+  const errors = problems.filter((p) => p.severity === 'error').length
   /** The sheets that led here, from the first one. */
   const way = use.path === '' ? [] : [uses[0], ...use.path.split('/').flatMap((_, i, ids) => uses.find((u) => u.path === ids.slice(0, i + 1).join('/')) ?? [])]
   const hasSelection = selection.length > 0 && mode.kind === 'select'
@@ -239,6 +268,7 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
       actions={
         <>
           <span role="status" className="text-xs text-text-muted">{conflict || saving.kind === 'failed' ? '' : saving.kind === 'saving' ? 'Saving' : 'Saved'}</span>
+          <Button size="sm" variant="secondary" onClick={() => { setIsChecking(true); setTold(null); setChosen([]) }}>Check wiring</Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button size="sm" variant="outline" rightIcon={<ChevronDown size={14} aria-hidden="true" />}>{design.name}</Button>
@@ -260,29 +290,44 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
           </ResultBar>
         ) : saving.kind === 'failed' ? (
           <ResultBar state="failed" reason={`Not saved: ${saving.reason}`}><Button size="sm" onClick={() => void flush()}>Try again</Button></ResultBar>
-        ) : problem != null ? (
-          <ResultBar state="failed" reason={problem} />
+        ) : importProblem != null ? (
+          <ResultBar state="failed" reason={importProblem} />
+        ) : isChecking ? (
+          <ResultBar state={errors > 0 ? 'failed' : problems.length > 0 ? 'needs-you' : 'done'} reason={problems.length === 0 ? 'No problems in the wiring' : `${[...counted(errors, 'error'), ...counted(problems.length - errors, 'warning')].join(' and ')} in the wiring`}>
+            {problems.length > 0 && (
+              <>
+                {problem != null && <span className="tabular-nums text-text-muted">{problems.indexOf(problem) + 1} of {problems.length}</span>}
+                <Button size="sm" variant="secondary" onClick={() => step(-1)}>Previous</Button>
+                <Button size="sm" variant="secondary" onClick={() => step(1)}>Next</Button>
+              </>
+            )}
+            <Button size="sm" variant="ghost" onClick={() => { setIsChecking(false); setTold(null) }}>Close</Button>
+          </ResultBar>
         ) : undefined
       }
       side={<PartsPanel entries={entries} error={libraryError} placing={mode.kind === 'place' ? mode.entry.id : undefined} onPlace={place} onNew={() => setShowing('new-part')} onLibrary={() => void leave(() => setShowing('library'))} />}
       details={
-        <Details
-          projectId={project.id}
-          file={file}
-          design={design}
-          use={use}
-          selection={selection}
-          entries={entries}
-          onChange={change}
-          onSelect={(thing) => {
-            setChosen([thing])
-            canvas.current?.show(thing)
-          }}
-          uses={uses}
-          onSheet={go}
-          onWire={(pin) => canvas.current?.wireFrom(pin)}
-          onEditPart={setShowing}
-        />
+        isChecking && selection.length === 0 ? (
+          <Problems design={design} uses={uses} problems={problems} problem={problem} onProblem={explain} onChange={change} />
+        ) : (
+          <Details
+            projectId={project.id}
+            file={file}
+            design={design}
+            use={use}
+            selection={selection}
+            entries={entries}
+            onChange={change}
+            onSelect={(thing) => {
+              setChosen([thing])
+              canvas.current?.show(thing)
+            }}
+            uses={uses}
+            onSheet={go}
+            onWire={(pin) => canvas.current?.wireFrom(pin)}
+            onEditPart={setShowing}
+          />
+        )
       }
     >
       <div className="flex h-full flex-col">
@@ -334,7 +379,7 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
           </nav>
         )}
         <div className="min-h-0 flex-1">
-          <SheetCanvas onOpenBlock={(id) => go(use.path === '' ? id : `${use.path}/${id}`)} onAdd={setAdding} ref={canvas} design={design} use={use} selection={selection} mode={mode} onMode={setMode} onSelect={setChosen} onChange={change} onUndo={undo} onRedo={redo} />
+          <SheetCanvas onOpenBlock={(id) => go(use.path === '' ? id : `${use.path}/${id}`)} onAdd={setAdding} ref={canvas} design={design} use={use} selection={selection} problems={here} problem={problem != null && here.includes(problem) ? problem : undefined} mode={mode} onMode={setMode} onSelect={setChosen} onChange={change} onUndo={undo} onRedo={redo} />
         </div>
       </div>
       {adding != null && (
