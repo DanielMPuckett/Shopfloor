@@ -36,8 +36,10 @@ const GUESSES: ReadonlyArray<[RegExp, ColumnTarget]> = [
   [/^(priority|assignee|owner|type|issue type)$/i, 'new:choice']
 ]
 
-export function readRows(text: string): string[][] {
-  const first = text.slice(0, text.search(/\r?\n|$/))
+export function readRows(given: string): string[][] {
+  // A file from Windows ends its lines in another way, also inside of a description
+  const text = given.replace(/\r\n?/g, '\n')
+  const first = text.slice(0, text.search(/\n|$/))
   // Whichever is in the first line most often. Excel uses ; in many countries
   const delimiter = [',', ';', '\t', '|'].reduce((best, d) => (first.split(d).length > first.split(best).length ? d : best))
   try {

@@ -134,9 +134,10 @@ describe('words of other programs', () => {
 })
 
 describe('an export from Jira', () => {
-  const text = readFileSync(join(__dirname, 'jira.csv'), 'utf8')
+  const unixText = readFileSync(join(__dirname, 'jira.csv'), 'utf8').replace(/\r\n/g, '\n')
 
-  it('comes with types, statuses, fields, links and comments', () => {
+  it.each([['Linux', '\n'], ['Windows', '\r\n']])('comes with types, statuses, fields, links and comments, in a file from %s', (_system, lineEnd) => {
+    const text = unixText.replaceAll('\n', lineEnd)
     const first = previewTasks(db, 'Jira.csv', text, {})
     expect(first).toMatchObject({
       from: 'Jira', total: 3,
