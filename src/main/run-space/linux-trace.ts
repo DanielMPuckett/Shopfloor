@@ -1,6 +1,6 @@
 import { lstatSync, realpathSync } from 'fs'
 import { basename, join, posix } from 'path'
-import type { BlockedAttempt } from '../../shared/run-space'
+import type { Attempt, Walls } from './system'
 
 // ---------------------------------------------------------------------------
 // Sees what a command in a run space tries, with strace. strace runs outside the
@@ -10,24 +10,12 @@ import type { BlockedAttempt } from '../../shared/run-space'
 
 const CALLS = 'trace=%file,connect,sendto,clone,clone3,fork,vfork'
 
-/** The shell command that runs `command` with every call it makes written to file descriptor 3. */
-export function traced(command: string): { program: string; args: string[] } {
+/** Runs a command with every call it makes written to file descriptor 3. */
+export function traced(command: string[]): { program: string; args: string[] } {
   const args = ['-f', '--seccomp-bpf', '-qqq', '-y', '--decode-pids=comm,pidns', '-ttt', '-e', CALLS, '-e', 'status=!unfinished,detached', '-e', 'signal=none', '-o', '|exec cat >&3']
   // Without descriptor 3, or the command could write to it. And when Shopfloor is stopped, all of it stops.
-  return { program: 'setpriv', args: ['--pdeathsig', 'KILL', 'strace', ...args, 'sh', '-c', `exec 3>&-; exec setpriv --pdeathsig KILL sh -c "$1"`, 'sh', command] }
+  return { program: 'setpriv', args: ['--pdeathsig', 'KILL', 'strace', ...args, 'sh', '-c', 'exec 3>&-; exec setpriv --pdeathsig KILL "$@"', 'sh', ...command] }
 }
-
-export interface TraceWalls {
-  /** The folder it starts in. */
-  cwd: string
-  /** What it can see. */
-  visible: string[]
-  writable: string[]
-  /** What it can't change inside the writable folders. */
-  locked: string[]
-}
-
-export type SeenAttempt = Omit<BlockedAttempt, 'times'>
 
 const LINE = /^(\d+)<(.*?)> (\d{10}\.\d{6}) (\w+)\((.*)\) += (-?\d+|\?)(.*)$/s
 /** Each path in a call, with the folder it starts from when the call names that. */
@@ -55,7 +43,7 @@ export class Trace {
   private rest = ''
   private started = false
 
-  constructor(private readonly walls: TraceWalls, private readonly onAttempt: (attempt: SeenAttempt) => void) {}
+  constructor(private readonly walls: Walls, private readonly onAttempt: (attempt: Attempt) => void) {}
 
   add(text: string): void {
     const lines = (this.rest + text).split('\n')

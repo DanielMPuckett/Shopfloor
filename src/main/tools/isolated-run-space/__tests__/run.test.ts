@@ -33,7 +33,7 @@ async function run(...args: string[]): Promise<{ code: number; answer: Answer; l
   return { code, answer: (printed === '' ? null : JSON.parse(printed)) as Answer, live, error }
 }
 
-describe.runIf(process.platform === 'linux')('the Isolated run space', () => {
+describe.runIf(process.platform !== 'win32')('the Isolated run space', () => {
   // In here, so that it finds the packages it needs
   const cli = join(process.cwd(), 'node_modules/.cache/run-test/cli.mjs')
   beforeAll(() => build({ entryPoints: ['src/main/cli.ts'], bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: cli, logLevel: 'error' }))

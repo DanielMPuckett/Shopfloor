@@ -55,6 +55,22 @@ run_space:
 Without `run_space`, a command can change the project (or the run's copy), has no network, 2 GB of
 memory and 10 minutes.
 
+### macOS
+
+- The system's log says what it blocked. Shopfloor waits until its own mark shows up in the log before the
+  command starts, and again after it has ended, so nothing in between is missed. An account that can't
+  read the log can't use a run space, because there would be no record. When a program is blocked at the same
+  thing many times in a row, macOS puts that in one line and can lose the line after it. It can also lose
+  all lines of one program that ended quickly. We tried this 20 times with one program, and 4 times its lines
+  were gone. So an attempt can be missing from the record. It was still blocked, all 20 times. The tests check
+  the blocking in every run, and the record in one of up to five runs.
+- For a connection without the proxy, the log only has the port. For a request that the proxy refused,
+  nothing says which program made it.
+- macOS doesn't end what a command started when the command ends. A guard outside the walls does that, also
+  when Shopfloor itself is stopped. Programs that leave the group are followed by `ps`, four times a
+  second, so one that starts and leaves within that time can go on, still behind the walls.
+- A command can't open a port, not even for itself.
+
 ## Consequences
 
 - Linux needs `bubblewrap`, `socat`, `ripgrep` and `strace`. The tool names what is missing and how to install it.
