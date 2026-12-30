@@ -1,10 +1,17 @@
-import { expect } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { homedir } from 'os'
 import path from 'path'
 import { parse } from 'yaml'
 import { test } from './fixtures/electron'
 import { createTempProject } from './fixtures/temp-project'
+
+/** The computer that runs this may have been set up before, by the unit tests. */
+async function setUpWindows(page: Page): Promise<void> {
+  if (process.platform !== 'win32') return
+  const button = page.getByRole('button', { name: 'Set up this computer' })
+  if (await button.waitFor({ timeout: 10_000 }).then(() => true, () => false)) await button.click()
+}
 
 test('a person runs a command with limits, allows what it needs and goes back to a snapshot', async ({ page, electronApp }) => {
   test.setTimeout(120_000)
@@ -25,7 +32,7 @@ test('a person runs a command with limits, allows what it needs and goes back to
     await page.getByRole('button', { name: 'Tools', exact: true }).click()
     await shot('tools')
     await page.getByRole('link', { name: /^Isolated run space/ }).click()
-    if (process.platform === 'win32') await page.getByRole('button', { name: 'Set up this computer' }).click()
+    await setUpWindows(page)
 
     const run = page.getByRole('button', { name: 'Run', exact: true })
     const output = page.getByRole('log', { name: 'Output' })
@@ -131,7 +138,7 @@ test('a beginner lets a program try to break out, from Learn', async ({ page, el
     await page.getByRole('listitem', { name: 'Run a program you do not trust' }).getByRole('button').click()
     const lesson = page.getByRole('complementary', { name: 'Lesson' })
     const next = lesson.getByRole('button', { name: 'Next' })
-    if (process.platform === 'win32') await page.getByRole('button', { name: 'Set up this computer' }).click()
+    await setUpWindows(page)
     await next.click()
     await next.click()
 
