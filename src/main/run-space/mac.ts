@@ -82,11 +82,15 @@ export const mac: SpaceSystem = {
     /** Is blocked itself, again and again, until that shows up in the log. The log is in order, but starts late and can leave out a line. */
     const waitFor = async (name: string): Promise<void> => {
       const rule = `(version 1)(allow default)(deny file-read-data (literal "/private/etc/hosts") (with message "${name}"))`
+      const began = Date.now()
+      let tries = 0
       for (const giveUp = Date.now() + 30_000; !seen.has(name); ) {
         if (Date.now() > giveUp) throw new Error('macOS took too long to say what it blocked.')
         await run('/usr/bin/sandbox-exec', ['-p', rule, '/bin/cat', '/private/etc/hosts']).catch(() => undefined)
         await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, 100))])
+        tries++
       }
+      process.stderr.write(`WAIT ${name.includes('_first_') ? 'first' : 'last'} ${Date.now() - began} ms, ${tries} tries\n`)
     }
     try {
       await waitFor(first)

@@ -1,0 +1,25 @@
+name: probe
+on:
+  push:
+    branches: [claude/probe-mac]
+jobs:
+  probe:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      SEE_LOG: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - run: pnpm install --frozen-lockfile
+      - name: stop
+        run: |
+          for n in 1 2 3 4 5 6; do yes > /dev/null & done
+          for i in $(seq 25); do
+            pnpm exec vitest run src/main/tools/isolated-run-space/__tests__/run.test.ts -t 'ends when it is asked|stops everything' > out.txt 2>&1 && echo "RESULT ok" || echo "RESULT failed"
+            grep -E "WAIT|STOPPED|Error|✓|×" out.txt || true
+          done
