@@ -11,6 +11,7 @@ import { cn } from '@renderer/lib/utils'
 import type { Autosave } from '@renderer/lib/use-autosave'
 import { CodeFiles } from './CodeFiles'
 import { useAllowCommands } from './CourseCommands'
+import { useTestProject } from './TestProject'
 
 const TESTED: Record<CodeTaskDryRunStatus, { state: WorkState; text: string }> = {
   not_run: { state: 'needs-you', text: 'Not tested' },
@@ -82,6 +83,7 @@ function Hints({ hints, onChange }: { hints: string[]; onChange: (hints: string[
 }
 
 export interface CodeTaskEditorProps {
+  courseId: string
   lessonId: string
   /** The learner works in a project of their own, so there are no files to start from. */
   ownProject: boolean
@@ -89,7 +91,7 @@ export interface CodeTaskEditorProps {
 }
 
 /** The code task of a lesson: its stages, and for each one the files, the check and the hints. */
-export function CodeTaskEditor({ lessonId, ownProject, autosave }: CodeTaskEditorProps): React.JSX.Element {
+export function CodeTaskEditor({ courseId, lessonId, ownProject, autosave }: CodeTaskEditorProps): React.JSX.Element {
   const [stages, setStages] = React.useState<Stage[] | null>(null)
   const [files, setFiles] = React.useState<Record<string, CodeTaskFiles | undefined>>({})
   const [stageId, setStageId] = React.useState<string | null>(null)
@@ -98,6 +100,7 @@ export function CodeTaskEditor({ lessonId, ownProject, autosave }: CodeTaskEdito
   const [error, setError] = React.useState<string | null>(null)
   const { queue, drop, flush } = autosave
   const allowCommands = useAllowCommands()
+  const project = useTestProject(courseId)
 
   const saveStages = React.useCallback(
     (next: Stage[]): void => {
@@ -176,6 +179,7 @@ export function CodeTaskEditor({ lessonId, ownProject, autosave }: CodeTaskEdito
       return
     }
     try {
+      if (ownProject && !(await project.ready())) return setTested(id, 'not_run')
       if (!(await allowCommands())) return setTested(id, 'not_run')
       const result = await window.shopfloor.codeTask.dryRunStage(id)
       setTested(id, result.passed ? 'passed' : 'failed')
@@ -253,6 +257,7 @@ export function CodeTaskEditor({ lessonId, ownProject, autosave }: CodeTaskEdito
             Test the check
           </Button>
           <StateLabel state={state}>{text}</StateLabel>
+          {ownProject && project.view}
         </div>
         {said != null && said !== '' && (
           <pre className="max-h-40 overflow-auto whitespace-pre-wrap bg-floor p-3 font-mono text-xs text-text-muted">{said}</pre>
