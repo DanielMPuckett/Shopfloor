@@ -7,12 +7,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { parseRunSpace, type RunSpaceLimits, type RunSpaceResult } from '../../../shared/run-space'
 import { restoreSnapshot, saveSnapshot } from '../snapshots'
 import { runInSpace } from '../run-space'
-import { asBatch, windows } from '../windows'
+import { asBatchLine, setVariable, windows } from '../windows'
 
 // The same as the tests for the other systems, in the words of cmd.exe. They
 // need an account in Windows, which vitest.config.ts adds on GitHub's computers only.
-it('writes a command as a batch file, where % has another meaning', () => {
-  expect(asBatch('for %i in (*.txt) do echo %~nxi 100% %PATH% %PATH:~0,3%')).toBe('@echo off\r\nfor %%i in (*.txt) do echo %%~nxi 100%% %PATH% %PATH:~0,3%\r\n')
+it('writes commands and variables for a batch file, where some characters mean something else', () => {
+  expect(asBatchLine('for %i in (*.txt) do echo %~nxi 100% %PATH% %PATH:~0,3%')).toBe('for %%i in (*.txt) do echo %%~nxi 100%% %PATH% %PATH:~0,3%')
+  expect(setVariable('PORTS', '[{"id":"a&b"}] 5% & more')).toBe('set "PORTS=[{"id":"a^&b"}] 5%% & more"')
+  expect(() => setVariable('A', 'x\ny')).toThrow('line break')
 })
 
 describe.runIf(process.platform === 'win32' && process.env['CI'] != null)('a command in a run space on Windows', () => {
@@ -42,9 +44,9 @@ describe.runIf(process.platform === 'win32' && process.env['CI'] != null)('a com
     rmSync(project, { recursive: true, force: true })
   })
 
-  const run = async (command: string, over: Partial<RunSpaceLimits> = {}, input = ''): Promise<RunSpaceResult & { output: string }> => {
+  const run = async (command: string, over: Partial<RunSpaceLimits> = {}, input = '', env: Record<string, string> = {}): Promise<RunSpaceResult & { output: string }> => {
     let output = ''
-    const result = await runInSpace({ command, cwd: project, input, limits: { ...parseRunSpace(undefined), ...over }, onOutput: (text) => (output += text) })
+    const result = await runInSpace({ command, cwd: project, input, env, limits: { ...parseRunSpace(undefined), ...over }, onOutput: (text) => (output += text) })
     return { ...result, output }
   }
 
@@ -54,6 +56,9 @@ describe.runIf(process.platform === 'win32' && process.env['CI'] != null)('a com
     expect(output).toContain('given')
     expect(exitCode).toBe(7)
     expect(readFileSync(join(project, 'new.txt'), 'utf8')).toBe('changed\r\n')
+    writeFileSync(join(project, 'show.js'), 'console.log(process.env.GIVEN)')
+    const given = '[{"id":"a&b"}] 5% & é'
+    expect((await run('node show.js', {}, '', { GIVEN: given })).output).toContain(given)
   }, 120_000)
 
   it('can’t read a forbidden file or reach a forbidden address', async () => {
