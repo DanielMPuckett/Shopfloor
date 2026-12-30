@@ -52,6 +52,7 @@ export function registerCaptureHandlers(projects: () => Array<{ id: string; path
     },
     talks: async (id, from, count) => get(id).ask('talks', from, count),
     view: async (id, spec) => get(id).ask('view', spec),
+    more: async (id, view) => get(id).ask('more', view),
     rows: async (id, view, from, count) => get(id).ask('rows', view, from, count),
     packet: async (id, no) => get(id).ask('packet', no),
     item: async (id) => {

@@ -43,6 +43,10 @@ export interface Talk {
   ended?: 'closed' | 'broken-off'
   /** The first round trip, in nanoseconds. */
   trip?: number
+  /** The longest time that the side that spoke first waited for an answer, in nanoseconds, and the answer. */
+  wait?: { time: number; packet: number }
+  /** What TLS gave up for, and the packet that said so. */
+  alert?: { reason: number; packet: number }
 }
 
 type Column = Float64Array | Uint32Array | Uint16Array | Uint8Array
@@ -67,11 +71,13 @@ class Columns {
   endsIn = new Uint32Array(this.room)
   /** One of Content. */
   content = new Uint8Array(this.room)
+  /** The lower eight flags of TCP, which many filters ask for. */
+  flags = new Uint8Array(this.room)
   add(): number {
     if (this.size === this.room) {
       this.room *= 2
       const own = this as unknown as Record<string, Column>
-      for (const name of ['at', 'length', 'full', 'time', 'card', 'from', 'to', 'fromPort', 'toPort', 'protocol', 'talk', 'notes', 'endsIn', 'content']) {
+      for (const name of ['at', 'length', 'full', 'time', 'card', 'from', 'to', 'fromPort', 'toPort', 'protocol', 'talk', 'notes', 'endsIn', 'content', 'flags']) {
         const old = own[name]
         own[name] = new (old.constructor as new (n: number) => Column)(this.room)
         own[name].set(old)
@@ -83,6 +89,8 @@ class Columns {
 
 /** Set on the packets that can't be read to their end, beside the notes on TCP. */
 export const UNREADABLE = 1 << 31
+/** There is a packet inside the packet, so more than one pair of addresses. */
+export const TUNNELED = 1 << 30
 
 /** What the content of a TCP packet is. */
 export const enum Content {
@@ -118,6 +126,8 @@ interface Live {
   streams: [Stream, Stream]
   /** When the first packet to open it was sent. */
   askedAt: number | null
+  /** When the side that spoke first last said something that has no answer yet. */
+  waitsSince: number | null
 }
 
 /** A few packets can look like another protocol before it is clear. */
@@ -211,6 +221,8 @@ export class CaptureIndex {
       }
     }
     if (d.problems.length > 0) packets.notes[i] |= UNREADABLE
+    if (d.layers.filter((l) => l.protocol === 'ip' || l.protocol === 'ipv6').length > 1) packets.notes[i] |= TUNNELED
+    packets.flags[i] = d.tcp != null ? d.tcp.flags & 0xff : 0
     packets.from[i] = this.nameNumber(d.from ?? '')
     packets.to[i] = this.nameNumber(d.to ?? '')
     packets.fromPort[i] = d.fromPort ?? 0
@@ -264,7 +276,7 @@ export class CaptureIndex {
     }
     if (live == null) {
       this.talks.push({ kind, a: from, b: to, aPort: fromPort, bPort: toPort, packets: 0, bytes: 0, first: i, last: i, protocol: packets.protocol[i], notes: new Map() })
-      live = { talk: this.talks.length - 1, app: undefined, tries: 0, state: { asked: [] }, sides: [newSide(), newSide()], streams: [newStream(), newStream()], askedAt: null }
+      live = { talk: this.talks.length - 1, app: undefined, tries: 0, state: { asked: [] }, sides: [newSide(), newSide()], streams: [newStream(), newStream()], askedAt: null, waitsSince: null }
       this.live.set(key, live)
     }
     const talk = this.talks[live.talk]
@@ -273,10 +285,18 @@ export class CaptureIndex {
     talk.last = i
     packets.talk[i] = live.talk
     const side = this.sideOf(live, from, fromPort)
+    if ((d.payload?.full ?? 0) > 0) {
+      const time = packets.time[i]
+      if (side === 0) live.waitsSince = time
+      else if (live.waitsSince != null) {
+        if (time - live.waitsSince > (talk.wait?.time ?? 0)) talk.wait = { time: time - live.waitsSince, packet: i }
+        live.waitsSince = null
+      }
+    }
     if (d.tcp != null) this.addTcp(i, d, b, place, live, side)
     else if (d.kind === 'udp' && d.payload != null && d.payload.to > d.payload.from) this.addUdp(i, d, b, live)
     if (talk.kind === 'other') talk.protocol = packets.protocol[i]
-    for (let n = 0, left = packets.notes[i] & ~UNREADABLE; left !== 0; n++, left >>>= 1) if (left & 1) talk.notes.set(n, (talk.notes.get(n) ?? 0) + 1)
+    for (let n = 0, left = packets.notes[i] & ~(UNREADABLE | TUNNELED); left !== 0; n++, left >>>= 1) if (left & 1) talk.notes.set(n, (talk.notes.get(n) ?? 0) + 1)
   }
 
   private sideOf(live: Live, from: number, fromPort: number): 0 | 1 {
@@ -428,6 +448,8 @@ export class CaptureIndex {
         if (length == null) return
         this.complete(by, stream.pieces, app)
         this.loseTrack(stream)
+        // An alert that isn't encrypted has exactly two bytes. 0 is the usual goodbye
+        if (app.id === 'tls' && rest[0] === 21 && rest[3] === 0 && rest[4] === 2 && length === 7 && rest[6] !== 0) talk.alert ??= { reason: rest[6], packet: by }
         from += length
         if (length === 0 && stream.pieces.length === 0 && rest.length > 0 && live.state.changedTo == null) {
           // A message without a length of its own that ended before these bytes

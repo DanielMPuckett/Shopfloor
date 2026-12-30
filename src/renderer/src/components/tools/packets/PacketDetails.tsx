@@ -1,8 +1,10 @@
 import * as React from 'react'
 import { ChevronRight } from 'lucide-react'
+import { Button } from '@components/ui/Button'
 import { StateLabel } from '@components/ui/StateLabel'
 import { cn } from '@renderer/lib/utils'
 import type { Field } from '@shared/capture/decode'
+import { expressionFor } from '@shared/capture/filter'
 import type { ShownLayer, ShownPacket } from '@shared/capture/read-packet'
 
 /** Bytes that a layer or a field takes up. */
@@ -35,11 +37,19 @@ export function partAt({ layers }: ShownPacket, source: number, at: number): Par
 
 const shown = ({ value, text }: Field): string => text ?? (value === true ? 'Yes' : value === false ? 'No' : String(value))
 
-function Fields({ fields, source, selected, onSelect }: { fields: readonly Field[]; source: number; selected: Part | null; onSelect: (part: Part) => void }): React.JSX.Element {
+interface Choosing {
+  selected: Part | null
+  onSelect: (part: Part) => void
+  /** Gets an expression that finds the packets with the same value. */
+  onFilter: (expression: string) => void
+}
+
+function Fields({ fields, source, selected, onSelect, onFilter }: { fields: readonly Field[]; source: number } & Choosing): React.JSX.Element {
   return (
     <ul>
       {fields.map((f, i) => {
         const part = { source, at: f.at, length: f.length }
+        const expression = isSame(selected, part) ? expressionFor(f) : null
         return (
           <li key={i}>
             <button
@@ -52,7 +62,8 @@ function Fields({ fields, source, selected, onSelect }: { fields: readonly Field
               <span className="w-28 shrink-0 text-text-muted">{f.label}</span>
               <span className="min-w-0 break-words">{shown(f)}</span>
             </button>
-            {f.inside != null && f.inside.length > 0 && <div className="ml-2 border-l border-border pl-2"><Fields fields={f.inside} source={source} selected={selected} onSelect={onSelect} /></div>}
+            {expression != null && <Button size="sm" variant="link" className="h-auto px-1.5 py-0.5" title={expression} onClick={() => onFilter(expression)}>Find packets with this</Button>}
+            {f.inside != null && f.inside.length > 0 && <div className="ml-2 border-l border-border pl-2"><Fields fields={f.inside} source={source} selected={selected} onSelect={onSelect} onFilter={onFilter} /></div>}
           </li>
         )
       })}
@@ -60,7 +71,7 @@ function Fields({ fields, source, selected, onSelect }: { fields: readonly Field
   )
 }
 
-function LayerPart({ layer, isOpen, selected, onSelect }: { layer: ShownLayer; isOpen: boolean; selected: Part | null; onSelect: (part: Part) => void }): React.JSX.Element {
+function LayerPart({ layer, isOpen, selected, onSelect, onFilter }: { layer: ShownLayer; isOpen: boolean } & Choosing): React.JSX.Element {
   const [open, setOpen] = React.useState(isOpen)
   const part = { source: layer.source, at: layer.at, length: layer.end - layer.at }
   return (
@@ -78,13 +89,13 @@ function LayerPart({ layer, isOpen, selected, onSelect }: { layer: ShownLayer; i
         <span className="font-semibold">{layer.name}</span>
         <span className="min-w-0 flex-1 truncate text-right text-xs text-text-muted">{layer.info}</span>
       </button>
-      {open && <div className="px-3 pb-3"><Fields fields={layer.fields} source={layer.source} selected={selected} onSelect={onSelect} /></div>}
+      {open && <div className="px-3 pb-3"><Fields fields={layer.fields} source={layer.source} selected={selected} onSelect={onSelect} onFilter={onFilter} /></div>}
     </li>
   )
 }
 
 /** What is in one packet, from the network card up to the program. */
-export function PacketDetails({ packet, selected, onSelect }: { packet: ShownPacket; selected: Part | null; onSelect: (part: Part) => void }): React.JSX.Element {
+export function PacketDetails({ packet, selected, onSelect, onFilter }: { packet: ShownPacket } & Choosing): React.JSX.Element {
   const about: Array<[string, string]> = [
     ['Time', `${packet.time.toFixed(6)} s`],
     ...(packet.at != null ? [['Clock', clock(packet.at)] as [string, string]] : []),
@@ -111,7 +122,7 @@ export function PacketDetails({ packet, selected, onSelect }: { packet: ShownPac
         </dl>
       </div>
       <ul aria-label="Layers">
-        {packet.layers.map((layer, i) => <LayerPart key={`${packet.no}-${i}`} layer={layer} isOpen={i === packet.layers.length - 1} selected={selected} onSelect={onSelect} />)}
+        {packet.layers.map((layer, i) => <LayerPart key={`${packet.no}-${i}`} layer={layer} isOpen={i === packet.layers.length - 1} selected={selected} onSelect={onSelect} onFilter={onFilter} />)}
       </ul>
     </div>
   )

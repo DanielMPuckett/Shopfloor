@@ -9,9 +9,11 @@ import { StateLabel } from '@components/ui/StateLabel'
 import { errorReason } from '@renderer/lib/error-reason'
 import { relativeTime } from '@renderer/lib/relative-time'
 import type { ShownPacket } from '@shared/capture/read-packet'
+import { isExpression } from '@shared/capture/filter'
 import { times } from '@shared/capture/troubles'
 import type { CaptureEntry, CaptureSummary, CaptureView, TalkRow } from '@shared/captures'
 import type { CaptureItem } from '@shared/item-types'
+import { FilterBox } from './FilterBox'
 import { PacketDetails, type Part } from './PacketDetails'
 import { PacketList, useRows } from './PacketList'
 import { RawBytes } from './RawBytes'
@@ -68,6 +70,8 @@ export function PacketsScreen({ project, opened }: ToolScreenProps): React.JSX.E
     if (sent != null) void openFile({ path: sent.path, ...(sent.in != null ? { in: sent.in } : {}) })
   }, [sent, openFile])
 
+  // A computer that was sent here is what to look for
+  const host = item?.type === 'host' ? ((item.value as { address?: string }).address ?? '') : ''
   const workingOn = opened != null ? { id: opened.name, type: opened.item.type, name: opened.name } : undefined
   const pick = <Button size="sm" variant={open != null ? 'secondary' : 'primary'} leftIcon={<FolderOpen size={14} aria-hidden="true" />} disabled={reading != null} onClick={() => void show('the capture', (id) => captures.pick(project.id, id))}>Open a capture</Button>
   const waiting = reading != null ? (
@@ -77,7 +81,7 @@ export function PacketsScreen({ project, opened }: ToolScreenProps): React.JSX.E
   ) : undefined
   const notice = waiting ?? (error != null ? <ResultBar state="failed" reason={error} /> : undefined)
 
-  if (open != null) return <OpenCapture key={open.id} project={project} capture={open} workingOn={workingOn} actions={pick} notice={notice} onClose={() => {
+  if (open != null) return <OpenCapture key={open.id} project={project} capture={open} workingOn={workingOn} actions={pick} startFilter={host} notice={notice} onClose={() => {
     void captures.close(open.id)
     current.current = null
     setOpen(null)
@@ -109,14 +113,18 @@ interface OpenCaptureProps {
   capture: { id: string; summary: CaptureSummary }
   workingOn?: React.ComponentProps<typeof ToolFrame>['workingOn']
   actions: React.ReactNode
+  /** The filter to begin with. */
+  startFilter: string
   /** Something about another capture, in place of the result of this one. */
   notice?: React.ReactNode
   onClose: () => void
 }
 
-function OpenCapture({ project, capture: { id, summary }, workingOn, actions, notice, onClose }: OpenCaptureProps): React.JSX.Element {
+function OpenCapture({ project, capture: { id, summary }, workingOn, actions, startFilter, notice, onClose }: OpenCaptureProps): React.JSX.Element {
   const { captures } = window.shopfloor
   const [talk, setTalk] = React.useState<TalkRow | null>(null)
+  const [typed, setTyped] = React.useState(startFilter)
+  const [filter, setFilter] = React.useState(startFilter)
   const [view, setView] = React.useState<CaptureView | null>(null)
   const [selected, setSelected] = React.useState(0)
   const [packet, setPacket] = React.useState<ShownPacket | null>(null)
@@ -127,15 +135,25 @@ function OpenCapture({ project, capture: { id, summary }, workingOn, actions, no
 
   React.useEffect(() => {
     let isOld = false
-    captures.view(id, talk != null ? { talk: talk.talk } : {}).then((next) => {
-      if (isOld) return
-      setView(next)
-      setSelected(0)
-    }, (err: unknown) => !isOld && setError(errorReason(err, 'The packets could not be listed.')))
+    void (async () => {
+      try {
+        let next = await captures.view(id, { ...(talk != null ? { talk: talk.talk } : {}), ...(filter !== '' ? { filter } : {}) })
+        if (isOld) return
+        setSelected(0)
+        setView(next)
+        while (next.done < 1) {
+          next = await captures.more(id, next.view)
+          if (isOld) return
+          setView(next)
+        }
+      } catch (err) {
+        if (!isOld) setError(errorReason(err, 'The packets could not be listed.'))
+      }
+    })()
     return () => {
       isOld = true
     }
-  }, [captures, id, talk])
+  }, [captures, id, talk, filter])
   // A row can be selected without being on the page, such as with the End key
   React.useEffect(() => load(selected, 1), [load, selected])
   React.useEffect(() => {
@@ -185,13 +203,16 @@ function OpenCapture({ project, capture: { id, summary }, workingOn, actions, no
       sideLabel="Conversations"
       side={isEmpty ? undefined : <Talks id={id} count={summary.talks} selected={talk?.talk ?? null} onSelect={setTalk} packets={summary.packets} />}
       detailsLabel="Packet details"
-      details={packet != null && !isEmpty ? <PacketDetails packet={packet} selected={part} onSelect={setPart} /> : undefined}
+      details={packet != null && no != null ? <PacketDetails packet={packet} selected={part} onSelect={setPart} onFilter={(text) => setTyped(typed.trim() !== '' && isExpression(typed) ? `(${typed.trim()}) && ${text}` : text)} /> : undefined}
     >
       {isEmpty ? <p className="p-6 text-sm text-text-muted">There are no packets in this capture</p> : view != null && (
         <div className="flex h-full flex-col">
+          <FilterBox value={typed} onChange={setTyped} onApply={setFilter} />
           <Timeline view={view} selected={packet ?? undefined} onSelect={(mark) => setSelected(mark.row)} />
-          <PacketList key={view.view} count={view.count} selected={selected} onSelect={setSelected} row={row} onShow={load} />
-          {packet != null ? <RawBytes packet={packet} selected={part} onSelect={setPart} /> : <div className="h-52 shrink-0 border-t border-border bg-floor" />}
+          {view.done < 1 && <p role="status" className="border-b border-border px-5 py-1.5 text-xs text-text-muted">Looked at {Math.floor(view.done * 100)}% of the packets</p>}
+          {view.count === 0 && view.done === 1 && <p className="flex-1 px-5 py-8 text-center text-sm text-text-muted">No packets fit “{filter}”</p>}
+          {view.count > 0 && <PacketList key={view.view} count={view.count} selected={selected} onSelect={setSelected} row={row} onShow={load} />}
+          {view.count > 0 && packet != null ? <RawBytes packet={packet} selected={part} onSelect={setPart} /> : <div className="h-52 shrink-0 border-t border-border bg-floor" />}
         </div>
       )}
     </ToolFrame>
