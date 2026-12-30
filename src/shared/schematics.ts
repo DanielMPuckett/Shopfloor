@@ -32,6 +32,14 @@ export interface SchematicsApi {
   create: (projectId: string, name: string) => Promise<OpenSchematic>
   /** Asks for a KiCad project and takes it into the folder `circuits`. Null when the person cancels. */
   importKicad: (projectId: string) => Promise<(OpenSchematic & Pick<KicadImport, 'leftOut'>) | null>
+  /**
+   * Asks where to save the design in the form of another program, and gives the path of what it wrote. `file` is the
+   * schematic, for its name. Null when the person cancels. `sheet` leads to the sheet of a picture.
+   */
+  exportFile: (projectId: string, file: string, design: CircuitDesign, form: ExportForm, sheet?: string) => Promise<{ path: string; missing: string[] } | null>
 }
 
-export const SCHEMATIC_METHODS = ['list', 'open', 'mark', 'save', 'create', 'importKicad'] as const satisfies ReadonlyArray<keyof SchematicsApi>
+/** A PNG picture is made on the screen, so it comes with its content. */
+export type ExportForm = 'kicad' | 'netlist' | 'pdf' | 'svg' | { png: Uint8Array }
+
+export const SCHEMATIC_METHODS = ['list', 'open', 'mark', 'save', 'create', 'importKicad', 'exportFile'] as const satisfies ReadonlyArray<keyof SchematicsApi>

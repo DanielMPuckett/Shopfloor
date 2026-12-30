@@ -6,6 +6,7 @@ import { run as runIsolated } from './isolated-run-space/run'
 import { list, remove, restore, save, setUp } from './isolated-run-space/snapshots'
 import { checkRefs } from './password-and-secrets-vault/check-refs'
 import { checkWiringAction } from './schematic-editor/check-wiring'
+import { exportAction } from './schematic-editor/export'
 import { importKicad } from './schematic-editor/import-kicad'
 import { checkReady } from './work-board/check-ready'
 
@@ -37,9 +38,7 @@ export const TOOL_ACTIONS: Readonly<Record<string, RunToolAction>> = {
   'isolated-run-space/delete-snapshot': remove,
   'password-and-secrets-vault/check-refs': checkRefs,
   'schematic-editor/check-wiring': checkWiringAction,
+  'schematic-editor/export': exportAction,
   'schematic-editor/import-kicad': importKicad,
   'work-board-and-backlog/check-ready': checkReady
 }
-
-/** The action could not start, for example because it did not get what it works on. */
-export class ToolInputError extends Error {}

@@ -1,7 +1,7 @@
 import type { PartPin, PartValue } from '../../item-types'
 import { MAIN, designText, emptySheet, readDesign, type CircuitDesign, type KeptPart, type NetLabel, type PartText, type PlacedPart, type Sheet } from '../design'
 import { CHECK_RULES, RULE_IDS } from '../rules'
-import { tidy, type Drawing, type PartSymbol, type Point, type SymbolPin } from '../symbol'
+import { tidy, turned, type Drawing, type PartSymbol, type Point, type SymbolPin } from '../symbol'
 import { all, isNamed, isSet, one, readSx, word, type Named, type Sx } from './sexpr'
 
 // ---------------------------------------------------------------------------
@@ -486,10 +486,19 @@ function readPart(item: Named, { id: partId, kept }: ReadSymbol, id: string, { r
   const omitted = omissions(item)
   const place = (field: Named | undefined): PartText | undefined => {
     if (field == null) return undefined
-    const align = alignOf(field)
-    // The direction of a text turns with its part
-    const upright = (angle(one(field, 'at')) + turn) % 180 === 0
-    return { at: position(one(field, 'at')), ...(upright ? {} : { turn: 90 as const }), ...(align != null ? { align } : {}), ...(isHidden(field) ? { hide: true as const } : {}) }
+    const fieldAngle = angle(one(field, 'at')) % 180
+    const isUpright = (fieldAngle + turn) % 180 !== 0
+    // KiCad turns the box of the text with the part, but the letters stay readable
+    const justify: Sx[] = one(effectsOf(field), 'justify') ?? []
+    const [along, across] = [justify.includes('left') ? 1 : justify.includes('right') ? -1 : 0, justify.includes('bottom') ? -1 : justify.includes('top') ? 1 : 0]
+    const [x, y] = turned(fieldAngle === 0 ? [along, across] : [across, -along], { turn: turn === 90 || turn === 180 || turn === 270 ? turn : undefined, mirror: mirror === 'x' || mirror === 'y' ? mirror : undefined })
+    const [ahead, aside] = isUpright ? [-y, x] : [x, y]
+    const [left, top] = position(one(field, 'at'))
+    const half = (aside * (sizeOf(field) ?? 1.27)) / 2
+    return {
+      at: isUpright ? [tidy(left + half), top] : [left, tidy(top + half)], ...(isUpright ? { turn: 90 as const } : {}),
+      ...(ahead !== 0 ? { align: ahead > 0 ? ('left' as const) : ('right' as const) } : {}), ...(isHidden(field) ? { hide: true as const } : {})
+    }
   }
   const supply = kept.value.supply != null
   const texts = { ...(supply ? {} : { ref: place(fields.get('Reference')) }), value: place(fields.get('Value')) }

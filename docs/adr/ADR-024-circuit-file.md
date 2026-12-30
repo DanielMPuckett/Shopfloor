@@ -51,3 +51,17 @@ A symbol library of KiCad (`.kicad_sym`) can have hundreds of symbols, so a pers
 take. A symbol that `extends` another one is written out in full. Neither a footprint nor a simulation
 model is needed. A part that only an imported schematic has can be added to the project's library, and the
 schematic then uses that one.
+
+## Export
+
+- **KiCad:** the format of KiCad 9, which newer versions open too. A design with a supply for one sheet needs
+  KiCad 10. What was written is read back, and must have the same connections before a file is made.
+- **Netlist:** KiCad's `.net`, which board programs read.
+- **PDF:** a page for each sheet, in its real size where the paper allows it, with lines and real letters. It
+  is made with pdfkit (MIT), without a browser, so a pipeline step can make it. Its fonts have Latin and
+  Cyrillic letters. A letter that they don't have shows as "?", and the export says which.
+- **Pictures:** SVG for each sheet, and PNG from the screen.
+- An export never writes over a file with other content by itself.
+
+All 35 example projects of KiCad 10 went through an import and an export. KiCad opened each one, and its own
+netlist had the same parts and connections as that of the original.

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import path from 'path'
 import { expect, type Page } from '@playwright/test'
 import { parse } from 'yaml'
@@ -300,6 +300,41 @@ test('a person draws a symbol, uses it, changes it, and takes in one from KiCad'
     await page.keyboard.press('Enter')
     await expect.poll(() => kept().map((p) => p.name)).toEqual(['Buzzer', 'DHT22'])
     await shot('both')
+  } finally {
+    await electronApp.close()
+    await cleanup()
+  }
+})
+
+test('a person gets a schematic out for other programs and for paper', async ({ page, electronApp }) => {
+  test.setTimeout(120_000)
+  const { projectDir, cleanup } = await createTempProject()
+  const out = path.join(projectDir, 'out')
+  mkdirSync(out)
+  const pins = [{ number: '1', name: 'IN', kind: 'input' }, { number: '2', name: 'OUT', kind: 'output' }]
+  try {
+    writeFileSync(path.join(projectDir, 'gates.circuit.yaml'), JSON.stringify({
+      format: 1, name: 'Gates', library: { part: { gate: { name: 'Gate', version: 1, value: { prefix: 'U', value: '10 kΩ', pins } } } },
+      sheets: { main: { name: 'Main', parts: [{ id: 'a', part: 'gate', ref: 'U1', at: [50.8, 50.8] }, { id: 'b', part: 'gate', ref: 'U2', at: [101.6, 50.8] }], wires: [[[58.42, 50.8], [93.98, 50.8]]] } }
+    }))
+    await electronApp.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] })
+      dialog.showSaveDialog = ((options: { defaultPath?: string }) => Promise.resolve({ canceled: false, filePath: `${folder}/${(options.defaultPath ?? '').split(/[\\/]/).pop() ?? ''}` })) as unknown as typeof dialog.showSaveDialog
+    }, out)
+    await open(page, projectDir)
+    await page.getByRole('list', { name: 'Schematics' }).getByRole('button', { name: /Gates/ }).click()
+    for (const [what, file] of [['PDF of all sheets', 'gates.pdf'], ['Picture of this sheet, PNG', 'gates.png'], ['Picture of this sheet, SVG', 'gates.svg'], ['KiCad project', 'gates/gates.kicad_sch'], ['KiCad netlist', 'gates.net']]) {
+      await page.getByRole('button', { name: 'Export', exact: true }).click()
+      if (what.startsWith('PDF') && process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/schematic-export.png` })
+      await page.getByRole('menuitem', { name: what }).click()
+      await expect.poll(() => existsSync(path.join(out, file))).toBe(true)
+    }
+    const png = readFileSync(path.join(out, 'gates.png'))
+    if (process.env.SHOTS != null) writeFileSync(`${process.env.SHOTS}/gates.png`, png)
+    expect(png.subarray(1, 4).toString()).toBe('PNG')
+    // 12 dots for each millimetre
+    expect(png.readUInt32BE(16)).toBeGreaterThan(600)
+    expect(readFileSync(path.join(out, 'gates.pdf')).subarray(0, 5).toString()).toBe('%PDF-')
   } finally {
     await electronApp.close()
     await cleanup()

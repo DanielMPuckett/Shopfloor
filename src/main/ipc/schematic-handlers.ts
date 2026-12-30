@@ -1,7 +1,13 @@
 import { ipcMain } from 'electron'
+import { existsSync, mkdirSync, writeFileSync } from 'fs'
+import { basename, join } from 'path'
+import { checkedDesign, CIRCUIT_FILE, sheetUses } from '../../shared/circuit/design'
+import { writeNetlist } from '../../shared/circuit/kicad/write'
+import { sheetSvg } from '../../shared/circuit/svg'
 import { IPC_CHANNELS } from '../../shared/ipc-types'
 import { SCHEMATIC_METHODS, type SchematicsApi } from '../../shared/schematics'
-import { pickPath } from '../open-dialog'
+import { pickPath, pickSavePath } from '../open-dialog'
+import { kicadFiles } from '../tools/schematic-editor/export'
 import { addSchematic, createSchematic, listSchematics, markOfSchematic, openSchematic, saveSchematic } from '../tools/schematic-editor/files'
 import { openKicad } from '../tools/schematic-editor/import-kicad'
 
@@ -24,6 +30,32 @@ export function registerSchematicHandlers(projects: () => Array<{ id: string; pa
       if (path == null) return null
       const { design, leftOut } = openKicad(path.replace(/\.kicad_pro$/, '.kicad_sch'))
       return { ...addSchematic(project, design), leftOut }
+    },
+    exportFile: async (_id, file, given, form, sheet = '') => {
+      const design = checkedDesign(given)
+      const base = basename(file).replace(CIRCUIT_FILE, '')
+      if (form === 'kicad') {
+        const files = kicadFiles(design, base)
+        const inside = await pickPath({ title: 'Choose where the folder of the KiCad project goes', properties: ['openDirectory', 'createDirectory'] })
+        if (inside == null) return null
+        // A project that is already there stays as it is
+        let folder = join(inside, base)
+        for (let n = 2; existsSync(folder); n++) folder = join(inside, `${base}-${n}`)
+        mkdirSync(folder)
+        for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text)
+        return { path: folder, missing: [] }
+      }
+      const use = sheetUses(design).find((u) => u.path === sheet)
+      if (use == null) throw new Error('This sheet is no longer in the schematic.')
+      const picture = [base, ...use.names].join(' - ')
+      const [name, type, extension] = typeof form === 'object' ? [picture, 'PNG picture', 'png'] : { netlist: [base, 'KiCad netlist', 'net'], pdf: [base, 'PDF file', 'pdf'], svg: [picture, 'SVG picture', 'svg'] }[form]
+      const { bytes, missing } = typeof form === 'object' ? { bytes: form.png, missing: [] }
+        : form === 'pdf' ? await (await import('../tools/schematic-editor/pdf')).designPdf(design)
+        : { bytes: form === 'svg' ? sheetSvg(design, use) : writeNetlist(design, basename(file)), missing: [] }
+      const path = await pickSavePath(`${name}.${extension}`, { filters: [{ name: type, extensions: [extension] }] })
+      if (path == null) return null
+      writeFileSync(path, bytes)
+      return { path, missing }
     }
   }
   ipcMain.handle(IPC_CHANNELS.SCHEMATIC_CALL, (_event, method: string, ...args: unknown[]) => {
