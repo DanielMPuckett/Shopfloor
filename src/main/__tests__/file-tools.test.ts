@@ -34,6 +34,10 @@ describe('file tools', () => {
     expect(readFileSync(join(root, 'src/a.txt'), 'utf8')).toBe('one $& $1 one')
   })
 
+  it("don't tell the model to write a dot for the project folder, which it puts before file names too", () => {
+    for (const tool of createFileTools(tmpdir())) expect(JSON.stringify(tool.inputSchema)).not.toMatch(/ \.[ "]/)
+  })
+
   it('leaves the file alone when the text to replace is missing or not unique', async () => {
     expect(await use('edit_file', { path: 'src/a.txt', old_text: 'three', new_text: 'x' })).toMatch(/not found/)
     expect(await use('edit_file', { path: 'src/a.txt', old_text: 'one', new_text: 'x' })).toMatch(/occurs 2 times/)
