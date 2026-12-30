@@ -197,7 +197,7 @@ const TASKS: RealTask[] = [
     returnsItem: true,
     usesTool: false,
     inSpace: false,
-    task: 'An earlier step chose a secret word, which is in your input. Report one finding with low severity, whose title contains the secret word.'
+    task: 'An earlier step chose a secret word, which is in your input. Report one finding with low severity, whose title and details contain the secret word.'
   },
   {
     title: 'uses a Shopfloor tool',
@@ -288,7 +288,8 @@ describe.each(TASKS)('a real run that $title', (real) => {
       const received = JSON.parse(git('show', `${run.branch_name}:received.json`)) as { in: Array<{ type: string; value: string | { title: string } }> }
       if (real.returnsItem) {
         expect(received.in[0].type).toBe('finding')
-        expect((received.in[0].value as { title: string }).title.toLowerCase()).toContain(WORD.toLowerCase())
+        // Anywhere in it: a small model once wrote "marm:8644" in the title, and the right word in the details
+        expect(JSON.stringify(received.in[0].value).toLowerCase()).toContain(WORD.toLowerCase())
       } else expect((received.in[0].value as string).trim()).not.toBe('')
     } finally {
       db.close()

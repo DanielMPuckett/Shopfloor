@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        m: ['ministral-3:3b']
+        m: ['qwen3:4b']
         n: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
@@ -29,13 +29,11 @@ jobs:
           OLLAMA_CONTEXT_LENGTH=16384 nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
           timeout 60 sh -c 'until ollama list; do sleep 1; done'
           ollama pull ${{ matrix.m }}
-          pnpm exec playwright install --with-deps chromium
-          pnpm build
           nohup node proxy.mjs > /dev/null 2>&1 &
           sleep 1
-          timeout ${PROBE_MINUTES:-34}m xvfb-run --auto-servernum pnpm test:e2e three-tools -g 'a real model' --retries 0 | tail -80 || true
+          timeout 34m pnpm test:real providers -t 'calls a tool server' | grep -v '^token: ' | tail -60 || true
           cat /tmp/proxy.log
           grep -iE "truncat|error|warn|context" "$RUNNER_TEMP/ollama.log" | tail -20 || true
         env:
-          REAL_OLLAMA_URL: http://127.0.0.1:11500
-          REAL_OLLAMA_MODEL: ${{ matrix.m }}
+          OLLAMA_BASE_URL: http://127.0.0.1:11500
+          REAL_TOOLS: ollama
