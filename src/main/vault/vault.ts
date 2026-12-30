@@ -41,7 +41,7 @@ export class Vault {
   private last: Promise<unknown> = Promise.resolve()
   private waiting: Array<() => void> = []
 
-  constructor(private readonly system: SystemKeeper, private readonly onLock: () => void = () => undefined, private readonly path = vaultPath()) {}
+  constructor(private readonly system: SystemKeeper, private readonly onChange: () => void = () => undefined, private readonly path = vaultPath()) {}
 
   get unlocked(): boolean {
     return this.key != null
@@ -49,8 +49,15 @@ export class Vault {
 
   async state(): Promise<VaultState> {
     const exists = vaultExists(this.path)
-    const file = exists ? await readVault(this.path) : null
-    return { exists, unlocked: this.unlocked, systemUnlock: file?.system != null, systemProblem: await this.system.problem(), lockAfterMinutes: this.lockAfterMinutes }
+    let file: VaultFile | null = null
+    let damage: VaultState['damage'] = null
+    try {
+      file = exists ? await readVault(this.path) : null
+    } catch (err) {
+      if (!(err instanceof VaultError)) throw err
+      damage = { message: err.message, secondCopy: err.secondCopy }
+    }
+    return { damage, exists, unlocked: this.unlocked, systemUnlock: file?.system != null, systemProblem: await this.system.problem(), lockAfterMinutes: this.lockAfterMinutes }
   }
 
   async create(password: string): Promise<void> {
@@ -90,7 +97,7 @@ export class Vault {
     clearTimeout(this.timer)
     forget(this.key)
     this.key = null
-    this.onLock()
+    this.onChange()
   }
 
   /** Calls back once, when it is next opened. Returns how to stop waiting. */
@@ -223,6 +230,7 @@ export class Vault {
     this.lockAfterMinutes = lockAfterMinutes
     this.touch()
     for (const waiting of this.waiting.splice(0)) waiting()
+    this.onChange()
   }
 
   private async openWith(file: VaultFile, key: Uint8Array): Promise<void> {

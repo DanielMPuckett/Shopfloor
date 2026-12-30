@@ -31,6 +31,10 @@ model is no place for them. The vault keeps them on this computer, for all proje
 - **Only the app opens the vault.** The `shopfloor` command and the steps of a pipeline get what the app
   hands them.
 
+- **A value is hidden until the person asks for it.** Copying one doesn't show it. After 30 seconds, and
+  when the app closes, it is taken off the clipboard, unless something else was copied since. A clipboard
+  history of the system can still have it.
+
 ## Secrets in a pipeline
 
 - **A step names what it needs.** `secrets: { DEPLOY_KEY: deploy-key }` gives the command of that step, and

@@ -72,6 +72,38 @@ export interface VaultState {
   /** Why the system can't keep a key here, or null when it can. */
   systemProblem: string | null
   lockAfterMinutes: number
+  /** Why its file can't be read, or null when it can. */
+  damage: { message: string; secondCopy: boolean } | null
+}
+
+/** A step that names a secret, in any project of this person. */
+export interface SecretUser {
+  projectId: string
+  project: string
+  pipeline: string
+  step: string
+  ref: string
+}
+
+/** What the screens can ask of the vault. A value only leaves it through `value` and `copy`. */
+export interface VaultApi {
+  state: () => Promise<VaultState>
+  create: (password: string, systemUnlock: boolean) => Promise<void>
+  unlock: (password: string) => Promise<void>
+  unlockWithSystem: () => Promise<void>
+  lock: () => Promise<void>
+  list: () => Promise<SecretInfo[]>
+  users: () => Promise<SecretUser[]>
+  value: (id: string, field: string) => Promise<string>
+  /** Puts it on the clipboard, and takes it off after a while. Returns after how many seconds. */
+  copy: (id: string, field: string) => Promise<number>
+  add: (secret: NewSecret) => Promise<SecretInfo>
+  edit: (id: string, change: { name: string; fields: Record<string, string> }) => Promise<SecretInfo>
+  remove: (id: string) => Promise<void>
+  setLockAfter: (minutes: number) => Promise<void>
+  changePassword: (old: string, password: string) => Promise<void>
+  setSystemUnlock: (on: boolean) => Promise<void>
+  useSecondCopy: () => Promise<void>
 }
 
 export const MIN_PASSWORD = 12
@@ -131,3 +163,5 @@ export interface RefFinding {
   problem: string | null
   inLog: boolean
 }
+
+export const isUsedBy = ({ name }: { name: string }, { ref }: Pick<SecretUser, 'ref'>): boolean => ref.split('/')[0].toLowerCase() === name.toLowerCase()
