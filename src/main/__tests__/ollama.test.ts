@@ -440,6 +440,28 @@ describe('OllamaProvider', () => {
       expect(JSON.stringify(chats[1])).toContain('You gave no answer')
     })
 
+    it('has the model write a tool call again that Ollama can’t read, and never takes that for the end', async () => {
+      const broken = { ok: true, body: () => makeReadableStream([JSON.stringify({ message: { content: 'I will ' }, done: false }), JSON.stringify({ error: 'invalid character in arguments' })]) }
+      const sent: string[] = []
+      const answerWith = (good: boolean): void => {
+        sent.length = 0
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(async (url: string, init: { body: string }) => {
+            if (url.endsWith('/api/show')) return { ok: true, json: async () => ({ capabilities: ['tools'] }) }
+            sent.push(init.body)
+            return good && sent.length > 1 ? { ok: true, body: makeReadableStream([JSON.stringify({ message: { content: 'Done' }, done: true })]) } : { ok: true, body: broken.body() }
+          })
+        )
+      }
+      answerWith(true)
+      expect((await run()).map((message) => message.content).join('')).toBe('I will Done')
+      expect(sent[1]).toContain('could not be read: invalid character in arguments')
+      answerWith(false)
+      await expect(run()).rejects.toThrow(/invalid character in arguments/)
+      expect(sent).toHaveLength(4)
+    })
+
     it('fails on a second empty answer, but not after the model used its tools', async () => {
       stubOllama(['tools'], [{ content: '' }, { content: '' }])
       await expect(run()).rejects.toThrow(/empty answer/)
