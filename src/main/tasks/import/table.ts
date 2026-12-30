@@ -2,13 +2,27 @@ import { createHash } from 'crypto'
 import { parse } from 'csv-parse/sync'
 import type { FieldKind } from '../../../shared/board'
 import type { ColumnTarget } from '../../../shared/board-import'
-import type { Found, FoundTask, ReadFile } from './found'
+import { countOf, type Found, type FoundTask, type ReadFile } from './found'
+import { JIRA } from './jira'
 
 /** A column with everything in it. Some programs repeat a column for each value, and then these belong together. */
 export interface TableColumn {
   name: string
   /** By row. */
   values: string[][]
+}
+
+/** What is particular about the tables of one program. */
+export interface TableKind {
+  from: Found['from']
+  isIt: (columns: readonly TableColumn[]) => boolean
+  source: (columns: readonly TableColumn[]) => string
+  guess: (columns: readonly TableColumn[], fields: ReadonlyArray<{ id: string; name: string }>) => Map<string, ColumnTarget>
+  /** What the field of a column is called. */
+  nameOf: (column: string) => string
+  readComment: (text: string) => string
+  /** What gets lost, besides whole columns. */
+  about: (columns: readonly TableColumn[], targets: ReadonlyMap<string, ColumnTarget>) => string[]
 }
 
 const GUESSES: ReadonlyArray<[RegExp, ColumnTarget]> = [
@@ -68,22 +82,39 @@ const checks = (texts: readonly string[]): FoundTask['doneWhen'] =>
     return text == null || text === '' ? [] : [{ text, ...(/x/i.test(box ?? '') ? { done: true } : {}) }]
   })
 
+const PLAIN: TableKind = {
+  from: 'CSV',
+  isIt: () => true,
+  // Another table with the same columns comes from the same place
+  source: (columns) => `csv:${columns.map((c) => c.name).join(',')}`,
+  guess,
+  nameOf: (column) => column,
+  readComment: (text) => text,
+  about: () => []
+}
+const LINKS = { 'parent': 'relates', 'link:relates': 'relates', 'link:blocks': 'blocks', 'link:blocked-by': 'blocked-by' } as const
+
 /** Any table with a line of names on top. */
 export const readTable: ReadFile = (text, choices, board) => {
   const rows = readRows(text)
   const columns = columnsIn(rows)
   if (columns.length === 0 || rows.length < 2) throw new Error('This table has no rows.')
-  const targets = guess(columns, board.fields)
+  const kind = JIRA.isIt(columns) ? JIRA : PLAIN
+  const targets = kind.guess(columns, board.fields)
   for (const [name, target] of Object.entries(choices.columns ?? {})) if (targets.has(name)) targets.set(name, target)
 
   const of = (target: ColumnTarget): TableColumn[] => columns.filter((c) => targets.get(c.name) === target)
   const at = (target: ColumnTarget, row: number): string[] => of(target).flatMap((c) => c.values[row])
   const fields = columns.flatMap((column): Array<{ name: string; kind: FieldKind; column: TableColumn }> => {
     const target = targets.get(column.name) ?? 'skip'
-    if (target.startsWith('new:')) return [{ name: column.name, kind: target.slice(4) as FieldKind, column }]
+    if (target.startsWith('new:')) return [{ name: kind.nameOf(column.name), kind: target.slice(4) as FieldKind, column }]
     const field = target.startsWith('field:') ? board.fields.find((f) => f.id === target.slice(6)) : undefined
     return field != null ? [{ name: field.name, kind: field.kind, column }] : []
   })
+
+  // Jira names a parent by another number than the one that people see
+  const inner = columns.find((c) => c.name.toLowerCase() === 'issue id')
+  const keyOf = new Map((inner?.values ?? []).flatMap(([number], row) => (number != null && at('id', row)[0] != null ? [[number, at('id', row)[0]] as const] : [])))
 
   const seen = new Map<string, number>()
   const tasks = rows.slice(1).flatMap((_, row): FoundTask[] => {
@@ -102,23 +133,26 @@ export const readTable: ReadFile = (text, choices, board) => {
       stage: at('stage', row)[0] ?? '',
       doneWhen: checks(at('doneWhen', row)),
       fields: Object.fromEntries(fields.map(({ name, kind, column }) => [name, kind === 'labels' ? column.values[row].flatMap((v) => v.split(/[,;]/)) : column.values[row]])),
-      comments: [],
-      links: []
+      comments: at('comment', row).map(kind.readComment),
+      links: Object.entries(LINKS).flatMap(([target, link]) => at(target as keyof typeof LINKS, row).flatMap((v) => v.split(/[,;]/)).map((v) => v.trim()).filter(Boolean).map((v) => ({ key: keyOf.get(v) ?? v, kind: link })))
     }]
   })
+  const keys = new Set(tasks.map((t) => t.key))
+  const lost = tasks.flatMap((t) => t.links.filter((l) => !keys.has(l.key)))
   const empty = rows.length - 1 - tasks.length
   const skipped = columns.filter((c) => targets.get(c.name) === 'skip' && c.values.some((v) => v.length > 0))
   return {
-    from: 'CSV',
-    // Another table with the same columns comes from the same place
-    source: `csv:${columns.map((c) => c.name).join(',')}`,
+    from: kind.from,
+    source: kind.source(columns),
     columns: columns.map(({ name, values }) => ({ name, example: (values.find((v) => v.length > 0) ?? []).join(', ').slice(0, 80), target: targets.get(name) ?? 'skip' })),
     stages: [...new Set(tasks.map((t) => t.stage).filter(Boolean))],
     fields: fields.map(({ name, kind }) => ({ name, kind })),
     tasks,
     leftOut: [
       ...(skipped.length > 0 ? [`The ${skipped.length === 1 ? 'column' : 'columns'} ${skipped.map((c) => c.name).join(', ')}`] : []),
-      ...(empty > 0 ? [`${empty === 1 ? '1 row' : `${empty} rows`} without a title`] : [])
+      ...(empty > 0 ? [`${empty === 1 ? '1 row' : `${empty} rows`} without a title`] : []),
+      ...kind.about(columns, targets),
+      ...(lost.length > 0 ? [`${countOf(lost.length, 'link')} to tasks that are not in the file, such as ${lost[0].key}`] : [])
     ]
   } satisfies Found
 }

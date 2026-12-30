@@ -132,3 +132,46 @@ describe('words of other programs', () => {
     expect(['1.5', '1,5', '1,234.5', '1.234,5', '-3', '5 h', ''].map(readNumber)).toEqual([1.5, 1.5, 1234.5, 1234.5, -3, null, null])
   })
 })
+
+describe('an export from Jira', () => {
+  const text = readFileSync(join(__dirname, 'jira.csv'), 'utf8')
+
+  it('comes with types, statuses, fields, links and comments', () => {
+    const first = previewTasks(db, 'Jira.csv', text, {})
+    expect(first).toMatchObject({
+      from: 'Jira', total: 3,
+      stages: [{ name: 'In Progress', to: null }, { name: 'Done', to: 'done' }, { name: 'To Do', to: 'backlog' }],
+      newFields: ['Priority', 'Assignee', 'Reporter', 'Due date', 'Labels', 'Story point estimate', 'Team', 'Start date', 'Sprint']
+    })
+    expect(first.leftOut).toEqual([
+      'The columns Issue id, Project key, Project name, Resolution, Assignee Id, Created, Votes, Watchers, Attachment, Custom field (Rank), Parent summary, Status Category',
+      'What kind of link it is, for Cloners. They become “Relates to”',
+      '1 link to tasks that are not in the file, such as SHOP-9'
+    ])
+
+    expect(importTasks(db, 'p', text, {})).toEqual({ added: 3, problems: [] })
+    expect(tasks().map((t) => [t.title, stageOf(t.title)])).toEqual([['Sign in with a key', 'In Progress'], ['Keys can be stored', 'Done'], ['Accounts', 'Backlog']])
+    expect(fields('Sign in with a key')).toEqual({
+      'Type': 'Story', 'Priority': 'High', 'Assignee': 'Ada Example', 'Reporter': 'Bo Example', 'Due date': '2027-01-15', 'Labels': ['security', 'login'],
+      'Story point estimate': 5, 'Team': 'Blue', 'Start date': '2026-12-02', 'Sprint': ['Sprint 1', 'Sprint 2']
+    })
+    expect(fields('Keys can be stored')).toMatchObject({ Type: 'Bug' })
+    expect(named('Sign in with a key').description).toBe('As a user,\nI want *no password*.\n\nComments\n\n2026-12-02: Which keys?\nAny?\n\n2026-12-03: FIDO2; the usual ones.')
+    // Each link is in the file twice, once from each side
+    expect(named('Sign in with a key').links).toEqual(expect.arrayContaining([{ taskId: named('Keys can be stored').id, kind: 'blocked-by' }, { taskId: named('Accounts').id, kind: 'relates' }]))
+    expect(named('Sign in with a key').links).toHaveLength(2)
+    expect(importTasks(db, 'p', text, {}).added).toBe(0)
+  })
+
+  it('leaves out a link that would make two tasks wait for each other', () => {
+    const { problems, added } = importTasks(db, 'p', 'Summary,Issue key,Inward issue link (Blocks)\nA,X-1,X-2\nB,X-2,X-1\n', {})
+    expect(added).toBe(2)
+    expect(problems).toEqual(['The link from “B” to X-1. The other task waits for this one already, so neither could start.'])
+  })
+
+  it('follows a new link to a task that was here before', () => {
+    importTasks(db, 'p', 'Summary,Issue key\nA,X-1\n', {})
+    importTasks(db, 'p', 'Summary,Issue key,Outward issue link (Blocks)\nA,X-1,\nB,X-2,X-1\n', {})
+    expect(named('A').links).toEqual([{ taskId: named('B').id, kind: 'blocked-by' }])
+  })
+})

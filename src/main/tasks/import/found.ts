@@ -18,7 +18,7 @@ export interface FoundTask {
 }
 
 export interface Found {
-  from: 'Trello' | 'CSV'
+  from: 'Trello' | 'Jira' | 'CSV'
   /** Which keys belong together. */
   source: string
   columns?: Array<{ name: string; example: string; target: ColumnTarget }>
