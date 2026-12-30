@@ -7,7 +7,7 @@ import { runTool, type ToolResult } from '../tech-debt/static-analysis'
 
 let dir: string
 beforeEach(() => (dir = realpathSync(mkdtempSync(join(tmpdir(), 'shopfloor-lint-')))))
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }))
 
 /** Runs a real command that writes and exits as the linter would. */
 function run(language: DetectedLanguage, { out = '', err = '', code = 0 }, folder = dir): Promise<ToolResult> {

@@ -49,7 +49,7 @@ afterAll(async () => {
   await model.stop()
   // On Windows, Grok Build can still be busy in its own folder just after it ends.
   rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
-  rmSync(outside, { recursive: true, force: true })
+  rmSync(outside, { recursive: true, force: true, maxRetries: 5 })
 }, 30_000)
 
 async function run(canEdit: boolean, wanted: ToolCall[]): Promise<{ transcript: string; error?: string }> {
