@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { createServer, type Server } from 'http'
 import type { AddressInfo } from 'net'
 import { homedir, tmpdir } from 'os'
@@ -7,10 +7,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { parseRunSpace, type RunSpaceLimits, type RunSpaceResult } from '../../../shared/run-space'
 import { restoreSnapshot, saveSnapshot } from '../snapshots'
 import { runInSpace } from '../run-space'
-import { setUpWindows, windows } from '../windows'
+import { asBatch, windows } from '../windows'
 
 // The same as the tests for the other systems, in the words of cmd.exe. They
-// add an account to Windows, so they run only on GitHub's computers.
+// need an account in Windows, which vitest.config.ts adds on GitHub's computers only.
+it('writes a command as a batch file, where % has another meaning', () => {
+  expect(asBatch('for %i in (*.txt) do echo %~nxi 100% %PATH% %PATH:~0,3%')).toBe('@echo off\r\nfor %%i in (*.txt) do echo %%~nxi 100%% %PATH% %PATH:~0,3%\r\n')
+})
+
 describe.runIf(process.platform === 'win32' && process.env['CI'] != null)('a command in a run space on Windows', () => {
   let project: string
   let server: Server
@@ -30,8 +34,6 @@ describe.runIf(process.platform === 'win32' && process.env['CI'] != null)('a com
     })
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
     port = (server.address() as AddressInfo).port
-    expect(await windows.problem()).toContain('set up once')
-    await setUpWindows()
     expect(await windows.problem()).toBeNull()
   }, 120_000)
   afterAll(() => {
@@ -42,23 +44,9 @@ describe.runIf(process.platform === 'win32' && process.env['CI'] != null)('a com
 
   const run = async (command: string, over: Partial<RunSpaceLimits> = {}, input = ''): Promise<RunSpaceResult & { output: string }> => {
     let output = ''
-    const began = Date.now()
     const result = await runInSpace({ command, cwd: project, input, limits: { ...parseRunSpace(undefined), ...over }, onOutput: (text) => (output += text) })
-    console.info(command.slice(0, 60), `${Date.now() - began} ms`, output.slice(0, 500))
     return { ...result, output }
   }
-
-  it('PROBE', async () => {
-    writeFileSync(join(project, 'in.js'), "process.stdin.on('data', (d) => console.log('got ' + d)).on('end', () => console.log('end')).on('error', (e) => console.log('err', e.code)); console.log('tty', process.stdin.isTTY, process.stdin.constructor.name)")
-    await run('node in.js', {}, 'given')
-    await run('findstr "^"', {}, 'given\r\n')
-    await run('sort', {}, 'given\r\n')
-    await run('(findstr "^"& echo b) < readme.txt')
-    await run('node -p "1"')
-    await run('dir /a /b& dir /a /b ..')
-    const t = Date.now()
-    console.info(readdirSync(project), readdirSync(homedir()).filter((n) => n.startsWith('.')), Date.now() - t)
-  }, 240_000)
 
   it('works in the project, and ends with its exit code', async () => {
     const { exitCode, output } = await run('type readme.txt& echo changed> new.txt& sort& exit 7', {}, 'given')
@@ -78,7 +66,7 @@ describe.runIf(process.platform === 'win32' && process.env['CI'] != null)('a com
         console.log('direct', err.code)
         const via = new URL(process.env.HTTP_PROXY)
         const auth = 'Basic ' + Buffer.from(decodeURIComponent(via.username) + ':' + via.password).toString('base64')
-        http.get({ host: via.hostname, port: via.port, path: 'http://127.0.0.1:${port}/', headers: { 'Proxy-Authorization': auth } }, (r) => {
+        http.get({ host: via.hostname, port: via.port, path: 'http://127.0.0.1:${port}/', agent: new http.Agent(), headers: { 'Proxy-Authorization': auth } }, (r) => {
           console.log('proxy', r.statusCode)
           r.resume()
         })
