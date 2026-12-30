@@ -1,6 +1,6 @@
 import { randomBytes } from 'crypto'
 import type { PortItem } from '../../../shared/pipeline-types'
-import { howItEnded, type RunSpaceLimits, type RunSpaceResult } from '../../../shared/run-space'
+import { COMMAND_ENV, howItEnded, type RunSpaceLimits, type RunSpaceResult } from '../../../shared/run-space'
 import type { ToolMeasure } from '../../../shared/tools'
 import { saveDataFile } from '../../data-files'
 import { readLimits } from '../../run-space/limits'
@@ -20,6 +20,7 @@ export const run: RunToolAction = async ({ items, options, cwd, onOutput }) => {
   const expected = Number(options['exit-code'] ?? 0)
   const limits = readLimits(cwd)
   const input = items.flatMap(({ type, value }) => (type === 'text' ? [String(value)] : [])).join('\n')
+  const env = JSON.parse(process.env[COMMAND_ENV] ?? '{}') as Record<string, string>
   const before = options['reset'] === true ? `Before a run, ${randomBytes(4).toString('hex')}` : null
   if (before != null) await saveSnapshot({ cwd, limits }, before)
   const stopped = new AbortController()
@@ -30,7 +31,7 @@ export const run: RunToolAction = async ({ items, options, cwd, onOutput }) => {
   let passed = false
   let result: RunSpaceResult
   try {
-    result = await runInSpace({ command, limits, cwd, input, signal: stopped.signal, onOutput: (text) => {
+    result = await runInSpace({ command, limits, cwd, env, input, signal: stopped.signal, onOutput: (text) => {
       onOutput?.(text)
       output = (output + text).slice(-KEPT_OUTPUT)
     } })

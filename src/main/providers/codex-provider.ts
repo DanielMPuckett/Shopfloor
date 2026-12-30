@@ -113,6 +113,16 @@ export class CodexProvider implements Provider {
   }
 }
 
+/**
+ * For a step in the Isolated run space, which gives it a tool for commands. The
+ * last ones could reach the internet, or programs on this computer.
+ */
+const NO_OWN_COMMANDS = [
+  ...['shell_tool', 'unified_exec', 'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser'].flatMap((feature) => ['-c', `features.${feature}=false`]),
+  '-c',
+  'web_search="disabled"'
+]
+
 function codexArgs(step: InvokeModelStep, context: RunContext): string[] {
   const model = step.model.startsWith('codex/') ? step.model.slice('codex/'.length) : ''
   const servers = resolveAttachedMcpServers(step.mcp_servers, context.mcpServerDefinitions)
@@ -125,6 +135,7 @@ function codexArgs(step: InvokeModelStep, context: RunContext): string[] {
     // and its commands write only in the working folder and the temporary folder.
     '--sandbox',
     context.canEdit === true ? 'workspace-write' : 'read-only',
+    ...(step.run_space === true ? NO_OWN_COMMANDS : []),
     ...(model !== '' ? ['--model', model] : []),
     ...mcpArgs(servers),
     '-'

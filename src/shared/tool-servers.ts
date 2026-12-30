@@ -8,6 +8,8 @@ export const TERMINAL_SERVER = 'shopfloor-terminal'
 
 /** Shopfloor's own tools, for the AI tools that start their servers themselves. */
 export const SHOPFLOOR_SERVER = 'shopfloor'
+/** How an agent runs commands when its step uses the Isolated run space. */
+export const RUN_COMMAND = 'run_command'
 /** A day: how long a tool may wait for a person to allow it. */
 export const WAIT_FOR_PERSON_S = 86_400
 

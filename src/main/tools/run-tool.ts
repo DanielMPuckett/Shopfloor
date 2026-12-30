@@ -65,7 +65,8 @@ export async function runTool(
   if (code !== 0 && code !== 1) signal?.throwIfAborted()
   const problem = code === 2 ? /^\{"problem":.*\}$/m.exec(printed)?.[0] : undefined
   if (problem != null) return JSON.parse(problem) as { problem: string }
-  if (code !== 0 && code !== 1) return { problem: errors.trim() || `${tool.name} stopped with code ${code ?? 'none'}.` }
+  // Also when the program broke down before it could say anything
+  if ((code !== 0 && code !== 1) || !printed.includes('{')) return { problem: errors.trim() || `${tool.name} stopped with code ${code ?? 'none'}.` }
 
   // The ones in the file, because more than one line may be printed
   const { items: _, ...result } = JSON.parse(printed.slice(printed.indexOf('{'))) as ToolResult & { items: PortItem[] }

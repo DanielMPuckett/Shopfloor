@@ -37,6 +37,19 @@ An agent installs an unknown package inside the run space, the tests run there, 
   exec: shopfloor tool isolated-run-space run --command="npm test"
 ```
 
+A step for an agent, a command or tests can use it too, with `run_space: true`. Then an agent runs its commands here, and blocked attempts are shown but don't fail the step.
+
+```yaml
+- type: invoke-model
+  name: build
+  model: anthropic/claude-sonnet-5-6
+  run_space: true
+- type: run-tests
+  name: test
+  command: npm test
+  run_space: true
+```
+
 The limits are in `run_space` in the pipeline file (ADR-022). See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works

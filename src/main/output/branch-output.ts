@@ -1,4 +1,6 @@
 import { execFile } from 'child_process'
+import { existsSync } from 'fs'
+import { join, resolve } from 'path'
 import { promisify } from 'util'
 import type Database from 'better-sqlite3'
 import type { ShopfloorConfig } from '../../shared/pipeline-types'
@@ -49,6 +51,8 @@ export interface BranchOutputOptions {
   branchName: string
   config: ShopfloorConfig
   taskTitle: string
+  /** Commit without the project's hooks, which could be code from the run that nobody has read. */
+  withoutHooks?: boolean
   sourceIssueNumber?: number | null
 }
 
@@ -103,10 +107,10 @@ export function constructBranchUrl(remoteUrl: string, branchName: string): strin
 // ---------------------------------------------------------------------------
 
 export async function writeBranchOutput(opts: BranchOutputOptions): Promise<BranchOutputResult> {
-  const { db, projectPath, runId, worktreePath, branchName, config, taskTitle, sourceIssueNumber } = opts
+  const { db, projectPath, runId, worktreePath, branchName, config, taskTitle, withoutHooks, sourceIssueNumber } = opts
   const mode = config.project.output.mode
 
-  await commitAll(worktreePath, `shopfloor: ${taskTitle} [run-${runId}]`)
+  await commitAll(worktreePath, `shopfloor: ${taskTitle} [run-${runId}]`, withoutHooks)
   await moveBranchToHead(worktreePath, branchName)
 
   if (mode === 'local') return keepLocalBranch(opts)
@@ -185,8 +189,22 @@ export async function writeBranchOutput(opts: BranchOutputOptions): Promise<Bran
 // runner.ts). It is not part of the run's work.
 const STEP_OUTPUTS_DIR = '.shopfloor-step-outputs'
 
+/**
+ * For git in a run's copy. A project can keep its hooks in the project itself,
+ * where the run can change them. A copy's `.git` is a file, so nothing is there.
+ */
+const noHooks = (worktreePath: string): string[] => ['-C', worktreePath, '-c', `core.hooksPath=${join(worktreePath, '.git', 'none')}`]
+
+const COMMIT_HOOKS = ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit']
+
+/** Whether the project does something of its own at each commit. */
+export async function hasCommitHooks(worktreePath: string): Promise<boolean> {
+  const { stdout } = await execFileAsync('git', ['-C', worktreePath, 'rev-parse', '--git-path', 'hooks'])
+  return COMMIT_HOOKS.some((name) => existsSync(join(resolve(worktreePath, stdout.trim()), name)))
+}
+
 async function stageAll(worktreePath: string): Promise<void> {
-  await execFileAsync('git', ['-C', worktreePath, 'add', '-A', '--', '.', `:(exclude)${STEP_OUTPUTS_DIR}`])
+  await execFileAsync('git', [...noHooks(worktreePath), 'add', '-A', '--', '.', `:(exclude)${STEP_OUTPUTS_DIR}`])
 }
 
 /** Whether what is staged differs from `commit`. */
@@ -201,10 +219,10 @@ async function stagedDiffersFrom(worktreePath: string, commit: string): Promise<
   }
 }
 
-async function commitAll(worktreePath: string, message: string, options: string[] = []): Promise<void> {
+async function commitAll(worktreePath: string, message: string, withoutHooks = false): Promise<void> {
   await stageAll(worktreePath)
   if (await stagedDiffersFrom(worktreePath, 'HEAD')) {
-    await execFileAsync('git', ['-C', worktreePath, 'commit', ...options, '-m', message])
+    await execFileAsync('git', [...(withoutHooks ? noHooks(worktreePath) : ['-C', worktreePath]), 'commit', '-m', message])
   }
 }
 
@@ -231,7 +249,7 @@ export async function saveUnfinishedWork(work: UnfinishedWork): Promise<boolean>
   const { db, runId, worktreePath, branchName, baseCommit, taskTitle } = work
   if (!(await hasChanges(worktreePath, baseCommit))) return false
   // Unfinished work can't be expected to pass the project's commit hooks.
-  await commitAll(worktreePath, `shopfloor (unfinished): ${taskTitle} [run-${runId}]`, ['--no-verify'])
+  await commitAll(worktreePath, `shopfloor (unfinished): ${taskTitle} [run-${runId}]`, true)
   await moveBranchToHead(worktreePath, branchName)
   db.prepare(`UPDATE runs SET branch_name = ? WHERE id = ?`).run(branchName, runId)
   return true
@@ -252,7 +270,7 @@ async function moveBranchToHead(worktreePath: string, branchName: string): Promi
   } catch {
     throw new Error(`A step switched away from ${branchName}, which has other commits.`)
   }
-  await execFileAsync('git', ['-C', worktreePath, 'branch', '--force', branchName, 'HEAD'])
+  await execFileAsync('git', [...noHooks(worktreePath), 'branch', '--force', branchName, 'HEAD'])
 }
 
 /** The result for a branch that was not pushed. A run that changed nothing has nothing to keep. */

@@ -55,6 +55,26 @@ run_space:
 Without `run_space`, a command can change the project (or the run's copy), has no network, 2 GB of
 memory and 10 minutes.
 
+### Pipeline steps
+
+A step with `run_space: true` uses these limits.
+
+- **A command or test step** runs its command in the run space. It gets the step's items as usual, and
+  the run's ports, but no other variables. Its exit code decides, and what was blocked is shown.
+- **An agent step** gets one tool for commands, `run_command`, which goes through the run space. The AI
+  program stays outside, because it needs its sign-in and the address of its model, and no command should
+  reach those. Its own commands, web search and helper agents are switched off, so all four AI tools work
+  the same way, on Windows too. Claude's file tools then also read only the run's copy. Codex and Grok
+  Build can't limit what their file tools read, only what they change.
+
+The work of a run is saved to its branch and pushed only when every step went well. A failed run keeps
+it on this computer.
+
+A command could leave something behind for a program outside. In a run's copy it can't change `.git`,
+`.claude`, `.codex`, `.grok` or `.mcp.json`, and the project's git hooks don't run when Shopfloor commits
+the work of such a run. **A later step without `run_space` runs the changed project with no walls**, so
+use it on those steps too. Tool servers attached to an agent step run outside as well.
+
 ## Consequences
 
 - Linux needs `bubblewrap`, `socat`, `ripgrep` and `strace`. The tool names what is missing and how to install it.
