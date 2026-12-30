@@ -1,5 +1,6 @@
 import type { ToolMeasure } from '../../../shared/tools'
-import { ToolInputError, type RunToolAction } from '../actions'
+import type { RunToolAction } from '../actions'
+import { ToolInputError } from '../input-error'
 
 /** Whether tasks say enough to start on them. */
 export const checkReady: RunToolAction = ({ tasks }) => {

@@ -25,7 +25,8 @@ const schematics = {
     return disk.mark
   }),
   create: vi.fn(),
-  importKicad: vi.fn(async () => null)
+  importKicad: vi.fn(async () => null),
+  exportFile: vi.fn(async () => null)
 }
 const click = async (name: string | RegExp): Promise<void> => userEvent.click(await screen.findByRole('button', { name }))
 const refs = (): Array<string | undefined> => disk.design.sheets['main'].parts.map((p) => p.ref)

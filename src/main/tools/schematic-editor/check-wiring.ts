@@ -1,46 +1,16 @@
-import { existsSync, readFileSync, realpathSync } from 'fs'
 import { relative, resolve, sep } from 'path'
 import { checkWiring, type Problem } from '../../../shared/circuit/check'
-import { CIRCUIT_FILE, readDesign, sheetUses, type CircuitDesign } from '../../../shared/circuit/design'
+import { sheetUses } from '../../../shared/circuit/design'
 import { circuitItem } from '../../../shared/circuit/nets'
 import { CHECK_RULES } from '../../../shared/circuit/rules'
-import type { CircuitItem, FindingItem } from '../../../shared/item-types'
+import type { FindingItem } from '../../../shared/item-types'
 import type { PortItem } from '../../../shared/pipeline-types'
 import type { ToolMeasure } from '../../../shared/tools'
-import { ToolInputError, type RunToolAction } from '../actions'
-import { listSchematics } from './files'
-import { isInside, openKicad } from './import-kicad'
+import type { RunToolAction } from '../actions'
+import { filesOf, openDesign } from './received'
 
 /** More than this helps nobody, and the numbers say how many there are. */
 const MOST = 50
-
-/** The schematics it was asked for: the option, or what it received, or else all of the project. */
-async function filesOf({ options, items, cwd }: Parameters<RunToolAction>[0]): Promise<string[]> {
-  const asked = options['file']
-  if (asked != null) return [String(asked)]
-  const received = items.filter((item) => item.type === 'circuit').map((item) => item.value as CircuitItem)
-  if (received.length > 0) {
-    const files = received.flatMap((circuit) => circuit.file?.path ?? [])
-    if (files.length < received.length) throw new ToolInputError('It received a circuit without a drawing, so there is nothing to check.')
-    return [...new Set(files)]
-  }
-  const all = (await listSchematics(cwd)).map(({ file }) => file)
-  if (all.length === 0) throw new ToolInputError('There is no schematic in this project.')
-  return all
-}
-
-function open(file: string, cwd: string): CircuitDesign {
-  const path = resolve(cwd, file)
-  if (!existsSync(path)) throw new ToolInputError(`There is no file ${file}.`)
-  if (!isInside(realpathSync(cwd), realpathSync(path))) throw new ToolInputError('The schematic has to be in this project.')
-  if (path.endsWith('.kicad_sch')) return openKicad(path, cwd).design
-  if (!path.endsWith(CIRCUIT_FILE)) throw new ToolInputError(`${file} is not a schematic. Its name has to end in ${CIRCUIT_FILE} or .kicad_sch.`)
-  try {
-    return readDesign(readFileSync(path, 'utf8'))
-  } catch (err) {
-    throw new ToolInputError(`${file} can't be read. ${err instanceof Error ? err.message : String(err)}`)
-  }
-}
 
 const counted = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`
 
@@ -51,7 +21,7 @@ export const checkWiringAction: RunToolAction = async (input) => {
   const items: PortItem[] = []
   const off = new Set<string>()
   for (const name of files) {
-    const design = open(name, cwd)
+    const design = openDesign(name, cwd)
     const file = relative(cwd, resolve(cwd, name)).split(sep).join('/')
     const sheets = new Map(sheetUses(design).map(({ path, sheet, names }) => [path, names.length > 0 ? names.join(' / ') : design.sheets[sheet].name]))
     for (const problem of checkWiring(design)) {

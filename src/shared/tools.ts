@@ -156,7 +156,7 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
     field: 'Electrical engineering',
     summary: 'Draws circuits from a parts library and checks the wiring.',
     accepts: ['project-files', 'text', 'part', 'circuit'],
-    produces: ['circuit', 'finding'],
+    produces: ['circuit', 'finding', 'image', 'document', 'project-files'],
     worksWith: ['circuit-simulator', 'board-layout-editor', 'virtual-circuit-board'],
     actions: [
       {
@@ -176,6 +176,17 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
           { name: 'file', kind: 'text', required: true, summary: 'The main sheet, which ends in .kicad_sch.' },
           { name: 'to', kind: 'text', summary: 'The file to make, which ends in .circuit.yaml. Next to the original when left out.' },
           { name: 'replace', kind: 'flag', summary: 'Write over that file when it is already there.' }
+        ]
+      },
+      {
+        id: 'export',
+        name: 'Export for other programs',
+        summary: 'Writes a schematic as a KiCad project, a netlist, pictures and a PDF file.',
+        options: [
+          { name: 'file', kind: 'text', summary: 'The schematic to export. When left out, the one it received, or else all of the project.' },
+          { name: 'as', kind: 'text', summary: 'kicad, netlist, pictures or pdf, or several of them with commas. All of them when left out.' },
+          { name: 'to', kind: 'text', summary: 'The folder for the files. Next to the schematic when left out.' },
+          { name: 'replace', kind: 'flag', summary: 'Write over files that are already there with other content.' }
         ]
       }
     ]

@@ -102,6 +102,12 @@ export function turned([x, y]: Point, { turn, mirror }: Pick<Placement, 'turn' |
   return [tidy(mirror === 'y' ? -a : a), tidy(mirror === 'x' ? -b : b)]
 }
 
+/** The other way round: which direction of the part this one on the sheet is. */
+export function turnedBack([x, y]: Point, placement: Pick<Placement, 'turn' | 'mirror'>): Point {
+  const [[a, b], [c, d]] = [turned([1, 0], placement), turned([0, 1], placement)]
+  return [x * a + y * b, x * c + y * d]
+}
+
 /** Where a position in the part is on the sheet. */
 export function placed(p: Point, placement: Placement): Point {
   const [x, y] = turned(p, placement)

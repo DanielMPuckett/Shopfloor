@@ -4,7 +4,8 @@ import { CIRCUIT_FILE, designText } from '../../../shared/circuit/design'
 import { readKicad, type KicadImport } from '../../../shared/circuit/kicad/read'
 import { circuitItem } from '../../../shared/circuit/nets'
 import type { ToolMeasure } from '../../../shared/tools'
-import { ToolInputError, type RunToolAction } from '../actions'
+import type { RunToolAction } from '../actions'
+import { ToolInputError } from '../input-error'
 
 export const isInside = (folder: string, path: string): boolean => {
   const way = relative(folder, path)

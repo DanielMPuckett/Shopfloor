@@ -25,17 +25,17 @@ export function drawSheet(design: CircuitDesign, use: SheetUse): Mark[] {
 }
 
 /** Everything that was drawn, or else the paper, so that a picture is never empty. */
-export function areaOf(design: CircuitDesign, use: SheetUse, marks: readonly Mark[]): Box {
+export function areaOf(design: CircuitDesign, use: SheetUse, marks: readonly Mark[], margin = 5): Box {
   const [right, bottom] = paperSize(design.sheets[use.sheet].paper)
-  return grown(boxOfMarks(marks) ?? { left: 0, top: 0, right, bottom }, 5)
+  return grown(boxOfMarks(marks) ?? { left: 0, top: 0, right, bottom }, margin)
 }
 
 const escaped = (text: string): string => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)
 const n = (value: number): string => String(Math.round(value * 1000) / 1000)
 
 /** Dark on white, for paper and other programs. Lines get a different weight and not a colour, so that a black and white print is as clear. */
-const INK: Record<Role, string> = { body: '#1e2427', pin: '#1e2427', 'pin-text': '#414b4f', ref: '#1e2427', value: '#414b4f', wire: '#1e2427', bus: '#1e2427', dot: '#1e2427', label: '#1e2427', unused: '#1e2427', block: '#1e2427', note: '#414b4f', drawing: '#6f7c81' }
-const PAPER_FILL = '#f2f4f1'
+export const INK: Record<Role, string> = { body: '#1e2427', pin: '#1e2427', 'pin-text': '#414b4f', ref: '#1e2427', value: '#414b4f', wire: '#1e2427', bus: '#1e2427', dot: '#1e2427', label: '#1e2427', unused: '#1e2427', block: '#1e2427', note: '#414b4f', drawing: '#6f7c81' }
+export const PAPER_FILL = '#f2f4f1'
 
 function svgMark(mark: Mark): string {
   const ink = INK[mark.role]

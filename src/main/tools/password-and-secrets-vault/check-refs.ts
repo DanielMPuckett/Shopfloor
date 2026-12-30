@@ -1,6 +1,7 @@
 import { SECRET_FINDINGS_ENV, type RefFinding } from '../../../shared/vault'
 import type { ToolMeasure } from '../../../shared/tools'
-import { ToolInputError, type RunToolAction } from '../actions'
+import type { RunToolAction } from '../actions'
+import { ToolInputError } from '../input-error'
 
 /** Says what the app found: this program can't open the vault. */
 export const checkRefs: RunToolAction = () => {

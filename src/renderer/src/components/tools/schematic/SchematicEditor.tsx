@@ -13,6 +13,7 @@ import { errorReason } from '@renderer/lib/error-reason'
 import { useAutosave } from '@renderer/lib/use-autosave'
 import { checkWiring, type Problem } from '@shared/circuit/check'
 import { sheetUses, type CircuitDesign } from '@shared/circuit/design'
+import { sheetSvg } from '@shared/circuit/svg'
 import { mirror, remove, replacePart, stillThere, turnLeft, type Thing } from '@shared/circuit/edit'
 import type { Project } from '@shared/ipc-types'
 import { keep, type LibraryEntry } from '@shared/library/kinds'
@@ -21,6 +22,7 @@ import { Details } from './Details'
 import { PartsPanel } from './PartsPanel'
 import { AddDialog } from './AddDialog'
 import { BUS, SELECT, SheetCanvas, WIRE, type CanvasHandle, type Mode } from './SheetCanvas'
+import { pngOf } from './png'
 import { Problems } from './Problems'
 import { useHistory } from '@renderer/lib/use-history'
 
@@ -252,6 +254,16 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
     const now = problem != null ? problems.indexOf(problem) : by > 0 ? -1 : 0
     explain(problems[(now + by + problems.length) % problems.length])
   }
+  async function send(form: 'pdf' | 'png' | 'svg' | 'kicad' | 'netlist'): Promise<void> {
+    try {
+      const made = await schematics.exportFile(project.id, file, design, form === 'png' ? { png: await pngOf(sheetSvg(design, use)) } : form, use.path)
+      if (made == null) return
+      const missing = made.missing.length > 0 ? `These letters show as “?”: ${made.missing.join(' ')}. The pictures have them.` : undefined
+      toast[missing != null ? 'warning' : 'success']('Exported', { description: missing ?? made.path })
+    } catch (err) {
+      toast.error('It could not be exported', { description: errorReason(err, 'Please try again.') })
+    }
+  }
   const errors = problems.filter((p) => p.severity === 'error').length
   /** The sheets that led here, from the first one. */
   const way = use.path === '' ? [] : [uses[0], ...use.path.split('/').flatMap((_, i, ids) => uses.find((u) => u.path === ids.slice(0, i + 1).join('/')) ?? [])]
@@ -274,6 +286,19 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
         <>
           <span role="status" className="text-xs text-text-muted">{conflict || saving.kind === 'failed' ? '' : saving.kind === 'saving' ? 'Saving' : 'Saved'}</span>
           <Button size="sm" variant="secondary" onClick={() => { setIsChecking(true); setTold(null); setChosen([]) }}>Check wiring</Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" variant="outline" rightIcon={<ChevronDown size={14} aria-hidden="true" />}>Export</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => void send('pdf')}>PDF of all sheets</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void send('png')}>Picture of this sheet, PNG</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void send('svg')}>Picture of this sheet, SVG</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => void send('kicad')}>KiCad project</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void send('netlist')}>KiCad netlist</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button size="sm" variant="outline" rightIcon={<ChevronDown size={14} aria-hidden="true" />}>{design.name}</Button>

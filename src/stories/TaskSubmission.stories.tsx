@@ -417,7 +417,8 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           mark: async () => null,
           save: async () => null,
           create: async () => { throw new Error('Not available in Storybook') },
-          importKicad: async () => null
+          importKicad: async () => null,
+          exportFile: async () => null
         },
         toolLibrary: {
           list: async () => ({ entries: [], problems: [] }),
