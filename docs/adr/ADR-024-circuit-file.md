@@ -1,0 +1,36 @@
+# ADR-024: How a schematic is kept
+
+## Status
+
+Accepted
+
+## Context
+
+The Schematic editor needs a file that people can read, that Git can compare, and that other tools can
+use. Many people have their circuits in KiCad, and must get the same circuit after an import.
+
+## Decision
+
+- **One file, `*.circuit.yaml`,** has all sheets of a design and a copy of every part it uses (ADR-020).
+  Each wire, label and pin has a line of its own. The same design always gives the same text, so Git shows
+  only real changes. Comments that a person adds by hand are lost when the editor saves.
+- **A sheet that repeats is kept once.** A block shows it on another sheet. Labels of parts that differ for
+  each use, such as R11 and R21, are kept with the part.
+- **Connections are worked out, not kept.** The drawing is the only truth, and `src/shared/circuit/nets.ts`
+  reads it. A list of connections in the file could say something else than the drawing.
+- **The rules are KiCad's.** Wires meet at their ends, or where a dot is. Labels and supply symbols of one
+  name are connected. A drawing with KiCad's rules can go back and forth without a change in meaning.
+  Positions are in millimetres on the same grid.
+- **A supply symbol is a part with `supply`.** It is placed and drawn like others, but it isn't in lists of
+  parts. Its value names the wire.
+- **An import lists what it leaves out,** also things that KiCad adds after this was written. KiCad 6 and
+  newer can be read. Older files have to be saved in a newer KiCad first.
+
+No code of KiCad is used. Its file format is documented, and its rules were tried out with its own
+command line program.
+
+## Consequences
+
+- The connections of a large design take a moment to work out: 0.2 seconds for 1,500 parts on 37 sheets.
+- A file of that size has 2 MB and takes 2 seconds to open.
+- Two people who change the same sheet can get a conflict in Git, but only where they changed the same things.

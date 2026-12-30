@@ -39,10 +39,15 @@ const part: LibraryKind<PartValue> = {
   folder: 'parts',
   schema: partValue,
   empty: () => ({ prefix: 'U', pins: [] }),
-  problem: ({ pins }) => {
+  problem: ({ pins, symbol }) => {
     if (pins.length === 0) return 'It needs at least one pin.'
     const twice = pins.find((pin, i) => pins.findIndex((p) => p.number === pin.number) !== i)
-    return twice != null ? `Two pins have the number ${twice.number}.` : null
+    if (twice != null) return `Two pins have the number ${twice.number}.`
+    if (symbol == null) return null
+    const unknown = symbol.pins.find(({ pin }) => !pins.some((p) => p.number === pin))
+    if (unknown != null) return `The symbol has a pin ${unknown.pin} that isn't in the list of pins.`
+    const missing = pins.find((p) => !symbol.pins.some(({ pin }) => pin === p.number))
+    return missing != null ? `Pin ${missing.number} isn't in the symbol.` : null
   },
   builtIn: BUILT_IN_PARTS,
   usedIn: ['.circuit.yaml']

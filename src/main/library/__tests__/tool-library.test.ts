@@ -50,7 +50,7 @@ describe('an entry', () => {
     const everywhere = createEntry(roots, 'user', { ...sensor, name: 'Relay' })
     expect(mine.id).toMatch(/^soil-sensor-[0-9a-f]{6}$/)
     expect(readFileSync(join(project, 'shopfloor-library', 'parts', `${mine.id}.yaml`), 'utf8')).toBe(
-      'kind: part\nname: Soil sensor\nversion: 1\nvalue:\n  prefix: U\n  pins:\n    - number: "1"\n      name: Out\n      kind: output\n'
+      'kind: part\nname: Soil sensor\nversion: 1\nvalue:\n  prefix: U\n  pins:\n    - {number: "1", name: Out, kind: output}\n'
     )
     const { entries, problems } = listEntries(roots, 'part')
     expect(entries.filter((e) => e.place !== 'built-in')).toEqual([everywhere, mine])
