@@ -3,10 +3,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { homedir } from 'os'
 import { join } from 'path'
 import { isDeepStrictEqual } from 'util'
-import { isMap, parse, parseDocument, stringify } from 'yaml'
+import { isMap, parse, parseDocument } from 'yaml'
 import { z } from 'zod'
 import { entryId } from '../../shared/item-types'
 import { entryProblem, keep, libraryKind, type EntryRef, type KeptEntry, type LibraryContents, type LibraryEntry, type LibraryPlace, type LibraryUse, type OwnPlace, type UsesFound } from '../../shared/library/kinds'
+import { print, yamlNode, yamlText } from '../../shared/library/yaml'
 import { git } from '../git'
 
 // ---------------------------------------------------------------------------
@@ -40,7 +41,7 @@ const reason = (err: unknown): string => (err instanceof Error ? err.message.spl
 
 /** The entry as a file to keep or to give to somebody. The same entry always gives the same text. */
 export function entryText({ kind, name, version, draft, value }: Omit<LibraryEntry, 'id' | 'place'>): string {
-  return stringify({ kind, name, version, ...(draft != null ? { draft } : {}), value }, { lineWidth: 0, aliasDuplicateObjects: false })
+  return yamlText({ kind, name, version, ...(draft != null ? { draft } : {}), value })
 }
 
 /** Reads an entry's file. Throws what is wrong with it. */
@@ -209,8 +210,8 @@ export function updateDesign(designText: string, entry: LibraryEntry): string {
   const document = parseDocument(designText)
   if (document.errors.length > 0) throw new Error(reason(document.errors[0]))
   if (!isMap(document.contents) || !document.hasIn(keptPath(kind, id))) throw new Error(`This design doesn't use "${name}".`)
-  document.setIn(keptPath(kind, id), document.createNode({ name, version, value }, { aliasDuplicateObjects: false }))
-  return document.toString({ lineWidth: 0 })
+  document.setIn(keptPath(kind, id), yamlNode(document, { name, version, value }))
+  return print(document)
 }
 
 /** Updates the designs a person chose, if they and the entry are still what that person saw. */

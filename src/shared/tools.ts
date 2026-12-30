@@ -150,6 +150,28 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
     ]
   },
   {
+    id: 'schematic-editor',
+    name: 'Schematic editor',
+    group: 'Circuit lab',
+    field: 'Electrical engineering',
+    summary: 'Draws circuits from a parts library and checks the wiring.',
+    accepts: ['project-files', 'text', 'part', 'circuit'],
+    produces: ['circuit'],
+    worksWith: ['circuit-simulator', 'board-layout-editor', 'virtual-circuit-board'],
+    actions: [
+      {
+        id: 'import-kicad',
+        name: 'Import a KiCad project',
+        summary: 'Makes a schematic from a KiCad project, with the same parts and connections, and lists what it could not take over.',
+        options: [
+          { name: 'file', kind: 'text', required: true, summary: 'The main sheet, which ends in .kicad_sch.' },
+          { name: 'to', kind: 'text', summary: 'The file to make, which ends in .circuit.yaml. Next to the original when left out.' },
+          { name: 'replace', kind: 'flag', summary: 'Write over that file when it is already there.' }
+        ]
+      }
+    ]
+  },
+  {
     id: 'work-board-and-backlog',
     name: 'Work board and backlog',
     group: 'Project and product planning',
@@ -169,7 +191,7 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
 ]
 
 /** Tools that still miss their screen or their lesson. Empty at the end of each phase (#138). */
-export const UNFINISHED_TOOLS: readonly string[] = []
+export const UNFINISHED_TOOLS: readonly string[] = ['schematic-editor']
 
 export function findTool(id: string): BuiltTool | undefined {
   return BUILT_TOOLS.find((t) => t.id === id)

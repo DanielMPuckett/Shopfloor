@@ -5,6 +5,7 @@ import type { AuthorizedNetwork } from '../authorized/network'
 import { run as runIsolated } from './isolated-run-space/run'
 import { list, remove, restore, save, setUp } from './isolated-run-space/snapshots'
 import { checkRefs } from './password-and-secrets-vault/check-refs'
+import { importKicad } from './schematic-editor/import-kicad'
 import { checkReady } from './work-board/check-ready'
 
 export type OptionValues = Record<string, string | number | boolean | undefined>
@@ -34,6 +35,7 @@ export const TOOL_ACTIONS: Readonly<Record<string, RunToolAction>> = {
   'isolated-run-space/restore-snapshot': restore,
   'isolated-run-space/delete-snapshot': remove,
   'password-and-secrets-vault/check-refs': checkRefs,
+  'schematic-editor/import-kicad': importKicad,
   'work-board-and-backlog/check-ready': checkReady
 }
 

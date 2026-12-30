@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { partSymbol } from './circuit/symbol'
 import type { PortItem } from './pipeline-types'
 
 // ---------------------------------------------------------------------------
@@ -41,11 +42,16 @@ function needs<T extends z.ZodObject>(schema: T, ...fields: Array<keyof z.infer<
 /** The name of an entry in a tool's library, which is also the name of its file. */
 export const entryId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/, 'must be small letters, digits and "-"')
 
+/** What a pin does to its wire, which is what a wiring check goes by. */
+export const PIN_KINDS = ['input', 'output', 'bidirectional', 'tri-state', 'passive', 'power-in', 'power-out', 'open-collector', 'open-emitter', 'not-connected', 'free', 'unspecified'] as const
+const pinKind = z.enum(PIN_KINDS)
+
 const pin = z.object({
   number: z.string().min(1),
   name: z.string(),
-  /** What the pin does to its wire, which is what a wiring check goes by. */
-  kind: z.enum(['input', 'output', 'bidirectional', 'tri-state', 'passive', 'power-in', 'power-out', 'open-collector', 'open-emitter', 'not-connected', 'free', 'unspecified'])
+  kind: pinKind,
+  /** What else it can be used as. A placed part says which one it uses. */
+  roles: z.array(z.object({ name, kind: pinKind })).optional()
 })
 
 export type PartPin = z.infer<typeof pin>
@@ -92,6 +98,8 @@ const circuit = z.object({
       ref: name,
       value: z.string().optional(),
       footprint: z.string().optional(),
+      /** Where it doesn't belong, such as a test signal that isn't on the board. */
+      leaveOut: z.array(z.enum(['fitting', 'parts-list', 'board', 'simulation'])).optional(),
       /** The library entry it was placed from, and the version the drawing keeps. */
       part: z.object({ id: name, version: z.number().int().positive() }).optional()
     })
@@ -166,7 +174,15 @@ const SCHEMAS = {
     /** The letters in front of its number in a drawing, such as U in U4. */
     prefix: z.string().regex(/^[A-Za-z]{1,4}$/, 'must be 1 to 4 letters').optional(),
     pins: z.array(pin),
-    symbol: z.unknown().optional(),
+    /**
+     * Set on a supply symbol, such as Ground. It isn't a real part: its value names the wire on its power-in
+     * pin, and all wires of that name are connected, on this sheet or on every sheet.
+     */
+    supply: z.enum(['everywhere', 'sheet']).optional(),
+    /** How it is drawn. Without it, it is a box with its pins. */
+    symbol: partSymbol.optional(),
+    /** Anything else about it, such as the address of its data sheet. */
+    fields: z.record(name, z.string()).optional(),
     footprint: z.unknown().optional(),
     model: z.unknown().optional()
   }),
