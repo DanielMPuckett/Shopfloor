@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3]
+        m: ['qwen3:4b', 'qwen3:4b-instruct', 'qwen2.5:7b', 'llama3.1:8b', 'qwen2.5:3b', 'ministral-3:3b']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,7 +27,7 @@ jobs:
           sudo systemctl stop ollama || true
           OLLAMA_CONTEXT_LENGTH=16384 nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
           timeout 60 sh -c 'until ollama list; do sleep 1; done'
-          ollama pull qwen3:4b
+          ollama pull ${{ matrix.m }}
           pnpm exec playwright install --with-deps chromium
           pnpm build
           nohup node proxy.mjs > /dev/null 2>&1 &
@@ -37,4 +37,4 @@ jobs:
           grep -iE "truncat|error|warn|context" "$RUNNER_TEMP/ollama.log" | tail -20 || true
         env:
           REAL_OLLAMA_URL: http://127.0.0.1:11500
-          REAL_OLLAMA_MODEL: qwen3:4b
+          REAL_OLLAMA_MODEL: ${{ matrix.m }}
