@@ -33,7 +33,7 @@ afterAll(() => rmSync(program.path, { force: true }))
 import { getDatabase } from '../db/database'
 import { getWaveSteps } from '../game/wave-service'
 import { buildCommand } from '../testing/build-command'
-import { executePipeline } from '../pipeline/runner'
+import { executePipeline, stopRun } from '../pipeline/runner'
 import { providerRegistry } from '../providers/registry'
 import type { McpServerDefinition, Pipeline, Port, ShopfloorConfig } from '../../shared/pipeline-types'
 import { startFakeClaudeModel } from '../../shared/testing/fake-claude-model'
@@ -218,7 +218,7 @@ const TASKS: RealTask[] = [
 ]
 
 describe.each(TASKS)('a real run that $title', (real) => {
-  it.for(required ?? Object.keys(MODELS))('with %s', async (tool, { skip }) => {
+  it.for(required ?? Object.keys(MODELS))('with %s', async (tool, { skip, signal }) => {
     const model = MODELS[tool]
     if (model == null) throw new Error(`"${tool}" in REAL_TOOLS is not one of: ${Object.keys(MODELS).join(', ')}`)
     if (required == null && !(await isSetUp(tool))) return skip()
@@ -250,6 +250,8 @@ describe.each(TASKS)('a real run that $title', (real) => {
       const send = (_channel: string, message: { type?: string; content?: string }): void => {
         if (message.content != null) transcript.push(`${message.type}: ${message.content}`)
       }
+      // Or a model that thinks for too long would go on, and slow down the next test
+      signal.addEventListener('abort', () => stopRun(db, 'real-run'), { once: true })
       await executePipeline({
         db,
         globalDb: db,

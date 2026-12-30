@@ -76,6 +76,9 @@ jobs:
         env:
           REAL_TOOLS: ollama
           TESTS: ${{ matrix.tests }}
+      - name: Show what Ollama did when it failed
+        if: failure()
+        run: tail -60 "$RUNNER_TEMP/ollama.log"
 
   stand-in-models:
     name: Claude, Codex and Grok Build
