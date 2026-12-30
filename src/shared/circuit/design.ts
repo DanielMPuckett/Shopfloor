@@ -140,8 +140,10 @@ export function contains(sheets: CircuitDesign['sheets'], outer: string, inner: 
 }
 
 /** Reads the text of a file. Throws what is wrong with it. */
-export function readDesign(text: string): CircuitDesign {
-  const content: unknown = parse(text, { maxAliasCount: 0 })
+export const readDesign = (text: string): CircuitDesign => checkedDesign(parse(text, { maxAliasCount: 0 }))
+
+/** The content of a file, checked. Throws what is wrong with it. */
+export function checkedDesign(content: unknown): CircuitDesign {
   const format = (content as { format?: unknown } | null)?.format
   if (typeof format === 'number' && format > 1) throw new Error('This file was made by a newer version of Shopfloor.')
   const read = design.safeParse(content)

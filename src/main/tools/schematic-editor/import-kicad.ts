@@ -6,7 +6,7 @@ import { circuitItem } from '../../../shared/circuit/nets'
 import type { ToolMeasure } from '../../../shared/tools'
 import { ToolInputError, type RunToolAction } from '../actions'
 
-const isInside = (folder: string, path: string): boolean => {
+export const isInside = (folder: string, path: string): boolean => {
   const way = relative(folder, path)
   return !isAbsolute(way) && way !== '..' && !way.startsWith(`..${sep}`)
 }

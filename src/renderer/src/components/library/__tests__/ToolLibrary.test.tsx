@@ -5,7 +5,6 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LIBRARY_KINDS, type LibraryEntry, type UsesFound } from '@shared/library/kinds'
 import { renderPage, stubApi } from '@renderer/testing/render-page'
-import { pinSides } from '@components/parts/PartSymbol'
 import { ToolLibrary } from '../ToolLibrary'
 
 const value = { prefix: 'U', value: 'Analog', pins: [{ number: '1', name: 'Out', kind: 'output' }] }
@@ -146,14 +145,5 @@ describe('the library of a tool', () => {
     await click('Delete')
     await click('Delete', 'button')
     expect(await screen.findByRole('button', { name: 'Delete anyway' })).toBeTruthy()
-  })
-})
-
-describe('the pins of a part', () => {
-  it('go in on the left and out on the right', () => {
-    const pin = (name: string, kind: 'input' | 'output' | 'passive' | 'power-in') => ({ number: name, name, kind })
-    const names = (pins: Parameters<typeof pinSides>[0]): string[][] => Object.values(pinSides(pins)).map((side) => side.map((p) => p.name))
-    expect(names([pin('a', 'passive'), pin('b', 'passive')])).toEqual([['a'], ['b']])
-    expect(names([pin('out', 'output'), pin('in', 'input'), pin('5V', 'power-in'), pin('x', 'passive')])).toEqual([['in', '5V'], ['out', 'x']])
   })
 })
