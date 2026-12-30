@@ -31,7 +31,7 @@ function makeTempDir(): string {
 afterAll(() => {
   for (const dir of tempDirs) {
     try {
-      rmSync(dir, { recursive: true, force: true })
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
     } catch {
       /* best-effort */
     }

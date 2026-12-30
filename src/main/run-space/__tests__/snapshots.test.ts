@@ -33,7 +33,7 @@ beforeEach(() => {
   mkdirSync(at('empty'))
   symlinkSync(at('src'), at('link'), 'junction')
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }))
 
 it('goes back to a snapshot and removes every change since', async () => {
   chmodSync(at('src/a.txt'), 0o755)

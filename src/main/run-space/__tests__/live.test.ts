@@ -12,7 +12,7 @@ beforeEach(() => {
   writeFileSync(join(project, 'shopfloor.yaml'), '')
   mkdirSync(join(project, '.shopfloor/files/run-spaces'), { recursive: true })
 })
-afterEach(() => rmSync(project, { recursive: true, force: true }))
+afterEach(() => rmSync(project, { recursive: true, force: true, maxRetries: 5 }))
 
 const start = { command: 'npm test', reset: false, items: [] }
 

@@ -34,7 +34,7 @@ test('a person records what security tools may work on, and sees what was refuse
     await expect(section.getByLabel('Targets', { exact: true })).toHaveValue('localhost\n192.0.2.0/25')
   } finally {
     await electronApp.close()
-    rmSync(folder, { recursive: true, force: true })
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5 })
     await cleanup()
   }
 })

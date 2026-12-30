@@ -85,7 +85,7 @@ beforeEach(() => {
 
 afterEach(() => {
   db.close()
-  rmSync(projectPath, { recursive: true, force: true })
+  rmSync(projectPath, { recursive: true, force: true, maxRetries: 5 })
 })
 
 function invoke(channel: string, ...args: unknown[]): unknown {

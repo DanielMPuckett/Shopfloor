@@ -16,7 +16,7 @@ beforeEach(() => {
   writeFileSync(join(base, 'secret.txt'), 'secret')
 })
 
-afterEach(() => rmSync(base, { recursive: true, force: true }))
+afterEach(() => rmSync(base, { recursive: true, force: true, maxRetries: 5 }))
 
 async function use(name: string, args: Record<string, unknown>): Promise<string> {
   return (await defined(createFileTools(root).find((tool) => tool.name === name)).call(args)).content
