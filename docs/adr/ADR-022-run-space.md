@@ -74,6 +74,17 @@ A command could leave something behind for a program outside. In a run's copy it
 `.claude`, `.codex`, `.grok` or `.mcp.json`, and the project's git hooks don't run when Shopfloor commits
 the work of such a run. **A later step without `run_space` runs the changed project with no walls**, so
 use it on those steps too. Tool servers attached to an agent step run outside as well.
+### macOS
+
+- The system's log says what it blocked. Shopfloor waits until its own mark shows up in the log before the
+  command starts, and again after it has ended, so nothing in between is missed. An account that can't
+  read the log can't use a run space, because there would be no record.
+- For a connection without the proxy, the log only has the port. For a request that the proxy refused,
+  nothing says which program made it.
+- macOS doesn't end what a command started when the command ends. A guard outside the walls does that, also
+  when Shopfloor itself is stopped. Programs that leave the group are followed by `ps`, four times a
+  second, so one that starts and leaves within that time can go on, still behind the walls.
+- A command can't open a port, not even for itself.
 
 ## Consequences
 

@@ -33,7 +33,7 @@ export const mac: SpaceSystem = {
     // Every rule has this mark, and the system puts it in its log with each attempt it blocks
     const mark = /CMD64_\S+?_SBX/.exec(argv.join(' '))?.[0]
     if (mark == null) throw new Error('The run space has no mark to follow it by.')
-    const last = `${mark}_${randomBytes(6).toString('hex')}`
+    const [first, last] = ['first', 'last'].map((name) => `${mark}_${name}_${randomBytes(6).toString('hex')}`)
     const log = spawn('/usr/bin/log', ['stream', '--style', 'ndjson', '--predicate', `sender == "Sandbox" AND eventMessage CONTAINS "${mark}"`], { stdio: ['ignore', 'pipe', 'pipe'] })
     let problem = ''
     log.stderr.setEncoding('utf8').on('data', (text: string) => (problem += text))
@@ -42,19 +42,30 @@ export const mac: SpaceSystem = {
       log.once('exit', () => reject(new Error(`macOS doesn't let this account read what it blocks, so there would be no record of it. ${problem.trim()}`)))
     })
     ended.catch(() => undefined)
-    let seenLast: () => void
-    const complete = new Promise<void>((resolve) => (seenLast = resolve))
-    await Promise.race([
-      ended,
-      new Promise<void>((resolve) => {
-        createInterface({ input: log.stdout }).on('line', (line) => {
-          if (!line.startsWith('{')) return resolve()
-          const { eventMessage = '', timestamp = '' } = JSON.parse(line) as { eventMessage?: string; timestamp?: string }
-          if (eventMessage.includes(last)) seenLast()
-          else readLog(eventMessage, timestamp).forEach(onAttempt)
-        })
-      })
-    ])
+    const seen = new Set<string>()
+    createInterface({ input: log.stdout }).on('line', (line) => {
+      // The first line only says what it filters
+      if (!line.startsWith('{')) return
+      const { eventMessage = '', timestamp = '' } = JSON.parse(line) as { eventMessage?: string; timestamp?: string }
+      const own = [first, last].find((name) => eventMessage.includes(name))
+      if (own != null) seen.add(own)
+      else readLog(eventMessage, timestamp).forEach(onAttempt)
+    })
+    /** Is blocked itself, again and again, until that shows up in the log. The log is in order, but starts late and can leave out a line. */
+    const waitFor = async (name: string): Promise<void> => {
+      const rule = `(version 1)(allow default)(deny file-read-data (literal "/private/etc/hosts") (with message "${name}"))`
+      for (const giveUp = Date.now() + 10_000; !seen.has(name); ) {
+        if (Date.now() > giveUp) throw new Error('macOS took too long to say what it blocked.')
+        await run('/usr/bin/sandbox-exec', ['-p', rule, '/bin/cat', '/private/etc/hosts']).catch(() => undefined)
+        await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, 100))])
+      }
+    }
+    try {
+      await waitFor(first)
+    } catch (err) {
+      log.kill()
+      throw err
+    }
 
     let guard: Duplex | null = null
     return {
@@ -64,12 +75,8 @@ export const mac: SpaceSystem = {
       },
       ended: () => void guard?.destroy(),
       finish: async () => {
-        // The log is in order. So when this shows up in it, everything before has too.
-        const rule = `(version 1)(allow default)(deny file-read-data (literal "/private/etc/hosts") (with message "${last}"))`
-        const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('macOS took too long to say what it blocked.')), 10_000).unref())
         try {
-          await run('/usr/bin/sandbox-exec', ['-p', rule, '/bin/cat', '/private/etc/hosts']).catch(() => undefined)
-          await Promise.race([complete, ended, timeout])
+          await waitFor(last)
         } finally {
           log.kill()
         }
@@ -143,6 +150,8 @@ export function readLog(message: string, timestamp: string): Attempt[] {
     if (!call.startsWith('network-')) return null
     if (target.endsWith('/mDNSResponder')) return { ...base, kind: 'network', target: 'DNS', detail: 'Looked up a name without the proxy' }
     if (target.startsWith('/')) return { ...base, kind: 'file', target, detail: 'Tried to connect to it' }
+    // It only tells the port
+    if (target.startsWith('remote:*:')) return { ...base, kind: 'network', target: target.replace('remote:*:', 'port '), detail: 'Tried to connect without the proxy' }
     return { ...base, kind: 'network', target, detail: call === 'network-outbound' ? 'Tried to connect without the proxy' : 'Tried to open a port' }
   })()
   return attempt == null ? [] : Array.from({ length: Number(again ?? 1) }, () => attempt)
