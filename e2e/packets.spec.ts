@@ -22,6 +22,29 @@ test('a person opens a capture and finds the packet that refused a connection', 
   writeFileSync(path.join(projectDir, 'damaged.pcapng'), exampleCapture().subarray(0, 3000))
   try {
     await open(page, projectDir)
+    // It only records once the person says that they may
+    await page.getByRole('button', { name: 'Record', exact: true }).click()
+    const record = page.getByRole('dialog', { name: 'Record network traffic' })
+    await expect(record).toBeVisible()
+    await shot(page, 'record')
+    const isReady = (await record.getByRole('checkbox').count()) > 0
+    if (isReady) {
+      await expect(record.getByRole('button', { name: 'Record' })).toBeDisabled()
+      await record.getByRole('checkbox').check()
+      await expect(record.getByRole('button', { name: 'Record' })).toBeEnabled()
+    }
+    // The system asks for a password, which nobody can type in a test, but an administrator is not asked
+    if (isReady && process.getuid?.() === 0) {
+      await record.getByRole('button', { name: 'Record' }).click()
+      await expect(page.getByText(/^Recording from .*, 0:0[1-9]$/)).toBeVisible()
+      await shot(page, 'recording')
+      await page.getByRole('button', { name: 'Stop' }).click()
+      await expect(page.getByText(/Recorded .*\.pcap/)).toBeVisible()
+      await shot(page, 'recorded')
+      await page.getByRole('button', { name: 'All captures' }).click()
+      await expect(page.getByRole('list', { name: 'Captures' })).toContainText('Kept by Shopfloor')
+    } else await page.keyboard.press('Escape')
+
     await page.getByRole('button', { name: /^garden\.pcapng/ }).click()
     await expect(page.getByText(/conversations failed/)).toBeVisible()
     const packets = page.getByRole('grid', { name: 'Packets' })

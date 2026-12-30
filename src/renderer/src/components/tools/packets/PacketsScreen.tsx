@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { FolderOpen } from 'lucide-react'
+import { Circle, FolderOpen } from 'lucide-react'
 import { ResultBar } from '@components/tools/ResultBar'
 import type { ToolScreenProps } from '@components/tools/screens'
 import { SendItem, type ItemToMake } from '@components/tools/SendItem'
@@ -11,7 +11,7 @@ import { relativeTime } from '@renderer/lib/relative-time'
 import type { ShownPacket } from '@shared/capture/read-packet'
 import { isExpression } from '@shared/capture/filter'
 import { duration, times } from '@shared/capture/troubles'
-import type { CaptureEntry, CaptureSummary, CaptureView, TalkRow } from '@shared/captures'
+import type { CaptureEntry, CaptureSummary, CaptureView, RecordAsk, RecordSetup, TalkRow } from '@shared/captures'
 import type { CaptureItem } from '@shared/item-types'
 import type { PortItem } from '@shared/pipeline-types'
 import { Conversation, TalkHead } from './Conversation'
@@ -19,6 +19,7 @@ import { FilterBox } from './FilterBox'
 import { PacketDetails, type Part } from './PacketDetails'
 import { PacketList, useRows } from './PacketList'
 import { RawBytes } from './RawBytes'
+import { RecordDialog } from './RecordDialog'
 import { Timeline } from './Timeline'
 import { VirtualRows } from './VirtualRows'
 
@@ -29,32 +30,57 @@ export function fileSize(bytes: number): string {
   return `${Number(n.toPrecision(3)).toLocaleString('en-US')} ${unit}`
 }
 
+interface Reading {
+  id: string
+  name: string
+  done: number
+  /** Set while it is recorded from this card. */
+  card?: string
+  recordingSince?: number
+}
+
+function RecordingBar({ card, since, onStop }: { card: string; since?: number; onStop: () => void }): React.JSX.Element {
+  const [now, setNow] = React.useState(Date.now)
+  React.useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 500)
+    return () => clearInterval(timer)
+  }, [])
+  const seconds = since != null ? Math.max(0, Math.floor((now - since) / 1000)) : 0
+  return (
+    <ResultBar state={since == null ? 'needs-you' : 'running'} reason={since == null ? `Your system asks if ${card} may be recorded` : `Recording from ${card}, ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`}>
+      <Button size="sm" variant="secondary" onClick={onStop}>{since == null ? 'Cancel' : 'Stop'}</Button>
+    </ResultBar>
+  )
+}
+
 /** The captures of a project, and the one that is open. */
 export function PacketsScreen({ project, opened }: ToolScreenProps): React.JSX.Element {
   const { captures } = window.shopfloor
   const [entries, setEntries] = React.useState<CaptureEntry[] | null>(null)
   const [error, setError] = React.useState<string | null>(null)
-  const [reading, setReading] = React.useState<{ id: string; name: string; done: number } | null>(null)
+  const [reading, setReading] = React.useState<Reading | null>(null)
+  const [setup, setSetup] = React.useState<RecordSetup | null>(null)
   const [open, setOpen] = React.useState<{ id: string; summary: CaptureSummary } | null>(null)
   const current = React.useRef<string | null>(null)
   const item = opened?.item
   const sent = item?.type === 'capture' ? (item.value as CaptureItem).file : undefined
 
-  React.useEffect(() => {
+  const list = React.useCallback(() => {
     captures.list(project.id).then(setEntries, (err: unknown) => {
       setEntries([])
       setError(errorReason(err, 'The captures of this project could not be listed.'))
     })
   }, [captures, project.id])
-  React.useEffect(() => captures.onProgress(({ id, done }) => setReading((now) => (now?.id === id ? { ...now, done } : now))), [captures])
+  React.useEffect(list, [list])
+  React.useEffect(() => captures.onProgress(({ id, done, isRecording }) => setReading((now) => (now?.id !== id ? now : isRecording === true ? { ...now, recordingSince: Date.now() } : { id, name: now.name, done }))), [captures])
   React.useEffect(() => () => {
     if (current.current != null) void captures.close(current.current)
   }, [captures])
 
-  const show = React.useCallback(async (name: string, start: (id: string) => Promise<CaptureSummary | null>): Promise<void> => {
+  const show = React.useCallback(async (name: string, start: (id: string) => Promise<CaptureSummary | null>, card?: string): Promise<void> => {
     const id = crypto.randomUUID()
     setError(null)
-    setReading({ id, name, done: 0 })
+    setReading({ id, name, done: 0, ...(card != null ? { card } : {}) })
     try {
       const summary = await start(id)
       if (summary == null) return
@@ -72,24 +98,39 @@ export function PacketsScreen({ project, opened }: ToolScreenProps): React.JSX.E
     if (sent != null) void openFile({ path: sent.path, ...(sent.in != null ? { in: sent.in } : {}) })
   }, [sent, openFile])
 
+  const startRecording = (ask: RecordAsk): void => {
+    setSetup(null)
+    // Only this dialog, where the person said that they may, leads here
+    void show('the recording', (id) => captures.record(project.id, id, { ...ask, mayRecord: true }), ask.card).then(list)
+  }
+
   // A computer that was sent here is what to look for
   const host = item?.type === 'host' ? ((item.value as { address?: string }).address ?? '') : ''
   const workingOn = opened != null ? { id: opened.name, type: opened.item.type, name: opened.name } : undefined
-  const pick = <Button size="sm" variant={open != null ? 'secondary' : 'primary'} leftIcon={<FolderOpen size={14} aria-hidden="true" />} disabled={reading != null} onClick={() => void show('the capture', (id) => captures.pick(project.id, id))}>Open a capture</Button>
-  const waiting = reading != null ? (
+  const isBusy = reading != null
+  const actions = (
+    <>
+      <Button size="sm" variant="secondary" leftIcon={<Circle size={14} aria-hidden="true" />} disabled={isBusy} onClick={() => void captures.recordSetup().then(setSetup, (err: unknown) => setError(errorReason(err, 'The network cards could not be listed.')))}>Record</Button>
+      <Button size="sm" variant={open != null ? 'secondary' : 'primary'} leftIcon={<FolderOpen size={14} aria-hidden="true" />} disabled={isBusy} onClick={() => void show('the capture', (id) => captures.pick(project.id, id))}>Open a capture</Button>
+    </>
+  )
+  const waiting = reading?.card != null ? <RecordingBar card={reading.card} since={reading.recordingSince} onStop={() => void captures.stopRecording(reading.id)} /> : reading != null ? (
     <ResultBar state="running" reason={`Reading ${reading.name}${reading.done > 0 ? `, ${Math.floor(reading.done * 100)}%` : ''}`}>
       <Button size="sm" variant="ghost" onClick={() => void captures.close(reading.id)}>Stop</Button>
     </ResultBar>
   ) : undefined
   const notice = waiting ?? (error != null ? <ResultBar state="failed" reason={error} /> : undefined)
 
-  if (open != null) return <OpenCapture key={open.id} project={project} capture={open} workingOn={workingOn} actions={pick} startFilter={host} notice={notice} onClose={() => {
+  const dialog = setup != null && <RecordDialog setup={setup} address={host} onStart={startRecording} onClose={() => setSetup(null)} />
+
+  if (open != null) return <>{dialog}<OpenCapture key={open.id} project={project} capture={open} workingOn={workingOn} actions={actions} startFilter={host} notice={notice} onClose={() => {
     void captures.close(open.id)
     current.current = null
     setOpen(null)
-  }} />
+  }} /></>
   return (
-    <ToolFrame name="Packet analyzer" workingOn={workingOn} actions={pick} result={notice}>
+    <ToolFrame name="Packet analyzer" workingOn={workingOn} actions={actions} result={notice}>
+      {dialog}
       {entries == null ? null : entries.length === 0 ? (
         <p className="p-6 text-sm text-text-muted">No captures in this project yet</p>
       ) : (
@@ -195,7 +236,7 @@ function OpenCapture({ project, capture: { id, summary }, workingOn, actions, st
     }
   }, [captures, id, no])
 
-  const what = `${times(summary.packets, 'packet')} in ${duration(summary.seconds)}`
+  const what = summary.packets === 0 ? 'Empty' : `${times(summary.packets, 'packet')} in ${duration(summary.seconds)}`
   const found = [
     ...(summary.failed > 0 ? [`${times(summary.failed, 'conversation')} failed`] : []),
     ...(summary.repeats > 0 ? [`${times(summary.repeats, 'packet')} sent again`] : []),
