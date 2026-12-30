@@ -574,6 +574,7 @@ export const IPC_CHANNELS = {
   RUN_SPACE_SNAPSHOT: 'run-space:snapshot',
   TOOL_LESSONS_PROGRESS: 'tool-lessons:progress',
   TOOL_LESSONS_SAVE: 'tool-lessons:save',
+  TOOL_LESSONS_PRACTICE: 'tool-lessons:practice',
   TOOL_LIBRARY_LIST: 'tool-library:list',
   TOOL_LIBRARY_CREATE: 'tool-library:create',
   TOOL_LIBRARY_CHANGE: 'tool-library:change',

@@ -9,6 +9,8 @@ export type LessonLevel = (typeof LEVELS)[number]
 export interface LessonStep<State = unknown> {
   title: string
   text: string
+  /** Shows the command for something harmless to practise on, which Shopfloor puts in the project (`src/main/lessons/practice.ts`). */
+  practice?: boolean
   /** Shown while the check still waits. */
   hint?: string
   /**
