@@ -24,15 +24,16 @@ jobs:
   ollama:
     name: Ollama (${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    # Without a graphics card, one task can take several minutes
+    timeout-minutes: 60
+    # Without a graphics card, one task takes 5 to 15 minutes, and longer on a busy machine
     strategy:
       fail-fast: false
       matrix:
         include:
           - { part: files and servers, tests: 'changes a file|calls a tool server' }
+          - { part: checked items, tests: 'returns a checked item' }
           # Also every task that is added later
-          - { part: the rest, tests: '^(?!.*(changes a file|calls a tool server))' }
+          - { part: the rest, tests: '^(?!.*(changes a file|calls a tool server|returns a checked item))' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

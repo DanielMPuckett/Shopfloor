@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFailed, vi } from 'vitest'
 import { execFileSync } from 'child_process'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
@@ -218,6 +218,8 @@ describe.each(TASKS)('a real run that $title', (real) => {
       db.prepare(`INSERT INTO runs (id, task_id, status) VALUES ('real-run', 't', 'queued')`).run()
 
       const transcript: string[] = []
+      // Also when it takes too long
+      onTestFailed(() => console.log(transcript.join('\n')))
       const send = (_channel: string, message: { type?: string; content?: string }): void => {
         if (message.content != null) transcript.push(`${message.type}: ${message.content}`)
       }
