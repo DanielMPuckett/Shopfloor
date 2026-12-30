@@ -83,25 +83,32 @@ async function showWay(paths: string[]): Promise<void> {
   await Promise.allSettled([...folders].map((folder) => run('icacls.exe', [folder, '/grant', `*${sid}:(RA,S)`], { windowsHide: true })))
 }
 
-/** A line that sets a variable in cmd.exe. Its rules leave no way to write these characters. */
-function setVariable(name: string, value: string): string {
-  if (/["%\r\n]/.test(value)) throw new Error(`The variable ${name} can't have " or % or a line break in it on Windows.`)
-  return `set "${name}=${value}"`
+/** A line of a batch file that sets a variable. Outside quotes, some characters would start something else. */
+export function setVariable(name: string, value: string): string {
+  if (/[\r\n]/.test(value)) throw new Error(`The variable ${name} can't have a line break in it on Windows.`)
+  let quoted = true
+  const written = value.replace(/["%&|<>^]/g, (char) => {
+    if (char === '"') quoted = !quoted
+    return char === '%' ? '%%' : char === '"' || quoted ? char : `^${char}`
+  })
+  return `set "${name}=${written}"`
 }
 
 /** What a person types in cmd.exe, as a line of a batch file. There a single % would start a variable or a number. */
-export function asBatch(command: string): string {
-  const line = command.replace(/%[^%\s:="]+(?::[^%]*)?%|%/g, (part) => (part === '%' ? '%%' : part))
-  return `@echo off\r\n${/^[\x20-\x7e]*$/.test(line) ? '' : 'chcp 65001 >nul\r\n'}${line}\r\n`
-}
+export const asBatchLine = (command: string): string => command.replace(/%[^%\s:="]+(?::[^%]*)?%|%/g, (part) => (part === '%' ? '%%' : part))
 
-/** A command as the other account gets no input, so what there is for it is put in a file. */
-function withInput(command: string, { text, folder }: { text: string; folder: string }): string {
-  if (text === '') return command
-  const [batch, file] = ['run.cmd', 'input.txt'].map((name) => join(folder, name))
-  writeFileSync(batch, asBatch(command))
-  writeFileSync(file, text)
-  return `"${batch}" < "${file}"`
+/** A command as the other account gets no input or variables from here, so they come from files. */
+function withFiles(command: string, env: Record<string, string>, { text, folder }: { text: string; folder: string }): string {
+  const variables = Object.entries(env)
+  if (text === '' && variables.length === 0) return command
+  const lines = [...variables.map(([name, value]) => setVariable(name, value)), asBatchLine(command)]
+  // Windows would read other letters as those of an older alphabet
+  const plain = lines.every((line) => /^[\x20-\x7e]*$/.test(line))
+  const [batch, input] = ['run.cmd', 'input.txt'].map((name) => join(folder, name))
+  writeFileSync(batch, ['@echo off', ...(plain ? [] : ['chcp 65001 >nul']), ...lines, ''].join('\r\n'))
+  if (text === '') return `"${batch}"`
+  writeFileSync(input, text)
+  return `"${batch}" < "${input}"`
 }
 
 export const windows: SpaceSystem = {
@@ -119,8 +126,8 @@ export const windows: SpaceSystem = {
   ownHome: (command, env, input) => {
     // In the folder of its own account, where nobody else can delete it
     const own = `%TEMP%\\space-${randomBytes(6).toString('hex')}`
-    const variables = [`set "HOME=${own}\\home"`, `set "USERPROFILE=${own}\\home"`, `set "TEMP=${own}\\tmp"`, `set "TMP=${own}\\tmp"`, ...Object.entries(env).map(([name, value]) => setVariable(name, value))]
-    return { command: [`mkdir "${own}\\home" "${own}\\tmp"`, ...variables, withInput(command, input)].join('& '), tidy: `rmdir /s /q "${own}"` }
+    const variables = [`set "HOME=${own}\\home"`, `set "USERPROFILE=${own}\\home"`, `set "TEMP=${own}\\tmp"`, `set "TMP=${own}\\tmp"`]
+    return { command: [`mkdir "${own}\\home" "${own}\\tmp"`, ...variables, withFiles(command, env, input)].join('& '), tidy: `rmdir /s /q "${own}"` }
   },
   prepare: async ({ cwd, visible, writable, locked }) => {
     // A rule for a file that doesn't exist has no effect here, and this file holds the limits
