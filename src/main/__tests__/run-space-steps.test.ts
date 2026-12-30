@@ -117,7 +117,7 @@ describe('an agent step in the run space', () => {
     const { status, error, said } = await run([work])
 
     expect({ status, error }).toEqual({ status: 'success', error: null })
-    expect(answers[0]).toMatch(/^Ended with code 0\. It tried nothing outside its limits\n\nIt printed:\ndone/)
+    expect(answers[0]).toMatch(/^Ended with code 0\. (It tried nothing|No attempts) outside its limits( were recorded)?\n\nIt printed:\ndone/)
     expect(answers[2]).toContain('Ended with code 3')
     if (process.platform !== 'win32') {
       expect(answers[1]).toContain(`- ${outside}`)

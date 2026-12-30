@@ -35,6 +35,9 @@ export const test = base.extend<{
   page: async ({ electronApp }, use) => {
     const win = await electronApp.firstWindow()
     await win.waitForLoadState('domcontentloaded')
+    // The screens of GitHub's Windows and macOS computers are small. WINDOW=1008x690 shows here what they show.
+    const [width, height] = (process.env.WINDOW ?? '').split('x').map(Number)
+    if (height > 0) await electronApp.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(size[0], size[1]), [width, height])
     await use(win)
   },
 })
