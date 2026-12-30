@@ -65,6 +65,8 @@ describe('a tool', () => {
 
   it('that is not installed has failed', async () => {
     expect(await runTool(dir, { language: 'python', command: 'no-such-linter-here .' })).toMatchObject({ ok: false, reason: expect.stringContaining('no-such-linter-here') })
+    // As npx says it when it may not download anything
+    expect(await run('typescript', { err: 'npm error npx canceled due to missing packages and no YES option: ["eslint@10.16.0"]', code: 1 })).toMatchObject({ ok: false, reason: expect.stringContaining('Install it in the project') })
   })
 
   it.skipIf(process.platform === 'win32')('names files from a project that is opened through a link', async () => {
