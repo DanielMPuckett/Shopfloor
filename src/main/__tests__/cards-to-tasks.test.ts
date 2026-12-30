@@ -19,7 +19,7 @@ beforeEach(() => {
     ALTER TABLE rewrite_skill_proposals DROP COLUMN run_id;
     ALTER TABLE rewrite_skill_proposals DROP COLUMN retry;
     ALTER TABLE wave_steps DROP COLUMN result_json; ALTER TABLE wave_steps DROP COLUMN items_json; ALTER TABLE wave_steps DROP COLUMN tool_uses_json; DROP TABLE task_items;
-    DROP TABLE task_moves; ALTER TABLE tasks DROP COLUMN done_when; ALTER TABLE tasks DROP COLUMN seen_stage; ALTER TABLE tasks DROP COLUMN seen_event;
+    DROP TABLE task_imports; DROP TABLE task_moves; ALTER TABLE tasks DROP COLUMN done_when; ALTER TABLE tasks DROP COLUMN seen_stage; ALTER TABLE tasks DROP COLUMN seen_event;
     DROP TABLE task_links; ALTER TABLE tasks DROP COLUMN sprint_id; ALTER TABLE tasks DROP COLUMN position; DROP TABLE sprints;
     DROP TABLE task_fields; DROP TABLE board_fields; DROP TABLE board_moves; DROP TABLE board_stages;
     DELETE FROM schema_migrations WHERE version >= 22`)

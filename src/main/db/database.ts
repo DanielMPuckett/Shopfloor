@@ -817,6 +817,18 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       )`,
       `CREATE INDEX idx_task_moves_task ON task_moves(task_id)`
     ]
+  },
+  {
+    version: 33,
+    statements: [
+      // Which task each one of an imported file became, so that a second import adds only what is new.
+      `CREATE TABLE task_imports (
+        source TEXT NOT NULL,
+        key TEXT NOT NULL,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        PRIMARY KEY (source, key)
+      )`
+    ]
   }
 ]
 

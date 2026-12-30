@@ -301,3 +301,44 @@ test('moving a task starts a pipeline, and it gets to Done only when everything 
     await cleanup()
   }
 })
+
+test('tasks come in from a table and from Trello', async ({ page, electronApp }) => {
+  const { projectDir, cleanup } = await createTempProject()
+  try {
+    await page.evaluate(async (dir) => {
+      const project = await window.shopfloor.projects.register(dir)
+      window.dispatchEvent(new CustomEvent('shopfloor:refresh-projects'))
+      window.location.hash = `#/projects/${project.id}/board`
+    }, projectDir)
+    const open = async (file: string): Promise<void> => {
+      await electronApp.evaluate(({ dialog }, picked) => {
+        dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [picked] })
+      }, file)
+      await page.getByRole('button', { name: 'Import' }).click()
+    }
+    const table = path.join(projectDir, 'jobs.csv')
+    writeFileSync(table, 'Job,Status,Hours\nPaint the door,Later,2\nOil the hinge,Done,1\n')
+    await open(table)
+    const dialog = page.getByRole('dialog', { name: 'Import tasks' })
+    await expect(dialog.getByRole('region', { name: 'Left out' })).toContainText('The column Hours')
+    await dialog.getByLabel('Hours').selectOption({ label: 'New: number' })
+    await expect(dialog).toContainText('The board also gets the field Hours.')
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/import-table.png` })
+    await dialog.getByRole('button', { name: 'Add 2 tasks' }).click()
+    await expect(page.getByRole('region', { name: 'Later' })).toContainText('Paint the doorHours 2')
+    await expect(page.getByRole('region', { name: 'Done', exact: true })).toContainText('Oil the hinge')
+
+    await open(path.join(__dirname, '../src/main/tasks/import/__tests__/trello-board.json'))
+    await expect(dialog).toContainText('4 tasks in trello-board.json, from Trello')
+    await dialog.getByLabel('To Do').selectOption({ label: 'New stage' })
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/import-trello.png` })
+    await expect(dialog.getByRole('region', { name: 'Tasks' }).getByRole('listitem').first()).toHaveText('MeasureTo Do')
+    await dialog.getByRole('button', { name: 'Add 4 tasks' }).click()
+    await expect(page.getByRole('region', { name: 'To Do' }).getByRole('listitem')).toHaveText([/Measure/, /Buy screws/])
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/imported.png` })
+    await open(path.join(__dirname, '../src/main/tasks/import/__tests__/trello-board.json'))
+    await expect(dialog.getByRole('button', { name: 'Nothing to add' })).toBeDisabled()
+  } finally {
+    await cleanup()
+  }
+})

@@ -24,7 +24,8 @@ const asRow = (taskId: string, { taskId: other, kind }: TaskLink): [string, stri
 export function linkTask(db: Database.Database, taskId: string, link: TaskLink): void {
   const [from, to, kind] = asRow(taskId, link)
   if (from === to) throw new Error('A task can’t be linked to itself.')
-  if (getTask(db, from) == null || getTask(db, to) == null) throw new Error('This task is no longer there.')
+  const isThere = db.prepare('SELECT 1 FROM tasks WHERE id = ?')
+  if (isThere.get(from) == null || isThere.get(to) == null) throw new Error('This task is no longer there.')
   if (kind === 'blocks' && isWaitingFor(db, from, to)) throw new Error('The other task waits for this one already, so neither could start.')
   // Seen from the other side, it is the same one
   if (kind === 'relates' && db.prepare("SELECT 1 FROM task_links WHERE from_task = ? AND to_task = ? AND kind = 'relates'").get(to, from) != null) return

@@ -1,10 +1,12 @@
 import * as React from 'react'
 import { DndContext, DragOverlay, PointerSensor, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
-import { Plus, Settings2 } from 'lucide-react'
+import { Import, Plus, Settings2 } from 'lucide-react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { isDoneStage, runStage, type BoardSetup } from '@shared/board'
+import type { BoardImport } from '@shared/board-import'
 import type { Project, Task } from '@shared/ipc-types'
 import { BoardSettings } from '@components/board/BoardSettings'
+import { ImportTasks } from '@components/board/ImportTasks'
 import { PlanView } from '@components/board/PlanView'
 import { TaskCard, type BoardTask, type TaskCardActions } from '@components/board/TaskCard'
 import { TaskDialog } from '@components/board/TaskDialog'
@@ -166,6 +168,7 @@ export function Board(): React.JSX.Element {
   const { items, boards, loaded, unreadable, refresh } = useBoardTasks(projects)
   const columns = React.useMemo(() => columnsOf(boards), [boards])
   const [isChanging, setIsChanging] = React.useState(false)
+  const [importing, setImporting] = React.useState<BoardImport | null>(null)
   /** The board of the one project that is shown. */
   const board = boards.get(shown)
 
@@ -194,6 +197,14 @@ export function Board(): React.JSX.Element {
       toast.error(errorReason(err, failed))
     }
     await refresh()
+  }
+
+  async function openImport(): Promise<void> {
+    try {
+      setImporting(await window.shopfloor.board.readImport(shown))
+    } catch (err) {
+      toast.error(errorReason(err, 'The file could not be read.'))
+    }
   }
 
   const actions: TaskCardActions = {
@@ -240,6 +251,7 @@ export function Board(): React.JSX.Element {
           </div>
         )}
         {id != null && <LearnButton toolId={WORK_BOARD} />}
+        {id != null && board != null && <Button size="sm" variant="ghost" leftIcon={<Import size={14} aria-hidden="true" />} onClick={() => void openImport()}>Import</Button>}
         {id != null && board != null && <Button size="sm" variant="secondary" leftIcon={<Settings2 size={14} aria-hidden="true" />} onClick={() => setIsChanging(true)}>Change board</Button>}
         {id == null && (
           <Select
@@ -293,6 +305,7 @@ export function Board(): React.JSX.Element {
           </DragOverlay>
         </DndContext>
       )}
+      {importing != null && board != null && <ImportTasks projectId={shown} board={board} found={importing} onAdded={() => void refresh()} onClose={() => setImporting(null)} />}
       {isChanging && board != null && items != null && <BoardSettings projectId={shown} projectPath={projects[0].path} board={board} tasks={items.map(({ task }) => task)} onChanged={() => void refresh()} onClose={() => setIsChanging(false)} />}
       {editing != null && <TaskDialog key={editing.task.id} item={items?.find(({ task }) => task.id === editing.task.id) ?? editing}
         tasks={(items ?? []).flatMap(({ task, project }) => (project.id === editing.project.id ? [task] : []))}

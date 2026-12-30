@@ -1,0 +1,33 @@
+{
+  "id": "b1", "name": "Shop",
+  "lists": [
+    { "id": "l2", "name": "Doing", "closed": false, "pos": 2 },
+    { "id": "l1", "name": "To Do", "closed": false, "pos": 1 },
+    { "id": "l3", "name": "Done", "closed": false, "pos": 3 },
+    { "id": "l4", "name": "Old", "closed": true, "pos": 4 }
+  ],
+  "cards": [
+    { "id": "c1", "name": "Build the shelf", "desc": "For the **hall**.", "idList": "l2", "closed": false, "pos": 1, "due": "2026-12-31T17:00:00.000Z", "labels": [{ "name": "Wood", "color": "green" }, { "name": "", "color": "red" }], "idMembers": ["m1"], "idChecklists": ["k1", "k2"],
+      "attachments": [{ "name": "plan.pdf", "url": "https://trello.com/1/cards/c1/attachments/a1/download/plan.pdf" }],
+      "customFieldItems": [{ "idCustomField": "f1", "idValue": "o2", "value": null }, { "idCustomField": "f2", "value": { "number": "2.5" } }] },
+    { "id": "c2", "name": "Buy screws", "desc": "", "idList": "l1", "closed": false, "pos": 20, "labels": [], "idMembers": [] },
+    { "id": "c3", "name": "Measure", "desc": "", "idList": "l1", "closed": false, "pos": 10, "labels": [], "idMembers": [] },
+    { "id": "c4", "name": "Sweep", "desc": "", "idList": "l3", "closed": false, "pos": 1, "labels": [], "idMembers": [] },
+    { "id": "c5", "name": "Archived one", "desc": "", "idList": "l1", "closed": true, "pos": 1 },
+    { "id": "c6", "name": "In an archived list", "desc": "", "idList": "l4", "closed": false, "pos": 1 }
+  ],
+  "checklists": [
+    { "id": "k2", "idCard": "c1", "name": "Tools", "pos": 2, "checkItems": [{ "name": "Drill", "state": "incomplete", "pos": 1 }] },
+    { "id": "k1", "idCard": "c1", "name": "Safety", "pos": 1, "checkItems": [{ "name": "Gloves", "state": "incomplete", "pos": 2 }, { "name": "Glasses", "state": "complete", "pos": 1 }] }
+  ],
+  "members": [{ "id": "m1", "fullName": "Ada Example", "username": "ada" }],
+  "customFields": [
+    { "id": "f1", "name": "Priority", "type": "list", "options": [{ "id": "o1", "value": { "text": "Low" } }, { "id": "o2", "value": { "text": "High" } }] },
+    { "id": "f2", "name": "Hours", "type": "number" }
+  ],
+  "actions": [
+    { "type": "commentCard", "date": "2026-12-03T10:00:00.000Z", "data": { "text": "Oak then.", "card": { "id": "c1" } }, "memberCreator": { "fullName": "Ada Example" } },
+    { "type": "updateCard", "date": "2026-12-02T10:00:00.000Z", "data": { "card": { "id": "c1" } } },
+    { "type": "commentCard", "date": "2026-12-01T10:00:00.000Z", "data": { "text": "Oak or pine?", "card": { "id": "c1" } }, "memberCreator": { "fullName": "Bo Example" } }
+  ]
+}

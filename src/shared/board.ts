@@ -3,6 +3,8 @@
 // task goes when something happens to its run. A person can change all of it.
 // ---------------------------------------------------------------------------
 
+import type { BoardImport, ImportChoices, ImportResult } from './board-import'
+
 /** What happens to a task that can put it in another stage, in the order it usually happens. */
 export const BOARD_EVENTS = [
   { id: 'new', label: 'It is added' },
@@ -142,6 +144,11 @@ export interface BoardApi {
   onGithub: (projectId: string, taskId: string) => Promise<OnGithub[]>
   /** What moved the task, the newest first. */
   movesOf: (projectId: string, taskId: string) => Promise<TaskMove[]>
+  /** Asks for a file with tasks. Null when the person cancels. */
+  readImport: (projectId: string) => Promise<BoardImport | null>
+  /** The same file with other choices. */
+  previewImport: (projectId: string, choices: ImportChoices) => Promise<BoardImport>
+  addImport: (projectId: string, choices: ImportChoices) => Promise<ImportResult>
   addSprint: (projectId: string, plan: SprintPlan) => Promise<BoardSetup>
   changeSprint: (projectId: string, id: string, plan: SprintPlan) => Promise<BoardSetup>
   /** Only one that didn't start. Its tasks go back to the backlog. */
@@ -152,7 +159,7 @@ export interface BoardApi {
   finishSprint: (projectId: string, id: string, to: string | null) => Promise<BoardSetup>
 }
 
-export const BOARD_METHODS = ['get', 'addStage', 'changeStage', 'orderStages', 'removeStage', 'addField', 'changeField', 'orderFields', 'removeField', 'placeTask', 'linkTask', 'unlinkTask', 'reportBug', 'runsOf', 'movesOf', 'setMove', 'onGithub', 'addSprint', 'changeSprint', 'removeSprint', 'startSprint', 'finishSprint'] as const satisfies ReadonlyArray<keyof BoardApi>
+export const BOARD_METHODS = ['get', 'addStage', 'changeStage', 'orderStages', 'removeStage', 'addField', 'changeField', 'orderFields', 'removeField', 'placeTask', 'linkTask', 'unlinkTask', 'reportBug', 'runsOf', 'movesOf', 'setMove', 'readImport', 'previewImport', 'addImport', 'onGithub', 'addSprint', 'changeSprint', 'removeSprint', 'startSprint', 'finishSprint'] as const satisfies ReadonlyArray<keyof BoardApi>
 
 /** Whether a task in this stage is finished: runs that went well end there. */
 export const isDoneStage = ({ moves }: BoardSetup, stage: string): boolean => stage === moves.merged || stage === moves.passed
