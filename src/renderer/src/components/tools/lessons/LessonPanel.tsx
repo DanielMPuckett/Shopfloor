@@ -1,6 +1,6 @@
 import * as React from 'react'
-import { Check, GraduationCap, X } from 'lucide-react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Check, Copy, GraduationCap, X } from 'lucide-react'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Button } from '@components/ui/Button'
 import { toast } from '@components/ui/Toast'
 import { errorReason } from '@renderer/lib/error-reason'
@@ -110,6 +110,7 @@ function OpenLesson({ lesson, others, state, onShow }: { lesson: ToolLesson; oth
           <p className="mb-4 text-xs text-text-muted">Step {at + 1} of {steps.length}</p>
           <h3 className="mb-2 text-sm font-medium text-text">{step.title}</h3>
           <p className="text-sm text-text">{step.text}</p>
+          {step.practice === true && <PracticeCommand lessonId={lesson.id} />}
           {step.done != null && (
             <p aria-live="polite" className="mt-3 flex items-center gap-1.5 text-sm text-text-muted">
               {passed ? <><Check size={14} aria-hidden="true" className="text-success" /> You did it</> : (step.hint ?? 'Waiting for you to do this')}
@@ -134,5 +135,30 @@ function OpenLesson({ lesson, others, state, onShow }: { lesson: ToolLesson; oth
         </>
       )}
     </aside>
+  )
+}
+
+function PracticeCommand({ lessonId }: { lessonId: string }): React.JSX.Element {
+  const { id: projectId = '' } = useParams<{ id: string }>()
+  const [command, setCommand] = React.useState<string | null>(null)
+  const [problem, setProblem] = React.useState<string | null>(null)
+  React.useEffect(() => {
+    window.shopfloor.toolLessons.practice(projectId, lessonId).then(setCommand, (err: unknown) => setProblem(errorReason(err, 'The practice program could not be made.')))
+  }, [projectId, lessonId])
+
+  if (problem != null) return <p role="alert" className="mt-3 text-sm text-error">{problem}</p>
+  return (
+    <div className="mt-3 flex items-start gap-2 bg-floor p-2">
+      <code className="min-w-0 flex-1 break-all font-mono text-xs text-text">{command}</code>
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label="Copy the command"
+        disabled={command == null}
+        onClick={() => void navigator.clipboard.writeText(command ?? '').then(() => toast.success('Copied'), () => toast.error('It could not be copied'))}
+      >
+        <Copy size={14} aria-hidden="true" />
+      </Button>
+    </div>
   )
 }

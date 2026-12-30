@@ -268,6 +268,8 @@ declare global {
       toolLessons: {
         progress: () => Promise<ToolLessonProgress[]>
         save: (lessonId: string, stepsDone: number, finished: boolean) => Promise<void>
+        /** Makes what a lesson practises on, and gives the command to run. */
+        practice: (projectId: string, lessonId: string) => Promise<string>
       }
       toolLibrary: {
         list: (kind: string, projectId?: string) => Promise<LibraryContents>

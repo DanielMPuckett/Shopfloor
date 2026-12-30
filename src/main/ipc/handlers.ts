@@ -1817,7 +1817,7 @@ export function registerHandlers(
   const listProjects = (): Array<{ id: string; path: string }> => db.prepare('SELECT id, path FROM projects').all() as Array<{ id: string; path: string }>
   registerToolLibraryHandlers(listProjects)
   registerAuthorizedTargetsHandlers(listProjects)
-  registerToolLessonHandlers(db)
+  registerToolLessonHandlers(db, listProjects)
   registerRunSpaceHandlers(listProjects)
 
   // ---- library:list-items --------------------------------------------------

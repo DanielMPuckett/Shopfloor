@@ -1,10 +1,17 @@
-import { expect } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { homedir } from 'os'
 import path from 'path'
 import { parse } from 'yaml'
 import { test } from './fixtures/electron'
 import { createTempProject } from './fixtures/temp-project'
+
+/** The computer that runs this may have been set up before, by the unit tests. */
+async function setUpWindows(page: Page): Promise<void> {
+  if (process.platform !== 'win32') return
+  const button = page.getByRole('button', { name: 'Set up this computer' })
+  if (await button.waitFor({ timeout: 10_000 }).then(() => true, () => false)) await button.click()
+}
 
 test('a person runs a command with limits, allows what it needs and goes back to a snapshot', async ({ page, electronApp }) => {
   test.setTimeout(120_000)
@@ -25,7 +32,7 @@ test('a person runs a command with limits, allows what it needs and goes back to
     await page.getByRole('button', { name: 'Tools', exact: true }).click()
     await shot('tools')
     await page.getByRole('link', { name: /^Isolated run space/ }).click()
-    if (process.platform === 'win32') await page.getByRole('button', { name: 'Set up this computer' }).click()
+    await setUpWindows(page)
 
     const run = page.getByRole('button', { name: 'Run', exact: true })
     const output = page.getByRole('log', { name: 'Output' })
@@ -110,6 +117,61 @@ test('a pipeline step is set to run in the run space', async ({ page, electronAp
     await expect.poll(() => steps().some((step) => step.run_space === true)).toBe(true)
     await page.getByRole('checkbox', { name: 'Isolated run space' }).uncheck()
     await expect.poll(() => steps().some((step) => 'run_space' in step)).toBe(false)
+  } finally {
+    await electronApp.close()
+    await cleanup()
+  }
+})
+
+test('a beginner lets a program try to break out, from Learn', async ({ page, electronApp }) => {
+  test.setTimeout(180_000)
+  const { projectDir, cleanup } = await createTempProject()
+  const shot = async (name: string): Promise<void> => {
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/run-space-lesson-${name}.png` })
+  }
+  try {
+    await page.evaluate(async (dir) => {
+      await window.shopfloor.projects.register(dir)
+      window.dispatchEvent(new CustomEvent('shopfloor:refresh-projects'))
+      window.location.hash = '#/learn'
+    }, projectDir)
+    await page.getByRole('listitem', { name: 'Run a program you do not trust' }).getByRole('button').click()
+    const lesson = page.getByRole('complementary', { name: 'Lesson' })
+    const next = lesson.getByRole('button', { name: 'Next' })
+    await setUpWindows(page)
+    await next.click()
+    await next.click()
+
+    const runIt = async (): Promise<void> => {
+      await expect(lesson.locator('code')).toContainText('break-out')
+      await page.getByLabel('Command', { exact: true }).fill((await lesson.locator('code').textContent()) ?? '')
+      await page.getByRole('button', { name: 'Run', exact: true }).click()
+      await expect(lesson.getByText('You did it')).toBeVisible({ timeout: 60_000 })
+    }
+    await expect(next).toBeDisabled()
+    await runIt()
+    await expect(page.getByRole('log', { name: 'Output' })).toContainText('Blocked: I cannot reach it.')
+    const attempts = page.getByRole('region', { name: 'Blocked attempts' })
+    if (process.platform !== 'win32') for (const what of ['private-note.txt', 'shopfloor.yaml']) await expect(attempts).toContainText(what)
+    await shot('blocked')
+    await next.click()
+    await next.click()
+
+    await attempts.getByRole('button', { name: 'Allow example.com:80' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Allow' }).click()
+    await expect(lesson.getByText('You did it')).toBeVisible()
+    await next.click()
+    // The website itself may be out of reach here, which doesn't matter
+    await runIt()
+    await expect(attempts.getByRole('listitem').filter({ hasText: 'example.com' })).toHaveCount(0)
+    await next.click()
+    await page.getByLabel('Can reach').fill('')
+    await page.getByRole('button', { name: 'Save limits' }).click()
+    await expect(lesson.getByText('You did it')).toBeVisible()
+    await next.click()
+    await shot('last')
+    await lesson.getByRole('button', { name: 'Finish' }).click()
+    await expect(lesson.getByText('You finished this lesson.')).toBeVisible()
   } finally {
     await electronApp.close()
     await cleanup()

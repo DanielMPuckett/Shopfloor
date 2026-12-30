@@ -424,7 +424,8 @@ const shopfloorAPI = {
   },
   toolLessons: {
     progress: () => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LESSONS_PROGRESS) as Promise<ToolLessonProgress[]>,
-    save: (lessonId: string, stepsDone: number, finished: boolean) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LESSONS_SAVE, lessonId, stepsDone, finished) as Promise<void>
+    save: (lessonId: string, stepsDone: number, finished: boolean) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LESSONS_SAVE, lessonId, stepsDone, finished) as Promise<void>,
+    practice: (projectId: string, lessonId: string) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LESSONS_PRACTICE, projectId, lessonId) as Promise<string>
   },
   toolLibrary: {
     list: (kind: string, projectId?: string) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_LIST, kind, projectId) as Promise<LibraryContents>,

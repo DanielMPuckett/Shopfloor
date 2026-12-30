@@ -383,7 +383,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           deleteSnapshot: async () => undefined,
           onEvent: () => () => undefined
         },
-        toolLessons: { progress: async () => [], save: async () => undefined },
+        toolLessons: { progress: async () => [], save: async () => undefined, practice: async () => 'sh practice.sh' },
         toolLibrary: {
           list: async () => ({ entries: [], problems: [] }),
           create: async () => { throw new Error('Not available in Storybook') },
