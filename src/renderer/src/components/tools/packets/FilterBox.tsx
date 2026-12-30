@@ -30,6 +30,7 @@ export interface FilterBoxProps {
 export function FilterBox({ value, onChange, onApply }: FilterBoxProps): React.JSX.Element {
   const id = React.useId()
   const input = React.useRef<HTMLInputElement>(null)
+  const caret = React.useRef<number | null>(null)
   const [cursor, setCursor] = React.useState<number | null>(null)
   const [marked, setMarked] = React.useState(-1)
   const [error, setError] = React.useState<string | null>(null)
@@ -48,17 +49,21 @@ export function FilterBox({ value, onChange, onApply }: FilterBoxProps): React.J
     return () => clearTimeout(timer)
   }, [value, apply])
 
+  // As soon as a suggestion is in the box: a letter typed before that would end up in the wrong place
+  React.useLayoutEffect(() => {
+    if (caret.current == null) return
+    input.current?.focus()
+    input.current?.setSelectionRange(caret.current, caret.current)
+    caret.current = null
+  })
+
   const put = ({ text }: Suggestion): void => {
     const next = `${value.slice(0, from)}${text} ${value.slice(to).trimStart()}`
     const at = from + text.length + 1
     onChange(next)
     setMarked(-1)
     setCursor(at)
-    // After the new text is in the box
-    requestAnimationFrame(() => {
-      input.current?.focus()
-      input.current?.setSelectionRange(at, at)
-    })
+    caret.current = at
   }
   const press = (e: React.KeyboardEvent): void => {
     if (e.key === 'Escape') {

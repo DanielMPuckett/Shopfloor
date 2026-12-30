@@ -22,6 +22,20 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('the Packet analyzer', () => {
+  it('takes what is typed right after a suggestion was chosen', async () => {
+    // As on a slow computer, where the next letter comes before the next picture
+    vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(0)
+    show()
+    await userEvent.click(await screen.findByRole('button', { name: /^page\.pcapng/ }))
+    const filter = await screen.findByRole<HTMLInputElement>('combobox', { name: 'Filter packets' })
+    await userEvent.type(filter, ' == 200')
+    filter.setSelectionRange(0, 0)
+    await userEvent.type(filter, 'http.resp', { initialSelectionStart: 0, initialSelectionEnd: 0 })
+    await userEvent.click(await screen.findByRole('option', { name: /^http\.response\.code/ }))
+    expect(filter.value).toBe('http.response.code == 200')
+    expect(filter.selectionStart).toBe('http.response.code '.length)
+  })
+
   it('opens a capture, and shows who talked to whom', async () => {
     show()
     await userEvent.click(await screen.findByRole('button', { name: /^page\.pcapng/ }))
