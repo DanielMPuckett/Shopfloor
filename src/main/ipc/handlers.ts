@@ -9,6 +9,7 @@ import { registerAuthorizedTargetsHandlers } from './authorized-targets-handlers
 import { registerRunSpaceHandlers } from './run-space-handlers'
 import { registerVaultHandlers } from './vault-handlers'
 import { registerToolLessonHandlers } from './tool-lesson-handlers'
+import { registerBoardHandlers } from './board-handlers'
 import { registerCaptureHandlers } from './capture-handlers'
 import { registerSchematicHandlers } from './schematic-handlers'
 import { registerToolLibraryHandlers } from './tool-library-handlers'
@@ -1821,6 +1822,7 @@ export function registerHandlers(
   registerToolLibraryHandlers(listProjects)
   registerSchematicHandlers(listProjects)
   registerCaptureHandlers(listProjects)
+  registerBoardHandlers((projectId) => openProject(projectId).projectDb)
   registerAuthorizedTargetsHandlers(listProjects)
   registerToolLessonHandlers(db, listProjects)
   registerRunSpaceHandlers(listProjects)

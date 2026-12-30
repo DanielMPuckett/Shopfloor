@@ -7,6 +7,7 @@ import { Input } from '@components/ui/Input'
 import { Textarea } from '@components/ui/Textarea'
 import { errorReason } from '@renderer/lib/error-reason'
 import { usePipelineChoice } from '@renderer/lib/use-pipeline-choice'
+import { FieldInputs, type FieldValues } from './FieldInputs'
 import type { BoardTask } from './TaskCard'
 
 export interface TaskDialogProps {
@@ -17,9 +18,11 @@ export interface TaskDialogProps {
 }
 
 /** A task's text, and the pipeline to start it with. */
-export function TaskDialog({ item: { task, project }, onChanged, onClose }: TaskDialogProps): React.JSX.Element {
+export function TaskDialog({ item: { task, project, board }, onChanged, onClose }: TaskDialogProps): React.JSX.Element {
   const [title, setTitle] = React.useState(task.title)
   const [description, setDescription] = React.useState(task.description)
+  const [atFirst] = React.useState<FieldValues>(task.fields ?? {})
+  const [fields, setFields] = React.useState(atFirst)
   const [busy, setBusy] = React.useState<'save' | 'start' | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const pipeline = usePipelineChoice(project.id, project.path)
@@ -28,8 +31,9 @@ export function TaskDialog({ item: { task, project }, onChanged, onClose }: Task
     setBusy(start ? 'start' : 'save')
     setError(null)
     try {
-      if (title !== task.title || description !== task.description) {
-        await window.shopfloor.tasks.update(project.path, task.id, { title, description })
+      const isFilledIn = fields !== atFirst
+      if (title !== task.title || description !== task.description || isFilledIn) {
+        await window.shopfloor.tasks.update(project.path, task.id, { title, description, ...(isFilledIn ? { fields } : {}) })
       }
       if (start) {
         await window.shopfloor.runs.submit(task.id, pipeline.name)
@@ -60,6 +64,7 @@ export function TaskDialog({ item: { task, project }, onChanged, onClose }: Task
         <div className="flex flex-col gap-4">
           <Input label="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
           <Textarea label="Description" className="min-h-[140px]" value={description} onChange={(e) => setDescription(e.target.value)} />
+          <FieldInputs fields={board.fields} values={fields} onChange={setFields} />
           <AttachedItems items={task.items} task={task} />
           {error != null && <p role="alert" className="text-sm text-error [overflow-wrap:anywhere]">{error}</p>}
         </div>

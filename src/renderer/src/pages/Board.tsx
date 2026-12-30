@@ -1,9 +1,11 @@
 import * as React from 'react'
 import { DndContext, DragOverlay, PointerSensor, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
-import { Plus } from 'lucide-react'
+import { Plus, Settings2 } from 'lucide-react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import type { Project, Task, TaskStage } from '@shared/ipc-types'
-import { STAGES, TaskCard, type BoardTask, type TaskCardActions } from '@components/board/TaskCard'
+import { runStage, type BoardSetup } from '@shared/board'
+import type { Project, Task } from '@shared/ipc-types'
+import { BoardSettings } from '@components/board/BoardSettings'
+import { TaskCard, type BoardTask, type TaskCardActions } from '@components/board/TaskCard'
 import { TaskDialog } from '@components/board/TaskDialog'
 import { AttachItemDialog } from '@components/board/AttachItemDialog'
 import { Button } from '@components/ui/Button'
@@ -21,18 +23,20 @@ import { useAppStore } from '@stores/appStore'
 const REFRESH_MS = 2000
 
 /** The tasks of these projects, read again and again so that cards move with their runs. */
-function useBoardTasks(projects: Project[]): { items: BoardTask[] | null; loaded: Project[]; unreadable: Project[]; refresh: () => Promise<void> } {
+function useBoardTasks(projects: Project[]): { items: BoardTask[] | null; boards: ReadonlyMap<string, BoardSetup>; loaded: Project[]; unreadable: Project[]; refresh: () => Promise<void> } {
   const [items, setItems] = React.useState<BoardTask[] | null>(null)
+  const [boards, setBoards] = React.useState<ReadonlyMap<string, BoardSetup>>(new Map())
   const [loaded, setLoaded] = React.useState<Project[]>([])
   const [unreadable, setUnreadable] = React.useState<Project[]>([])
   const latest = React.useRef<symbol>()
 
   const refresh = React.useCallback(async (): Promise<void> => {
     const turn = (latest.current = Symbol())
-    const lists = await Promise.allSettled(projects.map((p) => window.shopfloor.tasks.list(p.id)))
+    const lists = await Promise.allSettled(projects.map(async (p) => ({ tasks: await window.shopfloor.tasks.list(p.id), board: await window.shopfloor.board.get(p.id) })))
     // One that was asked for later has the newer answer
     if (turn !== latest.current) return
-    setItems(lists.flatMap((list, i) => (list.status === 'fulfilled' ? list.value : []).map((task) => ({ task, project: projects[i] }))))
+    setItems(lists.flatMap((list, i) => (list.status === 'fulfilled' ? list.value.tasks.map((task) => ({ task, project: projects[i], board: list.value.board })) : [])))
+    setBoards(new Map(lists.flatMap((list, i) => (list.status === 'fulfilled' ? [[projects[i].id, list.value.board] as const] : []))))
     setLoaded(projects)
     setUnreadable(projects.filter((_, i) => lists[i].status === 'rejected'))
   }, [projects])
@@ -46,19 +50,43 @@ function useBoardTasks(projects: Project[]): { items: BoardTask[] | null; loaded
     }
   }, [refresh])
 
-  return { items, loaded, unreadable, refresh }
+  return { items, boards, loaded, unreadable, refresh }
+}
+
+interface ColumnOfBoard {
+  /** The name in small letters: with several projects, their stages of the same name share a column. */
+  key: string
+  label: string
+  /** The stage's id in each project that has it. */
+  stages: ReadonlyMap<string, string>
+}
+
+function columnsOf(boards: ReadonlyMap<string, BoardSetup>): ColumnOfBoard[] {
+  const columns: Array<ColumnOfBoard & { stages: Map<string, string> }> = []
+  for (const [projectId, { stages }] of boards) {
+    let at = 0
+    for (const { id, name } of stages) {
+      const key = name.toLowerCase()
+      const known = columns.findIndex((c) => c.key === key)
+      if (known < 0) columns.splice(at, 0, { key, label: name, stages: new Map([[projectId, id]]) })
+      else columns[known].stages.set(projectId, id)
+      // One that only this project has comes after the one before it
+      at = (known < 0 ? at : known) + 1
+    }
+  }
+  return columns
 }
 
 interface ColumnProps extends TaskCardActions {
-  stage: TaskStage
+  id: string
   label: string
   items: BoardTask[]
   showProject: boolean
   children?: React.ReactNode
 }
 
-function Column({ stage, label, items, showProject, children, ...actions }: ColumnProps): React.JSX.Element {
-  const { setNodeRef, isOver } = useDroppable({ id: stage })
+function Column({ id, label, items, showProject, children, ...actions }: ColumnProps): React.JSX.Element {
+  const { setNodeRef, isOver } = useDroppable({ id })
   return (
     <section
       ref={setNodeRef}
@@ -120,7 +148,11 @@ export function Board(): React.JSX.Element {
 
   const shown = id ?? picked
   const projects = React.useMemo(() => (shown === 'all' ? all : all.filter((p) => p.id === shown)), [all, shown])
-  const { items, loaded, unreadable, refresh } = useBoardTasks(projects)
+  const { items, boards, loaded, unreadable, refresh } = useBoardTasks(projects)
+  const columns = React.useMemo(() => columnsOf(boards), [boards])
+  const [isChanging, setIsChanging] = React.useState(false)
+  /** The board of the one project that is shown. */
+  const board = boards.get(shown)
 
   const [editing, setEditing] = React.useState<BoardTask | null>(null)
   // Sent from the open task: the question comes in its place
@@ -146,9 +178,10 @@ export function Board(): React.JSX.Element {
       if (item.task.started) void navigate(`/projects/${item.project.id}/tasks?taskId=${item.task.id}`)
       else setEditing(item)
     },
+    onStart: setEditing,
     onMove: (item, stage) => {
       if (stage === item.task.stage) return
-      if (stage === 'running') setEditing(item)
+      if (stage === runStage(item.board)) setEditing(item)
       else void attempt(window.shopfloor.tasks.update(item.project.path, item.task.id, { stage }), 'The task could not be moved.')
     },
     onDelete: setDeleting
@@ -157,17 +190,21 @@ export function Board(): React.JSX.Element {
   function onDragEnd({ active, over }: DragEndEvent): void {
     setDragged(null)
     const item = items?.find(({ task }) => task.id === active.id)
-    const target = STAGES.find(({ stage }) => stage === over?.id)
-    if (item != null && target != null) actions.onMove(item, target.stage)
+    const target = columns.find(({ key }) => key === over?.id)
+    if (item == null || target == null) return
+    const stage = target.stages.get(item.project.id)
+    if (stage != null) actions.onMove(item, stage)
+    else toast.error(`${item.project.name} has no stage called ${target.label}`)
   }
 
   if (id != null && projects.length === 0) return <p className="p-6 text-sm text-text-muted">This project is not in your list.</p>
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center justify-between gap-3 border-b border-border px-5 py-3">
-        <h1 className="text-lg font-bold text-text">{id == null ? 'All boards' : 'Board'}</h1>
+      <header className="flex items-center gap-3 border-b border-border px-5 py-3">
+        <h1 className="mr-auto text-lg font-bold text-text">{id == null ? 'All boards' : 'Board'}</h1>
         {id != null && <LearnButton toolId={WORK_BOARD} />}
+        {id != null && board != null && <Button size="sm" variant="secondary" leftIcon={<Settings2 size={14} aria-hidden="true" />} onClick={() => setIsChanging(true)}>Change board</Button>}
         {id == null && (
           <Select
             ariaLabel="Project"
@@ -192,16 +229,16 @@ export function Board(): React.JSX.Element {
         >
           <div className="flex min-h-0 flex-1 max-lg:flex-col">
             <div className="flex min-h-0 min-w-0 flex-1 overflow-x-auto">
-              {STAGES.map(({ stage, label }) => (
+              {columns.map(({ key, label, stages }) => (
                 <Column
-                  key={stage}
-                  stage={stage}
+                  key={key}
+                  id={key}
                   label={label}
-                  items={items.filter(({ task }) => task.stage === stage).sort((a, b) => b.task.createdAt - a.task.createdAt)}
+                  items={items.filter(({ task, project }) => stages.get(project.id) === task.stage).sort((a, b) => b.task.createdAt - a.task.createdAt)}
                   showProject={shown === 'all'}
                   {...actions}
                 >
-                  {stage === 'backlog' && shown !== 'all' && <AddTask projectId={shown} onAdded={() => void refresh()} />}
+                  {board != null && stages.get(shown) === board.moves.new && <AddTask projectId={shown} onAdded={() => void refresh()} />}
                 </Column>
               ))}
             </div>
@@ -213,6 +250,7 @@ export function Board(): React.JSX.Element {
           </DragOverlay>
         </DndContext>
       )}
+      {isChanging && board != null && items != null && <BoardSettings projectId={shown} board={board} tasks={items.map(({ task }) => task)} onChanged={() => void refresh()} onClose={() => setIsChanging(false)} />}
       {editing != null && <TaskDialog key={editing.task.id} item={editing} onChanged={() => void refresh()} onClose={() => setEditing(null)} />}
       {sent != null && id != null && items != null && (
         <AttachItemDialog

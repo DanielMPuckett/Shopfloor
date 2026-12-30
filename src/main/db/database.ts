@@ -737,6 +737,31 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       // Every use of a tool by the step's agent (AgentToolUse in src/shared/ipc-types.ts), as a JSON list.
       `ALTER TABLE wave_steps ADD COLUMN tool_uses_json TEXT`
     ]
+  },
+  {
+    version: 29,
+    statements: [
+      // The stages and fields of the Board, which a person can change. The first five have the ids that
+      // tasks.placed_stage already holds, so every task stays where it was.
+      `CREATE TABLE board_stages (id TEXT PRIMARY KEY, name TEXT NOT NULL, position REAL NOT NULL)`,
+      `INSERT INTO board_stages VALUES ('backlog', 'Backlog', 1), ('running', 'Running', 2), ('needs-you', 'Needs you', 3), ('in-review', 'In review', 4), ('done', 'Done', 5)`,
+      `CREATE TABLE board_moves (event TEXT PRIMARY KEY, stage_id TEXT NOT NULL REFERENCES board_stages(id))`,
+      `INSERT INTO board_moves VALUES ('new', 'backlog'), ('started', 'running'), ('asks', 'needs-you'), ('review', 'in-review'), ('merged', 'done'),
+        ('passed', 'done'), ('unchanged', 'needs-you'), ('failed', 'needs-you'), ('stopped', 'backlog')`,
+      `CREATE TABLE board_fields (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, options_json TEXT NOT NULL, position REAL NOT NULL)`,
+      `INSERT INTO board_fields VALUES ('type', 'Type', 'choice', '["Feature","Bug","Chore"]', 1)`,
+      `CREATE TABLE task_fields (
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        field_id TEXT NOT NULL REFERENCES board_fields(id) ON DELETE CASCADE,
+        value_json TEXT NOT NULL,
+        PRIMARY KEY (task_id, field_id)
+      )`,
+      // The same column, without its fixed list of stages
+      `ALTER TABLE tasks ADD COLUMN any_stage TEXT`,
+      `UPDATE tasks SET any_stage = placed_stage`,
+      `ALTER TABLE tasks DROP COLUMN placed_stage`,
+      `ALTER TABLE tasks RENAME COLUMN any_stage TO placed_stage`
+    ]
   }
 ]
 

@@ -1,5 +1,6 @@
 // Shared IPC types — used by both main process and renderer via preload bridge
 
+import type { FieldValue } from './board'
 import type { PipelineData, PortItem } from './pipeline-types'
 import type { AttachedFrom } from './item-types'
 import type { ToolResult } from './tools'
@@ -13,13 +14,14 @@ export interface Project {
 }
 
 /** The columns of the board. */
-export type TaskStage = 'backlog' | 'running' | 'needs-you' | 'in-review' | 'done'
 
 export interface TaskChanges {
   title?: string
   description?: string
-  /** Only a run puts a task in Running. */
-  stage?: Exclude<TaskStage, 'running'>
+  /** Not the one for a run that started: only a run puts a task there. */
+  stage?: string
+  /** By the id of the field. Null takes the value away. */
+  fields?: Record<string, FieldValue | null>
 }
 
 export interface Task {
@@ -29,8 +31,8 @@ export interface Task {
   description: string
   /** Taken from its latest run (src/main/tasks/task-status.ts). */
   status: 'waiting' | 'running' | 'needs-you' | 'done' | 'failed' | 'stopped'
-  /** Its column on the board: from its latest run, or where a person put it since. */
-  stage: TaskStage
+  /** The id of its stage on the board: from its latest run, or where a person put it since. */
+  stage: string
   /** Whether it ever had a run. */
   started: boolean
   /** Its latest run did every step but left the project as it was. */
@@ -39,6 +41,8 @@ export interface Task {
   updatedAt: number
   sourceIssueNumber: number | null
   sourceIssueUrl: string | null
+  /** By the id of the field, when it has any. */
+  fields?: Record<string, FieldValue>
   /** What tools attached to it. */
   items?: AttachedItem[]
 }
@@ -402,6 +406,8 @@ export const IPC_CHANNELS = {
   TASKS_CREATE: 'tasks:create',
   TASKS_LIST: 'tasks:list',
   TASKS_UPDATE: 'tasks:update',
+  /** All of the Board's own settings, by the name of the method. */
+  BOARD_CALL: 'board:call',
   TASKS_DELETE: 'tasks:delete',
   TASKS_GET_IMAGES: 'tasks:get-images',
   TASKS_ATTACH_ITEM: 'tasks:attach-item',

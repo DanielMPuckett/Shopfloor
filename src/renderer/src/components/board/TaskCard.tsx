@@ -1,7 +1,8 @@
 import * as React from 'react'
 import { useDraggable } from '@dnd-kit/core'
 import { MoreHorizontal } from 'lucide-react'
-import type { Project, Task, TaskStage } from '@shared/ipc-types'
+import { fieldText, runStage, type BoardSetup } from '@shared/board'
+import type { Project, Task } from '@shared/ipc-types'
 import { AttachedChips } from '@components/items/AttachedItems'
 import { TaskState } from '@components/TaskState'
 import { Button } from '@components/ui/Button'
@@ -12,21 +13,20 @@ import { cn } from '@renderer/lib/utils'
 export interface BoardTask {
   task: Task
   project: Project
+  board: BoardSetup
 }
 
-/** The columns in their order. */
-export const STAGES: Array<{ stage: TaskStage; label: string }> = [
-  { stage: 'backlog', label: 'Backlog' },
-  { stage: 'running', label: 'Running' },
-  { stage: 'needs-you', label: 'Needs you' },
-  { stage: 'in-review', label: 'In review' },
-  { stage: 'done', label: 'Done' }
-]
+/** What a card says about a task without opening it: its type, labels and dates. */
+const shortFields = ({ task, board }: BoardTask): string[] =>
+  board.fields.flatMap(({ id, name, kind }) => {
+    const value = task.fields?.[id]
+    return value == null || kind === 'text' ? [] : [kind === 'number' || kind === 'date' ? `${name} ${value.toString()}` : fieldText(value)]
+  })
 
 export interface TaskCardActions {
   onOpen: (item: BoardTask) => void
-  /** To Running means starting it. */
-  onMove: (item: BoardTask, stage: TaskStage) => void
+  onStart: (item: BoardTask) => void
+  onMove: (item: BoardTask, stage: string) => void
   onDelete: (item: BoardTask) => void
 }
 
@@ -35,8 +35,9 @@ export interface TaskCardProps extends TaskCardActions {
   showProject: boolean
 }
 
-export function TaskCard({ item, showProject, onOpen, onMove, onDelete }: TaskCardProps): React.JSX.Element {
-  const { task, project } = item
+export function TaskCard({ item, showProject, onOpen, onStart, onMove, onDelete }: TaskCardProps): React.JSX.Element {
+  const { task, project, board } = item
+  const fields = shortFields(item)
   // While a run is going, it alone says where the task is
   const going = isUnfinished(task)
   // The column says the rest
@@ -57,6 +58,7 @@ export function TaskCard({ item, showProject, onOpen, onMove, onDelete }: TaskCa
         {task.description !== '' && task.description !== task.title && (
           <span className="mt-0.5 line-clamp-2 text-xs text-text-muted">{task.description}</span>
         )}
+        {fields.length > 0 && <span className="mt-1 block text-xs text-text-muted">{fields.join(' · ')}</span>}
         <AttachedChips items={task.items} />
         {saysMore && <TaskState task={task} className="mt-1 text-xs" />}
       </button>
@@ -67,12 +69,12 @@ export function TaskCard({ item, showProject, onOpen, onMove, onDelete }: TaskCa
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {!going && <DropdownMenuItem onSelect={() => onMove(item, 'running')}>{task.started ? 'Run again' : 'Start'}</DropdownMenuItem>}
+          {!going && <DropdownMenuItem onSelect={() => onStart(item)}>{task.started ? 'Run again' : 'Start'}</DropdownMenuItem>}
           <DropdownMenuItem onSelect={() => onOpen(item)}>{task.started ? 'Open run' : 'Edit'}</DropdownMenuItem>
           {!going && <DropdownMenuSeparator />}
           {!going &&
-            STAGES.filter(({ stage }) => stage !== 'running' && stage !== task.stage).map(({ stage, label }) => (
-              <DropdownMenuItem key={stage} onSelect={() => onMove(item, stage)}>Move to {label}</DropdownMenuItem>
+            board.stages.filter(({ id }) => id !== runStage(board) && id !== task.stage).map(({ id, name }) => (
+              <DropdownMenuItem key={id} onSelect={() => onMove(item, id)}>Move to {name}</DropdownMenuItem>
             ))}
           {!task.started && <DropdownMenuSeparator />}
           {!task.started && <DropdownMenuItem destructive onSelect={() => onDelete(item)}>Delete</DropdownMenuItem>}

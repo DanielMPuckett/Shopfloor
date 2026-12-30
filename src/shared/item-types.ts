@@ -84,6 +84,8 @@ const task = z.object({
   title: name,
   description: z.string().optional(),
   status: z.string().optional(),
+  /** What its own fields on the Board hold, by name, such as its type. */
+  fields: z.record(z.string(), z.union([z.string(), z.number(), z.array(z.string())])).optional(),
   doneWhen: z.array(z.object({ text: name, done: z.boolean().optional() })).optional(),
   attachments: z.array(attachment).optional()
 })

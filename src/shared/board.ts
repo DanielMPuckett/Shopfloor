@@ -1,0 +1,99 @@
+// ---------------------------------------------------------------------------
+// The Board of a project: its stages, the fields of its tasks, and where a
+// task goes when something happens to its run. A person can change all of it.
+// ---------------------------------------------------------------------------
+
+/** What happens to a task that can put it in another stage, in the order it usually happens. */
+export const BOARD_EVENTS = [
+  { id: 'new', label: 'It is added' },
+  { id: 'started', label: 'A run starts' },
+  { id: 'asks', label: 'A run needs you' },
+  { id: 'review', label: 'A run passes, and its changes wait for a review' },
+  { id: 'merged', label: 'Its changes are merged' },
+  { id: 'passed', label: 'A run passes, with nothing to review' },
+  { id: 'unchanged', label: 'A run passes, but changed nothing' },
+  { id: 'failed', label: 'A run fails' },
+  { id: 'stopped', label: 'You stop a run' }
+] as const
+export type BoardEvent = (typeof BOARD_EVENTS)[number]['id']
+
+export interface BoardStage {
+  id: string
+  name: string
+}
+
+export const FIELD_KINDS = [
+  { id: 'text', label: 'Text' },
+  { id: 'number', label: 'Number' },
+  { id: 'date', label: 'Date' },
+  { id: 'choice', label: 'One of a list' },
+  { id: 'labels', label: 'Several of a list' }
+] as const
+export type FieldKind = (typeof FIELD_KINDS)[number]['id']
+
+export interface BoardField {
+  id: string
+  name: string
+  kind: FieldKind
+  /** What can be chosen, for the last two kinds. */
+  options: string[]
+}
+/** A date is text such as 2026-12-31. */
+export type FieldValue = string | number | string[]
+
+/** The field that every board has: whether a task is a bug, a feature or something else. */
+export const TYPE_FIELD = 'type'
+
+export interface BoardSetup {
+  /** From left to right. */
+  stages: BoardStage[]
+  fields: BoardField[]
+  /** The stage that each event leads to. */
+  moves: Record<BoardEvent, string>
+}
+
+export interface BoardApi {
+  get: (projectId: string) => Promise<BoardSetup>
+  addStage: (projectId: string, name: string) => Promise<BoardSetup>
+  renameStage: (projectId: string, id: string, name: string) => Promise<BoardSetup>
+  /** Every stage, in its new order. */
+  orderStages: (projectId: string, ids: string[]) => Promise<BoardSetup>
+  /** Its tasks, and those that events lead to it, go to the other stage from then on. */
+  removeStage: (projectId: string, id: string, to: string) => Promise<BoardSetup>
+  addField: (projectId: string, field: Omit<BoardField, 'id'>) => Promise<BoardSetup>
+  /** A task that has an option which is gone loses it. */
+  changeField: (projectId: string, id: string, change: { name?: string; options?: string[] }) => Promise<BoardSetup>
+  orderFields: (projectId: string, ids: string[]) => Promise<BoardSetup>
+  /** Every task loses its value. */
+  removeField: (projectId: string, id: string) => Promise<BoardSetup>
+}
+
+export const BOARD_METHODS = ['get', 'addStage', 'renameStage', 'orderStages', 'removeStage', 'addField', 'changeField', 'orderFields', 'removeField'] as const satisfies ReadonlyArray<keyof BoardApi>
+
+/** The stage that only a run puts tasks in, or null when tasks also get there in another way. */
+export function runStage({ moves }: BoardSetup): string | null {
+  const isShared = BOARD_EVENTS.some(({ id }) => id !== 'started' && id !== 'asks' && moves[id] === moves.started)
+  return isShared ? null : moves.started
+}
+
+/** A value as people read it. */
+export const fieldText = (value: FieldValue): string => (Array.isArray(value) ? value.join(', ') : String(value))
+
+/** Why a field can't have this value, or null. */
+export function valueProblem({ name, kind, options }: Omit<BoardField, 'id'>, value: unknown): string | null {
+  switch (kind) {
+    case 'text':
+      return typeof value === 'string' ? null : `${name} has to be text.`
+    case 'number':
+      return typeof value === 'number' && Number.isFinite(value) ? null : `${name} has to be a number.`
+    case 'date':
+      return typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value)) ? null : `${name} has to be a date, such as 2026-12-31.`
+    case 'choice':
+      return typeof value === 'string' && options.includes(value) ? null : `${name} has no "${String(value)}" in its list.`
+    case 'labels': {
+      if (!Array.isArray(value)) return `${name} has to be a list.`
+      const other: unknown = value.find((v) => typeof v !== 'string' || !options.includes(v))
+      return other == null ? null : `${name} has no "${String(other)}" in its list.`
+    }
+  }
+}
