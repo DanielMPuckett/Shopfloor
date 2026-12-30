@@ -3,6 +3,7 @@ import { Lock, Plus, Search, TriangleAlert } from 'lucide-react'
 import { SendItem } from '@components/tools/SendItem'
 import { ResultBar } from '@components/tools/ResultBar'
 import { ToolFrame } from '@components/tools/ToolFrame'
+import type { VaultLessonState } from '@components/tools/lessons/vault'
 import type { ToolScreenProps } from '@components/tools/screens'
 import { Button } from '@components/ui/Button'
 import { Input } from '@components/ui/Input'
@@ -71,6 +72,7 @@ export function VaultScreen({ project, opened }: ToolScreenProps): React.JSX.Ele
   return (
     <ToolFrame
       name="Password and secrets vault"
+      lesson={{ toolId: TOOL_ID, state: { secrets: secrets.map(({ name }) => name) } satisfies VaultLessonState }}
       workingOn={opened != null ? { id: opened.name, type: opened.item.type, name: opened.name } : undefined}
       sideLabel="Secrets"
       detailsLabel="Vault"

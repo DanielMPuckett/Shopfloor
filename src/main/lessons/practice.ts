@@ -45,6 +45,8 @@ const escapeForCmd = (note: string): string =>
 
 /** Writes the practice files of a lesson, and returns the command to run in the project. */
 export async function preparePractice(lessonId: string, project: string, { home = homedir(), platform = process.platform } = {}): Promise<string> {
+  // The variable is written differently for each system's shell
+  if (lessonId === 'password-and-secrets-vault-first-secret') return platform === 'win32' ? 'echo The key is %PRACTICE_KEY%' : 'echo "The key is $PRACTICE_KEY"'
   if (lessonId !== 'isolated-run-space-break-out') throw new Error('This lesson has nothing to practise on.')
   const own = join(home, '.shopfloor', 'practice')
   await mkdir(own, { recursive: true })

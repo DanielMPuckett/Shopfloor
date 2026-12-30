@@ -169,16 +169,9 @@ function applyAST(doc: Document, ast: PipelineAST): void {
 
   // Remove pipelines deleted from the AST
   if (pipelinesNode instanceof YAMLMap) {
-    const toDelete: Scalar[] = []
-    for (const item of pipelinesNode.items) {
-      const key = item.key instanceof Scalar ? item.key : null
-      if (key != null && typeof key.value === 'string' && !(key.value in ast.pipelines)) {
-        toDelete.push(key)
-      }
-    }
-    for (const key of toDelete) {
-      pipelinesNode.delete(key.value)
-    }
+    // One that was added since the file was read has plain text for its key
+    const names = pipelinesNode.items.map(({ key }) => (key instanceof Scalar ? key.value : key))
+    for (const name of names) if (typeof name === 'string' && !Object.hasOwn(ast.pipelines, name)) pipelinesNode.delete(name)
   }
 }
 

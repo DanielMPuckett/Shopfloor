@@ -6,9 +6,16 @@
 export const LEVELS = ['beginner', 'intermediate', 'advanced'] as const
 export type LessonLevel = (typeof LEVELS)[number]
 
+/** The tool's own screen, or the pipelines of the project. */
+export type LessonPage = 'tool' | 'pipelines'
+
 export interface LessonStep<State = unknown> {
   title: string
   text: string
+  /** Where the step is done, when the lesson goes to more than one place. The panel leads there. */
+  page?: LessonPage
+  /** A button with this name, which makes what the learner practises on. The page of the step does it. */
+  make?: string
   /** Shows the command for something harmless to practise on, which Shopfloor puts in the project (`src/main/lessons/practice.ts`). */
   practice?: boolean
   /** Shown while the check still waits. */

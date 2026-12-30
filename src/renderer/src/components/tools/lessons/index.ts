@@ -1,6 +1,7 @@
 import type { ToolLesson } from './lesson'
 import { runSpaceBreakOut } from './run-space'
+import { vaultFirstSecret } from './vault'
 import { workBoardFirstTask } from './work-board'
 
 /** The lessons of every built tool. A tool counts as finished only with one: a test checks it. */
-export const TOOL_LESSONS: readonly ToolLesson[] = [workBoardFirstTask, runSpaceBreakOut]
+export const TOOL_LESSONS: readonly ToolLesson[] = [workBoardFirstTask, runSpaceBreakOut, vaultFirstSecret]
