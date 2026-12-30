@@ -1,0 +1,292 @@
+import { randomUUID } from 'crypto'
+import { z } from 'zod'
+import { DEFAULT_LOCK_AFTER, LOCK_AFTER, mainField, MIN_PASSWORD, newSecret, SECRET_FIELDS, storedSecret, type NewSecret, type SecretInfo, type StoredSecret, type VaultState } from '../../shared/vault'
+import { forget, keyFromPassword, newKey, newPasswordWork, open, seal } from './crypto'
+import { readVault, useSecondCopy, VaultError, vaultExists, vaultPath, writeVault, type VaultFile } from './vault-file'
+
+// ---------------------------------------------------------------------------
+// The Password and secrets vault (ADR-023). One key encrypts everything in it,
+// names too. That key is kept twice: locked with the person's password, and, if
+// they want, by the system for this person. While the vault is open, only the key
+// is in memory. Secrets are read from the file each time one is needed.
+// ---------------------------------------------------------------------------
+
+const KEY = 'shopfloor-vault/1/key'
+const CONTENT = 'shopfloor-vault/1/content'
+
+/** What the system keeps for the person who is signed in, such as in the macOS Keychain. */
+export interface SystemKeeper {
+  /** Why it can't be used here, or null. */
+  problem: () => Promise<string | null>
+  keep: (text: string) => Promise<string>
+  /** May ask the person, such as for a fingerprint. */
+  giveBack: (kept: string) => Promise<string>
+}
+
+const content = z.object({ lockAfterMinutes: z.number(), secrets: z.array(storedSecret) })
+type Content = z.infer<typeof content>
+
+const wrongPassword = (): VaultError => new VaultError('wrong-password', 'This is not the password of the vault.')
+
+export class Vault {
+  private key: Uint8Array | null = null
+  private timer: NodeJS.Timeout | undefined
+  private lockAfterMinutes = DEFAULT_LOCK_AFTER as number
+  /** One change at a time, or the second would undo the first. */
+  private last: Promise<unknown> = Promise.resolve()
+
+  constructor(private readonly system: SystemKeeper, private readonly onLock: () => void = () => undefined, private readonly path = vaultPath()) {}
+
+  get unlocked(): boolean {
+    return this.key != null
+  }
+
+  async state(): Promise<VaultState> {
+    const exists = vaultExists(this.path)
+    const file = exists ? await readVault(this.path) : null
+    return { exists, unlocked: this.unlocked, systemUnlock: file?.system != null, systemProblem: await this.system.problem(), lockAfterMinutes: this.lockAfterMinutes }
+  }
+
+  async create(password: string): Promise<void> {
+    checkPassword(password)
+    await this.inTurn(async () => {
+      if (vaultExists(this.path)) throw new VaultError('refused', 'There is a vault already.')
+      const key = await newKey()
+      await writeVault(this.path, {
+        format: 'shopfloor-vault',
+        version: 1,
+        password: await lockWith(password, key),
+        content: await sealContent({ lockAfterMinutes: DEFAULT_LOCK_AFTER, secrets: [] }, key)
+      })
+      this.opened(key, DEFAULT_LOCK_AFTER)
+    })
+  }
+
+  async unlock(password: string): Promise<void> {
+    const file = await readVault(this.path)
+    await this.openWith(file, await unlockWith(password, file))
+  }
+
+  async unlockWithSystem(): Promise<void> {
+    const file = await readVault(this.path)
+    if (file.system == null) throw new VaultError('refused', 'This vault only opens with its password.')
+    let key: Uint8Array
+    try {
+      key = new Uint8Array(Buffer.from(await this.system.giveBack(file.system), 'base64'))
+    } catch (err) {
+      throw new VaultError('refused', `This computer did not give the key of the vault. Use the password instead. ${err instanceof Error ? err.message : ''}`.trim())
+    }
+    await this.openWith(file, key)
+  }
+
+  lock(): void {
+    if (this.key == null) return
+    clearTimeout(this.timer)
+    forget(this.key)
+    this.key = null
+    this.onLock()
+  }
+
+  /** The person did something with the vault, so the time until it locks starts again. */
+  touch(): void {
+    clearTimeout(this.timer)
+    if (this.key == null) return
+    this.timer = setTimeout(() => this.lock(), this.lockAfterMinutes * 60_000)
+    this.timer.unref()
+  }
+
+  async list(): Promise<SecretInfo[]> {
+    const { secrets } = await this.read()
+    return secrets.map(infoOf).sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  /** The value itself. Without a field, the one that is the secret. */
+  async value(nameOrId: string, field?: string): Promise<string> {
+    const { secrets } = await this.read()
+    const secret = secrets.find((s) => s.id === nameOrId) ?? secrets.find((s) => same(s.name, nameOrId))
+    if (secret == null) throw new VaultError('refused', `The vault has no secret "${nameOrId}".`)
+    const wanted = field ?? mainField(secret.kind)
+    if (!SECRET_FIELDS[secret.kind].some(({ id }) => id === wanted)) throw new VaultError('refused', `"${secret.name}" has no "${wanted}".`)
+    return secret.fields[wanted] ?? ''
+  }
+
+  add(given: NewSecret): Promise<SecretInfo> {
+    return this.change((now) => {
+      const { name, kind, fields } = check(given)
+      refuseTaken(now, name)
+      const at = Date.now()
+      const secret = { id: randomUUID(), name, kind, fields, createdAt: at, changedAt: at, secretChangedAt: at }
+      now.secrets.push(secret)
+      return infoOf(secret)
+    })
+  }
+
+  /** Fields that are left out stay as they are, so a screen doesn't need the old values. */
+  edit(id: string, { name, fields }: { name: string; fields: Record<string, string> }): Promise<SecretInfo> {
+    return this.change((now) => {
+      const secret = now.secrets.find((s) => s.id === id)
+      if (secret == null) throw new VaultError('refused', 'This secret is not in the vault any more.')
+      const next = check({ name, kind: secret.kind, fields: { ...secret.fields, ...fields } })
+      refuseTaken(now, next.name, id)
+      const main = mainField(secret.kind)
+      const at = Date.now()
+      if (next.fields[main] !== secret.fields[main]) secret.secretChangedAt = at
+      Object.assign(secret, { name: next.name, fields: next.fields, changedAt: at })
+      return infoOf(secret)
+    })
+  }
+
+  remove(id: string): Promise<void> {
+    return this.change((now) => void (now.secrets = now.secrets.filter((s) => s.id !== id)))
+  }
+
+  setLockAfter(minutes: number): Promise<void> {
+    if (!(LOCK_AFTER as readonly number[]).includes(minutes)) return Promise.reject(new VaultError('refused', `Choose one of: ${LOCK_AFTER.join(', ')} minutes.`))
+    return this.change((now) => {
+      now.lockAfterMinutes = minutes
+      this.lockAfterMinutes = minutes
+    })
+  }
+
+  /** Asks for the old password too: an open vault on an unattended computer isn't enough to take it over. */
+  async changePassword(old: string, password: string): Promise<void> {
+    checkPassword(password)
+    await this.inTurn(async () => {
+      const file = await readVault(this.path)
+      const key = await unlockWith(old, file)
+      try {
+        await writeVault(this.path, { ...file, password: await lockWith(password, key) })
+      } finally {
+        forget(key)
+      }
+      this.touch()
+    })
+  }
+
+  async setSystemUnlock(on: boolean): Promise<void> {
+    await this.inTurn(() =>
+      this.withKey(async (key) => {
+        const { system: _, ...file } = await readVault(this.path)
+        if (!on) return writeVault(this.path, file)
+        const problem = await this.system.problem()
+        if (problem != null) throw new VaultError('refused', problem)
+        await writeVault(this.path, { ...file, system: await this.system.keep(Buffer.from(key).toString('base64')) })
+      })
+    )
+  }
+
+  async useSecondCopy(): Promise<void> {
+    this.lock()
+    await this.inTurn(() => useSecondCopy(this.path))
+  }
+
+  private openKey(): Uint8Array {
+    if (this.key == null) throw new VaultError('locked', 'The vault is locked.')
+    this.touch()
+    return this.key
+  }
+
+  private opened(key: Uint8Array, lockAfterMinutes: number): void {
+    if (this.key !== key) forget(this.key)
+    this.key = key
+    this.lockAfterMinutes = lockAfterMinutes
+    this.touch()
+  }
+
+  private async openWith(file: VaultFile, key: Uint8Array): Promise<void> {
+    const { lockAfterMinutes } = await openContent(file, key)
+    this.opened(key, lockAfterMinutes)
+  }
+
+  /** With a copy of the key: the vault can lock while this works, which overwrites its own. */
+  private async withKey<T>(act: (key: Uint8Array) => Promise<T>): Promise<T> {
+    const key = Uint8Array.from(this.openKey())
+    try {
+      return await act(key)
+    } finally {
+      forget(key)
+    }
+  }
+
+  private read(): Promise<Content> {
+    return this.withKey(async (key) => openContent(await readVault(this.path), key))
+  }
+
+  /** Works on what is in the file now, and writes it only when all went well. */
+  private change<T>(act: (now: Content) => T): Promise<T> {
+    return this.inTurn(() =>
+      this.withKey(async (key) => {
+        const file = await readVault(this.path)
+        const now = await openContent(file, key)
+        const result = act(now)
+        await writeVault(this.path, { ...file, content: await sealContent(now, key) })
+        return result
+      })
+    )
+  }
+
+  private inTurn<T>(act: () => Promise<T>): Promise<T> {
+    const turn = this.last.then(act)
+    this.last = turn.catch(() => undefined)
+    return turn
+  }
+}
+
+const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
+
+function checkPassword(password: string): void {
+  if (password.length < MIN_PASSWORD) throw new VaultError('refused', `Use at least ${MIN_PASSWORD} characters. A few words you can remember work well.`)
+}
+
+function check(given: NewSecret): NewSecret {
+  const parsed = newSecret.safeParse(given)
+  if (parsed.success) return parsed.data
+  // Without the value: it could be a secret, and errors end up in logs
+  throw new VaultError('refused', parsed.error.issues[0].message)
+}
+
+function refuseTaken({ secrets }: Content, name: string, own?: string): void {
+  if (secrets.some((s) => s.id !== own && same(s.name, name))) throw new VaultError('refused', `There is a secret named "${name}" already.`)
+}
+
+function infoOf({ fields, ...secret }: StoredSecret): SecretInfo {
+  const filled = SECRET_FIELDS[secret.kind].filter(({ id }) => (fields[id] ?? '') !== '')
+  return { ...secret, shown: Object.fromEntries(filled.filter((f) => !f.hidden).map(({ id }) => [id, fields[id]])), hidden: filled.filter((f) => f.hidden).map(({ id }) => id) }
+}
+
+async function lockWith(password: string, key: Uint8Array): Promise<VaultFile['password']> {
+  const work = await newPasswordWork()
+  const from = await keyFromPassword(password, work)
+  try {
+    return { work, key: await seal(key, from, KEY) }
+  } finally {
+    forget(from)
+  }
+}
+
+async function unlockWith(password: string, { password: { work, key } }: VaultFile): Promise<Uint8Array> {
+  const from = await keyFromPassword(password, work)
+  try {
+    const found = await open(key, from, KEY)
+    if (found == null) throw wrongPassword()
+    return found
+  } finally {
+    forget(from)
+  }
+}
+
+async function sealContent(now: Content, key: Uint8Array): Promise<VaultFile['content']> {
+  // Rounded up with spaces, so that the size says little about what is in it
+  const text = JSON.stringify(content.parse(now))
+  return seal(text.padEnd(Math.ceil((Buffer.byteLength(text) + 1) / 4096) * 4096 - (Buffer.byteLength(text) - text.length)), key, CONTENT)
+}
+
+async function openContent(file: VaultFile, key: Uint8Array): Promise<Content> {
+  const bytes = await open(file.content, key, CONTENT)
+  if (bytes == null) throw new VaultError('damaged', 'The vault’s key does not fit what is in it. Nothing was changed. If you have a backup of the vault, put it back.')
+  try {
+    return content.parse(JSON.parse(Buffer.from(bytes).toString('utf8')))
+  } finally {
+    forget(bytes)
+  }
+}
