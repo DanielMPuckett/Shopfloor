@@ -15,6 +15,8 @@ export interface Trouble {
   about: string
   /** The packet that shows it best, counted from 1. */
   no?: number
+  /** Or else the notes of that packet, to look for it. */
+  bits?: number
 }
 
 export const times = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
@@ -32,7 +34,7 @@ const numbersOf = (...ids: string[]): number[] => ids.map((id) => NOTES.findInde
 const REPEATS = numbersOf('repeated', 'repeated-fast', 'repeated-needlessly')
 const MISSING = numbersOf('gap')
 const NO_ROOM = numbersOf('no-room')
-export const REPEAT_BITS = REPEATS.reduce((bits, n) => bits | (1 << n), 0)
+const bitsOf = (numbers: number[]): number => numbers.reduce((bits, n) => bits | (1 << n), 0)
 
 const countOf = ({ notes }: Talk, ids: number[]): number => ids.reduce((sum, id) => sum + (notes.get(id) ?? 0), 0)
 export const repeatsIn = (talk: Talk): number => countOf(talk, REPEATS)
@@ -44,11 +46,11 @@ export function troublesOf(talk: Talk): Trouble[] {
   if (talk.opened === 'refused') all.push({ id: 'refused', isSerious: true, text: 'Refused', about: `The other side is there, but it takes no connections on port ${talk.bPort}. The program there may not be running, may use another port, or a firewall turns this one away.`, no: talk.last + 1 })
   if (talk.opened === 'asked') all.push({ id: 'no-answer', isSerious: true, text: 'No answer', about: 'Nothing came back at all. The address may be wrong, the computer may be off, or a firewall drops what is sent to it.', no: talk.first + 1 })
   if (talk.alert != null) all.push({ id: 'handshake', isSerious: true, text: 'Encryption failed', about: `The two sides could not agree on a protected connection. Reason: ${ALERTS[talk.alert.reason] ?? `number ${talk.alert.reason}`}.`, no: talk.alert.packet + 1 })
-  if (talk.ended === 'broken-off' && talk.opened !== 'refused' && talk.alert == null) all.push({ id: 'broken-off', isSerious: false, text: 'Broken off', about: 'One side ended it at once, without saying goodbye. Browsers do that with connections they no longer need, but a program that crashed looks the same.' })
+  if (talk.ended === 'broken-off' && talk.opened !== 'refused' && talk.alert == null) all.push({ id: 'broken-off', isSerious: false, text: 'Broken off', about: 'One side ended it at once, without saying goodbye. Browsers do that with connections they no longer need, but a program that crashed looks the same.', no: talk.last + 1 })
   if (talk.wait != null && talk.wait.time >= SLOW) all.push({ id: 'slow', isSerious: false, text: `Waited ${duration(talk.wait.time / 1e9)}`, about: 'An answer took this long to start. When packets were not sent again in the meantime, the time went by on the other side and not on the way.', no: talk.wait.packet + 1 })
-  if (repeats > 0) all.push({ id: 'repeats', isSerious: false, text: `${times(repeats, 'packet')} sent again`, about: 'Some packets got no confirmation in time, so they were sent again. A few are normal, above all without a cable. Many mean a bad or full connection.' })
-  if (missing > 0) all.push({ id: 'missing', isSerious: false, text: `Missing ${times(missing, 'time')}`, about: 'Packets that must have been sent are not in the capture. They were lost before this place, or the computer was too busy to record them.' })
-  if (noRoom > 0) all.push({ id: 'no-room', isSerious: false, text: `Had to wait ${times(noRoom, 'time')}`, about: 'One side could not take any more for a while. The program there reads what arrives too slowly.' })
+  if (repeats > 0) all.push({ id: 'repeats', isSerious: false, text: `${times(repeats, 'packet')} sent again`, about: 'Some packets got no confirmation in time, so they were sent again. A few are normal, above all without a cable. Many mean a bad or full connection.', bits: bitsOf(REPEATS) })
+  if (missing > 0) all.push({ id: 'missing', isSerious: false, text: `Missing ${times(missing, 'time')}`, about: 'Packets that must have been sent are not in the capture. They were lost before this place, or the computer was too busy to record them.', bits: bitsOf(MISSING) })
+  if (noRoom > 0) all.push({ id: 'no-room', isSerious: false, text: `Had to wait ${times(noRoom, 'time')}`, about: 'One side could not take any more for a while. The program there reads what arrives too slowly.', bits: bitsOf(NO_ROOM) })
   return all
 }
 

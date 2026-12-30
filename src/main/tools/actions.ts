@@ -4,6 +4,7 @@ import type { ToolActionOutcome } from '../../shared/tools'
 import type { AuthorizedNetwork } from '../authorized/network'
 import { run as runIsolated } from './isolated-run-space/run'
 import { list, remove, restore, save, setUp } from './isolated-run-space/snapshots'
+import { analyze } from './packet-analyzer/analyze'
 import { checkRefs } from './password-and-secrets-vault/check-refs'
 import { checkWiringAction } from './schematic-editor/check-wiring'
 import { exportAction } from './schematic-editor/export'
@@ -36,6 +37,7 @@ export const TOOL_ACTIONS: Readonly<Record<string, RunToolAction>> = {
   'isolated-run-space/list-snapshots': list,
   'isolated-run-space/restore-snapshot': restore,
   'isolated-run-space/delete-snapshot': remove,
+  'packet-analyzer/analyze': analyze,
   'password-and-secrets-vault/check-refs': checkRefs,
   'schematic-editor/check-wiring': checkWiringAction,
   'schematic-editor/export': exportAction,

@@ -37,6 +37,17 @@ test('a person opens a capture and finds the packet that refused a connection', 
     await expect(page.getByRole('region', { name: 'Bytes' }).locator('.bg-text').first()).toBeVisible()
     await shot(page, 'refused')
 
+    // What went wrong is in words, and leads to the packet
+    const problems = page.getByRole('list', { name: 'Problems' })
+    await expect(problems).toContainText('it takes no connections on port 80')
+    await page.getByRole('button', { name: /^192\.168\.1\.20:51001/ }).click()
+    await page.getByRole('button', { name: 'What they said' }).click()
+    await expect(page.getByRole('list', { name: 'Messages' })).toContainText('Kale, leeks')
+    await shot(page, 'conversation')
+    await problems.getByRole('button', { name: /^Packet/ }).first().click()
+    await expect(packets.getByRole('row', { selected: true })).toContainText('Sent again')
+    await shot(page, 'problem')
+
     // The filter helps while it is typed, says what is wrong, and works on what a packet has
     await page.getByRole('button', { name: /^All packets/ }).click()
     const filter = page.getByRole('combobox', { name: 'Filter packets' })

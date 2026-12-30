@@ -1,8 +1,8 @@
 import { ipcMain, type WebContents } from 'electron'
-import { CAPTURE_METHODS, type CaptureProgress, type CapturesApi, type CaptureSummary } from '../../shared/captures'
+import { CAPTURE_METHODS, type CaptureProgress, type CapturesApi, type CaptureSummary, type TalkRow } from '../../shared/captures'
 import { IPC_CHANNELS } from '../../shared/ipc-types'
 import { pickPath } from '../open-dialog'
-import { captureAt, captureItem, listCaptures } from '../tools/packet-analyzer/files'
+import { captureAt, captureItem, evidenceItem, listCaptures } from '../tools/packet-analyzer/files'
 import { OpenCapture } from '../tools/packet-analyzer/open-captures'
 
 /** The Packet analyzer's captures. `projects` are the ones in the user's list. */
@@ -55,6 +55,13 @@ export function registerCaptureHandlers(projects: () => Array<{ id: string; path
     more: async (id, view) => get(id).ask('more', view),
     rows: async (id, view, from, count) => get(id).ask('rows', view, from, count),
     packet: async (id, no) => get(id).ask('packet', no),
+    find: async (id, view, no) => get(id).ask('find', view, no),
+    follow: async (id, talk) => get(id).ask('follow', talk),
+    evidence: async (id, talk) => {
+      const { summary, project } = get(id)
+      if (summary == null) throw new Error('This capture is still being read.')
+      return evidenceItem(await captureItem(project, summary), await get(id).ask<TalkRow>('talk', talk))
+    },
     item: async (id) => {
       const { summary, project } = get(id)
       if (summary == null) throw new Error('This capture is still being read.')
