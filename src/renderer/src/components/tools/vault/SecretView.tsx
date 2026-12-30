@@ -6,8 +6,9 @@ import { Dialog, DialogContent } from '@components/ui/Dialog'
 import { toast } from '@components/ui/Toast'
 import { errorReason } from '@renderer/lib/error-reason'
 import { relativeTime } from '@renderer/lib/relative-time'
-import { SECRET_FIELDS, type SecretInfo, type SecretUser } from '@shared/vault'
+import { SECRET_FIELDS, type SecretInfo, type SecretUser, type SecretWarning } from '@shared/vault'
 import { KIND_LABELS } from './kinds'
+import { WarningList } from './Warnings'
 
 /** A value that is shown goes away again by itself. */
 const SHOWN_FOR_MS = 60_000
@@ -15,11 +16,12 @@ const SHOWN_FOR_MS = 60_000
 export interface SecretViewProps {
   secret: SecretInfo
   users: SecretUser[]
+  warnings: SecretWarning[]
   onEdit: () => void
 }
 
 /** One secret. Its values are only fetched when the person asks to see one. */
-export function SecretView({ secret, users, onEdit }: SecretViewProps): React.JSX.Element {
+export function SecretView({ secret, users, warnings, onEdit }: SecretViewProps): React.JSX.Element {
   const [values, setValues] = React.useState<Record<string, string>>({})
   const [deleting, setDeleting] = React.useState(false)
   const [busy, setBusy] = React.useState(false)
@@ -92,6 +94,7 @@ export function SecretView({ secret, users, onEdit }: SecretViewProps): React.JS
           )
         })}
       </dl>
+      {warnings.length > 0 && <WarningList label="Warnings" warnings={warnings} />}
       <section aria-label="Used in">
         <h3 className="text-base font-semibold">Used in</h3>
         {users.length === 0 ? (

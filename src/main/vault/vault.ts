@@ -1,7 +1,8 @@
 import { randomUUID } from 'crypto'
 import { isDeepStrictEqual } from 'util'
 import { z } from 'zod'
-import { DEFAULT_LOCK_AFTER, LOCK_AFTER, mainField, MIN_PASSWORD, newSecret, SECRET_FIELDS, storedSecret, type NewSecret, type SecretField, type SecretInfo, type SecretUse, type StoredSecret, type VaultState } from '../../shared/vault'
+import { DEFAULT_LOCK_AFTER, LOCK_AFTER, mainField, MIN_PASSWORD, newSecret, SECRET_FIELDS, storedSecret, WARNING_KINDS, type NewSecret, type SecretField, type SecretInfo, type SecretUse, type SecretWarning, type StoredSecret, type VaultState } from '../../shared/vault'
+import { checkedValue, findWarnings } from './warnings'
 import { forget, keyFromPassword, newKey, newPasswordWork, open, seal } from './crypto'
 import { readVault, useSecondCopy, VaultError, vaultExists, vaultPath, writeVault, type VaultFile } from './vault-file'
 
@@ -28,7 +29,9 @@ export interface SystemKeeper {
 const permission = z.object({ secretId: z.string(), field: z.string(), project: z.string(), pipeline: z.string(), step: z.string(), command: z.string() })
 export type SecretPermission = Omit<z.infer<typeof permission>, 'secretId' | 'field'>
 
-const content = z.object({ lockAfterMinutes: z.number(), secrets: z.array(storedSecret), allowed: z.array(permission) })
+const dismissal = z.object({ secretId: z.string(), kind: z.enum(WARNING_KINDS), others: z.array(z.string()) })
+
+const content = z.object({ lockAfterMinutes: z.number(), secrets: z.array(storedSecret), allowed: z.array(permission), dismissed: z.array(dismissal).default([]) })
 type Content = z.infer<typeof content>
 
 const wrongPassword = (): VaultError => new VaultError('wrong-password', 'This is not the password of the vault.')
@@ -69,7 +72,7 @@ export class Vault {
         format: 'shopfloor-vault',
         version: 1,
         password: await lockWith(password, key),
-        content: await sealContent({ lockAfterMinutes: DEFAULT_LOCK_AFTER, secrets: [], allowed: [] }, key)
+        content: await sealContent({ lockAfterMinutes: DEFAULT_LOCK_AFTER, secrets: [], allowed: [], dismissed: [] }, key)
       })
       this.opened(key, DEFAULT_LOCK_AFTER)
     })
@@ -119,6 +122,20 @@ export class Vault {
     return secrets.map(infoOf).sort((a, b) => a.name.localeCompare(b.name))
   }
 
+  async warnings(): Promise<SecretWarning[]> {
+    const { secrets, dismissed } = await this.read()
+    return findWarnings(secrets, dismissed)
+  }
+
+  /** It stays away until the value changes. */
+  async dismissWarning(id: string, kind: SecretWarning['kind'], dismissed: boolean): Promise<void> {
+    const warning = (await this.warnings()).find((w) => w.secretId === id && w.kind === kind)
+    await this.change((now) => {
+      now.dismissed = now.dismissed.filter((given) => given.secretId !== id || given.kind !== kind)
+      if (dismissed && warning != null) now.dismissed.push({ secretId: id, kind, others: warning.others })
+    })
+  }
+
   /** The value itself. Without a field, the one that is the secret. */
   async value(nameOrId: string, field?: string): Promise<string> {
     return find(await this.read(), nameOrId, field).value
@@ -164,6 +181,7 @@ export class Vault {
       const next = check({ name, kind: secret.kind, fields: { ...secret.fields, ...fields } })
       refuseTaken(now, next.name, id)
       const main = mainField(secret.kind)
+      if (checkedValue(next) !== checkedValue(secret)) now.dismissed = now.dismissed.filter((given) => given.secretId !== id)
       const at = Date.now()
       if (next.fields[main] !== secret.fields[main]) secret.secretChangedAt = at
       Object.assign(secret, { name: next.name, fields: next.fields, changedAt: at })
@@ -175,6 +193,7 @@ export class Vault {
     return this.change((now) => {
       now.secrets = now.secrets.filter((s) => s.id !== id)
       now.allowed = now.allowed.filter((given) => given.secretId !== id)
+      now.dismissed = now.dismissed.filter((given) => given.secretId !== id)
     })
   }
 

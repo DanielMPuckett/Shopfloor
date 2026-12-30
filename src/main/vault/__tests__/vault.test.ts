@@ -37,6 +37,21 @@ afterEach(() => {
 
 const key = { name: 'deploy-key', kind: 'key' as const, fields: { value: VALUE } }
 
+it('remembers which warnings were dismissed, until the value changes', async () => {
+  await vault.create(PASSWORD)
+  const { id } = await vault.add({ name: 'mail', kind: 'login', fields: { password: 'password1' } })
+  await vault.dismissWarning(id, 'weak', true)
+  const kinds = async (): Promise<Array<[string, boolean]>> => (await vault.warnings()).map((w) => [w.kind, w.dismissed])
+  expect(await kinds()).toEqual([['weak', true]])
+  await vault.edit(id, { name: 'mail', fields: { username: 'ada' } })
+  expect(await kinds()).toEqual([['weak', true]])
+  await vault.edit(id, { name: 'mail', fields: { password: 'password2' } })
+  expect(await kinds()).toEqual([['weak', false]])
+  await vault.dismissWarning(id, 'weak', true)
+  await vault.dismissWarning(id, 'weak', false)
+  expect(await kinds()).toEqual([['weak', false]])
+})
+
 describe('what is on the disk', () => {
   it('has no value and no name that anyone can read', async () => {
     await vault.create(PASSWORD)
