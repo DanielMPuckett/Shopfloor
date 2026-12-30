@@ -41,6 +41,9 @@ export interface Task {
   updatedAt: number
   sourceIssueNumber: number | null
   sourceIssueUrl: string | null
+  /** The task with the lowest comes first. */
+  position?: number
+  sprintId?: string
   /** By the id of the field, when it has any. */
   fields?: Record<string, FieldValue>
   /** What tools attached to it. */

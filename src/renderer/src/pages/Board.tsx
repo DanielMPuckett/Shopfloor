@@ -5,13 +5,16 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { runStage, type BoardSetup } from '@shared/board'
 import type { Project, Task } from '@shared/ipc-types'
 import { BoardSettings } from '@components/board/BoardSettings'
+import { PlanView } from '@components/board/PlanView'
 import { TaskCard, type BoardTask, type TaskCardActions } from '@components/board/TaskCard'
 import { TaskDialog } from '@components/board/TaskDialog'
 import { AttachItemDialog } from '@components/board/AttachItemDialog'
 import { Button } from '@components/ui/Button'
 import { Dialog, DialogContent } from '@components/ui/Dialog'
 import { Input } from '@components/ui/Input'
+import { NativeSelect } from '@components/ui/NativeSelect'
 import { Select } from '@components/ui/Select'
+import { StateLabel } from '@components/ui/StateLabel'
 import { toast } from '@components/ui/Toast'
 import { LearnButton, LessonPanel } from '@components/tools/lessons/LessonPanel'
 import type { WorkBoardState } from '@components/tools/lessons/work-board'
@@ -80,12 +83,16 @@ function columnsOf(boards: ReadonlyMap<string, BoardSetup>): ColumnOfBoard[] {
 interface ColumnProps extends TaskCardActions {
   id: string
   label: string
+  /** How many should be in it at most. */
+  limit: number | null
   items: BoardTask[]
+  /** How many are in it. More than `items` when only one sprint is shown. */
+  inStage: number
   showProject: boolean
   children?: React.ReactNode
 }
 
-function Column({ id, label, items, showProject, children, ...actions }: ColumnProps): React.JSX.Element {
+function Column({ id, label, limit, items, inStage, showProject, children, ...actions }: ColumnProps): React.JSX.Element {
   const { setNodeRef, isOver } = useDroppable({ id })
   return (
     <section
@@ -95,7 +102,9 @@ function Column({ id, label, items, showProject, children, ...actions }: ColumnP
     >
       <h2 className="flex items-baseline gap-2 px-3 py-2.5 text-sm font-semibold text-text">
         {label}
-        <span className="text-xs font-normal text-text-muted">{items.length}</span>
+        {limit != null && inStage > limit
+          ? <StateLabel state="needs-you" className="text-xs">{inStage} of {limit}, over the limit</StateLabel>
+          : <span className="text-xs font-normal text-text-muted">{limit != null ? `${inStage} of ${limit}` : items.length}</span>}
       </h2>
       {children}
       <ul className="min-h-0 flex-1 overflow-y-auto">
@@ -154,6 +163,12 @@ export function Board(): React.JSX.Element {
   /** The board of the one project that is shown. */
   const board = boards.get(shown)
 
+  const [view, setView] = React.useState<'board' | 'plan'>('board')
+  const sprint = board?.sprints.find((s) => s.state === 'active')
+  const [isSprintOnly, setIsSprintOnly] = React.useState(false)
+  const onlySprint = isSprintOnly ? sprint?.id : undefined
+  const inOrder = React.useMemo(() => items?.toSorted((a, b) => (a.task.position ?? 0) - (b.task.position ?? 0)) ?? [], [items])
+
   const [editing, setEditing] = React.useState<BoardTask | null>(null)
   // Sent from the open task: the question comes in its place
   React.useEffect(() => {
@@ -203,6 +218,17 @@ export function Board(): React.JSX.Element {
     <div className="flex h-full flex-col">
       <header className="flex items-center gap-3 border-b border-border px-5 py-3">
         <h1 className="mr-auto text-lg font-bold text-text">{id == null ? 'All boards' : 'Board'}</h1>
+        {board != null && view === 'board' && sprint != null && (
+          <NativeSelect aria-label="Which tasks" value={onlySprint ?? ''} onChange={(e) => setIsSprintOnly(e.target.value !== '')}>
+            <option value="">All tasks</option>
+            <option value={sprint.id}>{sprint.name}</option>
+          </NativeSelect>
+        )}
+        {id != null && (
+          <div role="group" aria-label="View" className="flex gap-1">
+            {(['board', 'plan'] as const).map((v) => <Button key={v} size="sm" variant={view === v ? 'secondary' : 'ghost'} aria-pressed={view === v} onClick={() => setView(v)}>{v === 'board' ? 'Stages' : 'Plan'}</Button>)}
+          </div>
+        )}
         {id != null && <LearnButton toolId={WORK_BOARD} />}
         {id != null && board != null && <Button size="sm" variant="secondary" leftIcon={<Settings2 size={14} aria-hidden="true" />} onClick={() => setIsChanging(true)}>Change board</Button>}
         {id == null && (
@@ -228,20 +254,27 @@ export function Board(): React.JSX.Element {
           onDragCancel={() => setDragged(null)}
         >
           <div className="flex min-h-0 flex-1 max-lg:flex-col">
-            <div className="flex min-h-0 min-w-0 flex-1 overflow-x-auto">
+            {view === 'plan' && id != null && board != null ? (
+              <PlanView projectId={id} board={board} tasks={inOrder.map(({ task }) => task)} onChanged={refresh} onOpen={(task) => {
+                const item = items.find((i) => i.task.id === task.id)
+                if (item != null) actions.onOpen(item)
+              }} />
+            ) : <div className="flex min-h-0 min-w-0 flex-1 overflow-x-auto">
               {columns.map(({ key, label, stages }) => (
                 <Column
                   key={key}
                   id={key}
                   label={label}
-                  items={items.filter(({ task, project }) => stages.get(project.id) === task.stage).sort((a, b) => b.task.createdAt - a.task.createdAt)}
+                  limit={board?.stages.find((s) => s.id === stages.get(shown))?.limit ?? null}
+                  inStage={inOrder.filter(({ task, project }) => stages.get(project.id) === task.stage).length}
+                  items={inOrder.filter(({ task, project }) => stages.get(project.id) === task.stage && (onlySprint == null || task.sprintId === onlySprint))}
                   showProject={shown === 'all'}
                   {...actions}
                 >
-                  {board != null && stages.get(shown) === board.moves.new && <AddTask projectId={shown} onAdded={() => void refresh()} />}
+                  {board != null && onlySprint == null && stages.get(shown) === board.moves.new && <AddTask projectId={shown} onAdded={() => void refresh()} />}
                 </Column>
               ))}
-            </div>
+            </div>}
             {/* Not before the tasks are here, or the lesson would take them for new ones */}
             {loaded.some((p) => p.id === id) && <LessonPanel toolId={WORK_BOARD} state={{ tasks: items.map(({ task }) => task) } satisfies WorkBoardState} />}
           </div>

@@ -20,6 +20,26 @@ export type BoardEvent = (typeof BOARD_EVENTS)[number]['id']
 export interface BoardStage {
   id: string
   name: string
+  /** How many tasks should be in it at most. More are allowed, but marked. */
+  limit: number | null
+}
+
+export interface SprintPlan {
+  name: string
+  goal: string
+  /** Text such as 2026-12-31. */
+  startsOn: string | null
+  endsOn: string | null
+}
+export interface Sprint extends SprintPlan {
+  id: string
+  state: 'planned' | 'active' | 'finished'
+  /** Once it is finished. `to` is the sprint that the others moved to, or null for the backlog. */
+  result?: { done: SprintTask[]; moved: SprintTask[]; to: string | null }
+}
+export interface SprintTask {
+  id: string
+  title: string
 }
 
 export const FIELD_KINDS = [
@@ -50,12 +70,14 @@ export interface BoardSetup {
   fields: BoardField[]
   /** The stage that each event leads to. */
   moves: Record<BoardEvent, string>
+  /** In the order they were made. */
+  sprints: Sprint[]
 }
 
 export interface BoardApi {
   get: (projectId: string) => Promise<BoardSetup>
   addStage: (projectId: string, name: string) => Promise<BoardSetup>
-  renameStage: (projectId: string, id: string, name: string) => Promise<BoardSetup>
+  changeStage: (projectId: string, id: string, change: { name?: string; limit?: number | null }) => Promise<BoardSetup>
   /** Every stage, in its new order. */
   orderStages: (projectId: string, ids: string[]) => Promise<BoardSetup>
   /** Its tasks, and those that events lead to it, go to the other stage from then on. */
@@ -66,9 +88,22 @@ export interface BoardApi {
   orderFields: (projectId: string, ids: string[]) => Promise<BoardSetup>
   /** Every task loses its value. */
   removeField: (projectId: string, id: string) => Promise<BoardSetup>
+  /** Puts a task before another one, or last in its sprint. Without a sprint it is in the backlog. */
+  placeTask: (projectId: string, taskId: string, place: { sprint: string | null; before: string | null }) => Promise<BoardSetup>
+  addSprint: (projectId: string, plan: SprintPlan) => Promise<BoardSetup>
+  changeSprint: (projectId: string, id: string, plan: SprintPlan) => Promise<BoardSetup>
+  /** Only one that didn't start. Its tasks go back to the backlog. */
+  removeSprint: (projectId: string, id: string) => Promise<BoardSetup>
+  /** Only one at a time. */
+  startSprint: (projectId: string, id: string) => Promise<BoardSetup>
+  /** What isn't done moves to another sprint, or to the backlog. */
+  finishSprint: (projectId: string, id: string, to: string | null) => Promise<BoardSetup>
 }
 
-export const BOARD_METHODS = ['get', 'addStage', 'renameStage', 'orderStages', 'removeStage', 'addField', 'changeField', 'orderFields', 'removeField'] as const satisfies ReadonlyArray<keyof BoardApi>
+export const BOARD_METHODS = ['get', 'addStage', 'changeStage', 'orderStages', 'removeStage', 'addField', 'changeField', 'orderFields', 'removeField', 'placeTask', 'addSprint', 'changeSprint', 'removeSprint', 'startSprint', 'finishSprint'] as const satisfies ReadonlyArray<keyof BoardApi>
+
+/** Whether a task in this stage is finished: runs that went well end there. */
+export const isDoneStage = ({ moves }: BoardSetup, stage: string): boolean => stage === moves.merged || stage === moves.passed
 
 /** The stage that only a run puts tasks in, or null when tasks also get there in another way. */
 export function runStage({ moves }: BoardSetup): string | null {

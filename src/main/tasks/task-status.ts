@@ -17,6 +17,8 @@ interface TaskRow {
   started: number
   no_changes: number
   created_at: number
+  position: number | null
+  sprint_id: string | null
   updated_at: number
   source_issue_number: number | null
   source_issue_url: string | null
@@ -31,7 +33,7 @@ interface TaskRow {
 // elsewhere, which holds until its run ends or is merged after that, or a new
 // one starts.
 const SELECT_TASKS = `
-  SELECT t.id, t.project_id, t.title, t.description, t.created_at, t.source_issue_number, t.source_issue_url,
+  SELECT t.id, t.project_id, t.title, t.description, t.created_at, t.source_issue_number, t.source_issue_url, t.position, t.sprint_id,
     MAX(t.updated_at, COALESCE(r.started_at, 0), COALESCE(r.completed_at, 0)) AS updated_at,
     CASE
       WHEN r.id IS NULL THEN 'waiting'
@@ -77,6 +79,8 @@ function rowToTask(row: TaskRow, { stages, moves }: BoardSetup, fields: Map<stri
     updatedAt: row.updated_at,
     sourceIssueNumber: row.source_issue_number,
     sourceIssueUrl: row.source_issue_url,
+    position: row.position ?? 0,
+    ...(row.sprint_id != null ? { sprintId: row.sprint_id } : {}),
     ...(values != null ? { fields: values } : {})
   }
 }

@@ -762,6 +762,27 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       `ALTER TABLE tasks DROP COLUMN placed_stage`,
       `ALTER TABLE tasks RENAME COLUMN any_stage TO placed_stage`
     ]
+  },
+  {
+    version: 30,
+    statements: [
+      // What to work on first: the lowest comes first. Until now that was the newest.
+      `ALTER TABLE tasks ADD COLUMN position REAL`,
+      `UPDATE tasks SET position = (SELECT COUNT(*) FROM tasks o WHERE o.created_at > tasks.created_at OR (o.created_at = tasks.created_at AND o.rowid > tasks.rowid))`,
+      `ALTER TABLE board_stages ADD COLUMN task_limit INTEGER`,
+      // The dates are text such as 2026-12-31. result_json holds what was done, once it is finished.
+      `CREATE TABLE sprints (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        goal TEXT NOT NULL DEFAULT '',
+        starts_on TEXT,
+        ends_on TEXT,
+        state TEXT NOT NULL DEFAULT 'planned' CHECK (state IN ('planned', 'active', 'finished')),
+        result_json TEXT,
+        created_at INTEGER NOT NULL
+      )`,
+      `ALTER TABLE tasks ADD COLUMN sprint_id TEXT REFERENCES sprints(id) ON DELETE SET NULL`
+    ]
   }
 ]
 

@@ -126,3 +126,82 @@ test('a person changes the stages and fields of a board', async ({ page }) => {
     await cleanup()
   }
 })
+
+test('a person puts tasks in order, and plans and finishes a sprint', async ({ page }) => {
+  const { projectDir, cleanup } = await createTempProject()
+  try {
+    await page.evaluate(async (dir) => {
+      const project = await window.shopfloor.projects.register(dir)
+      for (const title of ['Paint', 'Saw', 'Measure']) await window.shopfloor.tasks.create(project.id, { title, description: '' })
+      window.dispatchEvent(new CustomEvent('shopfloor:refresh-projects'))
+      window.location.hash = `#/projects/${project.id}/board`
+    }, projectDir)
+    const shoot = async (name: string): Promise<void> => {
+      if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` })
+    }
+    await page.getByRole('button', { name: 'Plan', exact: true }).click()
+    const backlog = page.getByRole('region', { name: 'Backlog', exact: true })
+    await expect(backlog.getByRole('listitem')).toHaveText([/Measure/, /Saw/, /Paint/])
+    const newSprint = async (goal: string): Promise<void> => {
+      await page.getByRole('button', { name: 'New sprint' }).click()
+      const dialog = page.getByRole('dialog', { name: 'New sprint' })
+      await dialog.getByLabel('Goal').fill(goal)
+      await dialog.getByLabel('First day').fill('2026-12-01')
+      await dialog.getByRole('button', { name: 'Add sprint' }).click()
+      await expect(dialog).toBeHidden()
+    }
+    await newSprint('A table that stands')
+    await newSprint('')
+
+    // With the pointer: into the sprint, then before another one
+    const drag = async (from: string, to: import('@playwright/test').Locator): Promise<void> => {
+      await page.getByRole('listitem', { name: from }).hover()
+      await page.mouse.down()
+      const box = await to.boundingBox()
+      if (box == null) throw new Error('Nowhere to drop it')
+      await page.mouse.move(box.x + 60, box.y + box.height / 2, { steps: 8 })
+      await page.mouse.up()
+      await page.waitForTimeout(100)
+    }
+    const one = page.getByRole('region', { name: 'Sprint 1', exact: true })
+    await drag('Measure', one.getByText('No tasks'))
+    await expect(one.getByRole('listitem')).toHaveText([/Measure/])
+    await drag('Paint', one.getByRole('listitem', { name: 'Measure' }))
+    await expect(one.getByRole('listitem')).toHaveText([/Paint/, /Measure/])
+    // And from the menu, as on the keyboard
+    await page.getByRole('button', { name: 'Actions for Paint' }).click()
+    await page.getByRole('menuitem', { name: 'Move down' }).click()
+    await expect(one.getByRole('listitem')).toHaveText([/Measure/, /Paint/])
+    await one.getByRole('button', { name: 'Start sprint' }).click()
+    await expect(one).toContainText('Going on')
+    await shoot('plan')
+
+    // The board can show the sprint alone, and marks a stage that has too many
+    await page.getByRole('button', { name: 'Stages', exact: true }).click()
+    await page.getByRole('button', { name: 'Change board' }).click()
+    const settings = page.getByRole('dialog', { name: 'Change the board' })
+    await settings.getByLabel('Limit of Backlog').fill('1')
+    await settings.getByLabel('Limit of Backlog').press('Enter')
+    await expect(page.getByText('3 of 1, over the limit')).toBeAttached()
+    await shoot('limit-settings')
+    await page.keyboard.press('Escape')
+    await page.getByLabel('Which tasks').selectOption('Sprint 1')
+    await expect(page.getByRole('listitem', { name: 'Saw' })).toBeHidden()
+    await expect(page.getByText('3 of 1, over the limit')).toBeVisible()
+    await shoot('limit')
+    await page.getByRole('button', { name: 'Actions for Measure' }).click()
+    await page.getByRole('menuitem', { name: 'Move to Done' }).click()
+    await expect(page.getByRole('region', { name: 'Done', exact: true }).getByText('Measure')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Plan', exact: true }).click()
+    await one.getByRole('button', { name: 'Finish sprint' }).click()
+    await page.getByRole('dialog', { name: 'Finish Sprint 1?' }).getByRole('button', { name: 'Finish sprint' }).click()
+    const report = page.getByRole('region', { name: 'Finished sprints' })
+    await expect(report).toContainText('1 of 2 tasks done')
+    await expect(report).toContainText('Moved to Sprint 2Paint')
+    await expect(page.getByRole('region', { name: 'Sprint 2', exact: true }).getByRole('listitem')).toHaveText([/Paint/])
+    await shoot('plan-finished')
+  } finally {
+    await cleanup()
+  }
+})

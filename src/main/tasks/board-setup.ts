@@ -1,14 +1,16 @@
 import type Database from 'better-sqlite3'
 import { randomUUID } from 'crypto'
+import { listSprints } from './sprints'
 import { TYPE_FIELD, valueProblem, type BoardEvent, type BoardField, type BoardSetup, type FieldValue } from '../../shared/board'
 
 export function getBoard(db: Database.Database): BoardSetup {
   const moves = db.prepare('SELECT event, stage_id FROM board_moves').all() as Array<{ event: BoardEvent; stage_id: string }>
   const fields = db.prepare('SELECT id, name, kind, options_json FROM board_fields ORDER BY position').all() as Array<Omit<BoardField, 'options'> & { options_json: string }>
   return {
-    stages: db.prepare('SELECT id, name FROM board_stages ORDER BY position').all() as BoardSetup['stages'],
+    stages: db.prepare('SELECT id, name, task_limit AS "limit" FROM board_stages ORDER BY position').all() as BoardSetup['stages'],
     fields: fields.map(({ options_json: options, ...field }) => ({ ...field, options: JSON.parse(options) as string[] })),
-    moves: Object.fromEntries(moves.map(({ event, stage_id: stage }) => [event, stage])) as BoardSetup['moves']
+    moves: Object.fromEntries(moves.map(({ event, stage_id: stage }) => [event, stage])) as BoardSetup['moves'],
+    sprints: listSprints(db)
   }
 }
 
@@ -41,10 +43,13 @@ export function addStage(db: Database.Database, name: string): string {
   return id
 }
 
-export function renameStage(db: Database.Database, id: string, name: string): void {
+export function changeStage(db: Database.Database, id: string, { name, limit }: { name?: string; limit?: number | null }): void {
   const { stages } = getBoard(db)
-  find(stages, id, 'stage')
-  db.prepare('UPDATE board_stages SET name = ? WHERE id = ?').run(nameFor('stage', name, stages.filter((s) => s.id !== id)), id)
+  const stage = find(stages, id, 'stage')
+  if (limit != null && (!Number.isInteger(limit) || limit < 1)) throw new Error('A limit has to be a whole number, such as 3.')
+  db.prepare('UPDATE board_stages SET name = ?, task_limit = ? WHERE id = ?').run(
+    name != null ? nameFor('stage', name, stages.filter((s) => s.id !== id)) : stage.name, limit === undefined ? stage.limit : limit, id
+  )
 }
 
 export const orderStages = (db: Database.Database, ids: readonly string[]): void => order(db, 'board_stages', getBoard(db).stages, ids)

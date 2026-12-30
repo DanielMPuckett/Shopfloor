@@ -82,7 +82,7 @@ describe('Board', () => {
   })
 
   it('has the stages and fields that a person chose', async () => {
-    setup.stages.splice(1, 0, { id: 'x1', name: 'Ready' })
+    setup.stages.splice(1, 0, { id: 'x1', name: 'Ready', limit: null })
     setup.fields.push({ id: 'f', name: 'Size', kind: 'number', options: [] })
     list = [task('Idea', { stage: 'x1', fields: { type: 'Bug', f: 3 } })]
     show()

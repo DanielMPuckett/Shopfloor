@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { plainBoard } from '../../../shared/testing/board'
 import { getDatabase } from '../../db/database'
 import { ensureProjectRow } from '../../db/project-row'
-import { addField, addStage, changeField, getBoard, orderFields, orderStages, removeField, removeStage, renameStage } from '../board-setup'
+import { addField, addStage, changeField, changeStage, getBoard, orderFields, orderStages, removeField, removeStage } from '../board-setup'
 import { insertTask } from '../insert-task'
 import { taskAsItem } from '../task-items'
 import { getTask, updateTask } from '../task-status'
@@ -28,11 +28,15 @@ describe('the stages', () => {
   it('can be added, renamed and put in another order', () => {
     const ready = addStage(db, ' Ready ')
     orderStages(db, ['backlog', ready, 'running', 'needs-you', 'in-review', 'done'])
-    renameStage(db, 'needs-you', 'Waiting for me')
+    changeStage(db, 'needs-you', { name: 'Waiting for me', limit: 2 })
     expect(getBoard(db).stages.map((s) => s.name)).toEqual(['Backlog', 'Ready', 'Running', 'Waiting for me', 'In review', 'Done'])
     expect(updateTask(db, task, { stage: ready }).stage).toBe(ready)
     expect(() => addStage(db, 'ready')).toThrow('There is a stage called "ready" already')
-    expect(() => renameStage(db, 'done', ' ')).toThrow('needs a name')
+    expect(() => changeStage(db, 'done', { name: ' ' })).toThrow('needs a name')
+    expect(getBoard(db).stages[3].limit).toBe(2)
+    changeStage(db, 'needs-you', { limit: null })
+    expect(getBoard(db).stages[3]).toMatchObject({ name: 'Waiting for me', limit: null })
+    expect(() => changeStage(db, 'done', { limit: 0 })).toThrow('whole number')
     // Somebody else added one in the meantime
     expect(() => orderStages(db, ['done'])).toThrow('changed in the meantime')
   })

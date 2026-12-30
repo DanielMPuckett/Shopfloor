@@ -2,7 +2,8 @@ import type Database from 'better-sqlite3'
 import { ipcMain } from 'electron'
 import { BOARD_METHODS, type BoardApi, type BoardSetup } from '../../shared/board'
 import { IPC_CHANNELS } from '../../shared/ipc-types'
-import { addField, addStage, changeField, getBoard, orderFields, orderStages, removeField, removeStage, renameStage } from '../tasks/board-setup'
+import { addField, addStage, changeField, changeStage, getBoard, orderFields, orderStages, removeField, removeStage } from '../tasks/board-setup'
+import { addSprint, changeSprint, finishSprint, placeTask, removeSprint, startSprint } from '../tasks/sprints'
 
 /** What a person changes about the Board of a project. */
 export function registerBoardHandlers(dbOf: (projectId: string) => Database.Database): void {
@@ -14,13 +15,19 @@ export function registerBoardHandlers(dbOf: (projectId: string) => Database.Data
   const api: BoardApi = {
     get: async (projectId) => getBoard(dbOf(projectId)),
     addStage: change(addStage),
-    renameStage: change(renameStage),
+    changeStage: change(changeStage),
     orderStages: change(orderStages),
     removeStage: change(removeStage),
     addField: change(addField),
     changeField: change(changeField),
     orderFields: change(orderFields),
-    removeField: change(removeField)
+    removeField: change(removeField),
+    placeTask: change(placeTask),
+    addSprint: change(addSprint),
+    changeSprint: change(changeSprint),
+    removeSprint: change(removeSprint),
+    startSprint: change(startSprint),
+    finishSprint: change((db, id: string, to: string | null) => finishSprint(db, id, to))
   }
   ipcMain.handle(IPC_CHANNELS.BOARD_CALL, (_event, method: string, ...args: unknown[]) => {
     const name = BOARD_METHODS.find((m) => m === method)

@@ -2,6 +2,7 @@ import * as React from 'react'
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react'
 import { Button } from '@components/ui/Button'
 import { Dialog, DialogContent } from '@components/ui/Dialog'
+import { Hint } from '@components/ui/Hint'
 import { IconButton } from '@components/ui/IconButton'
 import { Input } from '@components/ui/Input'
 import { NativeSelect } from '@components/ui/NativeSelect'
@@ -52,13 +53,17 @@ export function BoardSettings({ projectId, board, tasks, onChanged, onClose }: {
       <DialogContent title="Change the board" footer={<Button onClick={onClose}>Close</Button>}>
         <div className="flex flex-col gap-8">
           <section aria-labelledby="board-stages">
-            <h3 id="board-stages" className="text-sm font-semibold">Stages</h3>
+            <div className="flex items-center gap-1">
+              <h3 id="board-stages" className="text-sm font-semibold">Stages</h3>
+              <Hint label="limits">A limit is how many tasks should be in a stage at most. The board marks a stage that has more, so that people finish work before they start more.</Hint>
+            </div>
             <ul className="mt-2 divide-y divide-border border-y border-border">
               {board.stages.map((stage, i) => (
                 <Row key={stage.id} name={stage.name} what="stage" isFirst={i === 0} isLast={i === board.stages.length - 1}
-                  onRename={(name) => change(api.renameStage(projectId, stage.id, name))}
+                  onRename={(name) => change(api.changeStage(projectId, stage.id, { name }))}
                   onMove={(by) => void change(api.orderStages(projectId, moved(board.stages, i, by)))}
-                  onRemove={board.stages.length > 1 ? () => { setError(null); setRemoving({ stage }) } : undefined} />
+                  onRemove={board.stages.length > 1 ? () => { setError(null); setRemoving({ stage }) } : undefined}
+                  beside={<Limit key={stage.limit} stage={stage} onSave={(limit) => change(api.changeStage(projectId, stage.id, { limit }))} />} />
               ))}
             </ul>
             <AddNamed label="New stage" onAdd={(name) => change(api.addStage(projectId, name))} />
@@ -86,7 +91,7 @@ export function BoardSettings({ projectId, board, tasks, onChanged, onClose }: {
   )
 }
 
-function Row({ name, what, about, isFirst, isLast, onRename, onMove, onRemove, children }: {
+function Row({ name, what, about, isFirst, isLast, onRename, onMove, onRemove, beside, children }: {
   name: string
   what: string
   about?: string
@@ -95,6 +100,7 @@ function Row({ name, what, about, isFirst, isLast, onRename, onMove, onRemove, c
   onRename: (name: string) => Promise<boolean>
   onMove: (by: -1 | 1) => void
   onRemove?: () => void
+  beside?: React.ReactNode
   children?: React.ReactNode
 }): React.JSX.Element {
   const [typed, setTyped] = React.useState(name)
@@ -111,6 +117,7 @@ function Row({ name, what, about, isFirst, isLast, onRename, onMove, onRemove, c
         <div className="min-w-0 flex-1">
           <Input aria-label={`Name of the ${what} ${name}`} value={typed} onChange={(e) => setTyped(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save() }} />
         </div>
+        {beside}
         {about != null && <span className="w-32 shrink-0 pl-2 text-xs text-text-muted">{about}</span>}
         <IconButton label={`Move ${name} ${what === 'stage' ? 'left' : 'up'}`} disabled={isFirst} onClick={() => onMove(-1)} icon={ArrowUp} />
         <IconButton label={`Move ${name} ${what === 'stage' ? 'right' : 'down'}`} disabled={isLast} onClick={() => onMove(1)} icon={ArrowDown} />
@@ -118,6 +125,23 @@ function Row({ name, what, about, isFirst, isLast, onRename, onMove, onRemove, c
       </div>
       {children}
     </li>
+  )
+}
+
+/** How many tasks should be in a stage at most. */
+function Limit({ stage, onSave }: { stage: BoardStage; onSave: (limit: number | null) => Promise<boolean> }): React.JSX.Element {
+  const saved = stage.limit?.toString() ?? ''
+  const [typed, setTyped] = React.useState(saved)
+  const save = (): void => {
+    if (typed.trim() === saved) return
+    void onSave(typed.trim() === '' ? null : Number(typed)).then((isSaved) => {
+      if (!isSaved) setTyped(saved)
+    })
+  }
+  return (
+    <div className="w-24 shrink-0">
+      <Input type="number" min={1} aria-label={`Limit of ${stage.name}`} placeholder="No limit" value={typed} onChange={(e) => setTyped(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save() }} />
+    </div>
   )
 }
 
