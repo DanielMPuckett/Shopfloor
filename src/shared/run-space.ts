@@ -137,15 +137,18 @@ export interface RunSpaceStart {
 /** Told to the screen while a command runs. */
 export type RunSpaceEvent = { type: 'output'; text: string } | { type: 'ended'; record: RunSpaceRecord } | { type: 'not-run'; problem: string }
 
+/** Where the system can leave attempts out of its record. */
+const NONE_SEEN = 'No attempts outside its limits were recorded'
+
 /** In one or two sentences. */
-export function howItEnded({ stoppedBy, exitCode, blocked, moreBlocked }: Pick<RunSpaceResult, 'stoppedBy' | 'exitCode' | 'blocked' | 'moreBlocked'>, limits: RunSpaceLimits): string {
+export function howItEnded({ stoppedBy, exitCode, blocked, moreBlocked, gaps }: Pick<RunSpaceResult, 'stoppedBy' | 'exitCode' | 'blocked' | 'moreBlocked' | 'gaps'>, limits: RunSpaceLimits): string {
   const end = {
     memory: `Stopped, because it used more than ${limits.memory_mb} MB`,
     person: 'Stopped by a person',
     time: `Stopped after ${limits.minutes} ${limits.minutes === 1 ? 'minute' : 'minutes'}`
   }
   const tried = blocked.length + moreBlocked
-  return `${stoppedBy != null ? end[stoppedBy] : `Ended with code ${exitCode ?? 'none'}`}. ${tried === 0 ? 'It tried nothing outside its limits' : `Attempts blocked: ${tried}`}`
+  return `${stoppedBy != null ? end[stoppedBy] : `Ended with code ${exitCode ?? 'none'}`}. ${tried === 0 ? (gaps.length > 0 ? NONE_SEEN : 'It tried nothing outside its limits') : `Attempts blocked: ${tried}`}`
 }
 
 /** Names the variable with a command's own variables, as JSON. The run space passes no other on. */

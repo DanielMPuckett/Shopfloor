@@ -14,7 +14,7 @@ async function setUpWindows(page: Page): Promise<void> {
 }
 
 test('a person runs a command with limits, allows what it needs and goes back to a snapshot', async ({ page, electronApp }) => {
-  test.setTimeout(120_000)
+  test.setTimeout(240_000)
   const { projectDir, cleanup } = await createTempProject()
   const outside = path.join(realpathSync.native(homedir()), `run-space-e2e-${process.pid}.txt`)
   const shot = async (name: string): Promise<void> => {
@@ -51,10 +51,16 @@ test('a person runs a command with limits, allows what it needs and goes back to
     program(`const http = require('http'); const fs = require('fs')
       if (process.platform !== 'win32') { try { console.log(fs.readFileSync(${JSON.stringify(outside)}, 'utf8')) } catch (e) { console.log('refused') } }
       else { const p = new URL(process.env.HTTP_PROXY); http.get({ host: p.hostname, port: p.port, path: 'http://example.com/', agent: new http.Agent(), headers: { 'Proxy-Authorization': 'Basic ' + Buffer.from(decodeURIComponent(p.username + ':' + p.password)).toString('base64') } }, (r) => { console.log('refused', r.statusCode); r.resume() }) }`)
-    await run.click()
-    await expect(output).toContainText('refused', { timeout: 60_000 })
     const attempts = page.getByRole('region', { name: 'Blocked attempts' })
-    await expect(attempts).toContainText(needs, { timeout: 20_000 })
+    // The log of macOS can leave an attempt out (ADR-022), and then the screen doesn't say that there was none
+    const unseen = page.getByText('No attempts outside its limits were recorded')
+    for (let left = process.platform === 'darwin' ? 5 : 1; left > 0; left--) {
+      await run.click()
+      await expect(output).toContainText('refused', { timeout: 60_000 })
+      await expect(attempts.or(unseen)).toBeVisible({ timeout: 40_000 })
+      if (await attempts.isVisible()) break
+    }
+    await expect(attempts).toContainText(needs)
     await shot('blocked')
     await attempts.getByRole('button', { name: `Allow ${needs}` }).click()
     await shot('allow')
@@ -65,7 +71,7 @@ test('a person runs a command with limits, allows what it needs and goes back to
     if (process.platform !== 'win32') {
       await run.click()
       await expect(output).toContainText('from outside', { timeout: 60_000 })
-      await expect(page.getByText('Ended with code 0. It tried nothing outside its limits')).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByText(/^Ended with code 0\. (It tried nothing outside its limits|No attempts outside its limits were recorded)/)).toBeVisible({ timeout: 20_000 })
     }
 
     // Edited limits only hold once they are saved
