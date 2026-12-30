@@ -1,5 +1,6 @@
 import type { ToolLessonProgress } from '../shared/ipc-types'
 import type { AuthorizedTargets, AuthorizedTargetsInput, AuthorizedTargetsState } from '../shared/authorized-targets'
+import type { RunSpaceLimits, RunSpaceEvent, RunSpaceRecord, RunSpaceStart, RunSpaceState, SnapshotChanges, SnapshotInfo } from '../shared/run-space'
 import type { EntryRef, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '../shared/library/kinds'
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
@@ -401,6 +402,25 @@ const shopfloorAPI = {
   authorizedTargets: {
     get: (projectId: string) => ipcRenderer.invoke(IPC_CHANNELS.AUTHORIZED_TARGETS_GET, projectId) as Promise<AuthorizedTargetsState>,
     save: (projectId: string, list: AuthorizedTargetsInput) => ipcRenderer.invoke(IPC_CHANNELS.AUTHORIZED_TARGETS_SAVE, projectId, list) as Promise<AuthorizedTargets>
+  },
+  runSpace: {
+    get: (projectId: string) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_GET, projectId) as Promise<RunSpaceState>,
+    saveLimits: (projectId: string, limits: RunSpaceLimits) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_SAVE_LIMITS, projectId, limits) as Promise<void>,
+    start: (projectId: string, start: RunSpaceStart) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_START, projectId, start) as Promise<void>,
+    stop: (projectId: string) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_STOP, projectId) as Promise<void>,
+    setUp: (projectId: string) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_SET_UP, projectId) as Promise<void>,
+    record: (projectId: string, id: string) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_RECORD, projectId, id) as Promise<RunSpaceRecord>,
+    saveSnapshot: (projectId: string, name: string) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_SNAPSHOT, projectId, 'save', name) as Promise<SnapshotInfo>,
+    compareSnapshot: (projectId: string, name: string) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_SNAPSHOT, projectId, 'compare', name) as Promise<SnapshotChanges>,
+    restoreSnapshot: (projectId: string, name: string) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_SNAPSHOT, projectId, 'restore', name) as Promise<SnapshotChanges>,
+    deleteSnapshot: (projectId: string, name: string) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_SNAPSHOT, projectId, 'delete', name) as Promise<void>,
+    onEvent: (callback: (projectId: string, event: RunSpaceEvent) => void) => {
+      const listener = (_event: unknown, projectId: string, event: RunSpaceEvent): void => callback(projectId, event)
+      ipcRenderer.on(IPC_CHANNELS.RUN_SPACE_EVENT, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.RUN_SPACE_EVENT, listener)
+      }
+    }
   },
   toolLessons: {
     progress: () => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LESSONS_PROGRESS) as Promise<ToolLessonProgress[]>,

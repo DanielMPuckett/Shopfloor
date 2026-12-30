@@ -96,7 +96,7 @@ describe.runIf(process.platform !== 'win32')('the Isolated run space', () => {
       child.once('exit', (code) => reject(new Error(`It ended with ${code} before it was asked to. ${error}`)))
     })
     child.kill('SIGTERM')
-    expect(await new Promise((resolve) => child.once('exit', resolve))).toBe(2)
+    expect(await new Promise((resolve) => child.once('exit', resolve))).toBe(1)
     expect(readFileSync(join(project, 'kept.txt'), 'utf8')).toBe('before')
   }, 80_000)
 

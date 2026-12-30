@@ -1,5 +1,6 @@
 import type { ToolLessonProgress } from '@shared/ipc-types'
 import type { AuthorizedTargets, AuthorizedTargetsInput, AuthorizedTargetsState } from '@shared/authorized-targets'
+import type { RunSpaceLimits, RunSpaceEvent, RunSpaceRecord, RunSpaceStart, RunSpaceState, SnapshotChanges, SnapshotInfo } from '@shared/run-space'
 import type { EntryRef, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '@shared/library/kinds'
 import type { McpServerDefinition } from '@shared/pipeline-types'
 import type { ToolServerTool } from '@shared/tool-servers'
@@ -247,6 +248,21 @@ declare global {
       authorizedTargets: {
         get: (projectId: string) => Promise<AuthorizedTargetsState>
         save: (projectId: string, list: AuthorizedTargetsInput) => Promise<AuthorizedTargets>
+      }
+      /** The Isolated run space of a project. */
+      runSpace: {
+        get: (projectId: string) => Promise<RunSpaceState>
+        saveLimits: (projectId: string, limits: RunSpaceLimits) => Promise<void>
+        start: (projectId: string, start: RunSpaceStart) => Promise<void>
+        stop: (projectId: string) => Promise<void>
+        setUp: (projectId: string) => Promise<void>
+        record: (projectId: string, id: string) => Promise<RunSpaceRecord>
+        saveSnapshot: (projectId: string, name: string) => Promise<SnapshotInfo>
+        /** What going back would do. */
+        compareSnapshot: (projectId: string, name: string) => Promise<SnapshotChanges>
+        restoreSnapshot: (projectId: string, name: string) => Promise<SnapshotChanges>
+        deleteSnapshot: (projectId: string, name: string) => Promise<void>
+        onEvent: (callback: (projectId: string, event: RunSpaceEvent) => void) => () => void
       }
       /** The guided lessons of the tools. */
       toolLessons: {

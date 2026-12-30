@@ -1,11 +1,13 @@
 import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
+import { isDeepStrictEqual } from 'util'
 import { isMap, isSeq, parseDocument, Document, YAMLMap, Scalar, type Node, type YAMLSeq } from 'yaml'
 import type { FSWatcher } from 'chokidar'
 import type { PipelineAST, PipelineConflict, PipelineData, McpServerDefinition, SaveSourceResult } from '@shared/pipeline-types'
 import { hasSharedParts, mergeIntoMap, moveComments } from './merge-into-document'
 import { parseShopfloorYaml, parseStep } from './parser'
 import { lineAt } from './positions'
+import { parseRunSpace, type RunSpaceLimits } from '@shared/run-space'
 import { parseToolServers } from '@shared/tool-servers'
 import {
   migratePipelineToGraph,
@@ -313,24 +315,48 @@ export class AstService {
 
   /** Adds or changes a tool server, or removes it when there is no definition. */
   setToolServer(name: string, definition: McpServerDefinition | null): Record<string, McpServerDefinition> {
+    const ast = this.change((doc) => {
+      if (definition == null) {
+        doc.deleteIn(['mcp_servers', name])
+        if (isMap(doc.get('mcp_servers')) && (doc.get('mcp_servers') as YAMLMap).items.length === 0) doc.delete('mcp_servers')
+      } else {
+        if (!isMap(doc.get('mcp_servers'))) doc.set('mcp_servers', doc.createNode({}))
+        doc.setIn(['mcp_servers', name], doc.createNode(definition))
+      }
+    })
+    return ast.mcpServers ?? {}
+  }
+
+  /** Saves the limits of the project's run space. Those that are as usual are only written when they were there before. */
+  setRunSpace(limits: RunSpaceLimits): void {
+    const usual = parseRunSpace({})
+    this.change((doc) => {
+      if (!isMap(doc.get('run_space'))) doc.set('run_space', doc.createNode({}))
+      const saved = (doc.toJS() as { run_space: Record<string, unknown> }).run_space
+      for (const [name, value] of Object.entries(limits)) {
+        if (isDeepStrictEqual(value, name in saved ? saved[name] : usual[name as keyof RunSpaceLimits])) continue
+        const node = doc.createNode(value)
+        if (isSeq(node)) node.flow = true
+        doc.setIn(['run_space', name], node)
+      }
+      if ((doc.get('run_space') as YAMLMap).items.length === 0) doc.delete('run_space')
+    })
+  }
+
+  /** Changes one part of the file at once, beside the pipelines. */
+  private change(edit: (doc: Document) => void): PipelineAST {
     if (this.conflictingDoc != null) throw new Error('Choose which version of the pipelines to keep first.')
     // Also notices what was changed on disk a moment ago
     const before = this.knownContent
     if (this.pendingAST == null) this.load()
     const changedOnDisk = before != null && this.knownContent !== before
     const doc = this.doc ?? new Document({})
-    if (definition == null) {
-      doc.deleteIn(['mcp_servers', name])
-      if (isMap(doc.get('mcp_servers')) && (doc.get('mcp_servers') as YAMLMap).items.length === 0) doc.delete('mcp_servers')
-    } else {
-      if (!isMap(doc.get('mcp_servers'))) doc.set('mcp_servers', doc.createNode({}))
-      doc.setIn(['mcp_servers', name], doc.createNode(definition))
-    }
+    edit(doc)
     this.write(doc)
     const ast = extractAST(doc)
-    // Not for the server alone: sent pipelines could arrive after the person's next edit, and undo it.
+    // Not for this change alone: sent pipelines could arrive after the person's next edit, and undo it.
     if (changedOnDisk) this.emitter({ type: 'updated', ast })
-    return ast.mcpServers ?? {}
+    return ast
   }
 
   /** Writes edits that are still waiting for the save delay. */
