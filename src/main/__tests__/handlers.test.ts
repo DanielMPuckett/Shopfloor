@@ -543,7 +543,7 @@ pipelines:
   })
 
   afterEach(() => {
-    rmSync(projectPath, { recursive: true, force: true })
+    rmSync(projectPath, { recursive: true, force: true, maxRetries: 5 })
   })
 
   it('has-start-script reports true when environment.start is configured, false otherwise', () => {
@@ -653,7 +653,7 @@ describe('github:merge-pull-request (run attribution) + held-after-merge handler
   })
 
   afterEach(() => {
-    rmSync(projectPath, { recursive: true, force: true })
+    rmSync(projectPath, { recursive: true, force: true, maxRetries: 5 })
   })
 
   it('merging with a matching headRef persists the merge SHA against the run and returns its runId', async () => {
@@ -763,7 +763,7 @@ describe('rewrite-skill-proposals handlers', () => {
   })
 
   afterEach(() => {
-    rmSync(projectDir, { recursive: true, force: true })
+    rmSync(projectDir, { recursive: true, force: true, maxRetries: 5 })
   })
 
   function targetPath(): string {

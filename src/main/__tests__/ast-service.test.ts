@@ -45,7 +45,7 @@ describe('AstService', () => {
       await svc.destroy()
       svc = null
     }
-    rmSync(tmpDir, { recursive: true, force: true })
+    rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5 })
   })
 
   it('deletes a pipeline that was added since the file was read', () => {
@@ -571,7 +571,7 @@ describe('comments and layout (ADR-003)', () => {
   beforeEach(() => {
     dir = makeTmpDir()
   })
-  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+  afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }))
 
   /** Loads the text, makes one edit in the app, and returns what is on disk afterwards. */
   async function edit(text: string, change: (pipeline: PipelineData) => PipelineData): Promise<string> {

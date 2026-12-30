@@ -71,7 +71,7 @@ beforeEach(() => {
 afterEach(() => {
   globalDb.close()
   openProjectDb(dir).close()
-  rmSync(dir, { recursive: true, force: true })
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
 })
 
 const open = (runId = 'r', model: string | null = 'ollama/m'): ReturnType<typeof openExercise> => openExercise(globalDb, project, runId, model)

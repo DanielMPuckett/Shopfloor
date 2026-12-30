@@ -8,7 +8,7 @@ describe('stored images', () => {
   const projectPath = join(tmpdir(), `sf-step-output-images-${Date.now()}`)
 
   afterEach(() => {
-    rmSync(projectPath, { recursive: true, force: true })
+    rmSync(projectPath, { recursive: true, force: true, maxRetries: 5 })
   })
 
   it('persists images to disk and returns their file paths (store -> reload -> renderable)', () => {

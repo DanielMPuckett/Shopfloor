@@ -28,7 +28,7 @@ beforeAll(() => {
 beforeEach(() => {
   project = mkdtempSync(join(dir, 'project-'))
 })
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }))
 
 const names: Record<string, string[]> = {
   'shop.example.com': ['203.0.113.5'],
