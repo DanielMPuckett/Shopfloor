@@ -58,7 +58,8 @@ memory and 10 minutes.
 ## Consequences
 
 - Linux needs `bubblewrap`, `socat`, `ripgrep` and `strace`. The tool names what is missing and how to install it.
-  Ubuntu 24.04 and newer also stop programs from making a sandbox until the person allows it.
+  Ubuntu 24.04 and newer also stop programs from making a sandbox until the person allows it, and 25.04
+  and newer have a second rule for `bubblewrap` alone. The tool names the command that a person needs.
 - The system's own folders, such as `/etc`, can be read. They hold no passwords that a normal user can see.
 - Watching costs time: a command that opens many files takes two to three times as long to start.
 - A command can't use a debugger or `strace` itself.
