@@ -44,7 +44,7 @@ const secondCopy = (path: string): string => `${path}.copy`
 
 const hash = (file: VaultFile): string => createHash('sha256').update(JSON.stringify(file)).digest('hex')
 
-function parse(text: string): VaultFile {
+export function parse(text: string): VaultFile {
   let raw: { check?: unknown; version?: unknown }
   try {
     raw = JSON.parse(text) as typeof raw
@@ -82,7 +82,7 @@ export async function readVault(path: string): Promise<VaultFile> {
 export const vaultExists = (path: string): boolean => existsSync(path) || existsSync(secondCopy(path))
 
 /** Written beside it first and then put in its place, so that there is always a whole file. */
-async function write(path: string, text: string): Promise<void> {
+export async function write(path: string, text: string): Promise<void> {
   const next = join(dirname(path), `.${basename(path)}-${randomBytes(4).toString('hex')}`)
   try {
     const handle = await open(next, 'wx', 0o600)
@@ -99,12 +99,17 @@ async function write(path: string, text: string): Promise<void> {
   }
 }
 
-/** Both copies hold the same, so an old password or a deleted secret isn't left in one of them. */
-export async function writeVault(path: string, file: VaultFile): Promise<void> {
-  await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+export function toText(file: VaultFile): string {
   const text = JSON.stringify({ ...file, check: hash(vaultFile.parse(file)) }, null, 2)
   // Never leaves a file that can't be read again
   parse(text)
+  return text
+}
+
+/** Both copies hold the same, so an old password or a deleted secret isn't left in one of them. */
+export async function writeVault(path: string, file: VaultFile): Promise<void> {
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+  const text = toText(file)
   await write(path, text)
   await write(secondCopy(path), text)
 }

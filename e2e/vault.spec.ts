@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test'
 import { execFileSync } from 'child_process'
-import { readFileSync, writeFileSync } from 'fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import path from 'path'
 import { parse } from 'yaml'
 import { test } from './fixtures/electron'
@@ -80,6 +80,36 @@ test('a person keeps a secret, and a pipeline uses it without showing it', async
     await page.getByText('Dismissed (1)').click()
     await page.getByRole('list', { name: 'Dismissed' }).getByRole('button', { name: 'old-forum', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'old-forum' })).toBeVisible()
+
+    // From another password manager, and out again. The test answers the system's own dialogs.
+    const file = path.join(projectDir, 'from-browser.csv')
+    const out = path.join(projectDir, 'out.csv')
+    writeFileSync(file, `name,url,username,password\nOld forum,,,password1\nBank,https://bank.com,ada,${VALUE}2\n`)
+    await electronApp.evaluate(({ dialog }, [open, save]) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [open] })
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: save })
+    }, [file, out])
+    await page.getByRole('button', { name: 'Import…' }).click()
+    const inFile = page.getByRole('list', { name: 'Secrets in the file' })
+    await expect(inFile.getByText('Same as old-forum in the vault')).toBeVisible()
+    await expect(inFile.getByLabel('Add Old-forum')).not.toBeChecked()
+    await shot('import')
+    await page.getByRole('button', { name: 'Add 1 secret' }).click()
+    await expect(page.getByRole('heading', { name: '1 secret added' })).toBeVisible()
+    await shot('imported')
+    await page.getByRole('button', { name: 'Delete the file' }).click()
+    await expect(page.getByRole('button', { name: 'Delete the file' })).toBeHidden()
+    expect(existsSync(file)).toBe(false)
+    await page.getByRole('button', { name: 'Export…', exact: true }).click()
+    await shot('export')
+    await page.getByLabel(/as a table/).check()
+    await expect(page.getByRole('alert')).toContainText('Anyone who gets this file can read every password')
+    await page.getByLabel('Password of the vault').fill(PASSWORD)
+    await shot('export-readable')
+    await page.getByRole('button', { name: 'Export readable…' }).click()
+    await expect(page.getByText('Exported', { exact: true })).toBeVisible()
+    expect(readFileSync(out, 'utf8')).toContain(`"Bank","https://bank.com","ada","${VALUE}2",""`)
+    rmSync(out)
 
     // A step names it
     await page.evaluate((id) => (window.location.hash = `#/projects/${id}/pipeline`), projectId)

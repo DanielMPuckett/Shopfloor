@@ -1,19 +1,22 @@
 import * as React from 'react'
 import { Button } from '@components/ui/Button'
 import { Dialog, DialogContent } from '@components/ui/Dialog'
+import { Hint } from '@components/ui/Hint'
 import { Input } from '@components/ui/Input'
 import { NativeSelect } from '@components/ui/NativeSelect'
 import { toast } from '@components/ui/Toast'
 import { errorReason } from '@renderer/lib/error-reason'
-import { LOCK_AFTER, MIN_PASSWORD, type VaultState } from '@shared/vault'
+import { LOCK_AFTER, MIN_PASSWORD, type ImportPreview, type VaultState } from '@shared/vault'
+import { ExportDialog } from './ExportDialog'
 import { SystemUnlock } from './OpenVault'
 
 const inWords = (minutes: number): string => (minutes < 60 ? `${minutes} minutes` : minutes === 60 ? '1 hour' : `${minutes / 60} hours`)
 
 /** How the vault opens and locks. */
-export function VaultSettings({ state }: { state: VaultState }): React.JSX.Element {
+export function VaultSettings({ state, onImport }: { state: VaultState; onImport: (found: ImportPreview | 'password') => void }): React.JSX.Element {
   const [busy, setBusy] = React.useState(false)
   const [changing, setChanging] = React.useState(false)
+  const [exporting, setExporting] = React.useState(false)
 
   async function change(work: () => Promise<void>): Promise<void> {
     setBusy(true)
@@ -21,6 +24,18 @@ export function VaultSettings({ state }: { state: VaultState }): React.JSX.Eleme
       await work()
     } catch (err) {
       toast.error('This could not be changed', { description: errorReason(err, 'Please try again.') })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function importFile(): Promise<void> {
+    setBusy(true)
+    try {
+      const found = await window.shopfloor.vault.readImport()
+      if (found != null) onImport(found)
+    } catch (err) {
+      toast.error('The file could not be imported', { description: errorReason(err, 'Please try again.'), duration: 15_000 })
     } finally {
       setBusy(false)
     }
@@ -41,6 +56,12 @@ export function VaultSettings({ state }: { state: VaultState }): React.JSX.Eleme
         <p className="text-sm text-text-muted">{state.systemProblem}</p>
       )}
       <Button size="sm" variant="secondary" className="self-start" onClick={() => setChanging(true)}>Change password…</Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="secondary" disabled={busy} onClick={() => void importFile()}>Import…</Button>
+        <Button size="sm" variant="secondary" disabled={busy} onClick={() => setExporting(true)}>Export…</Button>
+        <Hint label="importing">Reads what 1Password (.1pux or .csv), Bitwarden (.json or .csv) and KeePass (.xml or .csv) export. You see what is in the file before anything is added. Folders and tags are left out.</Hint>
+      </div>
+      {exporting && <ExportDialog onClose={() => setExporting(false)} />}
       {changing && <ChangePassword onClose={() => setChanging(false)} />}
     </section>
   )
