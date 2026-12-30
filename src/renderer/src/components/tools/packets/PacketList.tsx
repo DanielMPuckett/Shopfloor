@@ -18,15 +18,17 @@ export function useRows(id: string, view: number, count: number): { row: (i: num
     const { got } = parts.current
     if (parts.current.of !== of) return
     for (let part = Math.floor(from / PART); part * PART < Math.min(count, from + wanted); part++) {
-      if (got.has(part)) continue
-      got.set(part, null)
+      const before = got.get(part)
+      // A list that is still being made can have more in this part by now
+      if (before === null || (before != null && before.length >= Math.min(PART, count - part * PART))) continue
+      if (before == null) got.set(part, null)
       window.shopfloor.captures.rows(id, view, part * PART, PART).then(
         (rows) => {
           got.set(part, rows)
           setLoaded((n) => n + 1)
         },
         // Closed, or no longer the view that is shown
-        () => got.delete(part)
+        () => void (got.get(part) == null && got.delete(part))
       )
     }
   }, [id, view, count, of])

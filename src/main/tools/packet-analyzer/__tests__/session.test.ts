@@ -43,11 +43,11 @@ describe('an open capture', () => {
 
   it('shows all packets, or those of one conversation', () => {
     const { session, summary } = open()
-    const all = finish(session.view({}))
+    const all = session.view({})
     expect(all.count).toBe(summary.packets)
     expect(session.rows(all.view, 0, 3).map((r) => r.no)).toEqual([1, 2, 3])
     const [talk] = session.talks(0, 1)
-    const one = finish(session.view({ talk: talk.talk }))
+    const one = session.view({ talk: talk.talk })
     expect(one.count).toBe(talk.packets)
     expect(session.rows(one.view, 0, 100).every((r) => r.talk === talk.talk)).toBe(true)
     // Each mark leads to its first packet

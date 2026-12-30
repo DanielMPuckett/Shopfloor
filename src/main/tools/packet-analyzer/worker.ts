@@ -9,7 +9,7 @@ import { openCaptureFile } from './open-file'
 
 export interface Ask {
   n: number
-  method: 'read' | 'talks' | 'view' | 'rows' | 'packet'
+  method: 'read' | 'talks' | 'view' | 'more' | 'rows' | 'packet'
   args: unknown[]
 }
 export type Reply = { n: number; result: unknown } | { n: number; error: string } | { done: number }
@@ -17,13 +17,11 @@ export type Reply = { n: number; result: unknown } | { n: number; error: string 
 const port = parentPort
 if (port != null) {
   let session: CaptureSession | null = null
-  /** The newest view that was asked for. Work on an older one stops. */
-  let newest = -1
 
-  const run = async ({ n, method, args }: Ask): Promise<unknown> => {
+  const run = async ({ method, args }: Ask): Promise<unknown> => {
     session ??= openCaptureFile(String(workerData))
     const answer = (session[method] as (...given: unknown[]) => unknown).apply(session, args)
-    if (method !== 'read' && method !== 'view') return answer
+    if (method !== 'read') return answer
     const steps = answer as Steps<unknown>
     for (;;) {
       const step = steps.next()
@@ -31,11 +29,9 @@ if (port != null) {
       port.postMessage({ done: step.value } satisfies Reply)
       // Lets other questions in between
       await new Promise((resolve) => setImmediate(resolve))
-      if (method === 'view' && n !== newest) throw new Error('Something else was asked for in the meantime.')
     }
   }
   port.on('message', (ask: Ask) => {
-    if (ask.method === 'view') newest = ask.n
     run(ask).then(
       (result) => port.postMessage({ n: ask.n, result } satisfies Reply),
       (err: unknown) => port.postMessage({ n: ask.n, error: err instanceof Error ? err.message : String(err) } satisfies Reply)

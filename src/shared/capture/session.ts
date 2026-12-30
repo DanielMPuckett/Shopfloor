@@ -1,4 +1,5 @@
 import { UNREADABLE, CaptureIndex } from './index-file'
+import { packetTest, readFilter } from './filter'
 import { PROTOCOLS } from './protocols'
 import { rowOf, showPacket, type PacketRow, type ShownPacket } from './read-packet'
 import { PROBLEM_BITS } from './tcp-notes'
@@ -27,12 +28,25 @@ const PLACES = 150
 const MOST_LANES = 6
 /** Going back to an earlier view is common, but each one can take megabytes. */
 const KEPT_VIEWS = 4
+/** Milliseconds. */
+const MOMENT = 200
+
+interface View {
+  /** Numbers of packets, of which the first `count` are set. */
+  rows: Uint32Array
+  count: number
+  /** The packet to go on with. */
+  next: number
+  talk?: number
+  /** Null when every packet does. */
+  fits: ((i: number) => boolean) | null
+}
 
 export class CaptureSession {
   readonly index: CaptureIndex
   /** Conversations in the order of the list: those that failed first, then by size. */
   private order: number[] = []
-  private readonly views = new Map<number, Uint32Array>()
+  private readonly views = new Map<number, View>()
   private nextView = 0
 
   constructor(private readonly source: ClosableSource, private readonly file: Pick<CaptureSummary, 'name' | 'path'>) {
@@ -96,19 +110,37 @@ export class CaptureSession {
     }
   }
 
-  *view(spec: ViewSpec): Steps<CaptureView> {
-    const { packets } = this.index
-    const found = new Uint32Array(packets.size)
-    let count = 0
-    for (let i = 0; i < packets.size; i++) {
-      if (i % 200_000 === 199_999) yield i / packets.size
-      if (spec.talk == null || packets.talk[i] === spec.talk) found[count++] = i
-    }
-    const rows = found.slice(0, count)
+  view(spec: ViewSpec): CaptureView {
+    const test = readFilter(spec.filter ?? '')
     const view = this.nextView++
-    this.views.set(view, rows)
+    this.views.set(view, { rows: new Uint32Array(1024), count: 0, next: 0, talk: spec.talk, fits: test == null ? null : packetTest(this.index, test) })
     for (const old of this.views.keys()) if (old <= view - KEPT_VIEWS) this.views.delete(old)
-    return { view, count, ...this.timeline(rows) }
+    return this.more(view)
+  }
+
+  /** Goes on for a moment, so that other questions get their turn. */
+  more(n: number): CaptureView {
+    const view = this.viewOf(n)
+    const { packets } = this.index
+    const { fits, talk } = view
+    const until = performance.now() + MOMENT
+    for (; view.next < packets.size; view.next++) {
+      const i = view.next
+      if (i % 256 === 0 && performance.now() > until) break
+      if ((talk != null && packets.talk[i] !== talk) || fits?.(i) === false) continue
+      if (view.count === view.rows.length) {
+        const more = new Uint32Array(view.rows.length * 2)
+        more.set(view.rows)
+        view.rows = more
+      }
+      view.rows[view.count++] = i
+    }
+    return { view: n, count: view.count, done: packets.size === 0 ? 1 : view.next / packets.size, ...this.timeline(view.rows.subarray(0, view.count)) }
+  }
+  private viewOf(n: number): View {
+    const view = this.views.get(n)
+    if (view == null) throw new Error('This list is gone. Open it again.')
+    return view
   }
 
   private timeline(rows: Uint32Array): Pick<CaptureView, 'from' | 'to' | 'lanes'> {
@@ -147,9 +179,8 @@ export class CaptureSession {
   }
 
   rows(view: number, from: number, count: number): PacketRow[] {
-    const all = this.views.get(view)
-    if (all == null) throw new Error('This list is gone. Open it again.')
-    return [...all.subarray(from, from + Math.min(count, 1000))].map((i) => rowOf(this.index, i))
+    const { rows, count: all } = this.viewOf(view)
+    return [...rows.subarray(from, Math.min(all, from + Math.min(count, 1000)))].map((i) => rowOf(this.index, i))
   }
 
   packet(no: number): ShownPacket {

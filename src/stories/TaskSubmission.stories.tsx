@@ -426,6 +426,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           pick: async () => null,
           talks: async () => [],
           view: async () => { throw new Error('Not available in Storybook') },
+          more: async () => { throw new Error('Not available in Storybook') },
           rows: async () => [],
           packet: async () => { throw new Error('Not available in Storybook') },
           item: async () => { throw new Error('Not available in Storybook') },

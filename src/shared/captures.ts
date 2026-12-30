@@ -54,6 +54,8 @@ export interface TalkRow {
 /** Which packets to show. */
 export interface ViewSpec {
   talk?: number
+  /** Simple words or an expression, as in capture/filter.ts. */
+  filter?: string
 }
 
 /** Packets near each other in time, in one lane of the timeline. */
@@ -71,6 +73,8 @@ export interface CaptureView {
   /** To ask for its rows with. */
   view: number
   count: number
+  /** From 0 to 1. Below 1, `more` goes on. */
+  done: number
   /** Seconds since the start of the capture. */
   from: number
   to: number
@@ -84,7 +88,9 @@ export interface CapturesApi {
   /** Asks for a file anywhere on the computer. Null when the person cancels. */
   pick: (projectId: string, id: string) => Promise<CaptureSummary | null>
   talks: (id: string, from: number, count: number) => Promise<TalkRow[]>
+  /** What it finds in a moment. A filter over many packets takes longer, and `more` goes on with it. */
   view: (id: string, spec: ViewSpec) => Promise<CaptureView>
+  more: (id: string, view: number) => Promise<CaptureView>
   rows: (id: string, view: number, from: number, count: number) => Promise<PacketRow[]>
   packet: (id: string, no: number) => Promise<ShownPacket>
   /** The capture as an item for other tools. One from outside the project is copied first. */
@@ -92,7 +98,7 @@ export interface CapturesApi {
   close: (id: string) => Promise<void>
 }
 
-export const CAPTURE_METHODS = ['list', 'open', 'pick', 'talks', 'view', 'rows', 'packet', 'item', 'close'] as const satisfies ReadonlyArray<keyof CapturesApi>
+export const CAPTURE_METHODS = ['list', 'open', 'pick', 'talks', 'view', 'more', 'rows', 'packet', 'item', 'close'] as const satisfies ReadonlyArray<keyof CapturesApi>
 
 /** How far the reading of a capture is, from 0 to 1. */
 export interface CaptureProgress {

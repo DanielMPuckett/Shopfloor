@@ -113,7 +113,8 @@ export function openPacket(index: CaptureIndex, i: number): Opened {
 const APP_FROM = PROTOCOLS.findIndex((p) => p.id === 'udp') + 1
 const isApp = (layer: Layer): boolean => PROTOCOLS.findIndex((p) => p.id === layer.protocol) >= APP_FROM
 
-function infoOf(index: CaptureIndex, i: number, d: Dissection): string {
+/** What the packet does, in one line. */
+export function infoOf(index: CaptureIndex, i: number, d: Dissection): string {
   const { packets } = index
   const say = (layer: Layer | undefined): string => {
     try {
