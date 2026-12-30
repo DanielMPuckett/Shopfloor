@@ -219,7 +219,7 @@ describe.each(TASKS)('a real run that $title', (real) => {
 
       const transcript: string[] = []
       // Also when it takes too long
-      onTestFailed(() => console.log(transcript.join('\n')))
+      onTestFailed(() => void process.stdout.write(`${transcript.join('\n')}\n`))
       const send = (_channel: string, message: { type?: string; content?: string }): void => {
         if (message.content != null) transcript.push(`${message.type}: ${message.content}`)
       }
