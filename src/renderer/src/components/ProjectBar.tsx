@@ -8,7 +8,7 @@ import { useAppStore } from '@stores/appStore'
 // ---------------------------------------------------------------------------
 // ProjectBar: the open project's switcher and tabs, shown inside TopBar.
 //
-// Tab set is Board / Pipelines / Review / Code per the M3-06 design — the
+// Tab set began as Board / Pipelines / Review / Code in the M3-06 design — the
 // existing Tasks page (project landing / Mission HUD) isn't one of these
 // tabs; it's reached via the project switcher below (same destination the
 // old Sidebar's project click used), matching pre-ticket behavior.
@@ -102,6 +102,7 @@ export function ProjectBar({ projectId }: ProjectBarProps): React.JSX.Element | 
   const isPipelines = location.pathname.includes('/pipeline')
   const isReview = location.pathname.includes('/review')
   const isCode = location.pathname.includes('/code')
+  const isTools = location.pathname.includes('/tools')
   // Grade history is opened from Metrics.
   const isMetrics = location.pathname.includes('/metrics') || location.pathname.includes('/improvement')
   const isEvaluation = location.pathname.includes('/evaluation')
@@ -139,6 +140,11 @@ export function ProjectBar({ projectId }: ProjectBarProps): React.JSX.Element | 
         label="Code"
         active={isCode}
         onClick={() => go(`/projects/${project.id}/code`)}
+      />
+      <ProjectTab
+        label="Tools"
+        active={isTools}
+        onClick={() => go(`/projects/${project.id}/tools`)}
       />
       <ProjectTab
         label="Metrics"

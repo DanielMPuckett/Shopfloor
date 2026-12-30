@@ -10,6 +10,7 @@ import { getDatabase } from '../db/database'
 import { getWaveSteps } from '../game/wave-service'
 import { executePipeline, requestManualTakeover, resolveGate, type PipelineContext } from '../pipeline/runner'
 import type { TaskAttachment } from '../../shared/item-types'
+import { SAMPLE_CIRCUIT, sampleFiles } from '../../shared/sample-project'
 import { findToolAction } from '../../shared/tools'
 import { buildCommand } from '../testing/build-command'
 import { taskAsItem } from '../tasks/task-items'
@@ -161,7 +162,7 @@ beforeEach(() => {
 
 afterEach(() => {
   db.close()
-  rmSync(dir, { recursive: true, force: true })
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
 })
 
 async function run(
@@ -481,6 +482,8 @@ describe('an agent that uses Shopfloor’s tools', () => {
     expect(await run(graph([worker([CHECK])]))).toEqual(ok)
     expect(JSON.parse(answers[0])).toMatchObject({ passed: true, summary: 'Ready to start: 1' })
     expect(answers[1]).toMatch(/^Error: Item 1: /)
+    // What it needs to do it right, which it is only told now
+    expect(answers[1]).toContain('as JSON Schema: {')
     expect(answers[2]).toBe('Error: There is no setting "speed".')
     const uses = lastTry()?.toolUses
     expect(uses).toMatchObject([
@@ -489,6 +492,23 @@ describe('an agent that uses Shopfloor’s tools', () => {
       { problem: 'There is no setting "speed".' }
     ])
     expect(JSON.parse(uses?.[0].input ?? '')).toEqual({ items: [ready] })
+  })
+
+  it('is told about a file by its name, not in words that the file doesn’t have', async () => {
+    writeFileSync(join(dir, 'station.circuit.yaml'), String(sampleFiles()[SAMPLE_CIRCUIT]))
+    let answer = ''
+    agentTurn = async (_name, ctx) => {
+      answer = (await ctx.mcpTools?.get('schematic_editor_check_wiring')?.call({ file: 'station.circuit.yaml' }))?.content ?? ''
+      return 'Done.'
+    }
+    expect(await run(graph([worker(['schematic-editor/check-wiring'])]))).toEqual(ok)
+    expect(answer).toContain('LIGTH')
+    expect(JSON.parse(answer)).toMatchObject({ summary: '2 warnings in the wiring', items: [{ type: 'circuit', value: { file: { path: 'station.circuit.yaml' } } }] })
+    expect(answer).not.toContain('nets')
+    // An item that another step passes on is shown as it is, with a warning
+    const passed: PortItem = { type: 'circuit', value: { name: 'Station', file: { path: 'station.circuit.yaml' }, parts: [], nets: [] } }
+    const { text: shown } = describeInputs({ ports: { in: [passed] }, ids: [] } as unknown as StepInputs)
+    expect(shown).toContain('Read the file itself')
   })
 
   it('can’t start with a tool that Shopfloor doesn’t have', async () => {

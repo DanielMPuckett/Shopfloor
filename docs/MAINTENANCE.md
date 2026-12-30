@@ -260,6 +260,17 @@ because a `STB_GNU_UNIQUE` symbol stops glibc from unloading the library. To rep
 build better-sqlite3 with `-fno-gnu-unique`: 2 of 8 runs crashed without the setup file, and 0 of
 23 with it. The older `'forks'` crash above was not investigated.
 
+**Git that hangs on Windows, December 2026 (PR 483).** On Windows, a program that is started gets every
+pipe that is open for starting programs at that moment, also those of another thread. With `'threads'`,
+two test files that start a program together can therefore give git's output pipe to the other program.
+Git ends, but Node.js waits until the pipe closes, which is when the other program ends. When that was
+esbuild, which stays for as long as its test file runs, tests and hooks ran into their 30 seconds, a
+different one each time. It was measured: git had exited after 48 ms, and its pipe closed 9 seconds
+later, in the same moment as the program that was started with it. So `vitest.config.ts` uses `'forks'`
+on GitHub's Windows, where 8 of 8 runs had no such wait and no crash. Other computers keep `'threads'`
+because of the crash above. If git hangs in tests on your own Windows computer, try `--pool=forks`: that
+crash was seen with an older Vitest. The app isn't affected, as it starts programs from one thread.
+
 **If `vitest run` still fails with this error** (e.g. on a CI runner or OS where the threads
 pool behaves differently, or if a future change reintroduces fork-pool usage somewhere): rerun
 it before treating the failure as a real regression. Only treat a failure as real once the same

@@ -24,6 +24,7 @@ import type {
   RuleTier
 } from './pipeline-types'
 import { canBeText } from './item-types'
+import { secretProblems } from './vault'
 import { findTool, joinPorts, SHARED_TYPE, toolAccessProblem, toolCall, toolCallProblems, toolPorts } from './tools'
 
 // ---------------------------------------------------------------------------
@@ -563,6 +564,7 @@ export function pipelineProblems(pipeline: PipelineData, pipelineNames: string[]
     if (step.type === 'invoke-model') found.push(...((step as InvokeModelStep).tools ?? []).flatMap((name) => toolAccessProblem(name) ?? []))
     if (step.type === 'run-shell' && blank('command')) found.push('Enter a command')
     if (step.type === 'custom' && blank('exec')) found.push('Enter a program to run')
+    found.push(...secretProblems(step))
     const call = toolCall(step)
     if (call != null) found.push(...toolCallProblems(call))
     if (step.type === 'if-grade-below' && blank('dimension')) found.push('Enter what is graded')

@@ -2,7 +2,10 @@ import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '@components/ui/Button'
 import { Input } from '@components/ui/Input'
-import { FolderOpen, GitBranch, FilePlus } from 'lucide-react'
+import { Boxes, FolderOpen, GitBranch, FilePlus } from 'lucide-react'
+import { ModelPicker } from '@components/pipeline/ModelPicker'
+import { Hint } from '@components/ui/Hint'
+import { errorReason } from '@renderer/lib/error-reason'
 import { ProjectSetupWizard, type WizardConfig } from '@components/ProjectSetupWizard'
 import { useAppStore } from '@stores/appStore'
 import type { Project } from '@shared/ipc-types'
@@ -64,7 +67,8 @@ export function EmptyState(): React.JSX.Element {
   const [error, setError] = React.useState<string | null>(null)
   const [cloneUrl, setCloneUrl] = React.useState('')
   const [newProjectName, setNewProjectName] = React.useState('')
-  const [source, setSource] = React.useState<'clone' | 'new' | null>(null)
+  const [source, setSource] = React.useState<'clone' | 'new' | 'sample' | null>(null)
+  const [sampleModel, setSampleModel] = React.useState('')
 
   // Shared by open-folder, clone, and new. A project that already has
   // pipelines is ready: setting it up again would write over them.
@@ -122,6 +126,21 @@ export function EmptyState(): React.JSX.Element {
     }
   }
 
+  async function handleCreateSample(): Promise<void> {
+    setError(null)
+    setLoading(true)
+    try {
+      const { project } = await window.shopfloor.projects.createSample(sampleModel)
+      setProjects(await window.shopfloor.projects.list())
+      setActiveProjectId(project.id)
+      void navigate(`/projects/${project.id}/board`)
+    } catch (err) {
+      setError(errorReason(err, 'The sample could not be made. Please try again.'))
+    } finally {
+      setLoading(false)
+    }
+  }
+
   async function handleWizardComplete(config: WizardConfig): Promise<void> {
     if (pending == null) return
     setError(null)
@@ -170,9 +189,29 @@ export function EmptyState(): React.JSX.Element {
             <FilePlus size={16} />
             Start a new one
           </Button>
+          <Button variant="secondary" aria-expanded={source === 'sample'} onClick={() => setSource('sample')}>
+            <Boxes size={16} />
+            Try a sample
+          </Button>
         </div>
 
-        {source !== null && (
+        {source === 'sample' && (
+          <form
+            aria-label="Sample project"
+            className="flex w-full max-w-sm items-start gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void handleCreateSample()
+            }}
+          >
+            <div className="flex-1"><ModelPicker value={sampleModel} onChange={setSampleModel} /></div>
+            <Button type="submit" disabled={loading || sampleModel === ''}>Make it</Button>
+            <Hint label="the sample">
+              A new folder in your documents, with one task and a pipeline. The task goes through the Work board, the Schematic editor and the Packet analyzer, and the model you choose repairs a mistake in a circuit.
+            </Hint>
+          </form>
+        )}
+        {(source === 'clone' || source === 'new') && (
           <form
             className="flex w-full max-w-sm gap-2"
             onSubmit={(e) => {

@@ -16,7 +16,7 @@ describe('detectLanguages', () => {
   })
 
   afterEach(() => {
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
   })
 
   it('detects JS/TS via package.json + tsconfig.json', () => {
@@ -71,7 +71,7 @@ describe('resolveTooling', () => {
   it('de-duplicates javascript and typescript to a single ESLint entry', () => {
     const config = resolveTooling(['javascript', 'typescript'])
     expect(config.tools).toHaveLength(1)
-    expect(config.tools[0].command).toBe('npx eslint . --format json')
+    expect(config.tools[0].command).toBe('npx --no-install eslint . --format json')
   })
 
   it('returns no tools for an empty language list', () => {
@@ -111,7 +111,7 @@ describe('the tech debt of a project', () => {
   })
   afterEach(() => {
     db.close()
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
   })
 
   const eslint = (...found: Array<[file: string, rule: string, severity: 1 | 2]>): void =>

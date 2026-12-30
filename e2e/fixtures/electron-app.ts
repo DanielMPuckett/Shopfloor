@@ -5,6 +5,7 @@ import path from 'path'
 import { startMockOllama } from './mock-ollama'
 import type { MockOllamaServer } from './mock-ollama'
 import { createTempUserData } from './user-data'
+import { useWindowSize } from './electron'
 
 // A test fixture that launches the built Electron app with a mock Ollama
 // server injected via OLLAMA_BASE_URL.  Use this fixture for integration /
@@ -34,7 +35,8 @@ export const test = base.extend<{
         NODE_ENV: 'test',
         ELECTRON_IS_DEV: '0',
         SHOPFLOOR_E2E: '1',
-        OLLAMA_BASE_URL: `http://127.0.0.1:${mockOllama.port}`
+        // A real one only for the test that asks for it (real-agents.yml)
+        OLLAMA_BASE_URL: process.env.REAL_OLLAMA_URL ?? `http://127.0.0.1:${mockOllama.port}`
       }
     })
     await use(app)
@@ -48,6 +50,7 @@ export const test = base.extend<{
   page: async ({ electronApp }, use) => {
     const win = await electronApp.firstWindow()
     await win.waitForLoadState('domcontentloaded')
+    await useWindowSize(electronApp)
     await use(win)
   }
 })

@@ -259,6 +259,8 @@ export interface InvokeModelStep {
   mcp_servers?: string[]
   // The actions of Shopfloor's own tools it may use, each as `tool/action`. It can't use any other.
   tools?: string[]
+  // Its commands run in the Isolated run space, with the project's limits (`run_space` of the project).
+  run_space?: boolean
   // The agent gets the project's copies of these (src/main/library/step-library.ts).
   library?: StepLibraryItem[]
   // M2-09: marks this step as a "planner" whose raw output is parsed as
@@ -298,6 +300,10 @@ export interface RunShellStep {
   type: 'run-shell'
   name: string
   command: string
+  /** The command runs in the Isolated run space, with the project's limits. */
+  run_space?: boolean
+  /** Secrets of the vault that its command gets: the variable, and the name of the secret. */
+  secrets?: Record<string, string>
   continue_on_error?: boolean
   // M3-02: file paths (relative to the run's worktree) this step is
   // expected to write to. There's no real filesystem-write interception in
@@ -315,6 +321,10 @@ export interface RunTestsStep {
   type: 'run-tests'
   name: string
   command?: string
+  /** The command runs in the Isolated run space, with the project's limits. */
+  run_space?: boolean
+  /** Secrets of the vault that its command gets: the variable, and the name of the secret. */
+  secrets?: Record<string, string>
   continue_on_error?: boolean
 }
 
@@ -345,6 +355,8 @@ export interface CustomStep {
   inputs?: string[]
   outputs?: string[]
   timeout?: number
+  /** Secrets of the vault that its command gets: the variable, and the name of the secret. */
+  secrets?: Record<string, string>
   continue_on_error?: boolean
   // M3-02 — see RunShellStep.touches_files above for why this is a
   // developer declaration (and snake_cased) rather than real write

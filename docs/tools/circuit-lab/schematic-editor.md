@@ -5,7 +5,7 @@ Draws circuits from a parts library and checks the wiring.
 - **Group:** Circuit lab, Electrical engineering
 - **Who uses it:** Electrical engineers, hobbyists, students
 - **Existing products:** Altium Designer, OrCAD, KiCad, EasyEDA
-- **Status:** Selected, not built
+- **Status:** Built
 
 ## What it must do
 
@@ -20,8 +20,8 @@ Draws circuits from a parts library and checks the wiring.
 
 ## How it interacts with the system
 
-- **Receives:** `project-files`, `text`, `part`
-- **Produces:** `circuit`, `part`, `image`, `document`
+- **Receives:** `project-files`, `text`, `part`, `circuit`
+- **Produces:** `circuit`, `part`, `finding`, `image`, `document`, `project-files`
 - **Saves:** Schematics and part libraries are text files in the project.
 - **Limits and approvals:** Agents may edit schematics in a worktree. Ordering parts is never automatic.
 - **Works with:** [Circuit simulator](../circuit-lab/circuit-simulator.md), [Board layout editor](../circuit-board-designer/board-layout-editor.md), [Virtual circuit board](../device-simulator/virtual-circuit-board.md)
@@ -38,7 +38,7 @@ An agent proposes a sensor circuit, the wiring check runs, the Circuit simulator
   exec: shopfloor tool schematic-editor check-wiring
 ```
 
-This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
+The command also has `import-kicad` and `export`. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

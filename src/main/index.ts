@@ -7,6 +7,7 @@ import { configureAutoUpdater } from './updater'
 import { openLink } from './open-link'
 import { providerRegistry } from './providers/registry'
 import { closeAllSessions } from './terminal/interactive-session'
+import { appVault, clearCopied, lockWhenAway } from './vault/app-vault'
 import { flushAstServices } from './yaml/ast-service'
 import icon from '../../build/icon.png?asset'
 
@@ -92,6 +93,7 @@ void app.whenReady().then(() => {
   recoverRunsAfterRestart({ globalDb, getProjectDb, win: mainWindow })
   automaticStarts.begin()
   app.on('before-quit', () => automaticStarts.end())
+  lockWhenAway()
   configureAutoUpdater(mainWindow)
 
   app.on('activate', function () {
@@ -112,4 +114,6 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   flushAstServices()
   closeAllSessions()
+  appVault().lock()
+  void clearCopied()
 })

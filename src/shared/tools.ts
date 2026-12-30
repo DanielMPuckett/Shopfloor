@@ -106,6 +106,12 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
         ]
       },
       {
+        id: 'set-up',
+        name: 'Set up this computer',
+        summary: 'Prepares Windows for run spaces, once per computer. Other systems need nothing.',
+        approval: 'It adds a Windows account and firewall rules to this computer, which run spaces need. Windows asks for permission too.'
+      },
+      {
         id: 'save-snapshot',
         name: 'Save a snapshot',
         summary: 'Saves all files that a command in the run space can change, so that you can go back to them.',
@@ -123,6 +129,98 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
         name: 'Delete a snapshot',
         summary: 'Deletes a snapshot and frees the space it took. Your files stay as they are.',
         options: [{ name: 'name', kind: 'text', required: true, summary: 'The name of the snapshot.' }]
+      }
+    ]
+  },
+  {
+    id: 'password-and-secrets-vault',
+    name: 'Password and secrets vault',
+    group: 'Code and dependency security',
+    field: 'Cyber security',
+    summary: 'Keeps logins, keys and certificates encrypted on this computer, and hands them to pipelines without showing them.',
+    accepts: ['text', 'secret-ref'],
+    produces: ['secret-ref'],
+    worksWith: ['secret-scanner', 'encryption-and-certificate-toolkit', 'server-connection-manager'],
+    actions: [
+      {
+        id: 'check-refs',
+        name: 'Check the named secrets',
+        summary: 'Passes when every secret that the pipeline or an item names is in the vault, and none of their values are in the log of the run.'
+      }
+    ]
+  },
+  {
+    id: 'schematic-editor',
+    name: 'Schematic editor',
+    group: 'Circuit lab',
+    field: 'Electrical engineering',
+    summary: 'Draws circuits from a parts library and checks the wiring.',
+    accepts: ['project-files', 'text', 'part', 'circuit'],
+    produces: ['circuit', 'finding', 'image', 'document', 'project-files'],
+    worksWith: ['circuit-simulator', 'board-layout-editor', 'virtual-circuit-board'],
+    actions: [
+      {
+        id: 'check-wiring',
+        name: 'Check the wiring',
+        summary: 'Passes when no schematic has an error, such as a pin without a connection, outputs that clash or missing power.',
+        options: [
+          { name: 'file', kind: 'text', summary: 'The schematic to check, also one of KiCad. When left out, the one it received, or else all of the project.' },
+          { name: 'strict', kind: 'flag', summary: 'Do not pass with warnings either.' }
+        ]
+      },
+      {
+        id: 'import-kicad',
+        name: 'Import a KiCad project',
+        summary: 'Makes a schematic from a KiCad project, with the same parts and connections, and lists what it could not take over.',
+        options: [
+          { name: 'file', kind: 'text', required: true, summary: 'The main sheet, which ends in .kicad_sch.' },
+          { name: 'to', kind: 'text', summary: 'The file to make, which ends in .circuit.yaml. Next to the original when left out.' },
+          { name: 'replace', kind: 'flag', summary: 'Write over that file when it is already there.' }
+        ]
+      },
+      {
+        id: 'export',
+        name: 'Export for other programs',
+        summary: 'Writes a schematic as a KiCad project, a netlist, pictures and a PDF file.',
+        options: [
+          { name: 'file', kind: 'text', summary: 'The schematic to export. When left out, the one it received, or else all of the project.' },
+          { name: 'as', kind: 'text', summary: 'kicad, netlist, pictures or pdf, or several of them with commas. All of them when left out.' },
+          { name: 'to', kind: 'text', summary: 'The folder for the files. Next to the schematic when left out.' },
+          { name: 'replace', kind: 'flag', summary: 'Write over files that are already there with other content.' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'packet-analyzer',
+    name: 'Packet analyzer',
+    group: 'Network lab and packet analyzer',
+    field: 'IT',
+    summary: 'Opens captures of network traffic, and shows who talked to whom and what went wrong.',
+    accepts: ['capture', 'host'],
+    produces: ['capture', 'evidence', 'dataset'],
+    worksWith: ['network-intrusion-detector', 'web-traffic-inspector', 'network-troubleshooting-kit'],
+    actions: [
+      {
+        id: 'analyze',
+        name: 'Look for problems in a capture',
+        summary: 'Passes when the capture has no unexpected address, no packet that was sent again and no connection that failed.',
+        options: [
+          { name: 'file', kind: 'text', summary: 'The capture to look at. When left out, the one it received, or else all of the project.' },
+          { name: 'expect', kind: 'text', summary: 'The addresses and networks that may be in it, such as 192.168.1.0/24, 203.0.113.7. Any address is fine when left out.' },
+          { name: 'repeats', kind: 'number', summary: 'How many packets may be sent again. None when left out.' }
+        ]
+      },
+      {
+        id: 'record',
+        name: 'Record network traffic',
+        summary: 'Records what goes through a network card of this computer. Passes when there was any traffic.',
+        approval: 'It records network traffic, which can hold messages of other people. Only allow it on a network that you may monitor. The system can ask for your password too.',
+        options: [
+          { name: 'seconds', kind: 'number', summary: 'How long it records. 10 when left out, and an hour at most.' },
+          { name: 'card', kind: 'text', summary: 'The network card, such as eth0. When left out, the first one that is connected.' },
+          { name: 'address', kind: 'text', summary: 'Only record what goes to or comes from this address. A computer that the step received is used when left out.' }
+        ]
       }
     ]
   },
@@ -146,7 +244,7 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
 ]
 
 /** Tools that still miss their screen or their lesson. Empty at the end of each phase (#138). */
-export const UNFINISHED_TOOLS: readonly string[] = ['isolated-run-space']
+export const UNFINISHED_TOOLS: readonly string[] = []
 
 export function findTool(id: string): BuiltTool | undefined {
   return BUILT_TOOLS.find((t) => t.id === id)

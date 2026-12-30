@@ -177,16 +177,38 @@ test.describe('Packaged build smoke test', () => {
     }
   })
 
+  // Both need files that only they use: the thread that reads a capture, and the letters of a PDF
+  test('a capture opens, and a schematic becomes a PDF', async ({ page, electronApp }) => {
+    const { projectDir, cleanup } = await createTempProject()
+    try {
+      const capture = await page.evaluate(async (dir) => {
+        const project = await window.shopfloor.projects.register(dir)
+        await window.shopfloor.schematics.create(project.id, 'Lamp')
+        return window.shopfloor.captures.sample(project.id, 'sample')
+      }, projectDir)
+      expect(capture).toMatchObject({ packets: 44, failed: 3 })
+      const { program, app } = await electronApp.evaluate(({ app }) => ({ program: process.execPath, app: app.getAppPath() }))
+      const { stdout, stderr } = spawnSync(program, [path.join(app, 'out/main/cli.js'), 'tool', 'schematic-editor', 'export', '--as=pdf', '--to=made'], { cwd: projectDir, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8' })
+      expect({ stdout, stderr }).toMatchObject({ stderr: '' })
+      const [pdf] = readdirSync(path.join(projectDir, 'made')).filter((file) => file.endsWith('.pdf'))
+      expect(readFileSync(path.join(projectDir, 'made', pdf)).subarray(0, 5).toString()).toBe('%PDF-')
+    } finally {
+      await electronApp.close()
+      await cleanup()
+    }
+  })
+
   test('a command runs in an isolated run space', async ({ electronApp }) => {
-    test.skip(process.platform !== 'linux', 'The other systems follow in #100 and #101')
     const { projectDir, cleanup } = await createTempProject()
     try {
       const { program, app } = await electronApp.evaluate(({ app }) => ({ program: process.execPath, app: app.getAppPath() }))
-      const args = [path.join(app, 'out/main/cli.js'), 'tool', 'isolated-run-space', 'run', '--command=cat shopfloor.yaml; curl -s http://example.com']
-      const { stdout, stderr } = spawnSync(program, args, { cwd: projectDir, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8' })
+      const tool = (...args: string[]): { stdout: string; stderr: string } =>
+        spawnSync(program, [path.join(app, 'out/main/cli.js'), 'tool', 'isolated-run-space', ...args], { cwd: projectDir, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8' })
+      if (process.platform === 'win32') expect(tool('set-up').stderr).toBe('')
+      const { stdout, stderr } = tool('run', process.platform === 'win32' ? '--command=type shopfloor.yaml& curl -s http://example.com' : '--command=cat shopfloor.yaml; curl -s http://example.com')
       expect(stderr).toBe('')
       expect(stdout).toContain('version: 1')
-      expect(stdout).toContain('✗ example.com:80: host is not on the allow list, by curl')
+      expect(stdout).toContain(`✗ example.com:80: host is not on the allow list${process.platform === 'linux' ? ', by curl' : ''}`)
     } finally {
       await electronApp.close()
       await cleanup()

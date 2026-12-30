@@ -42,7 +42,8 @@ function fileTool(
   }
 }
 
-const path = { type: 'string', description: 'Path relative to the project folder, such as src/app.ts' }
+// No lone "." in these texts: a small model then named its file ".word.txt", 8 times of 8 (ministral-3:3b)
+const path = { type: 'string', description: 'Path relative to the project folder, such as notes.txt or src/app.ts' }
 
 export function createFileTools(root: string): McpTool[] {
   return [
@@ -53,7 +54,7 @@ export function createFileTools(root: string): McpTool[] {
         description: 'Lists the files and folders in one folder of the project. Folder names end with a slash.',
         inputSchema: {
           type: 'object',
-          properties: { path: { ...path, description: 'Folder relative to the project folder. Use . for the project folder' } }
+          properties: { path: { ...path, description: 'Folder relative to the project folder, such as src. Leave it out for the project folder itself' } }
         }
       },
       async (args, locate) => {

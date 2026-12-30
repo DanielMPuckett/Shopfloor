@@ -5,7 +5,7 @@ Tracks tasks through custom stages, with sprints and automation.
 - **Group:** Project and product planning, Project and product planning
 - **Who uses it:** Developers, project managers, product owners
 - **Existing products:** Jira, Linear, Trello, Asana
-- **Status:** Selected, not built
+- **Status:** Built
 
 ## What it must do
 
@@ -38,7 +38,7 @@ Moving a task to Ready starts its pipeline. The task moves to Done only when the
   exec: shopfloor tool work-board-and-backlog check-ready
 ```
 
-This action is built. It checks the goal and the acceptance rules, not blockers yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This action is built. It checks the goal, the acceptance rules and unfinished blockers. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

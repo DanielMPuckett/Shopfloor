@@ -1,6 +1,6 @@
 {
   "extends": "@electron-toolkit/tsconfig/tsconfig.node.json",
-  "include": ["e2e/**/*", "playwright.config.*", "src/preload/index.d.ts", "src/shared/*.ts", "src/main/authorized/s*.ts", "src/shared/testing/fake-claude-model.ts"],
+  "include": ["e2e/**/*", "playwright.config.*", "src/preload/index.d.ts", "src/shared/*.ts", "src/shared/circuit/**/*.ts", "src/shared/capture/**/*.ts", "src/shared/library/*.ts", "src/main/authorized/s*.ts", "src/shared/testing/fake-claude-model.ts"],
   "compilerOptions": {
     "strict": true,
     "composite": true,

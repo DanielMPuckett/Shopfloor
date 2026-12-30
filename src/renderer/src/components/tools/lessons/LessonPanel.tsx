@@ -1,11 +1,14 @@
 import * as React from 'react'
-import { Check, GraduationCap, X } from 'lucide-react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Check, Copy, GraduationCap, X } from 'lucide-react'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Button } from '@components/ui/Button'
 import { toast } from '@components/ui/Toast'
 import { errorReason } from '@renderer/lib/error-reason'
+import { cn } from '@renderer/lib/utils'
 import { TOOL_LESSONS } from '.'
-import type { ToolLesson } from './lesson'
+import type { LessonPage, ToolLesson } from './lesson'
+import { toolScreen } from '@renderer/lib/send-to'
+import { findTool } from '@shared/tools'
 
 /** The open lesson is part of the address, so that Learn can link to it and a reload keeps it. */
 export const LESSON_PARAM = 'lesson'
@@ -51,12 +54,12 @@ export function LearnButton({ toolId, lessons = TOOL_LESSONS }: ToolLessonProps)
 }
 
 /** The open lesson, to the right of the tool. `state` is what its steps check. */
-export function LessonPanel({ toolId, state, lessons = TOOL_LESSONS }: ToolLessonProps & { state: unknown }): React.JSX.Element | null {
+export function LessonPanel({ toolId, state, here = 'tool', onMake, className, lessons = TOOL_LESSONS }: ToolLessonProps & { state: unknown; here?: LessonPage; onMake?: () => Promise<void>; className?: string }): React.JSX.Element | null {
   const { own, open, show } = useOpenLesson(toolId, lessons)
-  return open == null ? null : <OpenLesson key={open.id} lesson={open} others={own.filter((l) => l !== open)} state={state} onShow={show} />
+  return open == null ? null : <OpenLesson key={open.id} lesson={open} others={own.filter((l) => l !== open)} state={state} here={here} onMake={onMake} onShow={show} className={className} />
 }
 
-function OpenLesson({ lesson, others, state, onShow }: { lesson: ToolLesson; others: ToolLesson[]; state: unknown; onShow: (id: string | null) => void }): React.JSX.Element {
+function OpenLesson({ lesson, others, state, here, onMake, onShow, className }: { lesson: ToolLesson; others: ToolLesson[]; state: unknown; here: LessonPage; onMake?: () => Promise<void>; onShow: (id: string | null) => void; className?: string }): React.JSX.Element {
   const { steps } = lesson
   /** Null until it is known how far the learner was. */
   const [at, setAt] = React.useState<number | null>(null)
@@ -83,7 +86,8 @@ function OpenLesson({ lesson, others, state, onShow }: { lesson: ToolLesson; oth
   }, [lesson.id, steps.length])
 
   const step = at != null ? steps[at] : undefined
-  const passed = did || (step != null && (step.done == null || step.done(state, start)))
+  const elsewhere = step?.page != null && step.page !== here ? step.page : null
+  const passed = did || (step != null && elsewhere == null && (step.done == null || step.done(state, start)))
   React.useEffect(() => {
     if (step?.done != null && passed) setDid(true)
   }, [step, passed])
@@ -98,7 +102,7 @@ function OpenLesson({ lesson, others, state, onShow }: { lesson: ToolLesson; oth
   }
 
   return (
-    <aside aria-label="Lesson" className="flex w-80 shrink-0 flex-col overflow-auto border-l border-border bg-bg-subtle p-4 max-lg:max-h-1/2 max-lg:w-full max-lg:border-l-0 max-lg:border-t">
+    <aside aria-label="Lesson" className={cn('flex w-80 shrink-0 flex-col overflow-auto border-l border-border bg-bg-subtle p-4 max-lg:max-h-1/2 max-lg:w-full max-lg:border-l-0 max-lg:border-t', className)}>
       <div className="flex items-start gap-2">
         <h2 className="min-w-0 flex-1 text-sm font-semibold text-text">{lesson.title}</h2>
         <Button variant="ghost" size="sm" aria-label="Close lesson" onClick={() => onShow(null)}>
@@ -110,7 +114,12 @@ function OpenLesson({ lesson, others, state, onShow }: { lesson: ToolLesson; oth
           <p className="mb-4 text-xs text-text-muted">Step {at + 1} of {steps.length}</p>
           <h3 className="mb-2 text-sm font-medium text-text">{step.title}</h3>
           <p className="text-sm text-text">{step.text}</p>
-          {step.done != null && (
+          {elsewhere != null && <OtherPage page={elsewhere} lesson={lesson} />}
+          {step.make != null && elsewhere == null && onMake != null && (
+            <Button size="sm" variant="secondary" className="mt-3 self-start" disabled={passed} onClick={() => void onMake().catch((err: unknown) => toast.error('It could not be made', { description: errorReason(err, 'Please try again.') }))}>{step.make}</Button>
+          )}
+          {step.practice === true && <PracticeCommand lessonId={lesson.id} />}
+          {step.done != null && elsewhere == null && (
             <p aria-live="polite" className="mt-3 flex items-center gap-1.5 text-sm text-text-muted">
               {passed ? <><Check size={14} aria-hidden="true" className="text-success" /> You did it</> : (step.hint ?? 'Waiting for you to do this')}
             </p>
@@ -134,5 +143,41 @@ function OpenLesson({ lesson, others, state, onShow }: { lesson: ToolLesson; oth
         </>
       )}
     </aside>
+  )
+}
+
+function OtherPage({ page, lesson }: { page: LessonPage; lesson: ToolLesson }): React.JSX.Element {
+  const { id: projectId = '' } = useParams<{ id: string }>()
+  const navigate = useNavigate()
+  const address = page === 'pipelines' ? `/projects/${projectId}/pipeline` : toolScreen(projectId, lesson.tool)
+  return (
+    <Button size="sm" className="mt-3 self-start" onClick={() => void navigate(`${address}?${LESSON_PARAM}=${lesson.id}`)}>
+      Open {page === 'pipelines' ? 'Pipelines' : (findTool(lesson.tool)?.name ?? 'the tool')}
+    </Button>
+  )
+}
+
+function PracticeCommand({ lessonId }: { lessonId: string }): React.JSX.Element {
+  const { id: projectId = '' } = useParams<{ id: string }>()
+  const [command, setCommand] = React.useState<string | null>(null)
+  const [problem, setProblem] = React.useState<string | null>(null)
+  React.useEffect(() => {
+    window.shopfloor.toolLessons.practice(projectId, lessonId).then(setCommand, (err: unknown) => setProblem(errorReason(err, 'The practice program could not be made.')))
+  }, [projectId, lessonId])
+
+  if (problem != null) return <p role="alert" className="mt-3 text-sm text-error">{problem}</p>
+  return (
+    <div className="mt-3 flex items-start gap-2 bg-floor p-2">
+      <code className="min-w-0 flex-1 break-all font-mono text-xs text-text">{command}</code>
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label="Copy the command"
+        disabled={command == null}
+        onClick={() => void navigator.clipboard.writeText(command ?? '').then(() => toast.success('Copied'), () => toast.error('It could not be copied'))}
+      >
+        <Copy size={14} aria-hidden="true" />
+      </Button>
+    </div>
   )
 }

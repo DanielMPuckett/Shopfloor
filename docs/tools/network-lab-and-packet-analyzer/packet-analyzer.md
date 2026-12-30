@@ -5,7 +5,7 @@ Captures and decodes network traffic.
 - **Group:** Network lab and packet analyzer, IT
 - **Who uses it:** Network engineers, Red team, Blue team
 - **Existing products:** Wireshark, tcpdump
-- **Status:** Selected, not built
+- **Status:** Built
 
 ## What it must do
 
@@ -22,7 +22,7 @@ Captures and decodes network traffic.
 - **Receives:** `capture`, `host`
 - **Produces:** `capture`, `evidence`, `dataset`
 - **Saves:** Captures are local files. Large ones are indexed so filters stay quick.
-- **Limits and approvals:** Live capture needs system permission and a network the user may monitor.
+- **Limits and approvals:** Live capture needs system permission and a network the user may monitor. See [ADR-026](../../adr/ADR-026-recording-network-traffic.md).
 - **Works with:** [Network intrusion detector](../detection-and-log-analysis/network-intrusion-detector.md), [Web traffic inspector](../api-client-and-web-traffic-inspector/web-traffic-inspector.md), [Network troubleshooting kit](../network-lab-and-packet-analyzer/network-troubleshooting-kit.md)
 
 ## How it is used in a pipeline
@@ -34,10 +34,10 @@ When a connection test fails, the pipeline records a short capture and an agent 
 ```yaml
 - type: custom
   name: packet-analyzer
-  exec: shopfloor tool packet-analyzer analyze
+  exec: shopfloor tool packet-analyzer analyze --expect=192.168.1.0/24 --repeats=3
 ```
 
-This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
+See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

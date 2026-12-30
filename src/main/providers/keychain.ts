@@ -24,7 +24,7 @@ function writeAll(creds: CredentialsMap): void {
 }
 
 /** Without a keyring on Linux, Electron would "encrypt" with a password that everybody knows. */
-async function isProtected(): Promise<boolean> {
+export async function isProtected(): Promise<boolean> {
   if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text') return false
   return safeStorage.isAsyncEncryptionAvailable()
 }

@@ -1,5 +1,6 @@
 // Shared IPC types — used by both main process and renderer via preload bridge
 
+import type { FieldValue, TaskLink } from './board'
 import type { PipelineData, PortItem } from './pipeline-types'
 import type { AttachedFrom } from './item-types'
 import type { ToolResult } from './tools'
@@ -13,13 +14,23 @@ export interface Project {
 }
 
 /** The columns of the board. */
-export type TaskStage = 'backlog' | 'running' | 'needs-you' | 'in-review' | 'done'
+
+/** Something that must be true before a task is done. */
+export interface DoneWhen {
+  text: string
+  done?: boolean
+}
 
 export interface TaskChanges {
   title?: string
   description?: string
-  /** Only a run puts a task in Running. */
-  stage?: Exclude<TaskStage, 'running'>
+  /** Not the one for a run that started: only a run puts a task there. */
+  stage?: string
+  /** Puts it in a stage for done work, whatever `openChecks` says. */
+  anyway?: boolean
+  doneWhen?: DoneWhen[]
+  /** By the id of the field. Null takes the value away. */
+  fields?: Record<string, FieldValue | null>
 }
 
 export interface Task {
@@ -29,8 +40,8 @@ export interface Task {
   description: string
   /** Taken from its latest run (src/main/tasks/task-status.ts). */
   status: 'waiting' | 'running' | 'needs-you' | 'done' | 'failed' | 'stopped'
-  /** Its column on the board: from its latest run, or where a person put it since. */
-  stage: TaskStage
+  /** The id of its stage on the board: from its latest run, or where a person put it since. */
+  stage: string
   /** Whether it ever had a run. */
   started: boolean
   /** Its latest run did every step but left the project as it was. */
@@ -39,6 +50,16 @@ export interface Task {
   updatedAt: number
   sourceIssueNumber: number | null
   sourceIssueUrl: string | null
+  /** The task with the lowest comes first. */
+  position?: number
+  sprintId?: string
+  doneWhen?: DoneWhen[]
+  /** Why it isn't done yet, each to follow "because". A run that passes doesn't get it to Done either. */
+  openChecks?: string[]
+  /** Its connections with other tasks, when it has any. */
+  links?: TaskLink[]
+  /** By the id of the field, when it has any. */
+  fields?: Record<string, FieldValue>
   /** What tools attached to it. */
   items?: AttachedItem[]
 }
@@ -250,6 +271,10 @@ export type StopGateKind =
   | 'file-overlap'
   // An agent, or a tool's own step, wants to use an action that a person has to allow.
   | 'tool-approval'
+  // A step names a secret for the first time, or since its command changed.
+  | 'secret-use'
+  // Goes on by itself once the vault is open.
+  | 'vault-locked'
 
 export interface RunGatePendingPayload {
   runId: string
@@ -398,6 +423,8 @@ export const IPC_CHANNELS = {
   TASKS_CREATE: 'tasks:create',
   TASKS_LIST: 'tasks:list',
   TASKS_UPDATE: 'tasks:update',
+  /** All of the Board's own settings, by the name of the method. */
+  BOARD_CALL: 'board:call',
   TASKS_DELETE: 'tasks:delete',
   TASKS_GET_IMAGES: 'tasks:get-images',
   TASKS_ATTACH_ITEM: 'tasks:attach-item',
@@ -435,6 +462,7 @@ export const IPC_CHANNELS = {
   DIALOG_OPEN_PROJECT: 'dialog:open-project',
   PROJECTS_CLONE: 'projects:clone',
   PROJECTS_CREATE_PRACTICE: 'projects:create-practice',
+  PROJECTS_CREATE_SAMPLE: 'projects:create-sample',
   PROJECTS_CREATE_NEW: 'projects:create-new',
   PROJECT_CREATE_YAML: 'project:create-shopfloor-yaml',
   PROJECT_FACTS: 'project:facts',
@@ -564,8 +592,25 @@ export const IPC_CHANNELS = {
   RUN_MANUAL_TAKEOVER: 'run:manual-takeover',
   AUTHORIZED_TARGETS_GET: 'authorized-targets:get',
   AUTHORIZED_TARGETS_SAVE: 'authorized-targets:save',
+  /** All of the vault's, by the name of the method. */
+  VAULT_CALL: 'vault:call',
+  VAULT_CHANGED: 'vault:changed',
+  /** All of the Schematic editor's, by the name of the method. */
+  SCHEMATIC_CALL: 'schematic:call',
+  /** All of the Packet analyzer's, by the name of the method. */
+  CAPTURE_CALL: 'capture:call',
+  CAPTURE_PROGRESS: 'capture:progress',
+  RUN_SPACE_GET: 'run-space:get',
+  RUN_SPACE_SAVE_LIMITS: 'run-space:save-limits',
+  RUN_SPACE_START: 'run-space:start',
+  RUN_SPACE_STOP: 'run-space:stop',
+  RUN_SPACE_EVENT: 'run-space:event',
+  RUN_SPACE_SET_UP: 'run-space:set-up',
+  RUN_SPACE_RECORD: 'run-space:record',
+  RUN_SPACE_SNAPSHOT: 'run-space:snapshot',
   TOOL_LESSONS_PROGRESS: 'tool-lessons:progress',
   TOOL_LESSONS_SAVE: 'tool-lessons:save',
+  TOOL_LESSONS_PRACTICE: 'tool-lessons:practice',
   TOOL_LIBRARY_LIST: 'tool-library:list',
   TOOL_LIBRARY_CREATE: 'tool-library:create',
   TOOL_LIBRARY_CHANGE: 'tool-library:change',

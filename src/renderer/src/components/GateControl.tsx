@@ -2,6 +2,8 @@ import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { GateDecisionPayload, RunPause } from '@shared/ipc-types'
 import { errorReason } from '@renderer/lib/error-reason'
+import { useVault } from '@renderer/lib/use-vault'
+import { OpenVault, UnlockForm } from './tools/vault/OpenVault'
 import { Button } from './ui/Button'
 import { Input } from './ui/Input'
 import { toast } from './ui/Toast'
@@ -24,7 +26,17 @@ const GATE_QUESTION: Record<string, string> = {
   'handoff-stop': 'Start the next pipeline?',
   'file-overlap': 'Another run has changed a file this step wants to write. Continue?',
   'tool-approval': 'This step wants to use a tool that needs your approval. Allow it?',
+  'secret-use': 'This step wants to use a secret from the vault. Allow it?',
+  'vault-locked': 'This step needs the vault, which is locked. Unlock it to go on.',
   'rule-override': 'This step broke a rule. Let it pass?'
+}
+
+/** The run goes on by itself once the vault is open. */
+function VaultToUnlock(): React.JSX.Element | null {
+  const { state } = useVault()
+  if (state == null || state.unlocked) return null
+  // It takes no focus: the person may be typing elsewhere when a run stops here.
+  return state.damage != null ? <OpenVault state={state} /> : <UnlockForm state={state} />
 }
 
 export function pauseToGatePrompt(pause: RunPause): GatePrompt {
@@ -74,7 +86,7 @@ export function GateControl({ projectId, runId, stepName, gatePrompt, onResolved
       {/* A rule's own words say what was broken, not what to decide. */}
       {isRule && gatePrompt.prompt != null && <p className="text-sm">{gatePrompt.prompt}</p>}
       {(isRule ? question : (gatePrompt.prompt ?? question)) != null && (
-        <p className="text-sm text-text-muted">{isRule ? question : (gatePrompt.prompt ?? question)}</p>
+        <p className="whitespace-pre-line text-sm text-text-muted">{isRule ? question : (gatePrompt.prompt ?? question)}</p>
       )}
       {isRule && (
         <Input
@@ -88,6 +100,7 @@ export function GateControl({ projectId, runId, stepName, gatePrompt, onResolved
           }}
         />
       )}
+      {kind === 'vault-locked' && <VaultToUnlock />}
       {kind === 'manual-takeover' ? (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => navigate(`/projects/${projectId}/runs/${runId}/code`)}>
@@ -102,17 +115,19 @@ export function GateControl({ projectId, runId, stepName, gatePrompt, onResolved
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            data-testid="human-gate-approve"
-            disabled={resolving}
-            onClick={() => {
-              if (isRule && reason.trim() === '') setReasonMissing(true)
-              else void resolve('approve')
-            }}
-          >
-            {gatePrompt.approveLabel ?? (isRule ? 'Let it pass' : 'Approve')}
-          </Button>
+          {kind !== 'vault-locked' && (
+            <Button
+              size="sm"
+              data-testid="human-gate-approve"
+              disabled={resolving}
+              onClick={() => {
+                if (isRule && reason.trim() === '') setReasonMissing(true)
+                else void resolve('approve')
+              }}
+            >
+              {gatePrompt.approveLabel ?? (isRule ? 'Let it pass' : 'Approve')}
+            </Button>
+          )}
           <Button size="sm" variant="outline" data-testid="human-gate-reject" disabled={resolving} onClick={() => void resolve('reject')}>
             {gatePrompt.rejectLabel ?? (isRule ? 'Don’t let it pass' : 'Reject')}
           </Button>

@@ -55,6 +55,26 @@ run_space:
 Without `run_space`, a command can change the project (or the run's copy), has no network, 2 GB of
 memory and 10 minutes.
 
+### Pipeline steps
+
+A step with `run_space: true` uses these limits.
+
+- **A command or test step** runs its command in the run space. It gets the step's items as usual, and
+  the run's ports, but no other variables. Its exit code decides, and what was blocked is shown.
+- **An agent step** gets one tool for commands, `run_command`, which goes through the run space. The AI
+  program stays outside, because it needs its sign-in and the address of its model, and no command should
+  reach those. Its own commands, web search and helper agents are switched off, so all four AI tools work
+  the same way, on Windows too. Claude's file tools then also read only the run's copy. Codex and Grok
+  Build can't limit what their file tools read, only what they change.
+
+The work of a run is saved to its branch and pushed only when every step went well. A failed run keeps
+it on this computer.
+
+A command could leave something behind for a program outside. In a run's copy it can't change `.git`,
+`.claude`, `.codex`, `.grok` or `.mcp.json`, and the project's git hooks don't run when Shopfloor commits
+the work of such a run. **A later step without `run_space` runs the changed project with no walls**, so
+use it on those steps too. Tool servers attached to an agent step run outside as well.
+
 ### macOS
 
 - The system's log says what it blocked. Shopfloor waits until its own mark shows up in the log before the
@@ -72,6 +92,28 @@ memory and 10 minutes.
   when Shopfloor itself is stopped. Programs that leave the group are followed by `ps`, four times a
   second, so one that starts and leaves within that time can go on, still behind the walls.
 - A command can't open a port, not even for itself.
+
+### Windows
+
+- Commands run as an account of their own, `srt-sandbox`, which firewall rules keep off the network. Set up
+  this computer adds both once, and Windows asks for permission. It doesn't open the person's own folder,
+  as the library would.
+- The account gets the right to see that the folders on the way to the project are there, but not what is
+  in them. Many programs can't start in the project without that. `icacls` would go through every file
+  below to give it, so a small PowerShell script changes the folders alone.
+- Shopfloor's own folder in the person's home isn't locked in addition when no other account can open it.
+  To lock it, the library went through the person's whole home twice for each command, up to 27 seconds on
+  GitHub's computers, while other programs waited. Without that, a command starts within about 2 seconds.
+- Setting up also logs in as the new account once. Windows makes its folder then, which keeps the computer
+  busy for up to 20 seconds.
+- A command can also read what every account on the computer can read. Windows says only which requests the
+  proxy refused, not which files or direct connections. The tool names both gaps in each result.
+- Input and variables can't be passed to another account, so they go through files in the run space's own
+  folder, which is deleted afterwards.
+- A project needs a `shopfloor.yaml`. A rule can't protect a file that isn't there, and a command could
+  make one with its own limits.
+- A command takes about 2 seconds longer to start. Programs that use the encryption of Windows itself, such as its
+  `curl`, can't reach an HTTPS address from inside. Those with their own, such as Node.js, can.
 
 ## Consequences
 

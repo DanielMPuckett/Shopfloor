@@ -26,6 +26,8 @@ export interface AgentToolContext {
   signal?: AbortSignal
   /** Waits for a person. False when they refuse. */
   approve: (question: string) => Promise<boolean>
+  /** Variables with what only the app can tell the tool. */
+  findings?: (action: string, items: PortItem[]) => Promise<Record<string, string>>
   onUse: (use: AgentToolUse) => void
   onItems: (items: PortItem[]) => void
 }
@@ -90,6 +92,13 @@ async function use(tool: BuiltTool, action: ToolAction, args: Record<string, unk
     if (!(await context.approve(question))) return refuse('A person did not allow this. Carry on without it, or say why it is needed.')
   }
 
+  let findings: Record<string, string>
+  try {
+    findings = (await context.findings?.(`${tool.id}/${action.id}`, [...context.received, ...given])) ?? {}
+  } catch (err) {
+    return refuse(err instanceof Error ? err.message : String(err))
+  }
+
   const { env } = context
   const folder = await mkdtemp(join(tmpdir(), 'shopfloor-agent-tool-'))
   try {
@@ -101,6 +110,7 @@ async function use(tool: BuiltTool, action: ToolAction, args: Record<string, unk
       cwd: context.cwd,
       signal: context.signal,
       env: {
+        ...findings,
         SHOPFLOOR_INPUT_ITEMS_PATH: inputPath,
         SHOPFLOOR_OUTPUT_ITEMS_PATH: outputPath,
         ...(task != null ? { SHOPFLOOR_TASK_PATH: taskPath } : {}),
@@ -111,16 +121,27 @@ async function use(tool: BuiltTool, action: ToolAction, args: Record<string, unk
         SHOPFLOOR_APPROVED: '1'
       }
     })
+    context.signal?.throwIfAborted()
     if ('problem' in done) return refuse(done.problem)
     context.onItems(done.items)
     record({ result: done.result })
     const { passed, summary, measures } = done.result
     // The task comes back with everything attached to it. The agent only needs what is new.
-    const answer = JSON.stringify({ passed, summary, measures, items: done.items.filter((item) => item.type !== 'task') }, null, 2)
+    const answer = JSON.stringify({ passed, summary, measures, items: done.items.filter((item) => item.type !== 'task').map(withoutCopy) })
     return answer.length <= MAX_ANSWER ? answer : `${answer.slice(0, MAX_ANSWER)}\n(The rest is left out. The complete items are attached to the task.)`
   } finally {
     await rm(folder, { recursive: true, force: true })
   }
+}
+
+/**
+ * A long item about a file of the project, such as a circuit, only names it. Small models took what the item
+ * said for the text of the file, and tried to change words that aren't there.
+ */
+function withoutCopy(item: PortItem): PortItem {
+  const { name, file } = (item.value ?? {}) as { name?: unknown; file?: { in?: unknown } }
+  if (file == null || file.in === 'data' || JSON.stringify(item.value).length < 500) return item
+  return { type: item.type, value: { name, file } }
 }
 
 function readItems(items: unknown): PortItem[] | string {
@@ -128,7 +149,10 @@ function readItems(items: unknown): PortItem[] | string {
   for (const [i, item] of items.entries()) {
     const { type, value } = (item ?? {}) as { type?: unknown; value?: unknown }
     const problem = typeof type !== 'string' || value === undefined ? 'needs "type" and "value"' : itemProblem({ type, value })
-    if (problem != null) return `Item ${i + 1}: ${problem}`
+    if (problem != null) {
+      const format = typeof type === 'string' && isKnownItemType(type) ? ` The format of a ${type} item, as JSON Schema: ${JSON.stringify(itemFormat(type))}` : ''
+      return `Item ${i + 1}: ${problem.replace(/\.$/, '')}.${format}`
+    }
   }
   return items as PortItem[]
 }
@@ -160,10 +184,10 @@ const OPTION_TYPE: Record<ToolOption['kind'], string> = { text: 'string', number
 function inputSchema(tool: BuiltTool, action: ToolAction): McpToolInputSchema {
   const options = action.options ?? []
   const types = ['task', ...tool.accepts].filter(isKnownItemType)
-  const item =
-    tool.accepts.includes('any') || types.length > 6
-      ? { type: 'object', properties: { type: { type: 'string' }, value: {} }, required: ['type', 'value'] }
-      : { anyOf: types.map((type) => ({ type: 'object', properties: { type: { const: type }, value: itemFormat(type) }, required: ['type', 'value'] })) }
+  // Their formats are long, and most uses pass no items: a model on the person's own computer reads and thinks
+  // about each for minutes. So an agent gets the format of a type once it makes a wrong one.
+  const known = tool.accepts.includes('any') ? {} : { enum: types }
+  const item = { type: 'object', properties: { type: { type: 'string', ...known }, value: {} }, required: ['type', 'value'] }
   return {
     type: 'object',
     properties: {

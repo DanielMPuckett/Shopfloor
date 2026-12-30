@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Copy, Download, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react'
-import { LIBRARY_KINDS, type EntryRef, type LibraryContents, type LibraryEntry, type LibraryKindId, type LibraryUse, type OwnPlace, type UsesFound } from '@shared/library/kinds'
+import { LIBRARY_KINDS, type EntryRef, type ForeignEntries, type LibraryContents, type LibraryEntry, type LibraryKindId, type LibraryUse, type OwnPlace, type UsesFound } from '@shared/library/kinds'
 import { ResultBar } from '@components/tools/ResultBar'
 import { ToolFrame } from '@components/tools/ToolFrame'
 import { Button } from '@components/ui/Button'
@@ -12,6 +12,7 @@ import { toast } from '@components/ui/Toast'
 import { errorReason } from '@renderer/lib/error-reason'
 import { cn } from '@renderer/lib/utils'
 import { useAppStore } from '@stores/appStore'
+import { ChooseEntries } from './ChooseEntries'
 import { EntryEditor, PLACE_LABEL } from './EntryEditor'
 import { entryView } from './entryViews'
 import { UpdateDesigns } from './UpdateDesigns'
@@ -39,6 +40,8 @@ export function ToolLibrary({ kind: kindId, projectId, actions }: ToolLibraryPro
   const [editing, setEditing] = React.useState<LibraryEntry | 'new' | null>(null)
   const [found, setFound] = React.useState<UsesFound | null>(null)
   const [asking, setAsking] = React.useState<{ about: 'update' | 'delete'; found: UsesFound } | null>(null)
+
+  const [choosing, setChoosing] = React.useState<{ found: ForeignEntries; place: OwnPlace } | null>(null)
 
   const load = React.useCallback(async (): Promise<void> => {
     try {
@@ -140,7 +143,14 @@ export function ToolLibrary({ kind: kindId, projectId, actions }: ToolLibraryPro
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 {places.map((place) => (
-                  <DropdownMenuItem key={place} onSelect={() => void act(() => toolLibrary.importFile(projectId, kindId, place), 'Could not import it')}>
+                  <DropdownMenuItem key={place} onSelect={() =>
+                      void act(async () => {
+                        const got = await toolLibrary.importFile(projectId, kindId, place)
+                        if (got == null || !('entries' in got)) return got
+                        setChoosing({ found: got, place })
+                        return null
+                      }, 'Could not import it')
+                    }>
                     To {PLACE_LABEL[place].toLowerCase()}
                   </DropdownMenuItem>
                 ))}
@@ -254,6 +264,21 @@ export function ToolLibrary({ kind: kindId, projectId, actions }: ToolLibraryPro
       >
         {entry != null ? <Preview name={entry.name} value={entry.value} /> : <p className="p-6 text-sm text-text-muted">Choose a {kind.name} to see it.</p>}
       </ToolFrame>
+      {choosing != null && (
+        <ChooseEntries
+          kind={kindId}
+          found={choosing.found}
+          onClose={() => setChoosing(null)}
+          onAdd={async (chosen) => {
+            let last: LibraryEntry | null = null
+            for (const one of chosen) last = await toolLibrary.create(projectId, choosing.place, one)
+            setChoosing(null)
+            await load()
+            if (last != null) setOpen(refOf(last))
+            toast.success(chosen.length === 1 ? `Added “${chosen[0].name}”` : `Added ${chosen.length} ${kind.plural}`)
+          }}
+        />
+      )}
       {asking?.about === 'update' && entry != null && (
         <UpdateDesigns
           entry={entry}

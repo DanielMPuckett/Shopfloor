@@ -23,7 +23,7 @@ beforeAll(() => {
   writeFileSync(join(project, 'readme.txt'), 'a project')
   writeFileSync(join(dir, 'forbidden.txt'), 'the secret')
 })
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }))
 
 const linux = process.platform === 'linux'
 
@@ -269,7 +269,7 @@ describe.runIf(process.platform !== 'win32')('a command in a run space', () => {
     const mark = `31${process.pid}`
     const late = await run(`sleep ${mark} & sleep ${mark}`, { minutes: 0.01 })
     expect(late.stoppedBy).toBe('time')
-    await expect(run(`sleep ${mark}`, {}, AbortSignal.timeout(500))).rejects.toThrow()
+    expect((await run(`echo began; sleep ${mark}`, {}, AbortSignal.timeout(500))).stoppedBy).toBe('person')
     await expect.poll(() => execFileSync('ps', ['-eo', 'args'], { encoding: 'utf8' })).not.toContain(`\nsleep ${mark}`)
   })
 

@@ -1,5 +1,6 @@
 import type { ToolMeasure } from '../../../shared/tools'
-import { ToolInputError, type RunToolAction } from '../actions'
+import type { RunToolAction } from '../actions'
+import { ToolInputError } from '../input-error'
 
 /** Whether tasks say enough to start on them. */
 export const checkReady: RunToolAction = ({ tasks }) => {
@@ -10,7 +11,11 @@ export const checkReady: RunToolAction = ({ tasks }) => {
       ...((task.description ?? '').trim() === '' ? ['a goal'] : []),
       ...((task.doneWhen ?? []).length === 0 ? ['what must be true for it to be done'] : [])
     ]
-    return { name: task.title, value: missing.length === 0 ? 'ready' : `needs ${missing.join(' and ')}`, ok: missing.length === 0 }
+    const problems = [
+      ...(missing.length > 0 ? [`needs ${missing.join(' and ')}`] : []),
+      ...((task.blockedBy ?? []).length > 0 ? [`waits for ${(task.blockedBy ?? []).join(', ')}`] : [])
+    ]
+    return { name: task.title, value: problems.length === 0 ? 'ready' : problems.join(', and '), ok: problems.length === 0 }
   })
   const unready = measures.filter((m) => m.ok === false).length
   return {

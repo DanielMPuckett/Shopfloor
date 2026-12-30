@@ -111,6 +111,7 @@ function StepPanelDemo({ step }: { step: PipelineStep }): React.JSX.Element | nu
   return (
     <div className="mt-auto h-80 border-t border-border bg-bg-subtle">
       <StepPanel
+        projectId="p"
         projectPath="/project"
         node={node}
         nodes={nodes}

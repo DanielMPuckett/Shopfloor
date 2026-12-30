@@ -42,6 +42,13 @@ function unknownToPlain(value: unknown): unknown {
 // generated nodes through the exact same path hand-authored YAML goes
 // through, rather than a second parallel decoder.
 export function parseStep(raw: unknown): PipelineStep {
+  const step = parseKnownStep(raw)
+  // On any step, so that one which can't have them says so
+  const secrets = (raw as { secrets?: unknown } | null)?.secrets
+  return secrets != null && typeof secrets === 'object' && !Array.isArray(secrets) ? { ...step, secrets: secrets as Record<string, string> } : step
+}
+
+function parseKnownStep(raw: unknown): PipelineStep {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { type: 'unknown', name: '<invalid>' }
   }
@@ -57,6 +64,7 @@ export function parseStep(raw: unknown): PipelineStep {
         model: typeof obj['model'] === 'string' ? obj['model'] : ''
       }
       if (typeof obj['system_prompt'] === 'string') step.system_prompt = obj['system_prompt']
+      if (typeof obj['run_space'] === 'boolean') step.run_space = obj['run_space']
       if (typeof obj['continue_on_error'] === 'boolean')
         step.continue_on_error = obj['continue_on_error']
       if (typeof obj['cache_output'] === 'boolean') step.cache_output = obj['cache_output']
@@ -79,6 +87,7 @@ export function parseStep(raw: unknown): PipelineStep {
         name,
         command: typeof obj['command'] === 'string' ? obj['command'] : ''
       }
+      if (typeof obj['run_space'] === 'boolean') step.run_space = obj['run_space']
       if (typeof obj['continue_on_error'] === 'boolean')
         step.continue_on_error = obj['continue_on_error']
       if (Array.isArray(obj['touches_files']))
@@ -88,6 +97,7 @@ export function parseStep(raw: unknown): PipelineStep {
     case 'run-tests': {
       const step: RunTestsStep = { type: 'run-tests', name }
       if (typeof obj['command'] === 'string') step.command = obj['command']
+      if (typeof obj['run_space'] === 'boolean') step.run_space = obj['run_space']
       if (typeof obj['continue_on_error'] === 'boolean')
         step.continue_on_error = obj['continue_on_error']
       return step

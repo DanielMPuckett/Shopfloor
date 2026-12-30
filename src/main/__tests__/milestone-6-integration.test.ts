@@ -123,7 +123,7 @@ afterEach(() => {
 // Best-effort temp-dir cleanup, registered once per module load.
 process.on('exit', () => {
   try {
-    rmSync(userDataDir, { recursive: true, force: true })
+    rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5 })
   } catch {
     /* best-effort */
   }

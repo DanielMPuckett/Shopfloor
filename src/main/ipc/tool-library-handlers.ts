@@ -1,7 +1,8 @@
 import { ipcMain } from 'electron'
 import { readFileSync, writeFileSync } from 'fs'
+import { basename } from 'path'
 import { IPC_CHANNELS } from '../../shared/ipc-types'
-import { libraryKind, type EntryRef, type LibraryContents, type LibraryEntry, type LibraryUse, type NewEntry, type OwnPlace, type UsesFound } from '../../shared/library/kinds'
+import { libraryKind, type EntryRef, type ForeignEntries, type LibraryContents, type LibraryEntry, type LibraryUse, type NewEntry, type OwnPlace, type UsesFound } from '../../shared/library/kinds'
 import { approveDraft, changeEntry, copyEntry, createEntry, deleteEntry, entryText, EntryInUse, findUses, getEntry, importEntry, libraryRoots, listEntries, updateDesigns, type LibraryRoots } from '../library/tool-library'
 import { pickPath, pickSavePath } from '../open-dialog'
 
@@ -31,9 +32,16 @@ export function registerToolLibraryHandlers(projects: () => Array<{ id: string; 
   handle(IPC_CHANNELS.TOOL_LIBRARY_CHANGE, (projectId, entry: LibraryEntry) => changeEntry(rootsOf(projectId), entry))
   handle(IPC_CHANNELS.TOOL_LIBRARY_APPROVE, (projectId, entry: LibraryEntry) => approveDraft(rootsOf(projectId), entry))
   handle(IPC_CHANNELS.TOOL_LIBRARY_COPY, (projectId, from: EntryRef, to: OwnPlace) => copyEntry(rootsOf(projectId), from, to))
-  handle(IPC_CHANNELS.TOOL_LIBRARY_IMPORT, async (projectId, kind: string, place: OwnPlace) => {
-    const path = await pickPath({ properties: ['openFile'], filters: filters(kind) })
-    return path != null ? importEntry(rootsOf(projectId), place, kind, readFileSync(path, 'utf8')) : null
+  handle(IPC_CHANNELS.TOOL_LIBRARY_IMPORT, async (projectId, kindId: string, place: OwnPlace): Promise<LibraryEntry | ForeignEntries | null> => {
+    const { foreign, name } = libraryKind(kindId)
+    const both = [{ name: `Shopfloor ${name}`, extensions: ['yaml'] }, ...(foreign != null ? [{ name: `${foreign.program} library`, extensions: [foreign.extension] }] : [])]
+    const path = await pickPath({ properties: ['openFile'], filters: foreign != null ? [{ name: `All that hold a ${name}`, extensions: both.flatMap((f) => f.extensions) }, ...both] : both })
+    if (path == null) return null
+    const text = readFileSync(path, 'utf8')
+    if (foreign == null || !path.toLowerCase().endsWith(`.${foreign.extension}`)) return importEntry(rootsOf(projectId), place, kindId, text)
+    const entries = foreign.read(text).map((entry) => ({ kind: kindId, ...entry }))
+    if (entries.length === 0) throw new Error(`There is no ${name} in this file.`)
+    return { file: basename(path), entries }
   })
   handle(IPC_CHANNELS.TOOL_LIBRARY_EXPORT, async (projectId, ref: EntryRef) => {
     const entry = existing(projectId, ref)

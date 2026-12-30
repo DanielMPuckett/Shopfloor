@@ -3,7 +3,13 @@ import type { TaskItem } from '../../shared/item-types'
 import type { ToolActionOutcome } from '../../shared/tools'
 import type { AuthorizedNetwork } from '../authorized/network'
 import { run as runIsolated } from './isolated-run-space/run'
-import { list, remove, restore, save } from './isolated-run-space/snapshots'
+import { list, remove, restore, save, setUp } from './isolated-run-space/snapshots'
+import { analyze } from './packet-analyzer/analyze'
+import { recordAction } from './packet-analyzer/record-action'
+import { checkRefs } from './password-and-secrets-vault/check-refs'
+import { checkWiringAction } from './schematic-editor/check-wiring'
+import { exportAction } from './schematic-editor/export'
+import { importKicad } from './schematic-editor/import-kicad'
 import { checkReady } from './work-board/check-ready'
 
 export type OptionValues = Record<string, string | number | boolean | undefined>
@@ -27,12 +33,16 @@ export type RunToolAction = (input: ToolActionInput) => ToolActionOutcome | Prom
 /** What runs each action in src/shared/tools.ts, by `tool/action`. Must not load Electron: the command runs without it. */
 export const TOOL_ACTIONS: Readonly<Record<string, RunToolAction>> = {
   'isolated-run-space/run': runIsolated,
+  'isolated-run-space/set-up': setUp,
   'isolated-run-space/save-snapshot': save,
   'isolated-run-space/list-snapshots': list,
   'isolated-run-space/restore-snapshot': restore,
   'isolated-run-space/delete-snapshot': remove,
+  'packet-analyzer/analyze': analyze,
+  'packet-analyzer/record': recordAction,
+  'password-and-secrets-vault/check-refs': checkRefs,
+  'schematic-editor/check-wiring': checkWiringAction,
+  'schematic-editor/export': exportAction,
+  'schematic-editor/import-kicad': importKicad,
   'work-board-and-backlog/check-ready': checkReady
 }
-
-/** The action could not start, for example because it did not get what it works on. */
-export class ToolInputError extends Error {}

@@ -1,3 +1,5 @@
+import { BOARD_METHODS, type BoardApi } from '@shared/board'
+import { plainBoard } from '@shared/testing/board'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import React from 'react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
@@ -161,6 +163,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           openDialog: async () => sampleProject,
           clone: async () => sampleProject,
           createPractice: async () => sampleProject,
+          createSample: async () => ({ project: sampleProject, taskId: 't' }),
           createNew: async () => sampleProject,
           getFacts: async () => ({ hasPipelines: false, testCommand: 'npm test', hasRemote: true }),
           createYaml: async () => undefined
@@ -370,7 +373,77 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           getSystem: async () => 'Ubuntu 24.04, x64'
         },
         authorizedTargets: { get: async () => ({ list: null, refused: [] }), save: async () => { throw new Error('Not available in Storybook') } },
-        toolLessons: { progress: async () => [], save: async () => undefined },
+        vault: {
+          state: async () => ({ exists: false, unlocked: false, systemUnlock: false, systemProblem: null, lockAfterMinutes: 15, damage: null }),
+          create: async () => undefined,
+          unlock: async () => undefined,
+          unlockWithSystem: async () => undefined,
+          lock: async () => undefined,
+          list: async () => [],
+          warnings: async () => [],
+          dismissWarning: async () => undefined,
+          users: async () => [],
+          value: async () => '',
+          copy: async () => 30,
+          add: async () => { throw new Error('Not available in Storybook') },
+          edit: async () => { throw new Error('Not available in Storybook') },
+          remove: async () => undefined,
+          readImport: async () => null,
+          openImport: async () => { throw new Error('Not available in Storybook') },
+          addImported: async () => 0,
+          deleteImported: async () => undefined,
+          forgetImport: async () => undefined,
+          exportTo: async () => null,
+          setLockAfter: async () => undefined,
+          changePassword: async () => undefined,
+          setSystemUnlock: async () => undefined,
+          useSecondCopy: async () => undefined,
+          onChange: () => () => undefined
+        },
+        runSpace: {
+          get: async () => { throw new Error('Not available in Storybook') },
+          saveLimits: async () => undefined,
+          start: async () => undefined,
+          stop: async () => undefined,
+          setUp: async () => undefined,
+          record: async () => { throw new Error('Not available in Storybook') },
+          saveSnapshot: async () => { throw new Error('Not available in Storybook') },
+          compareSnapshot: async () => ({ deleted: [], restored: [] }),
+          restoreSnapshot: async () => ({ deleted: [], restored: [] }),
+          deleteSnapshot: async () => undefined,
+          onEvent: () => () => undefined
+        },
+        toolLessons: { progress: async () => [], save: async () => undefined, practice: async () => 'sh practice.sh' },
+        schematics: {
+          list: async () => [],
+          open: async () => { throw new Error('Not available in Storybook') },
+          mark: async () => null,
+          save: async () => null,
+          create: async () => { throw new Error('Not available in Storybook') },
+          importKicad: async () => null,
+          exportFile: async () => null
+        },
+        board: Object.fromEntries(BOARD_METHODS.map((method) => [method, async () => plainBoard()])) as unknown as BoardApi,
+        captures: {
+          list: async () => [],
+          open: async () => { throw new Error('Not available in Storybook') },
+          pick: async () => null,
+          sample: async () => { throw new Error('Not available in Storybook') },
+          recordSetup: async () => ({ cards: [], missing: null, asksPassword: false }),
+          record: async () => null,
+          stopRecording: async () => undefined,
+          talks: async () => [],
+          view: async () => { throw new Error('Not available in Storybook') },
+          more: async () => { throw new Error('Not available in Storybook') },
+          rows: async () => [],
+          packet: async () => { throw new Error('Not available in Storybook') },
+          find: async () => null,
+          follow: async () => { throw new Error('Not available in Storybook') },
+          item: async () => { throw new Error('Not available in Storybook') },
+          evidence: async () => { throw new Error('Not available in Storybook') },
+          close: async () => undefined,
+          onProgress: () => () => undefined
+        },
         toolLibrary: {
           list: async () => ({ entries: [], problems: [] }),
           create: async () => { throw new Error('Not available in Storybook') },

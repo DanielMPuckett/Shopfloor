@@ -29,7 +29,7 @@ beforeEach(() => {
   startNewApp()
   return () => {
     projectDb.close()
-    rmSync(folder, { recursive: true, force: true })
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5 })
   }
 })
 

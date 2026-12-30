@@ -1,6 +1,11 @@
 import type { ToolLessonProgress } from '@shared/ipc-types'
 import type { AuthorizedTargets, AuthorizedTargetsInput, AuthorizedTargetsState } from '@shared/authorized-targets'
-import type { EntryRef, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '@shared/library/kinds'
+import type { RunSpaceLimits, RunSpaceEvent, RunSpaceRecord, RunSpaceStart, RunSpaceState, SnapshotChanges, SnapshotInfo } from '@shared/run-space'
+import type { BoardApi } from '@shared/board'
+import type { CaptureProgress, CapturesApi } from '@shared/captures'
+import type { SchematicsApi } from '@shared/schematics'
+import type { VaultApi } from '@shared/vault'
+import type { EntryRef, ForeignEntries, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '@shared/library/kinds'
 import type { McpServerDefinition } from '@shared/pipeline-types'
 import type { ToolServerTool } from '@shared/tool-servers'
 import type { ProjectFacts, ProjectSetup } from '@shared/starter-pipelines'
@@ -17,6 +22,8 @@ declare global {
         list: () => Promise<Project[]>
         openDialog: () => Promise<Project | null>
         clone: (repoUrl: string) => Promise<Project>
+        /** Makes the project that shows how tools work together, with its task. */
+        createSample: (model: string) => Promise<{ project: Project; taskId: string }>
         createPractice: () => Promise<Project>
         createNew: (name: string) => Promise<Project>
         getFacts: (projectPath: string) => Promise<ProjectFacts>
@@ -248,10 +255,38 @@ declare global {
         get: (projectId: string) => Promise<AuthorizedTargetsState>
         save: (projectId: string, list: AuthorizedTargetsInput) => Promise<AuthorizedTargets>
       }
+      /** The Password and secrets vault, for all projects. */
+      vault: VaultApi & {
+        /** Called when it opens or locks, and when something in it changed. */
+        onChange: (callback: () => void) => () => void
+      }
+      /** The Schematic editor's files. */
+      schematics: SchematicsApi
+      /** The stages and fields of a project's Board. */
+      board: BoardApi
+      /** The Packet analyzer's captures. */
+      captures: CapturesApi & { onProgress: (callback: (progress: CaptureProgress) => void) => () => void }
+      /** The Isolated run space of a project. */
+      runSpace: {
+        get: (projectId: string) => Promise<RunSpaceState>
+        saveLimits: (projectId: string, limits: RunSpaceLimits) => Promise<void>
+        start: (projectId: string, start: RunSpaceStart) => Promise<void>
+        stop: (projectId: string) => Promise<void>
+        setUp: (projectId: string) => Promise<void>
+        record: (projectId: string, id: string) => Promise<RunSpaceRecord>
+        saveSnapshot: (projectId: string, name: string) => Promise<SnapshotInfo>
+        /** What going back would do. */
+        compareSnapshot: (projectId: string, name: string) => Promise<SnapshotChanges>
+        restoreSnapshot: (projectId: string, name: string) => Promise<SnapshotChanges>
+        deleteSnapshot: (projectId: string, name: string) => Promise<void>
+        onEvent: (callback: (projectId: string, event: RunSpaceEvent) => void) => () => void
+      }
       /** The guided lessons of the tools. */
       toolLessons: {
         progress: () => Promise<ToolLessonProgress[]>
         save: (lessonId: string, stepsDone: number, finished: boolean) => Promise<void>
+        /** Makes what a lesson practises on, and gives the command to run. */
+        practice: (projectId: string, lessonId: string) => Promise<string>
       }
       toolLibrary: {
         list: (kind: string, projectId?: string) => Promise<LibraryContents>
@@ -261,7 +296,7 @@ declare global {
         approve: (projectId: string | undefined, entry: LibraryEntry) => Promise<LibraryEntry>
         copy: (projectId: string | undefined, from: EntryRef, to: OwnPlace) => Promise<LibraryEntry>
         /** Asks for the file. Null when the person cancels. */
-        importFile: (projectId: string | undefined, kind: string, place: OwnPlace) => Promise<LibraryEntry | null>
+        importFile: (projectId: string | undefined, kind: string, place: OwnPlace) => Promise<LibraryEntry | ForeignEntries | null>
         exportFile: (projectId: string | undefined, entry: EntryRef) => Promise<string | null>
         findUses: (projectId: string | undefined, entry: EntryRef) => Promise<UsesFound>
         updateDesigns: (projectId: string | undefined, entry: EntryRef, seen: string, designs: LibraryUse[]) => Promise<void>

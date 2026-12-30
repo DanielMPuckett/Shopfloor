@@ -135,7 +135,7 @@ A tool is finished only when it has a lesson for beginners. A test fails when a 
 - What was there before a step began doesn't count, and a learner can skip a step that doesn't work out.
 - A tool that can be dangerous teaches on something harmless of the learner's own, such as an example file or a server on this computer.
 
-A lesson is a file in [`lessons`](../../src/renderer/src/components/tools/lessons/work-board.ts), added to the list in `index.ts` there. The tool's screen hands `ToolFrame` what the steps look at.
+A lesson is a file in [`lessons`](../../src/renderer/src/components/tools/lessons/work-board.ts), added to the list in `index.ts` there. The tool's screen hands `ToolFrame` what the steps look at. A step that is done in Pipelines says so with `page`, and the lesson goes along.
 
 ## Where things are saved
 

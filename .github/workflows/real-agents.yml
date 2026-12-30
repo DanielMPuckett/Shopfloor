@@ -13,6 +13,8 @@ on:
       - 'src/main/pipeline/runner.ts'
       - 'src/main/real-tests/**'
       - 'src/shared/testing/**'
+      - 'src/shared/sample-project.ts'
+      - 'e2e/three-tools.spec.ts'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/real-agents.yml'
@@ -25,15 +27,16 @@ jobs:
     name: Ollama (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    # Without a graphics card, one task takes 5 to 15 minutes, and longer on a busy machine
+    # Without a graphics card, qwen3 thinks for 1 to 25 minutes before each thing it does. ministral-3
+    # answers at once, so it does every task, and qwen3 one, as a model that thinks first.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { part: files and servers, tests: 'changes a file|calls a tool server' }
-          - { part: checked items, tests: 'returns a checked item' }
-          # Also every task that is added later
-          - { part: the rest, tests: '^(?!.*(changes a file|calls a tool server|returns a checked item))' }
+          - { part: every task, model: 'ministral-3:3b', tests: '.' }
+          - { part: a model that thinks, model: 'qwen3:4b', tests: 'changes a file' }
+          # In the app itself, with three of its tools (#138)
+          - { part: three tools, app: true, model: 'ministral-3:3b' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,6 +46,8 @@ jobs:
         with:
           version: 10
       - run: pnpm install
+      - name: Install what a run space needs
+        run: sh scripts/allow-sandboxes.sh
       - name: Install Ollama and a small model
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
@@ -51,11 +56,28 @@ jobs:
           sudo systemctl stop ollama || true
           OLLAMA_CONTEXT_LENGTH=16384 nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
           timeout 60 sh -c 'until ollama list; do sleep 1; done'
-          ollama pull qwen3:4b
+          ollama pull ${{ matrix.model }}
+      - name: Run the sample project in the app
+        if: matrix.app
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm build
+          xvfb-run --auto-servernum pnpm test:e2e three-tools -g 'a real model' --retries 0
+        env:
+          REAL_OLLAMA_URL: http://127.0.0.1:11434
+          REAL_OLLAMA_MODEL: ${{ matrix.model }}
+      - name: Show what the page looked like when it failed
+        if: failure() && matrix.app
+        run: find test-results -name error-context.md -print -exec cat {} + || true
       - run: pnpm test:real providers -t "$TESTS"
+        if: ${{ !matrix.app }}
         env:
           REAL_TOOLS: ollama
+          REAL_OLLAMA_MODEL: ollama/${{ matrix.model }}
           TESTS: ${{ matrix.tests }}
+      - name: Show what Ollama did when it failed
+        if: failure()
+        run: tail -60 "$RUNNER_TEMP/ollama.log"
 
   stand-in-models:
     name: Claude, Codex and Grok Build

@@ -70,7 +70,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  rmSync(scratchRoot, { recursive: true, force: true })
+  rmSync(scratchRoot, { recursive: true, force: true, maxRetries: 5 })
 })
 
 // ---------------------------------------------------------------------------
@@ -247,5 +247,21 @@ describe('scaffoldPracticeProject', () => {
     const config = parse(readFileSync(join(first.path, 'shopfloor.yaml'), 'utf8')) as { pipelines: Record<string, unknown> }
     expect(JSON.stringify(config.pipelines['default'])).toContain('echo Hello from Shopfloor > greeting.txt')
     expect(JSON.stringify(config)).not.toContain('invoke-model')
+  })
+})
+
+describe('scaffoldSampleProject', () => {
+  it('makes a project with a circuit, a recording and a valid pipeline for the chosen model', async () => {
+    const { scaffoldSampleProject } = await import('../projects/project-creation')
+    const { parseShopfloorYaml } = await import('../yaml/parser')
+
+    const { path, files } = scaffoldSampleProject('ollama/some')
+
+    expect(files).toEqual(['circuits/station.circuit.yaml', 'captures/station.pcapng'])
+    expect(files.every((file) => existsSync(join(path, file)))).toBe(true)
+    const { config, errors } = parseShopfloorYaml(readFileSync(join(path, 'shopfloor.yaml'), 'utf8'))
+    expect(errors).toEqual([])
+    expect(config?.pipelines['default'].nodes?.map((n) => n.name)).toEqual(['is it ready', 'repair', 'check the wiring', 'check the traffic', 'look at it'])
+    expect(scaffoldSampleProject('ollama/some').name).toBe('garden-station-2')
   })
 })

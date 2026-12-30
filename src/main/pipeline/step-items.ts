@@ -1,9 +1,9 @@
-import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { z } from 'zod'
 import type { GraphNode, Port, PortItem } from '../../shared/pipeline-types'
-import { canBeText, itemProblem, type TaskItem } from '../../shared/item-types'
+import { canBeText, itemProblem, linkedFiles, type TaskItem } from '../../shared/item-types'
 import { arePortTypesCompatible } from '../../shared/pipeline-graph'
 import type { RunContextImage } from '../../shared/provider-types'
 import type { ToolResult } from '../../shared/tools'
@@ -123,8 +123,10 @@ export interface CommandRun {
   stepKey: string
 }
 
-export async function createItemFiles(node: GraphNode, inputs: StepInputs, run: CommandRun): Promise<ItemFiles> {
-  const dir = await mkdtemp(join(tmpdir(), 'shopfloor-items-'))
+/** `parent` is for a command that can't see the temporary folder. */
+export async function createItemFiles(node: GraphNode, inputs: StepInputs, run: CommandRun, parent = tmpdir()): Promise<ItemFiles> {
+  await mkdir(parent, { recursive: true })
+  const dir = await mkdtemp(join(parent, 'shopfloor-items-'))
   const inputPath = join(dir, 'input.json')
   const outputPath = join(dir, 'output.json')
   const resultPath = join(dir, 'result.json')
@@ -293,10 +295,11 @@ export function describeInputs(inputs: StepInputs, ownTaskId?: string): { text: 
   }
   if (parts.length === 0) return { text: '', images }
 
-  const heading = 'Input from earlier steps:'
+  const aboutFile = all.some((item) => item.type !== 'file' && linkedFiles(item).length > 0)
+  const heading = `Input from earlier steps:${aboutFile ? ' (An item about a file describes it in other words than the file has. Read the file itself before you change it.)' : ''}`
   const close = '</item>'
   // Kept free for the heading and the note about items left out.
-  let left = MAX_PROMPT_CHARS - 100
+  let left = MAX_PROMPT_CHARS - 100 - heading.length
   const shown: typeof parts = []
   for (const part of parts) {
     const wrapper = part.open.length + close.length + 3

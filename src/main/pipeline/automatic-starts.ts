@@ -9,6 +9,7 @@ import { decodeEntryPoint } from '../../shared/pipeline-graph'
 import { describeStart, isAutomatic } from '../../shared/automatic-start'
 import { startsBetween } from '../../shared/schedule'
 import { ensureProjectRow } from '../db/project-row'
+import { noteMoves } from '../tasks/task-moves'
 import { flushAstServices } from '../yaml/ast-service'
 import { parseShopfloorYaml } from '../yaml/parser'
 import { submitRun } from './runner'
@@ -156,6 +157,8 @@ export class AutomaticStarts {
     // Opening the database would create it, and the folder of a project that is gone.
     if (!existsSync(join(project.path, '.shopfloor', 'state.db'))) return
     const db = this.params.getProjectDb(project.path)
+    // Also when nobody looks at the board
+    noteMoves(db)
     const rows = db.prepare('SELECT * FROM automatic_starts').all() as StartRow[]
     if (rows.length === 0) {
       this.seen.add(project.id)

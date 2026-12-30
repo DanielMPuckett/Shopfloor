@@ -4,7 +4,7 @@ Shopfloor will build 161 tools in 36 groups. Each tool has one file that says wh
 
 Read [how tools work in Shopfloor](how-tools-work.md) first. It holds the rules every tool shares.
 
-None of these tools is built yet.
+Five of them are built: the [Schematic editor](circuit-lab/schematic-editor.md), the [Packet analyzer](network-lab-and-packet-analyzer/packet-analyzer.md), the [Work board and backlog](project-and-product-planning/work-board-and-backlog.md), the [Isolated run space](safe-sandbox/isolated-run-space.md) and the [Password and secrets vault](code-and-dependency-security/password-and-secrets-vault.md). Each document gives its status.
 
 The [source of truth](source-of-truth.html) lists all of them on one page, with a switch for each tool and a button that copies the list. Download it and open it in a browser to use it.
 

@@ -1,0 +1,6 @@
+Summary,Issue key,Issue id,Issue Type,Status,Project key,Project name,Priority,Resolution,Assignee,Assignee Id,Reporter,Created,Due date,Votes,Labels,Labels,Description,Watchers,Inward issue link (Blocks),Outward issue link (Blocks),Outward issue link (Cloners),Attachment,Custom field (Rank),Custom field (Story point estimate),Custom field (Team),Custom field (Start date),Sprint,Sprint,Comment,Comment,Parent,Parent key,Parent summary,Status Category
+Sign in with a key,SHOP-3,10003,Story,In Progress,SHOP,Shop,High,,Ada Example,712020:aaaa-1,Bo Example,01/Dec/26 9:15 AM,15/Jan/27 12:00 AM,0,security,login,"As a user,
+I want *no password*.",Ada Example,SHOP-2,,SHOP-9,01/Dec/26 9:20 AM;712020:aaaa-1;drawing.png;https://example.atlassian.net/rest/api/3/attachment/content/10000,0|i0000f:,5.0,Blue,02/Dec/26 12:00 AM,Sprint 1,Sprint 2,"02/Dec/26 10:00 AM;712020:aaaa-1;Which keys?
+Any?","03/Dec/26 11:30 AM;712020:bbbb-2;FIDO2; the usual ones.",10001,SHOP-1,Accounts,In Progress
+Keys can be stored,SHOP-2,10002,Bug,Done,SHOP,Shop,High,Done,,,Bo Example,01/Dec/26 9:10 AM,,0,,,,,,SHOP-3,,,0|i00007:,,Blue,,Sprint 1,,,,10001,SHOP-1,Accounts,Done
+Accounts,SHOP-1,10001,Epic,To Do,SHOP,Shop,Low,,,,Bo Example,01/Dec/26 9:00 AM,,2,,,,,,,,,0|hzzzzz:,,Red,,,,,,,,,To Do

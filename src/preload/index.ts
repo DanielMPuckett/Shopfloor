@@ -1,6 +1,12 @@
 import type { ToolLessonProgress } from '../shared/ipc-types'
 import type { AuthorizedTargets, AuthorizedTargetsInput, AuthorizedTargetsState } from '../shared/authorized-targets'
-import type { EntryRef, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '../shared/library/kinds'
+import type { RunSpaceLimits, RunSpaceEvent, RunSpaceRecord, RunSpaceStart, RunSpaceState, SnapshotChanges, SnapshotInfo } from '../shared/run-space'
+import { BOARD_METHODS, type BoardApi } from '../shared/board'
+import { CAPTURE_METHODS, type CaptureProgress, type CapturesApi } from '../shared/captures'
+import { SCHEMATIC_METHODS, type SchematicsApi } from '../shared/schematics'
+import type { VaultApi } from '../shared/vault'
+import { VAULT_METHODS } from '../shared/vault-methods'
+import type { EntryRef, ForeignEntries, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '../shared/library/kinds'
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { IPC_CHANNELS } from '../shared/ipc-types'
@@ -20,6 +26,7 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.DIALOG_OPEN_PROJECT) as Promise<Project | null>,
     clone: (repoUrl: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_CLONE, repoUrl) as Promise<Project>,
+    createSample: (model: string) => ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_CREATE_SAMPLE, model) as Promise<{ project: Project; taskId: string }>,
     createPractice: () => ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_CREATE_PRACTICE) as Promise<Project>,
     createNew: (name: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_CREATE_NEW, name) as Promise<Project>,
@@ -402,9 +409,51 @@ const shopfloorAPI = {
     get: (projectId: string) => ipcRenderer.invoke(IPC_CHANNELS.AUTHORIZED_TARGETS_GET, projectId) as Promise<AuthorizedTargetsState>,
     save: (projectId: string, list: AuthorizedTargetsInput) => ipcRenderer.invoke(IPC_CHANNELS.AUTHORIZED_TARGETS_SAVE, projectId, list) as Promise<AuthorizedTargets>
   },
+  vault: {
+    ...(Object.fromEntries(VAULT_METHODS.map((method) => [method, (...args: unknown[]) => ipcRenderer.invoke(IPC_CHANNELS.VAULT_CALL, method, ...args)])) as unknown as VaultApi),
+    onChange: (callback: () => void) => {
+      const listener = (): void => callback()
+      ipcRenderer.on(IPC_CHANNELS.VAULT_CHANGED, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.VAULT_CHANGED, listener)
+      }
+    }
+  },
+  schematics: Object.fromEntries(SCHEMATIC_METHODS.map((method) => [method, (...args: unknown[]) => ipcRenderer.invoke(IPC_CHANNELS.SCHEMATIC_CALL, method, ...args)])) as unknown as SchematicsApi,
+  board: Object.fromEntries(BOARD_METHODS.map((method) => [method, (...args: unknown[]) => ipcRenderer.invoke(IPC_CHANNELS.BOARD_CALL, method, ...args)])) as unknown as BoardApi,
+  captures: {
+    ...(Object.fromEntries(CAPTURE_METHODS.map((method) => [method, (...args: unknown[]) => ipcRenderer.invoke(IPC_CHANNELS.CAPTURE_CALL, method, ...args)])) as unknown as CapturesApi),
+    onProgress: (callback: (progress: CaptureProgress) => void) => {
+      const listener = (_event: unknown, progress: CaptureProgress): void => callback(progress)
+      ipcRenderer.on(IPC_CHANNELS.CAPTURE_PROGRESS, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.CAPTURE_PROGRESS, listener)
+      }
+    }
+  },
+  runSpace: {
+    get: (projectId: string) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_GET, projectId) as Promise<RunSpaceState>,
+    saveLimits: (projectId: string, limits: RunSpaceLimits) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_SAVE_LIMITS, projectId, limits) as Promise<void>,
+    start: (projectId: string, start: RunSpaceStart) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_START, projectId, start) as Promise<void>,
+    stop: (projectId: string) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_STOP, projectId) as Promise<void>,
+    setUp: (projectId: string) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_SET_UP, projectId) as Promise<void>,
+    record: (projectId: string, id: string) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_RECORD, projectId, id) as Promise<RunSpaceRecord>,
+    saveSnapshot: (projectId: string, name: string) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_SNAPSHOT, projectId, 'save', name) as Promise<SnapshotInfo>,
+    compareSnapshot: (projectId: string, name: string) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_SNAPSHOT, projectId, 'compare', name) as Promise<SnapshotChanges>,
+    restoreSnapshot: (projectId: string, name: string) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_SNAPSHOT, projectId, 'restore', name) as Promise<SnapshotChanges>,
+    deleteSnapshot: (projectId: string, name: string) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_SNAPSHOT, projectId, 'delete', name) as Promise<void>,
+    onEvent: (callback: (projectId: string, event: RunSpaceEvent) => void) => {
+      const listener = (_event: unknown, projectId: string, event: RunSpaceEvent): void => callback(projectId, event)
+      ipcRenderer.on(IPC_CHANNELS.RUN_SPACE_EVENT, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.RUN_SPACE_EVENT, listener)
+      }
+    }
+  },
   toolLessons: {
     progress: () => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LESSONS_PROGRESS) as Promise<ToolLessonProgress[]>,
-    save: (lessonId: string, stepsDone: number, finished: boolean) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LESSONS_SAVE, lessonId, stepsDone, finished) as Promise<void>
+    save: (lessonId: string, stepsDone: number, finished: boolean) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LESSONS_SAVE, lessonId, stepsDone, finished) as Promise<void>,
+    practice: (projectId: string, lessonId: string) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LESSONS_PRACTICE, projectId, lessonId) as Promise<string>
   },
   toolLibrary: {
     list: (kind: string, projectId?: string) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_LIST, kind, projectId) as Promise<LibraryContents>,
@@ -415,7 +464,7 @@ const shopfloorAPI = {
     copy: (projectId: string | undefined, from: EntryRef, to: OwnPlace) =>
       ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_COPY, projectId, from, to) as Promise<LibraryEntry>,
     importFile: (projectId: string | undefined, kind: string, place: OwnPlace) =>
-      ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_IMPORT, projectId, kind, place) as Promise<LibraryEntry | null>,
+      ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_IMPORT, projectId, kind, place) as Promise<LibraryEntry | ForeignEntries | null>,
     exportFile: (projectId: string | undefined, entry: EntryRef) =>
       ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_EXPORT, projectId, entry) as Promise<string | null>,
     findUses: (projectId: string | undefined, entry: EntryRef) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_FIND_USES, projectId, entry) as Promise<UsesFound>,

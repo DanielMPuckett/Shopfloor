@@ -36,7 +36,10 @@ export async function runToolCommand(argv: string[], io: CommandIo): Promise<Exi
   try {
     return await run(argv, io)
   } catch (err) {
-    io.printError(err instanceof Error ? err.message : String(err))
+    const problem = err instanceof Error ? err.message : String(err)
+    // Apart from what the action itself printed as errors
+    if (argv.includes('--json')) io.print(JSON.stringify({ problem }))
+    else io.printError(problem)
     return 2
   }
 }

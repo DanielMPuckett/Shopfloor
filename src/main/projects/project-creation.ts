@@ -3,8 +3,9 @@ import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { app } from 'electron'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs'
-import { join } from 'path'
+import { dirname, join } from 'path'
 import { withGraph } from '../../shared/pipeline-graph'
+import { SAMPLE_NAME, samplePipeline, sampleFiles } from '../../shared/sample-project'
 import { starterPipeline, type ProjectSetup } from '../../shared/starter-pipelines'
 
 const execFileAsync = promisify(execFile)
@@ -222,15 +223,36 @@ integrations:
 `
 }
 
+/** A folder name for a project that Shopfloor makes, which isn't taken yet. */
+function freeName(base: string): string {
+  const root = getProjectsRoot()
+  let name = base
+  for (let number = 2; existsSync(join(root, name)); number++) name = `${base}-${number}`
+  return name
+}
+
 /** A small project to learn in. Its pipeline has one command, so it needs no AI and no account. */
 export function scaffoldPracticeProject(): ScaffoldedProject & { files: string[] } {
-  const taken = (name: string): boolean => existsSync(join(getProjectsRoot(), name))
-  let name = 'practice'
-  for (let number = 2; taken(name); number++) name = `practice-${number}`
+  const name = freeName('practice')
   const project = scaffoldNewProject(name)
   const { steps: _steps, ...pipeline } = withGraph({ steps: [{ type: 'run-shell', name: 'greet', command: 'echo Hello from Shopfloor > greeting.txt' }] })
   const setup = { version: 1, project: { name, max_worktrees: 1, output: { mode: 'local' } }, pipelines: { default: pipeline } }
   writeFileSync(join(project.path, 'shopfloor.yaml'), stringify(setup, { lineWidth: 0 }), 'utf8')
   writeFileSync(join(project.path, 'about-me.txt'), 'My name is ...\n', 'utf8')
   return { ...project, files: ['about-me.txt'] }
+}
+
+/** A project whose pipeline takes one task through three tools (src/shared/sample-project.ts). */
+export function scaffoldSampleProject(model: string): ScaffoldedProject & { files: string[] } {
+  const name = freeName(SAMPLE_NAME)
+  const project = scaffoldNewProject(name)
+  const { steps: _steps, ...pipeline } = samplePipeline(model)
+  const setup = { version: 1, project: { name, max_worktrees: 1, output: { mode: 'local' } }, pipelines: { default: pipeline } }
+  writeFileSync(join(project.path, 'shopfloor.yaml'), stringify(setup, { lineWidth: 0 }), 'utf8')
+  const files = sampleFiles()
+  for (const [file, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(project.path, file)), { recursive: true })
+    writeFileSync(join(project.path, file), content)
+  }
+  return { ...project, files: Object.keys(files) }
 }

@@ -6,6 +6,7 @@ import { Button } from '@components/ui/Button'
 import { Dialog, DialogContent } from '@components/ui/Dialog'
 import { Input } from '@components/ui/Input'
 import { Select } from '@components/ui/Select'
+import { useHistory } from '@renderer/lib/use-history'
 import { errorReason } from '@renderer/lib/error-reason'
 import { entryView } from './entryViews'
 
@@ -25,16 +26,17 @@ export interface EntryEditorProps {
 export function EntryEditor({ kind: kindId, entry, places, onSave, onClose }: EntryEditorProps): React.JSX.Element {
   const kind = LIBRARY_KINDS[kindId]
   const [start] = React.useState<{ name: string; value: unknown; place: OwnPlace }>(() => entry ?? { name: '', value: kind.empty(), place: places[0] })
-  const [now, setNow] = React.useState(start)
+  const history = useHistory(start)
+  const { now } = history
   const [saving, setSaving] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [leaving, setLeaving] = React.useState(false)
   const problem = error ?? entryProblem(kindId, now)
-  const { Preview, Fields } = entryView(kindId)
+  const { Preview, Fields, Editor } = entryView(kindId)
 
-  function change(patch: Partial<typeof now>): void {
+  function change(patch: Partial<typeof now>, key?: string): void {
     setError(null)
-    setNow({ ...now, ...patch })
+    history.change({ ...now, ...patch }, key)
   }
 
   async function save(): Promise<void> {
@@ -62,15 +64,19 @@ export function EntryEditor({ kind: kindId, entry, places, onSave, onClose }: En
         detailsLabel="Details"
         details={
           <form className="flex flex-col gap-4 p-4" onSubmit={(e) => e.preventDefault()}>
-            <Input label="Name" autoFocus value={now.name} onChange={(e) => change({ name: e.target.value })} />
+            <Input label="Name" autoFocus value={now.name} onChange={(e) => change({ name: e.target.value }, 'name')} />
             {entry == null && places.length > 1 && (
               <Select label="Save in" value={now.place} onValueChange={(place) => change({ place: place as OwnPlace })} options={places.map((value) => ({ value, label: PLACE_LABEL[value] }))} />
             )}
-            <Fields value={now.value} onChange={(value) => change({ value })} />
+            <Fields value={now.value} onChange={(value, key) => change({ value }, key)} />
           </form>
         }
       >
-        <Preview name={now.name} value={now.value} />
+        {Editor != null ? (
+          <Editor name={now.name} value={now.value} onChange={(value, key) => change({ value }, key)} undo={history.undo} redo={history.redo} canUndo={history.canUndo} canRedo={history.canRedo} />
+        ) : (
+          <Preview name={now.name} value={now.value} />
+        )}
       </ToolFrame>
       {leaving && (
         <Dialog open onOpenChange={() => setLeaving(false)}>

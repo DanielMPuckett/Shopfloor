@@ -23,7 +23,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs()
-  rmSync(dir, { recursive: true, force: true })
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
 })
 
 function installGrok(events: object[], { exitCode = 0, stderr = '', hang = false } = {}): void {
@@ -162,6 +162,14 @@ describe('what Grok Build may do', () => {
     expect(args(true, 'win32')).toMatch(/--disallowed-tools \S*run_terminal_command/)
   })
 
+  it('has only file tools of its own when its commands go through the run space', () => {
+    for (const platform of ['linux', 'win32'] as const) {
+      const given = grokArgs({ ...step, run_space: true }, { ...context, canEdit: true }, files, platform).join(' ')
+      expect(given).toContain('--disable-web-search --tools read_file,')
+      expect(given).not.toMatch(/--tools \S*(run_terminal_command|workflow|monitor)/)
+    }
+  })
+
   it('can only read when a text answer is wanted', () => {
     expect(args(false, 'win32')).toContain('--permission-mode dontAsk --tools read_file,grep,list_dir')
   })
@@ -187,7 +195,7 @@ describe('what Grok Build may do', () => {
         ...['--', 'grok', '--', 'a b']
       ])
     } finally {
-      rmSync(folder, { recursive: true, force: true })
+      rmSync(folder, { recursive: true, force: true, maxRetries: 5 })
     }
   })
 

@@ -54,8 +54,10 @@ beforeEach(() => {
   submitRun.mockReset().mockResolvedValue({ runId: 'r' })
   root = mkdtempSync(join(tmpdir(), 'shopfloor-starts-'))
   mkdirSync(join(root, '.shopfloor'))
-  globalDb = getDatabase(join(root, 'global.db'), 'global')
-  db = getDatabase(join(root, '.shopfloor', 'state.db'), 'project')
+  // Only shows that the project was opened before. The databases are in memory, so that no test waits for the disk.
+  writeFileSync(join(root, '.shopfloor', 'state.db'), '')
+  globalDb = getDatabase(':memory:', 'global')
+  db = getDatabase(':memory:', 'project')
   globalDb.prepare("INSERT INTO projects (id, name, path, created_at, updated_at) VALUES ('p', 'test', ?, 0, 0)").run(root)
   window = {} as BrowserWindow
   starts = newSession()
@@ -65,7 +67,7 @@ beforeEach(() => {
 afterEach(() => {
   globalDb.close()
   db.close()
-  rmSync(root, { recursive: true, force: true })
+  rmSync(root, { recursive: true, force: true, maxRetries: 5 })
 })
 
 /** Turned on the day before, and seen by the app. */

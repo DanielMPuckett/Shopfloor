@@ -21,7 +21,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs()
-  rmSync(dir, { recursive: true, force: true })
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
 })
 
 function installCodex(events: object[], { exitCode = 0, stderr = '', hang = false } = {}): void {
@@ -59,6 +59,16 @@ describe('CodexProvider', () => {
 
     await run()
     expect(call().args).toEqual(['exec', '--json', '--skip-git-repo-check', '--sandbox', 'read-only', '-'])
+  })
+
+  it('has no commands or web search of its own when its commands go through the run space', async () => {
+    installCodex([completed])
+    await run({ canEdit: true }, { ...step, run_space: true })
+    const given = call().args.join(' ')
+    expect(given).toContain('features.shell_tool=false')
+    expect(given).toContain('features.unified_exec=false')
+    expect(given).toContain('web_search="disabled"')
+    expect(call().prompt).toContain('run_command')
   })
 
   it("shows Codex's answer, commands, file changes and usage", async () => {

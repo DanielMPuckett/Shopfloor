@@ -9,6 +9,7 @@ import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { RulesField } from './RulesField'
 import { StepFields } from './StepFields'
+import { StepOutput } from './StepOutput'
 import { StepResult } from './StepResult'
 import { stepKind } from './stepKinds'
 
@@ -134,6 +135,9 @@ export interface StepPanelProps {
   mcpServers?: Record<string, McpServerDefinition>
   /** The step's last try in the run that is shown. */
   lastTry?: WaveStep
+  projectId: string
+  /** The task of that run. */
+  taskId?: string
   onChangeStep: (step: PipelineStep) => void
   onChangeNode: (node: GraphNode) => void
   /** Rules can change connections too, so they change the whole pipeline. */
@@ -152,6 +156,8 @@ export function StepPanel({
   pipelineNames,
   mcpServers,
   lastTry,
+  projectId,
+  taskId,
   onChangeStep,
   onChangeNode,
   onChangePipeline,
@@ -168,7 +174,8 @@ export function StepPanel({
         <Button variant="ghost" size="sm" leftIcon={<Trash2 size={14} />} onClick={onRemove}>Remove step</Button>
         <Button variant="ghost" size="sm" aria-label="Close settings" onClick={onClose}><X size={16} /></Button>
       </header>
-      {lastTry != null && <StepResult step={lastTry} />}
+      {lastTry != null && taskId != null && <StepResult step={lastTry} projectId={projectId} taskId={taskId} />}
+      {lastTry != null && <StepOutput step={lastTry} projectPath={projectPath} />}
       <div className="relative grid min-h-0 flex-1 grid-cols-1 gap-8 overflow-y-auto px-4 pb-4 pt-3 min-[900px]:grid-cols-[minmax(260px,5fr)_minmax(210px,3fr)_minmax(280px,4fr)]">
         <div>
           <div className="mb-4">
