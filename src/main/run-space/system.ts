@@ -1,8 +1,8 @@
-import type { ChildProcess } from 'child_process'
 import { existsSync } from 'fs'
 import { homedir } from 'os'
 import { basename, delimiter, dirname, join } from 'path'
 import type { Readable } from 'stream'
+import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime'
 import type { BlockedAttempt } from '../../shared/run-space'
 
 // ---------------------------------------------------------------------------
@@ -37,6 +37,8 @@ export interface Watch {
   finish: () => Promise<void>
   /** Which program asked the proxy for an address at that time, when the system tells. */
   programAt: (at: string) => string | undefined
+  /** Tells the memory in MB of a process and all it started, again and again. Returns what ends that and all of them. */
+  follow: (pid: number, onMemory: (mb: number) => void) => () => Promise<void>
 }
 
 export interface SpaceSystem {
@@ -50,11 +52,17 @@ export interface SpaceSystem {
   problem: () => Promise<string | null>
   /** The program to start for a command behind the walls. When Shopfloor is stopped, it has to end too. */
   start: (wrapped: Wrapped) => { program: string; args: string[] }
+  /** What has to be done before the walls are built. Returns what undoes it. */
+  prepare?: (walls: Walls) => Promise<() => void>
   watch: (wrapped: Wrapped, walls: Walls, onAttempt: (attempt: Attempt) => void) => Promise<Watch>
   /** Why it could not start, seen from what it printed, or null when the command itself failed. */
   startProblem: (printed: string) => string | null
-  /** Tells the memory in MB of a process and all it started, again and again. Returns what ends that and all of them. */
-  follow: (pid: NonNullable<ChildProcess['pid']>, onMemory: (mb: number) => void) => () => Promise<void>
+  /** What only this system needs to know, given the folder with sandbox-runtime's own programs. */
+  settings?: (helpers: string) => Partial<SandboxRuntimeConfig>
+  /** For a system that gives the command an account of its own: the line that also sets up its home, and the one that deletes it. */
+  ownHome?: (command: string, env: Record<string, string>, input: { text: string; folder: string }) => { command: string; tidy: string }
+  /** Which limits it can't enforce or record fully, in words for the person. */
+  gaps: string[]
 }
 
 /** Programs that the person installed in their own folder, such as Node.js with nvm. */
@@ -69,5 +77,6 @@ export function ownPrograms(env: NodeJS.ProcessEnv, home = homedir()): string[] 
 export async function spaceSystem(platform: NodeJS.Platform = process.platform): Promise<SpaceSystem> {
   if (platform === 'linux') return (await import('./linux')).linux
   if (platform === 'darwin') return (await import('./mac')).mac
-  throw new Error('An isolated run space works only on Linux and macOS for now.')
+  if (platform === 'win32') return (await import('./windows')).windows
+  throw new Error('An isolated run space works only on Windows, macOS and Linux.')
 }

@@ -4,7 +4,7 @@ import { existsSync } from 'fs'
 import { createInterface } from 'readline'
 import type { Duplex } from 'stream'
 import { promisify } from 'util'
-import { ownPrograms, type Attempt, type SpaceSystem } from './system'
+import { ownPrograms, type Attempt, type SpaceSystem, type Watch } from './system'
 
 const run = promisify(execFile)
 
@@ -109,34 +109,37 @@ export const mac: SpaceSystem = {
           log.kill()
         }
       },
-      programAt: () => undefined
+      programAt: () => undefined,
+      follow
     }
   },
   startProblem: () => null,
-  follow: (pid, onMemory) => {
-    // A program can leave the group and the program that started it, so each one is remembered once seen
-    const known = new Map<number, string>()
-    let ended = false
-    const look = async (): Promise<Process[]> => {
-      const all = readProcesses((await run('/bin/ps', ['-axo', 'pid=,ppid=,rss=,lstart='], { maxBuffer: 2 ** 26 })).stdout)
-      const own = familyOf(pid, known, all)
-      for (const p of own) known.set(p.pid, p.started)
-      return own
+  gaps: ['The log of macOS can leave attempts out. They were still blocked.']
+}
+
+const follow: Watch['follow'] = (pid, onMemory) => {
+  // A program can leave the group and the program that started it, so each one is remembered once seen
+  const known = new Map<number, string>()
+  let ended = false
+  const look = async (): Promise<Process[]> => {
+    const all = readProcesses((await run('/bin/ps', ['-axo', 'pid=,ppid=,rss=,lstart='], { maxBuffer: 2 ** 26 })).stdout)
+    const own = familyOf(pid, known, all)
+    for (const p of own) known.set(p.pid, p.started)
+    return own
+  }
+  void (async () => {
+    while (!ended) {
+      await look().then((own) => onMemory(own.reduce((sum, p) => sum + p.kb, 0) / 1024), () => undefined)
+      await new Promise((resolve) => setTimeout(resolve, 250))
     }
-    void (async () => {
-      while (!ended) {
-        await look().then((own) => onMemory(own.reduce((sum, p) => sum + p.kb, 0) / 1024), () => undefined)
-        await new Promise((resolve) => setTimeout(resolve, 250))
-      }
-    })()
-    return async () => {
-      ended = true
-      for (const p of await look().catch(() => [])) {
-        try {
-          process.kill(p.pid, 'SIGKILL')
-        } catch {
-          // It ended in the meantime
-        }
+  })()
+  return async () => {
+    ended = true
+    for (const p of await look().catch(() => [])) {
+      try {
+        process.kill(p.pid, 'SIGKILL')
+      } catch {
+        // It ended in the meantime
       }
     }
   }

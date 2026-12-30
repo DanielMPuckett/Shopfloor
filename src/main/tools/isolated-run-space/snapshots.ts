@@ -7,6 +7,13 @@ import type { RunToolAction } from '../actions'
 const named = (options: Parameters<RunToolAction>[0]['options']): string => String(options['name'])
 const describe = ({ name, at, files, bytes }: SnapshotInfo): ToolMeasure => ({ name, value: `${at}, ${files} files, ${Math.ceil(bytes / 1024 ** 2)} MB` })
 
+/** Only Windows needs this: it adds an account and firewall rules, which it asks the person to allow. */
+export const setUp: RunToolAction = async () => {
+  if (process.platform !== 'win32') return { passed: true, summary: 'Nothing to set up on this system' }
+  await (await import('../../run-space/windows')).setUpWindows()
+  return { passed: true, summary: 'Set up. Commands can now run in an isolated run space' }
+}
+
 export const save: RunToolAction = async ({ options, cwd }) => {
   const info = await saveSnapshot({ cwd, limits: readLimits(cwd) }, named(options))
   return { passed: true, summary: `Saved the snapshot "${info.name}"`, measures: [describe(info)] }

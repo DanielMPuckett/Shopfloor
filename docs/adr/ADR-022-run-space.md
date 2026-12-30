@@ -73,6 +73,22 @@ memory and 10 minutes.
   second, so one that starts and leaves within that time can go on, still behind the walls.
 - A command can't open a port, not even for itself.
 
+### Windows
+
+- Commands run as an account of their own, `srt-sandbox`, which firewall rules keep off the network. Set up
+  this computer adds both once, and Windows asks for permission. It doesn't open the person's own folder,
+  as the library would.
+- The account gets the right to see that the folders on the way to the project are there, but not what is
+  in them. Many programs can't start in the project without that.
+- A command can also read what every account on the computer can read. Windows says only which requests the
+  proxy refused, not which files or direct connections. The tool names both gaps in each result.
+- Input and variables can't be passed to another account, so they go through files in the run space's own
+  folder, which is deleted afterwards.
+- A project needs a `shopfloor.yaml`. A rule can't protect a file that isn't there, and a command could
+  make one with its own limits.
+- A command takes seconds longer to start. Programs that use the encryption of Windows itself, such as its
+  `curl`, can't reach an HTTPS address from inside. Those with their own, such as Node.js, can.
+
 ## Consequences
 
 - Linux needs `bubblewrap`, `socat`, `ripgrep` and `strace`. The tool names what is missing and how to install it.
