@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { createServer, type Server } from 'http'
 import type { AddressInfo } from 'net'
 import { homedir, tmpdir } from 'os'
@@ -47,6 +47,18 @@ describe.runIf(process.platform === 'win32' && process.env['CI'] != null)('a com
     console.info(command.slice(0, 60), `${Date.now() - began} ms`, output.slice(0, 500))
     return { ...result, output }
   }
+
+  it('PROBE', async () => {
+    writeFileSync(join(project, 'in.js'), "process.stdin.on('data', (d) => console.log('got ' + d)).on('end', () => console.log('end')).on('error', (e) => console.log('err', e.code)); console.log('tty', process.stdin.isTTY, process.stdin.constructor.name)")
+    await run('node in.js', {}, 'given')
+    await run('findstr "^"', {}, 'given\r\n')
+    await run('sort', {}, 'given\r\n')
+    await run('(findstr "^"& echo b) < readme.txt')
+    await run('node -p "1"')
+    await run('dir /a /b& dir /a /b ..')
+    const t = Date.now()
+    console.info(readdirSync(project), readdirSync(homedir()).filter((n) => n.startsWith('.')), Date.now() - t)
+  }, 240_000)
 
   it('works in the project, and ends with its exit code', async () => {
     const { exitCode, output } = await run('type readme.txt& echo changed> new.txt& sort& exit 7', {}, 'given')

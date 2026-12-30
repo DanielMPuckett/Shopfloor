@@ -52,6 +52,8 @@ export interface SpaceSystem {
   problem: () => Promise<string | null>
   /** The program to start for a command behind the walls. When Shopfloor is stopped, it has to end too. */
   start: (wrapped: Wrapped) => { program: string; args: string[] }
+  /** What has to be done before the walls are built. Returns what undoes it. */
+  prepare?: (walls: Walls) => Promise<() => void>
   watch: (wrapped: Wrapped, walls: Walls, onAttempt: (attempt: Attempt) => void) => Promise<Watch>
   /** Why it could not start, seen from what it printed, or null when the command itself failed. */
   startProblem: (printed: string) => string | null
