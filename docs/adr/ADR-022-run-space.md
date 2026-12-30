@@ -75,6 +75,34 @@ A command could leave something behind for a program outside. In a run's copy it
 the work of such a run. **A later step without `run_space` runs the changed project with no walls**, so
 use it on those steps too. Tool servers attached to an agent step run outside as well.
 
+### macOS
+
+- The system's log says what it blocked. Shopfloor waits until its own mark shows up in the log before the
+  command starts, and again after it has ended, so nothing in between is missed. An account that can't
+  read the log can't use a run space, because there would be no record.
+- For a connection without the proxy, the log only has the port. For a request that the proxy refused,
+  nothing says which program made it.
+- macOS doesn't end what a command started when the command ends. A guard outside the walls does that, also
+  when Shopfloor itself is stopped. Programs that leave the group are followed by `ps`, four times a
+  second, so one that starts and leaves within that time can go on, still behind the walls.
+- A command can't open a port, not even for itself.
+
+### Windows
+
+- Commands run as an account of their own, `srt-sandbox`, which firewall rules keep off the network. Set up
+  this computer adds both once, and Windows asks for permission. It doesn't open the person's own folder,
+  as the library would.
+- The account gets the right to see that the folders on the way to the project are there, but not what is
+  in them. Many programs can't start in the project without that.
+- A command can also read what every account on the computer can read. Windows says only which requests the
+  proxy refused, not which files or direct connections. The tool names both gaps in each result.
+- Input and variables can't be passed to another account, so they go through files in the run space's own
+  folder, which is deleted afterwards.
+- A project needs a `shopfloor.yaml`. A rule can't protect a file that isn't there, and a command could
+  make one with its own limits.
+- A command takes seconds longer to start. Programs that use the encryption of Windows itself, such as its
+  `curl`, can't reach an HTTPS address from inside. Those with their own, such as Node.js, can.
+
 ## Consequences
 
 - Linux needs `bubblewrap`, `socat`, `ripgrep` and `strace`. The tool names what is missing and how to install it.
