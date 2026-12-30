@@ -1,3 +1,4 @@
+import { Agent } from 'undici'
 import type { Provider, RunContext, AgentMessage, McpTool, McpToolInputSchema, McpToolResult } from '../../shared/provider-types'
 import { ProviderError } from '../../shared/provider-types'
 import type { InvokeModelStep } from '../../shared/pipeline-types'
@@ -17,6 +18,8 @@ interface OllamaStreamLine {
     content: string
     tool_calls?: Array<{ function: { name: string; arguments: Record<string, unknown> } }>
   }
+  /** In place of all the rest, when Ollama gives up in the middle of an answer. */
+  error?: string
   done: boolean
   done_reason?: string
   prompt_eval_count?: number
@@ -51,6 +54,21 @@ function contextFull(modelId: string, cause?: unknown): ProviderError {
 
 /** Stops a model that keeps calling tools without ever finishing. */
 const MAX_TURNS = 100
+
+/** How often in a row a model may write something that Ollama can't read, such as a tool call with broken JSON. */
+const MAX_UNREADABLE = 3
+
+/** Ollama gave up in the middle of an answer. It says so in the answer itself, after it began well. */
+class UnreadableAnswer extends Error {}
+
+/**
+ * fetch gives up after five minutes without a word. On a computer without a
+ * graphics card, a model can read and think for longer. The person can stop it.
+ */
+const patient = new Agent({ headersTimeout: 0, bodyTimeout: 0 })
+
+/** What Ollama says when a model wrote a tool call it can't use, also before anything else of the answer. */
+const BAD_CALL = /^tool '.*' not found|invalid character|unexpected end of JSON|pars(e|ing).*tool/i
 
 export interface OllamaProviderOptions {
   baseUrl?: string
@@ -126,6 +144,7 @@ export class OllamaProvider implements Provider {
     const used = { inputTokens: 0, outputTokens: 0 }
     let toolsUsed = false
     let askedAgain = false
+    let unreadable = 0
 
     try {
       // Each round sends the whole conversation, with the results of the tools
@@ -142,21 +161,32 @@ export class OllamaProvider implements Provider {
         let answer = ''
         let cutOff = false
         const calls: OllamaToolCall[] = []
-        for await (const chunk of this.stream(messages, modelId, toolDefinitions, context.signal)) {
-          answer += chunk.token
-          cutOff ||= chunk.cutOff === true
-          calls.push(...(chunk.toolCalls ?? []))
-          const reportsUsage = chunk.inputTokens != null || chunk.outputTokens != null
-          used.inputTokens += chunk.inputTokens ?? 0
-          used.outputTokens += chunk.outputTokens ?? 0
-          if (chunk.token === '' && !reportsUsage) continue
-          yield {
-            type: 'token',
-            content: chunk.token,
-            timestamp: Date.now(),
-            ...(reportsUsage ? used : {})
+        try {
+          for await (const chunk of this.stream(messages, modelId, toolDefinitions, context.signal)) {
+            answer += chunk.token
+            cutOff ||= chunk.cutOff === true
+            calls.push(...(chunk.toolCalls ?? []))
+            const reportsUsage = chunk.inputTokens != null || chunk.outputTokens != null
+            used.inputTokens += chunk.inputTokens ?? 0
+            used.outputTokens += chunk.outputTokens ?? 0
+            if (chunk.token === '' && !reportsUsage) continue
+            yield {
+              type: 'token',
+              content: chunk.token,
+              timestamp: Date.now(),
+              ...(reportsUsage ? used : {})
+            }
           }
+        } catch (err) {
+          if (!(err instanceof UnreadableAnswer) || unreadable === MAX_UNREADABLE) throw err
+          unreadable++
+          messages.push(
+            ...(answer.trim() !== '' ? [{ role: 'assistant' as const, content: answer }] : []),
+            { role: 'user', content: `Your answer could not be read: ${err.message}\nIf you called a tool, call it again, with its arguments as valid JSON.${tools.size > 0 ? ` Your tools: ${[...tools.keys()].join(', ')}.` : ''}` }
+          )
+          continue
         }
+        unreadable = 0
         if (cutOff) throw contextFull(modelId)
         if (calls.length === 0) {
           // A model may end without a word once its tools did the work, but
@@ -283,8 +313,9 @@ export class OllamaProvider implements Provider {
           ...(tools != null ? { tools } : {}),
           ...(format != null ? { format, think: false } : {})
         }),
-        signal
-      })
+        signal,
+        dispatcher: patient
+      } as RequestInit)
     } catch (err) {
       throw new Error(
         `Ollama stream request failed: ${err instanceof Error ? err.message : String(err)}`
@@ -293,6 +324,8 @@ export class OllamaProvider implements Provider {
 
     if (!response.ok) {
       const reason = await response.text().catch(() => '')
+      const said = errorIn(reason)
+      if (BAD_CALL.test(said)) throw new UnreadableAnswer(said)
       throw new Error(`Ollama stream failed: ${response.status} ${response.statusText} ${reason}`.trim())
     }
 
@@ -325,6 +358,7 @@ export class OllamaProvider implements Provider {
             throw new Error(`Ollama returned invalid JSON: ${trimmed}`)
           }
 
+          if (parsed.error != null) throw streamError(parsed.error)
           yield toStreamChunk(parsed)
 
           if (parsed.done) return
@@ -339,6 +373,7 @@ export class OllamaProvider implements Provider {
         } catch {
           throw new Error(`Ollama returned invalid JSON: ${buffer.trim()}`)
         }
+        if (parsed.error != null) throw streamError(parsed.error)
         yield toStreamChunk(parsed)
       }
     } finally {
@@ -346,6 +381,17 @@ export class OllamaProvider implements Provider {
     }
   }
 }
+
+function errorIn(text: string): string {
+  try {
+    const { error } = JSON.parse(text) as { error?: unknown }
+    return typeof error === 'string' ? error : ''
+  } catch {
+    return ''
+  }
+}
+
+const streamError = (reason: string): Error => (/exceed.*context/i.test(reason) ? new Error(reason) : new UnreadableAnswer(reason))
 
 async function callTool(tools: Map<string, McpTool>, call: OllamaToolCall): Promise<McpToolResult> {
   const tool = tools.get(call.name)

@@ -127,11 +127,21 @@ async function use(tool: BuiltTool, action: ToolAction, args: Record<string, unk
     record({ result: done.result })
     const { passed, summary, measures } = done.result
     // The task comes back with everything attached to it. The agent only needs what is new.
-    const answer = JSON.stringify({ passed, summary, measures, items: done.items.filter((item) => item.type !== 'task') })
+    const answer = JSON.stringify({ passed, summary, measures, items: done.items.filter((item) => item.type !== 'task').map(withoutCopy) })
     return answer.length <= MAX_ANSWER ? answer : `${answer.slice(0, MAX_ANSWER)}\n(The rest is left out. The complete items are attached to the task.)`
   } finally {
     await rm(folder, { recursive: true, force: true })
   }
+}
+
+/**
+ * A long item about a file of the project, such as a circuit, only names it. Small models took what the item
+ * said for the text of the file, and tried to change words that aren't there.
+ */
+function withoutCopy(item: PortItem): PortItem {
+  const { name, file } = (item.value ?? {}) as { name?: unknown; file?: { in?: unknown } }
+  if (file == null || file.in === 'data' || JSON.stringify(item.value).length < 500) return item
+  return { type: item.type, value: { name, file } }
 }
 
 function readItems(items: unknown): PortItem[] | string {
