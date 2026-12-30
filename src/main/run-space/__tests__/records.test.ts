@@ -19,7 +19,7 @@ beforeAll(() => {
   writeFileSync(join(project, 'shopfloor.yaml'), 'run_space:\n  write: [src]\n')
   writeFileSync(join(home, 'data/a.csv'), '')
 })
-afterAll(() => rmSync(root, { recursive: true, force: true }))
+afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }))
 
 const attempt = (target: string, detail: string, kind: BlockedAttempt['kind'] = 'file'): BlockedAttempt => ({ at: '2026-01-01T00:00:00Z', kind, target, detail, times: 1 })
 const allow = (...args: Parameters<typeof attempt>): unknown => allowanceFor(project, attempt(...args), home)

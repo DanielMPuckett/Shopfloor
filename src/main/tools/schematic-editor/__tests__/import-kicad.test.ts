@@ -12,7 +12,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'kicad-import-'))
   cpSync(join(__dirname, '../../../../shared/circuit/kicad/__tests__/sensor-node'), join(dir, 'hardware'), { recursive: true })
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }))
 const run = (options = {}): ToolActionOutcome => importKicad({ items: [], tasks: [], options: { file: 'hardware/sensor-node.kicad_sch', ...options }, cwd: dir }) as ToolActionOutcome
 
 it('writes the schematic beside the original and passes it on', () => {

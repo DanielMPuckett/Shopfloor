@@ -17,7 +17,7 @@ beforeAll(() => {
   execFileSync('git', ['init', '-q', '--template=', project])
   writeFileSync(join(project, 'shopfloor.yaml'), 'run_space:\n  minutes: 1\n')
 })
-afterAll(() => rmSync(project, { recursive: true, force: true }))
+afterAll(() => rmSync(project, { recursive: true, force: true, maxRetries: 5 }))
 
 type Answer = ToolResult & { items: Array<PortItem & { value: Record<string, unknown> }> }
 

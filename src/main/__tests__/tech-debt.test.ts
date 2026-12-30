@@ -16,7 +16,7 @@ describe('detectLanguages', () => {
   })
 
   afterEach(() => {
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
   })
 
   it('detects JS/TS via package.json + tsconfig.json', () => {
@@ -111,7 +111,7 @@ describe('the tech debt of a project', () => {
   })
   afterEach(() => {
     db.close()
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
   })
 
   const eslint = (...found: Array<[file: string, rule: string, severity: 1 | 2]>): void =>

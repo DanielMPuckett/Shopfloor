@@ -59,6 +59,6 @@ pipelines:
       { ...by, pipeline: 'other', step: 'check', ref: 'deploy-key' }
     ])
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
   }
 })
