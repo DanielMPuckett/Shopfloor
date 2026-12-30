@@ -1,3 +1,4 @@
+import { Agent } from 'undici'
 import type { Provider, RunContext, AgentMessage, McpTool, McpToolInputSchema, McpToolResult } from '../../shared/provider-types'
 import { ProviderError } from '../../shared/provider-types'
 import type { InvokeModelStep } from '../../shared/pipeline-types'
@@ -59,6 +60,15 @@ const MAX_UNREADABLE = 3
 
 /** Ollama gave up in the middle of an answer. It says so in the answer itself, after it began well. */
 class UnreadableAnswer extends Error {}
+
+/**
+ * fetch gives up after five minutes without a word. On a computer without a
+ * graphics card, a model can read and think for longer. The person can stop it.
+ */
+const patient = new Agent({ headersTimeout: 0, bodyTimeout: 0 })
+
+/** What Ollama says when a model wrote a tool call it can't use, also before anything else of the answer. */
+const BAD_CALL = /^tool '.*' not found|invalid character|unexpected end of JSON|pars(e|ing).*tool/i
 
 export interface OllamaProviderOptions {
   baseUrl?: string
@@ -172,7 +182,7 @@ export class OllamaProvider implements Provider {
           unreadable++
           messages.push(
             ...(answer.trim() !== '' ? [{ role: 'assistant' as const, content: answer }] : []),
-            { role: 'user', content: `Your answer could not be read: ${err.message}\nIf you called a tool, call it again, with its arguments as valid JSON.` }
+            { role: 'user', content: `Your answer could not be read: ${err.message}\nIf you called a tool, call it again, with its arguments as valid JSON.${tools.size > 0 ? ` Your tools: ${[...tools.keys()].join(', ')}.` : ''}` }
           )
           continue
         }
@@ -303,8 +313,9 @@ export class OllamaProvider implements Provider {
           ...(tools != null ? { tools } : {}),
           ...(format != null ? { format, think: false } : {})
         }),
-        signal
-      })
+        signal,
+        dispatcher: patient
+      } as RequestInit)
     } catch (err) {
       throw new Error(
         `Ollama stream request failed: ${err instanceof Error ? err.message : String(err)}`
@@ -313,6 +324,8 @@ export class OllamaProvider implements Provider {
 
     if (!response.ok) {
       const reason = await response.text().catch(() => '')
+      const said = errorIn(reason)
+      if (BAD_CALL.test(said)) throw new UnreadableAnswer(said)
       throw new Error(`Ollama stream failed: ${response.status} ${response.statusText} ${reason}`.trim())
     }
 
@@ -366,6 +379,15 @@ export class OllamaProvider implements Provider {
     } finally {
       reader.releaseLock()
     }
+  }
+}
+
+function errorIn(text: string): string {
+  try {
+    const { error } = JSON.parse(text) as { error?: unknown }
+    return typeof error === 'string' ? error : ''
+  } catch {
+    return ''
   }
 }
 
