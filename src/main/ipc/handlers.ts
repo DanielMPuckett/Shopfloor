@@ -9,6 +9,7 @@ import { registerAuthorizedTargetsHandlers } from './authorized-targets-handlers
 import { registerRunSpaceHandlers } from './run-space-handlers'
 import { registerVaultHandlers } from './vault-handlers'
 import { registerToolLessonHandlers } from './tool-lesson-handlers'
+import { registerCaptureHandlers } from './capture-handlers'
 import { registerSchematicHandlers } from './schematic-handlers'
 import { registerToolLibraryHandlers } from './tool-library-handlers'
 import { systemName } from '../system-name'
@@ -1819,6 +1820,7 @@ export function registerHandlers(
   const listProjects = (): Array<{ id: string; name: string; path: string }> => db.prepare('SELECT id, name, path FROM projects').all() as Array<{ id: string; name: string; path: string }>
   registerToolLibraryHandlers(listProjects)
   registerSchematicHandlers(listProjects)
+  registerCaptureHandlers(listProjects)
   registerAuthorizedTargetsHandlers(listProjects)
   registerToolLessonHandlers(db, listProjects)
   registerRunSpaceHandlers(listProjects)

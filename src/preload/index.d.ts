@@ -1,6 +1,7 @@
 import type { ToolLessonProgress } from '@shared/ipc-types'
 import type { AuthorizedTargets, AuthorizedTargetsInput, AuthorizedTargetsState } from '@shared/authorized-targets'
 import type { RunSpaceLimits, RunSpaceEvent, RunSpaceRecord, RunSpaceStart, RunSpaceState, SnapshotChanges, SnapshotInfo } from '@shared/run-space'
+import type { CaptureProgress, CapturesApi } from '@shared/captures'
 import type { SchematicsApi } from '@shared/schematics'
 import type { VaultApi } from '@shared/vault'
 import type { EntryRef, ForeignEntries, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '@shared/library/kinds'
@@ -258,6 +259,8 @@ declare global {
       }
       /** The Schematic editor's files. */
       schematics: SchematicsApi
+      /** The Packet analyzer's captures. */
+      captures: CapturesApi & { onProgress: (callback: (progress: CaptureProgress) => void) => () => void }
       /** The Isolated run space of a project. */
       runSpace: {
         get: (projectId: string) => Promise<RunSpaceState>

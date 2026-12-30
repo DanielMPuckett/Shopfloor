@@ -1,0 +1,101 @@
+import type { FileLink } from './item-types'
+import type { PortItem } from './pipeline-types'
+import type { PacketRow, ShownPacket } from './capture/read-packet'
+import type { Trouble } from './capture/troubles'
+
+// ---------------------------------------------------------------------------
+// What the Packet analyzer's screen asks for. A capture can be larger than the
+// memory of the computer, so the screen only ever gets the part that it shows.
+// ---------------------------------------------------------------------------
+
+/** A capture in the project's folder, or one that Shopfloor keeps for it. */
+export interface CaptureEntry {
+  file: Pick<FileLink, 'path' | 'in'>
+  name: string
+  bytes: number
+  /** When it was last changed, as ISO text. */
+  at: string
+}
+
+export interface CaptureSummary {
+  name: string
+  /** Where it is on this computer. */
+  path: string
+  format: 'pcap' | 'pcapng'
+  bytes: number
+  packets: number
+  seconds: number
+  /** When the first packet was recorded, as ISO text. */
+  startedAt: string | null
+  /** The cards it was recorded from, when the file names them. */
+  cards: string[]
+  /** Set when the end of the file couldn't be read. */
+  problem?: string
+  talks: number
+  /** Conversations that did not work at all, and packets that were sent again. */
+  failed: number
+  repeats: number
+}
+
+/** One conversation: all packets between two sides. */
+export interface TalkRow {
+  talk: number
+  a: string
+  b: string
+  protocol: string
+  packets: number
+  bytes: number
+  /** Seconds since the start of the capture. */
+  from: number
+  to: number
+  troubles: Trouble[]
+}
+
+/** Which packets to show. */
+export interface ViewSpec {
+  talk?: number
+}
+
+/** Packets near each other in time, in one lane of the timeline. */
+export interface TimeMark {
+  /** From 0, the start of the view, to 1, its end. */
+  at: number
+  packets: number
+  hasProblem: boolean
+  /** The first one: its place in the list, and its number. */
+  row: number
+  no: number
+}
+
+export interface CaptureView {
+  /** To ask for its rows with. */
+  view: number
+  count: number
+  /** Seconds since the start of the capture. */
+  from: number
+  to: number
+  lanes: Array<{ protocol: string; packets: number; marks: TimeMark[] }>
+}
+
+export interface CapturesApi {
+  list: (projectId: string) => Promise<CaptureEntry[]>
+  /** `id` is chosen by the screen, and stands for the capture from then on. */
+  open: (projectId: string, id: string, file: CaptureEntry['file']) => Promise<CaptureSummary>
+  /** Asks for a file anywhere on the computer. Null when the person cancels. */
+  pick: (projectId: string, id: string) => Promise<CaptureSummary | null>
+  talks: (id: string, from: number, count: number) => Promise<TalkRow[]>
+  view: (id: string, spec: ViewSpec) => Promise<CaptureView>
+  rows: (id: string, view: number, from: number, count: number) => Promise<PacketRow[]>
+  packet: (id: string, no: number) => Promise<ShownPacket>
+  /** The capture as an item for other tools. One from outside the project is copied first. */
+  item: (id: string) => Promise<PortItem>
+  close: (id: string) => Promise<void>
+}
+
+export const CAPTURE_METHODS = ['list', 'open', 'pick', 'talks', 'view', 'rows', 'packet', 'item', 'close'] as const satisfies ReadonlyArray<keyof CapturesApi>
+
+/** How far the reading of a capture is, from 0 to 1. */
+export interface CaptureProgress {
+  id: string
+  done: number
+}

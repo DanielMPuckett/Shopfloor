@@ -1,0 +1,250 @@
+import * as React from 'react'
+import { FolderOpen } from 'lucide-react'
+import { ResultBar } from '@components/tools/ResultBar'
+import type { ToolScreenProps } from '@components/tools/screens'
+import { SendItem } from '@components/tools/SendItem'
+import { ToolFrame } from '@components/tools/ToolFrame'
+import { Button } from '@components/ui/Button'
+import { StateLabel } from '@components/ui/StateLabel'
+import { errorReason } from '@renderer/lib/error-reason'
+import { relativeTime } from '@renderer/lib/relative-time'
+import type { ShownPacket } from '@shared/capture/read-packet'
+import { times } from '@shared/capture/troubles'
+import type { CaptureEntry, CaptureSummary, CaptureView, TalkRow } from '@shared/captures'
+import type { CaptureItem } from '@shared/item-types'
+import { PacketDetails, type Part } from './PacketDetails'
+import { PacketList, useRows } from './PacketList'
+import { RawBytes } from './RawBytes'
+import { duration, Timeline } from './Timeline'
+import { VirtualRows } from './VirtualRows'
+
+export const TOOL_ID = 'packet-analyzer'
+
+export function fileSize(bytes: number): string {
+  const [n, unit] = bytes < 1000 ? [bytes, 'bytes'] : bytes < 1e6 ? [bytes / 1e3, 'KB'] : bytes < 1e9 ? [bytes / 1e6, 'MB'] : [bytes / 1e9, 'GB']
+  return `${Number(n.toPrecision(3)).toLocaleString('en-US')} ${unit}`
+}
+
+/** The captures of a project, and the one that is open. */
+export function PacketsScreen({ project, opened }: ToolScreenProps): React.JSX.Element {
+  const { captures } = window.shopfloor
+  const [entries, setEntries] = React.useState<CaptureEntry[] | null>(null)
+  const [error, setError] = React.useState<string | null>(null)
+  const [reading, setReading] = React.useState<{ id: string; name: string; done: number } | null>(null)
+  const [open, setOpen] = React.useState<{ id: string; summary: CaptureSummary } | null>(null)
+  const current = React.useRef<string | null>(null)
+  const item = opened?.item
+  const sent = item?.type === 'capture' ? (item.value as CaptureItem).file : undefined
+
+  React.useEffect(() => {
+    captures.list(project.id).then(setEntries, (err: unknown) => {
+      setEntries([])
+      setError(errorReason(err, 'The captures of this project could not be listed.'))
+    })
+  }, [captures, project.id])
+  React.useEffect(() => captures.onProgress(({ id, done }) => setReading((now) => (now?.id === id ? { ...now, done } : now))), [captures])
+  React.useEffect(() => () => {
+    if (current.current != null) void captures.close(current.current)
+  }, [captures])
+
+  const show = React.useCallback(async (name: string, start: (id: string) => Promise<CaptureSummary | null>): Promise<void> => {
+    const id = crypto.randomUUID()
+    setError(null)
+    setReading({ id, name, done: 0 })
+    try {
+      const summary = await start(id)
+      if (summary == null) return
+      if (current.current != null) void captures.close(current.current)
+      current.current = id
+      setOpen({ id, summary })
+    } catch (err) {
+      setError(errorReason(err, 'This capture could not be opened.'))
+    } finally {
+      setReading((now) => (now?.id === id ? null : now))
+    }
+  }, [captures])
+  const openFile = React.useCallback((file: CaptureEntry['file']) => show(file.path.split('/').at(-1) ?? file.path, (id) => captures.open(project.id, id, file)), [show, captures, project.id])
+  React.useEffect(() => {
+    if (sent != null) void openFile({ path: sent.path, ...(sent.in != null ? { in: sent.in } : {}) })
+  }, [sent, openFile])
+
+  const workingOn = opened != null ? { id: opened.name, type: opened.item.type, name: opened.name } : undefined
+  const pick = <Button size="sm" variant={open != null ? 'secondary' : 'primary'} leftIcon={<FolderOpen size={14} aria-hidden="true" />} disabled={reading != null} onClick={() => void show('the capture', (id) => captures.pick(project.id, id))}>Open a capture</Button>
+  const waiting = reading != null ? (
+    <ResultBar state="running" reason={`Reading ${reading.name}${reading.done > 0 ? `, ${Math.floor(reading.done * 100)}%` : ''}`}>
+      <Button size="sm" variant="ghost" onClick={() => void captures.close(reading.id)}>Stop</Button>
+    </ResultBar>
+  ) : undefined
+  const notice = waiting ?? (error != null ? <ResultBar state="failed" reason={error} /> : undefined)
+
+  if (open != null) return <OpenCapture key={open.id} project={project} capture={open} workingOn={workingOn} actions={pick} notice={notice} onClose={() => {
+    void captures.close(open.id)
+    current.current = null
+    setOpen(null)
+  }} />
+  return (
+    <ToolFrame name="Packet analyzer" workingOn={workingOn} actions={pick} result={notice}>
+      {entries == null ? null : entries.length === 0 ? (
+        <p className="p-6 text-sm text-text-muted">No captures in this project yet</p>
+      ) : (
+        <ul aria-label="Captures" className="divide-y divide-border border-b border-border">
+          {entries.map(({ file, name, bytes, at }) => (
+            <li key={`${file.in} ${file.path}`}>
+              <button type="button" disabled={reading != null} className="flex w-full items-baseline gap-4 px-5 py-3 text-left text-sm -outline-offset-2 enabled:hover:bg-accent-subtle" onClick={() => void openFile(file)}>
+                <span className="font-semibold">{name}</span>
+                <span className="min-w-0 flex-1 truncate font-mono text-xs text-text-muted">{file.in === 'data' ? 'Kept by Shopfloor' : file.path}</span>
+                <span className="text-xs tabular-nums text-text-muted">{fileSize(bytes)}</span>
+                <span className="w-24 text-right text-xs text-text-muted">{relativeTime(Date.parse(at))}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </ToolFrame>
+  )
+}
+
+interface OpenCaptureProps {
+  project: ToolScreenProps['project']
+  capture: { id: string; summary: CaptureSummary }
+  workingOn?: React.ComponentProps<typeof ToolFrame>['workingOn']
+  actions: React.ReactNode
+  /** Something about another capture, in place of the result of this one. */
+  notice?: React.ReactNode
+  onClose: () => void
+}
+
+function OpenCapture({ project, capture: { id, summary }, workingOn, actions, notice, onClose }: OpenCaptureProps): React.JSX.Element {
+  const { captures } = window.shopfloor
+  const [talk, setTalk] = React.useState<TalkRow | null>(null)
+  const [view, setView] = React.useState<CaptureView | null>(null)
+  const [selected, setSelected] = React.useState(0)
+  const [packet, setPacket] = React.useState<ShownPacket | null>(null)
+  const [part, setPart] = React.useState<Part | null>(null)
+  const [error, setError] = React.useState<string | null>(null)
+  const { row, load } = useRows(id, view?.view ?? -1, view?.count ?? 0)
+  const no = view != null ? row(selected)?.no : undefined
+
+  React.useEffect(() => {
+    let isOld = false
+    captures.view(id, talk != null ? { talk: talk.talk } : {}).then((next) => {
+      if (isOld) return
+      setView(next)
+      setSelected(0)
+    }, (err: unknown) => !isOld && setError(errorReason(err, 'The packets could not be listed.')))
+    return () => {
+      isOld = true
+    }
+  }, [captures, id, talk])
+  // A row can be selected without being on the page, such as with the End key
+  React.useEffect(() => load(selected, 1), [load, selected])
+  React.useEffect(() => {
+    if (no == null) return
+    let isOld = false
+    captures.packet(id, no).then((next) => {
+      if (isOld) return
+      setPacket(next)
+      setPart(null)
+    }, (err: unknown) => !isOld && setError(errorReason(err, 'The packet could not be read.')))
+    return () => {
+      isOld = true
+    }
+  }, [captures, id, no])
+
+  const what = `${times(summary.packets, 'packet')} in ${duration(summary.seconds)}`
+  const found = [
+    ...(summary.failed > 0 ? [`${times(summary.failed, 'conversation')} failed`] : []),
+    ...(summary.repeats > 0 ? [`${times(summary.repeats, 'packet')} sent again`] : []),
+    ...(summary.problem != null ? [summary.problem.replace(/\.$/, '')] : [])
+  ]
+  const state = summary.failed > 0 ? 'failed' : found.length > 0 ? 'needs-you' : 'done'
+  const isEmpty = summary.packets === 0
+
+  return (
+    <ToolFrame
+      name="Packet analyzer"
+      workingOn={workingOn}
+      actions={
+        <>
+          <Button size="sm" variant="ghost" onClick={onClose}>All captures</Button>
+          {actions}
+        </>
+      }
+      result={
+        notice ?? (error != null ? <ResultBar state="failed" reason={error} /> : (
+          <ResultBar state={state} reason={<><span className="font-semibold">{summary.name}</span>: {[what, ...found].join('. ')}.</>}>
+            {!isEmpty && <SendItem
+              projectId={project.id}
+              currentToolId={TOOL_ID}
+              variant="secondary"
+              source={{ name: summary.name, type: 'capture', make: async () => ({ name: summary.name, type: 'capture', item: await captures.item(id), from: { tool: 'Packet analyzer', madeBy: 'you', at: new Date().toISOString() } }) }}
+            />}
+          </ResultBar>
+        ))
+      }
+      sideLabel="Conversations"
+      side={isEmpty ? undefined : <Talks id={id} count={summary.talks} selected={talk?.talk ?? null} onSelect={setTalk} packets={summary.packets} />}
+      detailsLabel="Packet details"
+      details={packet != null && !isEmpty ? <PacketDetails packet={packet} selected={part} onSelect={setPart} /> : undefined}
+    >
+      {isEmpty ? <p className="p-6 text-sm text-text-muted">There are no packets in this capture</p> : view != null && (
+        <div className="flex h-full flex-col">
+          <Timeline view={view} selected={packet ?? undefined} onSelect={(mark) => setSelected(mark.row)} />
+          <PacketList key={view.view} count={view.count} selected={selected} onSelect={setSelected} row={row} onShow={load} />
+          {packet != null ? <RawBytes packet={packet} selected={part} onSelect={setPart} /> : <div className="h-52 shrink-0 border-t border-border bg-floor" />}
+        </div>
+      )}
+    </ToolFrame>
+  )
+}
+
+const TALK_HEIGHT = 86
+const TALKS_PART = 100
+
+function Talks({ id, count, selected, onSelect, packets }: { id: string; count: number; selected: number | null; onSelect: (talk: TalkRow | null) => void; packets: number }): React.JSX.Element {
+  const [parts, setParts] = React.useState<ReadonlyMap<number, TalkRow[]>>(new Map())
+  const asked = React.useRef(new Set<number>())
+  const load = React.useCallback((from: number, shown: number) => {
+    for (let part = Math.floor(Math.max(0, from - 1) / TALKS_PART); part * TALKS_PART < Math.min(count, from + shown); part++) {
+      if (asked.current.has(part)) continue
+      asked.current.add(part)
+      window.shopfloor.captures.talks(id, part * TALKS_PART, TALKS_PART).then(
+        (rows) => setParts((now) => new Map(now).set(part, rows)),
+        () => asked.current.delete(part)
+      )
+    }
+  }, [id, count])
+  const button = 'flex h-full w-full flex-col justify-center border-b border-border px-4 text-left -outline-offset-2 hover:bg-accent-subtle aria-[current]:bg-accent-subtle'
+  return (
+    <VirtualRows
+      className="h-full"
+      role="list"
+      count={count + 1}
+      height={TALK_HEIGHT}
+      onShow={load}
+      row={(i) => {
+        const t = i > 0 ? parts.get(Math.floor((i - 1) / TALKS_PART))?.[(i - 1) % TALKS_PART] : undefined
+        const worst = t?.troubles[0]
+        return (
+          <div key={i} role="listitem" style={{ height: TALK_HEIGHT }}>
+            {i === 0 ? (
+              <button type="button" className={button} aria-current={selected == null ? 'true' : undefined} onClick={() => onSelect(null)}>
+                <span className="text-sm font-semibold">All packets</span>
+                <span className="text-xs text-text-muted">{times(count, 'conversation')}, {times(packets, 'packet')}</span>
+              </button>
+            ) : t == null ? <div className="h-full border-b border-border" /> : (
+              <button type="button" className={button} aria-current={selected === t.talk ? 'true' : undefined} onClick={() => onSelect(t)}>
+                <span className="block w-full truncate text-sm font-semibold" title={t.a}>{t.a}</span>
+                <span className="block w-full truncate text-sm" title={t.b}>to {t.b}</span>
+                <span className="mt-0.5 flex w-full items-center justify-between gap-2 text-xs text-text-muted">
+                  <span className="truncate">{t.protocol}, {times(t.packets, 'packet')}</span>
+                  {worst != null && <StateLabel state={worst.isSerious ? 'failed' : 'needs-you'}>{worst.isSerious ? worst.text : t.troubles.length > 1 ? `${t.troubles.length} notes` : worst.text}</StateLabel>}
+                </span>
+              </button>
+            )}
+          </div>
+        )
+      }}
+    />
+  )
+}

@@ -10,8 +10,8 @@ export default defineConfig({
     plugins: [externalizeDepsPlugin()],
     build: {
       rollupOptions: {
-        // The app, and the `shopfloor` command that its pipeline steps use
-        input: { index: resolve('src/main/index.ts'), cli: resolve('src/main/cli.ts') }
+        // The app, the `shopfloor` command that its pipeline steps use, and the thread that reads a capture
+        input: { index: resolve('src/main/index.ts'), cli: resolve('src/main/cli.ts'), 'capture-worker': resolve('src/main/tools/packet-analyzer/worker.ts') }
       }
     },
     resolve: {

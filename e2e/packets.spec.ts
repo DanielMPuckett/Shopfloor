@@ -1,0 +1,92 @@
+import { closeSync, openSync, writeFileSync, writeSync } from 'fs'
+import path from 'path'
+import { expect, type Page } from '@playwright/test'
+import { exampleCapture } from '../src/shared/capture/example'
+import { test } from './fixtures/electron'
+import { createTempProject } from './fixtures/temp-project'
+
+async function open(page: Page, projectDir: string): Promise<void> {
+  await page.evaluate(async (dir) => {
+    const project = await window.shopfloor.projects.register(dir)
+    window.dispatchEvent(new CustomEvent('shopfloor:refresh-projects'))
+    window.location.hash = `#/projects/${project.id}/tools/packet-analyzer`
+  }, projectDir)
+}
+const shot = async (page: Page, name: string): Promise<void> => {
+  if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/packets-${name}.png` })
+}
+
+test('a person opens a capture and finds the packet that refused a connection', async ({ page }) => {
+  const { projectDir, cleanup } = await createTempProject()
+  writeFileSync(path.join(projectDir, 'garden.pcapng'), exampleCapture())
+  writeFileSync(path.join(projectDir, 'damaged.pcapng'), exampleCapture().subarray(0, 3000))
+  try {
+    await open(page, projectDir)
+    await page.getByRole('button', { name: /^garden\.pcapng/ }).click()
+    await expect(page.getByText(/conversations failed/)).toBeVisible()
+    const packets = page.getByRole('grid', { name: 'Packets' })
+    await expect(packets.getByRole('row').nth(1)).toContainText('ARP')
+    await shot(page, 'open')
+    await page.getByText('Refused').first().click()
+    await expect(packets.getByRole('row')).toHaveCount(3)
+    await packets.focus()
+    await page.keyboard.press('End')
+    const details = page.getByRole('complementary', { name: 'Packet details' })
+    await expect(details).toContainText('Refuses the connection')
+    await details.getByRole('button', { name: /^Flags/ }).first().click()
+    await expect(page.getByRole('region', { name: 'Bytes' }).locator('.bg-text').first()).toBeVisible()
+    await shot(page, 'refused')
+
+    await page.getByRole('button', { name: 'All captures' }).click()
+    await page.getByRole('button', { name: /^damaged\.pcapng/ }).click()
+    await expect(page.getByText(/The file is cut off in packet \d+/)).toBeVisible()
+  } finally {
+    await cleanup()
+  }
+})
+
+test('the app goes on while a large capture is read', async ({ page }) => {
+  test.setTimeout(120_000)
+  const { projectDir, cleanup } = await createTempProject()
+  // The same packets again and again. BIG_CAPTURE_MB=1000 tries it with a gigabyte.
+  const [whole, mb] = [exampleCapture(), Number(process.env.BIG_CAPTURE_MB ?? 60)]
+  const file = openSync(path.join(projectDir, 'large.pcapng'), 'w')
+  const part = Buffer.concat(Array.from({ length: Math.ceil(4e6 / whole.length) }, () => whole))
+  for (let written = 0; written < mb * 1e6; written += part.length) writeSync(file, part)
+  closeSync(file)
+  try {
+    await open(page, projectDir)
+    await page.evaluate(() => {
+      const state = window as unknown as { longest: number; last: number }
+      state.longest = 0
+      state.last = performance.now()
+      setInterval(() => {
+        state.longest = Math.max(state.longest, performance.now() - state.last)
+        state.last = performance.now()
+      }, 10)
+    })
+    await page.getByRole('button', { name: /^large\.pcapng/ }).click()
+    // The main part of the app answers in the meantime
+    const longest = await page.evaluate(async () => {
+      let slowest = 0
+      while (document.querySelector('[role=grid]') == null) {
+        const start = performance.now()
+        await window.shopfloor.app.getVersion()
+        slowest = Math.max(slowest, performance.now() - start)
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+      return { main: slowest, page: (window as unknown as { longest: number }).longest }
+    })
+    expect(longest.main).toBeLessThan(1000)
+    expect(longest.page).toBeLessThan(1000)
+    const packets = page.getByRole('grid', { name: 'Packets' })
+    await packets.focus()
+    await page.keyboard.press('End')
+    const count = Number(await packets.getAttribute('aria-rowcount')) - 1
+    await expect(packets.getByRole('row', { selected: true })).toContainText(String(count))
+    test.info().annotations.push({ type: "time", description: JSON.stringify({ count, longest }) })
+    await shot(page, 'large')
+  } finally {
+    await cleanup()
+  }
+})
