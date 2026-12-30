@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { keep } from '../../library/kinds'
 import { BUILT_IN_PARTS } from '../../library/parts'
 import { designText, emptyDesign, pinsOf, readDesign, type CircuitDesign } from '../design'
-import { addWire, around, avoidOn, changePart, copy, everything, mirror, move, onGrid, paste, placePart, remove, route, thingAt, thingsIn, toggle, turnLeft, type Thing } from '../edit'
+import { addWire, around, avoidOn, changePart, copy, everything, mirror, move, onGrid, paste, placePart, remove, replacePart, route, thingAt, thingsIn, toggle, turnLeft, type Thing } from '../edit'
 import { readKicad } from '../kicad/read'
 import { circuitItem } from '../nets'
 import type { Point } from '../symbol'
@@ -157,4 +157,12 @@ describe('a new wire', () => {
     const line = route([76.2, 50.8], minus, false, avoidOn(one.design.sheets['main'], one.design))
     expect(line.at(-2)?.[1]).toBeGreaterThanOrEqual(minus[1])
   })
+})
+
+it('uses a part from the library in the place of one that only this design has', () => {
+  const { design } = pair()
+  const next = replacePart(design, 'resistor', { ...entry('resistor'), id: 'mine-1', name: 'My resistor' })
+  expect(Object.entries(next.library.part).map(([id, p]) => [id, p.name])).toEqual([['mine-1', 'My resistor']])
+  expect(nets(next)).toEqual(nets(design))
+  expect(readDesign(designText(next)).sheets['main'].parts.map((p) => p.part)).toEqual(['mine-1', 'mine-1'])
 })

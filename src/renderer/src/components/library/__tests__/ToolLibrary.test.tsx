@@ -3,7 +3,7 @@ import * as React from 'react'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { LIBRARY_KINDS, type LibraryEntry, type UsesFound } from '@shared/library/kinds'
+import { LIBRARY_KINDS, type ForeignEntries, type LibraryEntry, type UsesFound } from '@shared/library/kinds'
 import { renderPage, stubApi } from '@renderer/testing/render-page'
 import { ToolLibrary } from '../ToolLibrary'
 
@@ -32,7 +32,7 @@ const api = {
     return entry
   }),
   copy: vi.fn(async () => mine),
-  importFile: vi.fn(async () => null),
+  importFile: vi.fn(async (): Promise<ForeignEntries | null> => null),
   exportFile: vi.fn(async () => '/tmp/x.yaml'),
   findUses: vi.fn(async () => none),
   updateDesigns: vi.fn(async () => undefined),
@@ -145,5 +145,40 @@ describe('the library of a tool', () => {
     await click('Delete')
     await click('Delete', 'button')
     expect(await screen.findByRole('button', { name: 'Delete anyway' })).toBeTruthy()
+  })
+
+  it('lets a person choose from the library of another program', async () => {
+    api.importFile.mockResolvedValue({ file: 'Sensors.kicad_sym', entries: ['BME280', 'BMP280', 'DHT22'].map((name) => ({ kind: 'part', name, value, leftOut: name === 'DHT22' ? ['Shapes in symbols'] : [] })) })
+    show()
+    await click('Import')
+    await click('To this project', 'menuitem')
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add parts from Sensors.kicad_sym' }))
+    await userEvent.click(dialog.getByRole('checkbox', { name: 'DHT22' }))
+    expect(dialog.getByText('Not taken over: Shapes in symbols')).toBeTruthy()
+    await userEvent.type(dialog.getByRole('searchbox'), '280')
+    await userEvent.click(dialog.getByRole('checkbox', { name: 'All 2' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Add 3 parts' }))
+    await waitFor(() => expect(api.create.mock.calls.map(([, place, entry]) => [place, (entry as LibraryEntry).name])).toEqual([['project', 'BME280'], ['project', 'BMP280'], ['project', 'DHT22']]))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('draws a symbol with the keyboard alone, and undoes it', async () => {
+    show()
+    await click('Soil sensor')
+    await click('Edit')
+    const drawing = screen.getByRole('application', { name: 'Symbol of Soil sensor' })
+    drawing.focus()
+    await userEvent.keyboard('p{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{Enter}')
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Number of pin 2' }).value).toBe('2')
+    expect(within(screen.getByRole('group', { name: 'What is selected' })).getByText('Pin 2')).toBeTruthy()
+    drawing.focus()
+    await userEvent.keyboard('{Delete}')
+    expect(screen.queryByRole('textbox', { name: 'Number of pin 2' })).toBeNull()
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await userEvent.keyboard('b{ArrowRight}{Enter}{ArrowRight}{ArrowDown}{Enter}')
+    await click('Save part')
+    await waitFor(() => expect(api.change).toHaveBeenCalled())
+    const saved = api.change.mock.calls[0][1].value as { pins: unknown[]; symbol: { pins: unknown[]; shapes: Array<{ kind: string }> } }
+    expect([saved.pins.length, saved.symbol.pins.length, saved.symbol.shapes.map((s) => s.kind)]).toEqual([2, 2, ['box', 'box']])
   })
 })

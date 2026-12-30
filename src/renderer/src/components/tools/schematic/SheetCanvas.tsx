@@ -13,6 +13,7 @@ import { GRID, type Placement, type Point } from '@shared/circuit/symbol'
 import type { PartValue } from '@shared/item-types'
 import type { KeptEntry } from '@shared/library/kinds'
 import { Marks } from '@components/circuit/Marks'
+import { useView, type View } from '@components/circuit/use-view'
 import { StateLabel, WORK_STATE, type WorkState } from '@components/ui/StateLabel'
 import { SheetMarks } from './SheetMarks'
 
@@ -66,15 +67,6 @@ export interface SheetCanvasProps {
   onRedo: () => void
 }
 
-interface View {
-  /** The sheet's position in the top left corner. */
-  x: number
-  y: number
-  /** Pixels for a millimetre. */
-  scale: number
-}
-
-const [LEAST, MOST] = [0.25, 60]
 /** How near a click has to be, in pixels. */
 const REACH = 6
 /** What was copied, also for another schematic. */
@@ -108,8 +100,6 @@ function Explained({ problem, at: [x, y], size }: { problem: Problem; at: Point;
 /** A sheet to draw on, with the mouse or with the keyboard alone. */
 export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(function SheetCanvas({ design, use, selection, problems = [], problem, mode, onMode, onSelect, onChange, onOpenBlock, onAdd, onUndo, onRedo }, ref) {
   const svg = React.useRef<SVGSVGElement>(null)
-  const [size, setSize] = React.useState<{ w: number; h: number }>({ w: 800, h: 600 })
-  const [view, setView] = React.useState<View | null>(null)
   const [cursor, setCursor] = React.useState<Point>([0, 0])
   const [withKeys, setWithKeys] = React.useState(false)
   const [spoken, setSpoken] = React.useState('')
@@ -127,29 +117,13 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
 
   // ---- What is seen ----
 
-  const fitted = React.useCallback((): View => {
+  const around = React.useCallback(() => {
     const boxes = everything(sheet).flatMap((thing) => boxOfThing(design, sheetId, thing, use.path) ?? [])
-    const all = boxOf(boxes.flatMap((b): Point[] => [[b.left, b.top], [b.right, b.bottom]])) ?? { left: 0, top: 0, right: 100, bottom: 75 }
-    const { left, top, right, bottom } = grown(all, 8)
-    const scale = Math.min(8, Math.max(LEAST, Math.min(size.w / (right - left), size.h / (bottom - top))))
-    return { scale, x: (left + right) / 2 - size.w / scale / 2, y: (top + bottom) / 2 - size.h / scale / 2 }
-  }, [design, sheet, sheetId, use.path, size])
-  const shown = view ?? fitted()
+    return boxOf(boxes.flatMap((b): Point[] => [[b.left, b.top], [b.right, b.bottom]])) ?? { left: 0, top: 0, right: 100, bottom: 75 }
+  }, [design, sheet, sheetId, use.path])
+  const { size, shown, setView, fitted, zoomAt, placeOf, bringIn } = useView(svg, around)
   const { scale } = shown
 
-  React.useLayoutEffect(() => {
-    const element = svg.current
-    if (element == null) return
-    const measure = (): void => {
-      const { width, height } = element.getBoundingClientRect()
-      if (width > 0 && height > 0) setSize({ w: width, h: height })
-    }
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
   // Each sheet starts with all of it in view, and then stays where the person puts it
   React.useEffect(() => {
     setView(fitted())
@@ -157,34 +131,10 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sheetId, use.path, size.w === 800 && size.h === 600])
 
-  const zoomAt = (by: number, [px, py]: Point): void =>
-    setView((now) => {
-      const from = now ?? shown
-      const next = Math.min(MOST, Math.max(LEAST, from.scale * by))
-      return { scale: next, x: from.x + px / from.scale - px / next, y: from.y + py / from.scale - py / next }
-    })
-  const zoomRef = React.useRef(zoomAt)
-  zoomRef.current = zoomAt
-  React.useEffect(() => {
-    const element = svg.current
-    // React's own wheel events can't stop the page from scrolling
-    const onWheel = (e: WheelEvent): void => {
-      e.preventDefault()
-      const { left, top } = (e.currentTarget as SVGSVGElement).getBoundingClientRect()
-      zoomRef.current(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), [e.clientX - left, e.clientY - top])
-    }
-    element?.addEventListener('wheel', onWheel, { passive: false })
-    return () => element?.removeEventListener('wheel', onWheel)
-  }, [])
-
   /** Moves the cursor, and the view along with it. */
   const go = (at: Point): void => {
     setCursor(at)
-    const [w, h] = [size.w / scale, size.h / scale]
-    const edge = Math.min(w, h) / 10
-    const x = at[0] < shown.x + edge ? at[0] - edge : at[0] > shown.x + w - edge ? at[0] + edge - w : shown.x
-    const y = at[1] < shown.y + edge ? at[1] - edge : at[1] > shown.y + h - edge ? at[1] + edge - h : shown.y
-    if (x !== shown.x || y !== shown.y) setView({ scale, x, y })
+    bringIn(at)
   }
 
   const wireFrom = (pin: SheetPin): void => {
@@ -284,10 +234,6 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
 
   // ---- Mouse ----
 
-  const placeOf = (e: React.PointerEvent): Point => {
-    const { left, top } = e.currentTarget.getBoundingClientRect()
-    return [shown.x + (e.clientX - left) / scale, shown.y + (e.clientY - top) / scale]
-  }
   /** An end nearby, or else the grid. */
   const snapped = (at: Point): Point => {
     const near = Math.max(GRID / 2, REACH / scale)
@@ -493,8 +439,7 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onDoubleClick={(e) => {
-          const { left, top } = e.currentTarget.getBoundingClientRect()
-          const thing = thingAt(design, sheetId, [shown.x + (e.clientX - left) / scale, shown.y + (e.clientY - top) / scale], REACH / scale, use.path)
+          const thing = thingAt(design, sheetId, placeOf(e), REACH / scale, use.path)
           if (thing?.startsWith('blocks ') === true) onOpenBlock(keyOf(thing))
         }}
         onContextMenu={(e) => e.preventDefault()}

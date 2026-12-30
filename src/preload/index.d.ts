@@ -3,7 +3,7 @@ import type { AuthorizedTargets, AuthorizedTargetsInput, AuthorizedTargetsState 
 import type { RunSpaceLimits, RunSpaceEvent, RunSpaceRecord, RunSpaceStart, RunSpaceState, SnapshotChanges, SnapshotInfo } from '@shared/run-space'
 import type { SchematicsApi } from '@shared/schematics'
 import type { VaultApi } from '@shared/vault'
-import type { EntryRef, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '@shared/library/kinds'
+import type { EntryRef, ForeignEntries, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '@shared/library/kinds'
 import type { McpServerDefinition } from '@shared/pipeline-types'
 import type { ToolServerTool } from '@shared/tool-servers'
 import type { ProjectFacts, ProjectSetup } from '@shared/starter-pipelines'
@@ -288,7 +288,7 @@ declare global {
         approve: (projectId: string | undefined, entry: LibraryEntry) => Promise<LibraryEntry>
         copy: (projectId: string | undefined, from: EntryRef, to: OwnPlace) => Promise<LibraryEntry>
         /** Asks for the file. Null when the person cancels. */
-        importFile: (projectId: string | undefined, kind: string, place: OwnPlace) => Promise<LibraryEntry | null>
+        importFile: (projectId: string | undefined, kind: string, place: OwnPlace) => Promise<LibraryEntry | ForeignEntries | null>
         exportFile: (projectId: string | undefined, entry: EntryRef) => Promise<string | null>
         findUses: (projectId: string | undefined, entry: EntryRef) => Promise<UsesFound>
         updateDesigns: (projectId: string | undefined, entry: EntryRef, seen: string, designs: LibraryUse[]) => Promise<void>

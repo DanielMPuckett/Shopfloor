@@ -196,6 +196,13 @@ export const updatePart = (design: CircuitDesign, { id, name, version, value }: 
   library: { ...design.library, part: { ...design.library.part, [id]: { name, version, value: value as PartValue } } }
 })
 
+/** Uses another part in the place of this one, everywhere in the design. */
+export function replacePart(design: CircuitDesign, from: string, entry: KeptEntry): CircuitDesign {
+  const { [from]: _, ...part } = design.library.part
+  const sheets = Object.fromEntries(Object.entries(design.sheets).map(([id, s]) => [id, s.parts.some((p) => p.part === from) ? { ...s, parts: s.parts.map((p) => (p.part === from ? { ...p, part: entry.id } : p)) } : s]))
+  return updatePart({ ...design, sheets, library: { ...design.library, part } }, entry)
+}
+
 export const changePart = (design: CircuitDesign, sheetId: string, id: string, patch: Partial<PlacedPart>): CircuitDesign =>
   withSheet(design, sheetId, (s) => ({
     ...s,

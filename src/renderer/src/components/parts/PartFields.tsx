@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { Plus, X } from 'lucide-react'
+import { nextPinNumber, withPins } from '@shared/circuit/edit-symbol'
 import type { PartPin, PartValue } from '@shared/item-types'
 import { Button } from '@components/ui/Button'
 import { Input } from '@components/ui/Input'
@@ -22,10 +23,10 @@ const PIN_KINDS: Record<PartPin['kind'], string> = {
 const OPTIONS = Object.entries(PIN_KINDS).map(([value, label]) => ({ value, label }))
 
 /** The fields of a part, besides its name. */
-export function PartFields({ value: part, onChange }: { value: PartValue; onChange: (part: PartValue) => void }): React.JSX.Element {
-  const change = (patch: Partial<PartValue>): void => onChange({ ...part, ...patch })
-  const changePin = (index: number, patch: Partial<PartPin>): void => change({ pins: part.pins.map((pin, i) => (i === index ? { ...pin, ...patch } : pin)) })
-  const highest = Math.max(0, ...part.pins.map((p) => Number(p.number) || 0))
+export function PartFields({ value: part, onChange }: { value: PartValue; onChange: (part: PartValue, key?: string) => void }): React.JSX.Element {
+  const change = (patch: Partial<PartValue>): void => onChange({ ...part, ...patch }, Object.keys(patch).join())
+  const changePin = (index: number, patch: Partial<PartPin>): void =>
+    onChange(withPins(part, part.pins.map((pin, i) => (i === index ? { ...pin, ...patch } : pin))), `pin ${index} ${Object.keys(patch).join()}`)
   return (
     <>
       <div className="grid grid-cols-[1fr_6rem] gap-3">
@@ -43,7 +44,7 @@ export function PartFields({ value: part, onChange }: { value: PartValue; onChan
                 type="button"
                 aria-label={`Remove pin ${i + 1}`}
                 className="grid place-items-center rounded-md text-text-muted hover:bg-accent-subtle hover:text-text"
-                onClick={() => change({ pins: part.pins.filter((_, at) => at !== i) })}
+                onClick={() => onChange(withPins(part, part.pins.filter((_, at) => at !== i)))}
               >
                 <X size={16} aria-hidden="true" />
               </button>
@@ -57,7 +58,7 @@ export function PartFields({ value: part, onChange }: { value: PartValue; onChan
           size="sm"
           className="mt-3"
           leftIcon={<Plus size={14} />}
-          onClick={() => change({ pins: [...part.pins, { number: String(highest + 1), name: '', kind: 'passive' }] })}
+          onClick={() => onChange(withPins(part, [...part.pins, { number: nextPinNumber(part.pins), name: '', kind: 'passive' }]))}
         >
           Add pin
         </Button>

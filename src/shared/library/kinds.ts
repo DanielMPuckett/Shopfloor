@@ -1,4 +1,5 @@
 import type { z } from 'zod'
+import { readSymbolLibrary } from '../circuit/kicad/symbols'
 import { partValue, type PartValue } from '../item-types'
 import { BUILT_IN_PARTS } from './parts'
 
@@ -21,6 +22,8 @@ export interface LibraryKind<T = unknown> {
   /** What is wrong with the content that its format can't say. */
   problem?: (value: T) => string | null
   builtIn: readonly BuiltInEntry<T>[]
+  /** The library of another program that can be taken in. */
+  foreign?: { program: string; extension: string; read: (text: string) => Array<{ name: string; value: T; leftOut: string[] }> }
   /** How the names of the design files end that can use one. */
   usedIn: readonly string[]
 }
@@ -50,6 +53,7 @@ const part: LibraryKind<PartValue> = {
     return missing != null ? `Pin ${missing.number} isn't in the symbol.` : null
   },
   builtIn: BUILT_IN_PARTS,
+  foreign: { program: 'KiCad', extension: 'kicad_sym', read: readSymbolLibrary },
   usedIn: ['.circuit.yaml']
 }
 
@@ -78,6 +82,11 @@ export interface LibraryEntry<T = unknown> {
 /** Which entry is meant. */
 export type EntryRef = Pick<LibraryEntry, 'kind' | 'id' | 'place'>
 export type NewEntry = Pick<LibraryEntry, 'kind' | 'name' | 'value'>
+/** What a file of another program has, for a person to choose from. */
+export interface ForeignEntries {
+  file: string
+  entries: Array<NewEntry & { leftOut: string[] }>
+}
 /** Where an entry can be saved. */
 export type OwnPlace = Exclude<LibraryPlace, 'built-in'>
 

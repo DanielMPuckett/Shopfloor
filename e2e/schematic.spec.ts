@@ -215,6 +215,97 @@ test('a person finds the mistakes in a circuit and repairs one', async ({ page, 
   }
 })
 
+test('a person draws a symbol, uses it, changes it, and takes in one from KiCad', async ({ page, electronApp }) => {
+  test.setTimeout(120_000)
+  const { projectDir, cleanup } = await createTempProject()
+  const shot = async (name: string): Promise<void> => {
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/symbol-${name}.png` })
+  }
+  const file = path.join(projectDir, 'circuits', 'horn.circuit.yaml')
+  interface Saved { library: { part: Record<string, { name: string; version: number; value: { pins: unknown[]; footprint?: string; symbol?: { pins: Array<{ at: [number, number] }>; shapes: Array<{ kind: string }> } } }> } }
+  const kept = (): Saved['library']['part'][string][] => Object.values((parse(readFileSync(file, 'utf8')) as Saved).library?.part ?? {})
+  const details = page.getByRole('complementary', { name: 'Details' })
+  const toolbar = page.getByRole('toolbar', { name: 'Symbol' })
+  try {
+    await open(page, projectDir)
+    await page.getByRole('button', { name: 'New schematic' }).click()
+    await page.getByLabel('Name').fill('Horn')
+    await page.getByRole('button', { name: 'Create' }).click()
+
+    // Drawn with the mouse: the box goes away, and a circle with two pins comes
+    await page.getByRole('button', { name: 'New part' }).click()
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Buzzer')
+    const symbol = page.getByRole('application', { name: 'Symbol of Buzzer' })
+    await shot('new')
+    await symbol.focus()
+    await page.keyboard.press('Control+a')
+    await page.keyboard.press('Delete')
+    const area = await symbol.boundingBox()
+    if (area == null) throw new Error('The drawing has no size')
+    const [x, y] = [area.x + area.width / 2, area.y + area.height / 2]
+    await toolbar.getByRole('button', { name: 'Circle' }).click()
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 60, y, { steps: 4 })
+    await shot('circle')
+    await page.mouse.up()
+    for (const dx of [-140, 140]) {
+      await toolbar.getByRole('button', { name: 'Pin' }).click()
+      await page.mouse.click(x + dx, y)
+    }
+    await expect(page.getByRole('group', { name: 'What is selected' }).getByText('Pin 2')).toBeVisible()
+    await shot('drawn')
+    await page.getByRole('button', { name: 'Save part' }).click()
+
+    const drawing = page.getByRole('application', { name: 'Drawing of Horn' })
+    await expect(page.getByText('Choose a place for Buzzer')).toBeVisible()
+    await drawing.focus()
+    await page.keyboard.press('Enter')
+    await expect.poll(() => kept().map((p) => [p.name, p.version, p.value.pins.length, p.value.symbol?.shapes.map((s) => s.kind), p.value.footprint])).toEqual([['Buzzer', 1, 2, ['circle'], undefined]])
+    await shot('placed')
+
+    // Changed in the library, and then here
+    await details.getByRole('button', { name: 'Edit part' }).click()
+    await symbol.focus()
+    await page.keyboard.press('t')
+    await page.keyboard.press('Enter')
+    await page.getByRole('textbox', { name: 'Text' }).fill('BZ')
+    await shot('text')
+    await page.getByRole('button', { name: 'Save part' }).click()
+    await details.getByRole('button', { name: 'Update' }).click()
+    await expect.poll(() => kept().map((p) => [p.version, p.value.symbol?.shapes.map((s) => s.kind)])).toEqual([[2, ['circle', 'text']]])
+
+    // A library of KiCad
+    const library = path.join(projectDir, 'Sensors.kicad_sym')
+    const one = (name: string): string => `(symbol "${name}" (property "Reference" "U" (at 0 0 0)) (property "Value" "${name}" (at 0 0 0)) (property "Description" "Measures ${name}" (at 0 0 0))
+      (symbol "${name}_0_1" (rectangle (start -7.62 5.08) (end 7.62 -5.08) (stroke (width 0.254)) (fill (type background))))
+      (symbol "${name}_1_1" (pin input line (at -10.16 0 0) (length 2.54) (name "IN") (number "1")) (pin output line (at 10.16 0 180) (length 2.54) (name "OUT") (number "2"))))`
+    writeFileSync(library, `(kicad_symbol_lib (version 20251024) (generator "test") ${['BME280', 'DHT22', 'TMP36'].map(one).join('\n')})`)
+    await electronApp.evaluate(({ dialog }, picked) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [picked] })
+    }, library)
+    await page.getByRole('button', { name: 'Parts library', exact: true }).click()
+    await page.getByRole('button', { name: 'Import' }).click()
+    await page.getByRole('menuitem', { name: 'To this project' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Add parts from Sensors.kicad_sym' })
+    await dialog.getByRole('checkbox', { name: 'DHT22' }).check()
+    await shot('import')
+    await dialog.getByRole('button', { name: 'Add 1 part' }).click()
+    await expect(page.getByRole('img', { name: 'Symbol of DHT22' })).toBeVisible()
+    await shot('imported')
+    await page.getByRole('button', { name: 'Back to the schematic' }).click()
+    await page.getByRole('button', { name: 'Place DHT22', exact: true }).click()
+    await page.keyboard.press('ArrowDown')
+    for (let i = 0; i < 2; i++) await page.keyboard.press('Shift+ArrowDown')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => kept().map((p) => p.name)).toEqual(['Buzzer', 'DHT22'])
+    await shot('both')
+  } finally {
+    await electronApp.close()
+    await cleanup()
+  }
+})
+
 test('a sheet with 500 parts stays smooth', async ({ page, electronApp }) => {
   test.setTimeout(180_000)
   const { projectDir, cleanup } = await createTempProject()

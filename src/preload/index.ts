@@ -4,7 +4,7 @@ import type { RunSpaceLimits, RunSpaceEvent, RunSpaceRecord, RunSpaceStart, RunS
 import { SCHEMATIC_METHODS, type SchematicsApi } from '../shared/schematics'
 import type { VaultApi } from '../shared/vault'
 import { VAULT_METHODS } from '../shared/vault-methods'
-import type { EntryRef, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '../shared/library/kinds'
+import type { EntryRef, ForeignEntries, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '../shared/library/kinds'
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { IPC_CHANNELS } from '../shared/ipc-types'
@@ -450,7 +450,7 @@ const shopfloorAPI = {
     copy: (projectId: string | undefined, from: EntryRef, to: OwnPlace) =>
       ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_COPY, projectId, from, to) as Promise<LibraryEntry>,
     importFile: (projectId: string | undefined, kind: string, place: OwnPlace) =>
-      ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_IMPORT, projectId, kind, place) as Promise<LibraryEntry | null>,
+      ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_IMPORT, projectId, kind, place) as Promise<LibraryEntry | ForeignEntries | null>,
     exportFile: (projectId: string | undefined, entry: EntryRef) =>
       ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_EXPORT, projectId, entry) as Promise<string | null>,
     findUses: (projectId: string | undefined, entry: EntryRef) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_FIND_USES, projectId, entry) as Promise<UsesFound>,

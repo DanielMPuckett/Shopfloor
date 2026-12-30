@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Cable, ChevronDown, ChevronRight, FlipHorizontal2, Layers, Minus, Plus, Redo2, RotateCcwSquare, Scan, Spline, Tag, Trash2, Type, Undo2, type LucideIcon } from 'lucide-react'
+import { Cable, ChevronDown, ChevronRight, FlipHorizontal2, Layers, Minus, Plus, Redo2, RotateCcwSquare, Scan, Spline, Tag, Trash2, Type, Undo2 } from 'lucide-react'
 import { EntryEditor } from '@components/library/EntryEditor'
 import { ToolLibrary } from '@components/library/ToolLibrary'
 import { ResultBar } from '@components/tools/ResultBar'
@@ -7,13 +7,13 @@ import { ToolFrame, type ToolFrameProps } from '@components/tools/ToolFrame'
 import { Button } from '@components/ui/Button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@components/ui/DropdownMenu'
 import { Hint } from '@components/ui/Hint'
+import { IconButton } from '@components/ui/IconButton'
 import { toast } from '@components/ui/Toast'
 import { errorReason } from '@renderer/lib/error-reason'
 import { useAutosave } from '@renderer/lib/use-autosave'
-import { cn } from '@renderer/lib/utils'
 import { checkWiring, type Problem } from '@shared/circuit/check'
 import { sheetUses, type CircuitDesign } from '@shared/circuit/design'
-import { mirror, remove, stillThere, turnLeft, type Thing } from '@shared/circuit/edit'
+import { mirror, remove, replacePart, stillThere, turnLeft, type Thing } from '@shared/circuit/edit'
 import type { Project } from '@shared/ipc-types'
 import { keep, type LibraryEntry } from '@shared/library/kinds'
 import type { OpenSchematic, SchematicFile } from '@shared/schematics'
@@ -22,7 +22,7 @@ import { PartsPanel } from './PartsPanel'
 import { AddDialog } from './AddDialog'
 import { BUS, SELECT, SheetCanvas, WIRE, type CanvasHandle, type Mode } from './SheetCanvas'
 import { Problems } from './Problems'
-import { useHistory } from './use-history'
+import { useHistory } from '@renderer/lib/use-history'
 
 export interface SchematicEditorProps {
   project: Project
@@ -60,14 +60,6 @@ const KEYS: ReadonlyArray<[string, string]> = [
 /** Stays the same while the person works on something else. */
 const nameOf = ({ rule, path, at }: Problem): string => `${rule} ${path} ${at[0].join()}`
 const counted = (n: number, what: string): string[] => (n === 0 ? [] : [`${n} ${what}${n === 1 ? '' : 's'}`])
-
-function IconButton({ icon: Icon, label, className, ...props }: { icon: LucideIcon; label: string } & React.ButtonHTMLAttributes<HTMLButtonElement>): React.JSX.Element {
-  return (
-    <button type="button" aria-label={label} title={label} className={cn('grid size-8 place-items-center rounded-md text-text-muted hover:bg-accent-subtle hover:text-text disabled:pointer-events-none disabled:opacity-50 aria-pressed:bg-accent-subtle aria-pressed:text-text', className)} {...props}>
-      <Icon size={16} aria-hidden="true" />
-    </button>
-  )
-}
 
 /** One schematic, with the parts to place on the left and what is selected on the right. */
 export function SchematicEditor({ project, opened, workingOn, start, onStarted, files, problem: importProblem, onOpen, onNew, onImport }: SchematicEditorProps): React.JSX.Element {
@@ -186,6 +178,19 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
   const act = (next: CircuitDesign): void => {
     if (next !== design) change(next)
     canvas.current?.focus()
+  }
+
+  /** A part of an imported schematic, so that it can be changed and used in others. */
+  async function keepPart(id: string): Promise<void> {
+    const { name, value } = latest.current.library.part[id]
+    try {
+      const made = await toolLibrary.create(project.id, 'project', { kind: 'part', name, value })
+      change(replacePart(latest.current, id, keep(made)))
+      await load()
+      toast.success(`Added “${name}” to the parts of this project`)
+    } catch (err) {
+      toast.error('The part could not be added', { description: errorReason(err, 'Please try again.') })
+    }
   }
 
   if (showing === 'library') {
@@ -326,6 +331,7 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
             onSheet={go}
             onWire={(pin) => canvas.current?.wireFrom(pin)}
             onEditPart={setShowing}
+            onKeepPart={(id) => void keepPart(id)}
           />
         )
       }
