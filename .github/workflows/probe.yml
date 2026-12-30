@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4]
+        n: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,7 +27,7 @@ jobs:
         run: |
           Start-Process pwsh -ArgumentList '-File','top.ps1' -WindowStyle Hidden
           $env:NODE_OPTIONS="--require=$($pwd.Path -replace '\\','/')/hook.cjs"
-          pnpm test 2>&1 | Out-File D:\test.log
-          Select-String -Path D:\test.log -Pattern 'FAIL|Tests |Duration|\d{5}ms' | % { $_.Line }
+          pnpm test 2>&1 | % { (Get-Date).ToUniversalTime().ToString('HH:mm:ss') + ' ' + $_ } | Out-File D:\test.log
+          Get-Content D:\test.log
           Get-Content D:\slow.log
           Get-Content D:\top.log
