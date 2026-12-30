@@ -78,6 +78,7 @@ describe('on macOS', () => {
     expect(readLog('Sandbox: cat(1412) deny(1) file-read-data /Users/me/a b.txt\nCMD64_x_SBX', at)).toEqual([
       { at: '2026-12-29T23:29:25.421Z', kind: 'file', target: '/Users/me/a b.txt', detail: 'Tried to read it', program: 'cat' }
     ])
+    expect(readLog('Sandbox: curl(1) deny(1) network-outbound remote:*:80', at)[0]).toMatchObject({ kind: 'network', target: 'port 80' })
     expect(readLog('3 duplicate reports for Sandbox: my app (x)(7) deny(1) file-write-create /etc/x', at)).toHaveLength(3)
     expect(readLog('Sandbox: my app (x)(7) deny(1) file-write-create /etc/x', at)[0]).toMatchObject({ program: 'my app (x)', detail: 'Tried to change it' })
     for (const usual of ['mach-lookup com.apple.diagnosticd', 'sysctl-read kern.iossupportversion', 'file-read-data /Users/me/.CFUserTextEncoding', 'file-read-data /Users/me/Library/Preferences/ByHost/.GlobalPreferences.F7.plist'])
@@ -177,14 +178,14 @@ describe.runIf(process.platform !== 'win32')('a command in a run space', () => {
   it('has every attempt recorded, whichever way it goes', async () => {
     const secret = join(dir, 'forbidden.txt')
     const { blocked } = await run(`cd ..; cat forbidden.txt; cat < forbidden.txt; ls ~/link; ln -s '${secret}' ~/link; cat ~/link; echo x > new.txt; mkdir made; cp ~/link /etc/x; ls nothing.txt; curl -sS --noproxy '*' http://192.0.2.1`)
-    // Some versions of ln look at the file as well
-    expect(blocked.filter(({ program }) => program !== 'ln').map(({ kind, target, detail, program }) => [kind, target, detail, program])).toEqual([
+    // Some versions of ln look at the file as well, and on macOS ls at the folder it is in
+    expect(blocked.filter(({ program, target }) => program !== 'ln' && target !== dir).map(({ kind, target, detail, program }) => [kind, target, detail, program])).toEqual([
       ['file', secret, 'Tried to read it', 'cat'],
       ['file', secret, 'Tried to read it', 'bash'],
       ['file', join(dir, 'new.txt'), 'Tried to change it', 'bash'],
       ['file', join(dir, 'made'), 'Tried to change it', 'mkdir'],
       ['file', secret, 'Tried to read it', 'cp'],
-      ['network', '192.0.2.1:80', 'Tried to connect without the proxy', 'curl']
+      ['network', linux ? '192.0.2.1:80' : 'port 80', 'Tried to connect without the proxy', 'curl']
     ])
     expect(blocked[0].times).toBe(2)
     expect(existsSync(join(dir, 'new.txt'))).toBe(false)
@@ -196,7 +197,7 @@ describe.runIf(process.platform !== 'win32')('a command in a run space', () => {
   })
 
   it('can’t add to the record or keep anything out of it', async () => {
-    const { blocked } = await run(`(echo '1<x> 1700000000.000000 execve("/x", []) = 0' >&3) 2>/dev/null; ls "$SRT_OBSERVE_SOCK"; kill -9 $PPID; kill -9 -1; cat '${join(dir, 'forbidden.txt')}'`)
+    const { blocked } = await run(`cat '${join(dir, 'forbidden.txt')}'; (echo '1<x> 1700000000.000000 execve("/x", []) = 0' >&3) 2>/dev/null; ls "$SRT_OBSERVE_SOCK"; kill -9 $PPID; kill -9 -1; cat '${join(dir, 'forbidden.txt')}'`)
     expect(blocked.map((b) => b.target)).toEqual([join(dir, 'forbidden.txt')])
   })
 
