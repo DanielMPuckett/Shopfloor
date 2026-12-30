@@ -45,7 +45,7 @@ describe('AstService', () => {
       await svc.destroy()
       svc = null
     }
-    rmSync(tmpDir, { recursive: true, force: true })
+    rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5 })
   })
 
   it('deletes a pipeline that was added since the file was read', () => {
@@ -521,6 +521,18 @@ mcp_servers:
       expect(read()).toContain('Disk Change')
     })
 
+    it('notices an outside edit also before the system reports it', () => {
+      const service = defined(svc)
+      service.update(withModel(service.load(), 'ollama/mine'))
+      write(SAMPLE_YAML.replace('Test Project', 'Disk Change'))
+      service.flush()
+      expect(events.map((e) => e.type)).toEqual(['conflict'])
+      expect(read()).toContain('Disk Change')
+      expect(read()).not.toContain('ollama/mine')
+      // Opened again, it still has what the person did
+      expect(defined(service.load().pipelines['default']).steps[0]).toMatchObject({ model: 'ollama/mine' })
+    })
+
     it('saves an edit that is still waiting when the builder is opened again', () => {
       const service = defined(svc)
       service.update(withModel(service.load(), 'ollama/quick'))
@@ -559,7 +571,7 @@ describe('comments and layout (ADR-003)', () => {
   beforeEach(() => {
     dir = makeTmpDir()
   })
-  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+  afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }))
 
   /** Loads the text, makes one edit in the app, and returns what is on disk afterwards. */
   async function edit(text: string, change: (pipeline: PipelineData) => PipelineData): Promise<string> {

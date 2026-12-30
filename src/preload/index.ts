@@ -1,6 +1,7 @@
 import type { ToolLessonProgress } from '../shared/ipc-types'
 import type { AuthorizedTargets, AuthorizedTargetsInput, AuthorizedTargetsState } from '../shared/authorized-targets'
 import type { RunSpaceLimits, RunSpaceEvent, RunSpaceRecord, RunSpaceStart, RunSpaceState, SnapshotChanges, SnapshotInfo } from '../shared/run-space'
+import { BOARD_METHODS, type BoardApi } from '../shared/board'
 import { CAPTURE_METHODS, type CaptureProgress, type CapturesApi } from '../shared/captures'
 import { SCHEMATIC_METHODS, type SchematicsApi } from '../shared/schematics'
 import type { VaultApi } from '../shared/vault'
@@ -25,6 +26,7 @@ const shopfloorAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.DIALOG_OPEN_PROJECT) as Promise<Project | null>,
     clone: (repoUrl: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_CLONE, repoUrl) as Promise<Project>,
+    createSample: (model: string) => ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_CREATE_SAMPLE, model) as Promise<{ project: Project; taskId: string }>,
     createPractice: () => ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_CREATE_PRACTICE) as Promise<Project>,
     createNew: (name: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.PROJECTS_CREATE_NEW, name) as Promise<Project>,
@@ -418,6 +420,7 @@ const shopfloorAPI = {
     }
   },
   schematics: Object.fromEntries(SCHEMATIC_METHODS.map((method) => [method, (...args: unknown[]) => ipcRenderer.invoke(IPC_CHANNELS.SCHEMATIC_CALL, method, ...args)])) as unknown as SchematicsApi,
+  board: Object.fromEntries(BOARD_METHODS.map((method) => [method, (...args: unknown[]) => ipcRenderer.invoke(IPC_CHANNELS.BOARD_CALL, method, ...args)])) as unknown as BoardApi,
   captures: {
     ...(Object.fromEntries(CAPTURE_METHODS.map((method) => [method, (...args: unknown[]) => ipcRenderer.invoke(IPC_CHANNELS.CAPTURE_CALL, method, ...args)])) as unknown as CapturesApi),
     onProgress: (callback: (progress: CaptureProgress) => void) => {

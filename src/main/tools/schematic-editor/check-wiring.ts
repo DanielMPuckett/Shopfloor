@@ -42,9 +42,10 @@ export const checkWiringAction: RunToolAction = async (input) => {
     ...(found.length > MOST ? [{ name: 'Not listed', value: found.length - MOST }] : []),
     ...[...off].map((name) => ({ name: 'Turned off in the file', value: name }))
   ]
-  const findings = errors.slice(0, MOST).map(({ file, place, problem }): PortItem => ({
+  // Everything that keeps it from passing, for the step that repairs it
+  const findings = (options['strict'] === true ? [...errors, ...warnings] : errors).slice(0, MOST).map(({ file, place, problem }): PortItem => ({
     type: 'finding',
-    value: { title: CHECK_RULES[problem.rule].name, severity: 'high', place: { file }, details: `${problem.text} (${place})`, rule: problem.rule } satisfies FindingItem
+    value: { title: CHECK_RULES[problem.rule].name, severity: problem.severity === 'error' ? 'high' : 'medium', place: { file }, details: `${problem.text} (${place})`, rule: problem.rule } satisfies FindingItem
   }))
   const summary = found.length === 0 ? `No problems in the wiring of ${files.length === 1 ? files[0] : counted(files.length, 'schematic')}` : `${[...(errors.length > 0 ? [counted(errors.length, 'error')] : []), ...(warnings.length > 0 ? [counted(warnings.length, 'warning')] : [])].join(' and ')} in the wiring`
   return { passed, summary, measures, items: [...items, ...findings] }

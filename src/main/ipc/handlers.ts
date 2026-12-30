@@ -9,6 +9,7 @@ import { registerAuthorizedTargetsHandlers } from './authorized-targets-handlers
 import { registerRunSpaceHandlers } from './run-space-handlers'
 import { registerVaultHandlers } from './vault-handlers'
 import { registerToolLessonHandlers } from './tool-lesson-handlers'
+import { registerBoardHandlers } from './board-handlers'
 import { registerCaptureHandlers } from './capture-handlers'
 import { registerSchematicHandlers } from './schematic-handlers'
 import { registerToolLibraryHandlers } from './tool-library-handlers'
@@ -67,11 +68,14 @@ import {
   getWorktreeSessionById
 } from '../worktree/manager'
 import { DB_PATH_ENV_VAR, dbPathForWorktree } from '../worktree/env-conventions'
-import { cloneProject, newProjectYaml, scaffoldNewProject, scaffoldPracticeProject, type ScaffoldedProject } from '../projects/project-creation'
+import { cloneProject, newProjectYaml, scaffoldNewProject, scaffoldPracticeProject, scaffoldSampleProject, type ScaffoldedProject } from '../projects/project-creation'
 import { readProjectFacts } from '../projects/project-facts'
 import { commitSetup, startRepository } from '../projects/project-git'
 import type { ProjectFacts, ProjectSetup } from '@shared/starter-pipelines'
-import { getTask, listTasks, updateTask, deleteTask } from '../tasks/task-status'
+import { getBoard } from '../tasks/board-setup'
+import { noteMoves } from '../tasks/task-moves'
+import { blockersOf, getTask, listTasks, updateTask, deleteTask } from '../tasks/task-status'
+import { SAMPLE_TASK } from '../../shared/sample-project'
 import { insertTask } from '../tasks/insert-task'
 import { attachSentItem, openItem } from '../tasks/task-items'
 import { saveTaskImages, getTaskImages } from '../tasks/task-images'
@@ -477,8 +481,22 @@ export function registerHandlers(
   // ---- tasks:update / tasks:delete -----------------------------------------
   ipcMain.handle(
     IPC_CHANNELS.TASKS_UPDATE,
-    (_event, { projectPath, taskId, changes }: { projectPath: string; taskId: string; changes: TaskChanges }): Task =>
-      updateTask(getProjectDb(projectPath), taskId, changes)
+    async (_event, { projectPath, taskId, changes }: { projectPath: string; taskId: string; changes: TaskChanges }): Promise<Task> => {
+      const projectDb = getProjectDb(projectPath)
+      const before = getTask(projectDb, taskId)?.stage
+      const task = updateTask(projectDb, taskId, changes)
+      const stage = task.stage !== before ? getBoard(projectDb).stages.find((s) => s.id === task.stage) : undefined
+      if (stage?.start == null) return task
+      // The task stays where the person put it, also when nothing starts
+      const blockers = blockersOf(projectDb, taskId)
+      if (blockers.length > 0) throw new Error(`"${task.title}" is in ${stage.name}, but nothing started: it waits for ${blockers.join(', ')}.`)
+      try {
+        await startTask(projectPath, taskId, stage.start, { startedBy: `its move to ${stage.name}` })
+      } catch (err) {
+        throw new Error(`"${task.title}" is in ${stage.name}, but nothing started. ${err instanceof Error ? err.message : String(err)}`)
+      }
+      return task
+    }
   )
   ipcMain.handle(IPC_CHANNELS.TASKS_DELETE, (_event, { projectPath, taskId }: { projectPath: string; taskId: string }): void =>
     deleteTask(getProjectDb(projectPath), projectPath, taskId)
@@ -519,6 +537,7 @@ export function registerHandlers(
 
     const projectDb = getProjectDb(projectRow.path)
     ensureProjectRow(projectDb, projectRow)
+    noteMoves(projectDb)
     const tasks = listTasks(projectDb, projectId)
     // Without this, runs:get returns null for every task created before the
     // last restart, hiding what startup recovery did with its run.
@@ -663,6 +682,16 @@ export function registerHandlers(
   ipcMain.handle(IPC_CHANNELS.PROJECTS_CREATE_PRACTICE, async (): Promise<Project> => {
     const { files, ...project } = scaffoldPracticeProject()
     return startProject(project, files)
+  })
+
+  // ---- projects:create-sample -----------------------------------------------
+  ipcMain.handle(IPC_CHANNELS.PROJECTS_CREATE_SAMPLE, async (_event, model: string): Promise<{ project: Project; taskId: string }> => {
+    const { files, ...made } = scaffoldSampleProject(model)
+    const project = await startProject(made, files)
+    const projectDb = getProjectDb(project.path)
+    const taskId = insertTask(projectDb, project.id, SAMPLE_TASK)
+    updateTask(projectDb, taskId, { doneWhen: SAMPLE_TASK.doneWhen })
+    return { project, taskId }
   })
 
   // ---- project:facts --------------------------------------------------------
@@ -823,61 +852,48 @@ export function registerHandlers(
   )
 
   // ---- runs:submit --------------------------------------------------------
+  const startTask = async (projectPath: string, taskId: string, name: string, { modelOverride, startedBy }: { modelOverride?: string; startedBy?: string } = {}): Promise<{ runId: string }> => {
+    const projectDb = getProjectDb(projectPath)
+    const task = getTask(projectDb, taskId)
+    if (task == null) throw new Error(`Task not found: ${taskId}`)
+
+    // Look up project from registry
+    const projectRow = db.prepare('SELECT * FROM projects WHERE id = ?').get(task.projectId) as ProjectRow | undefined
+    if (!projectRow) throw new Error(`Project not found: ${task.projectId}`)
+
+    // An edit made just before starting the run may not be on disk yet.
+    flushAstServices()
+
+    const { config, errors } = parseShopfloorYaml(readFileSync(join(projectRow.path, 'shopfloor.yaml'), 'utf8'), name)
+    if (!config || errors.length > 0) {
+      throw new Error(`Invalid shopfloor.yaml: ${errors[0]?.message ?? 'parse failed'}`)
+    }
+    if (!Object.hasOwn(config.pipelines, name)) throw new Error(`This project has no pipeline named "${name}".`)
+
+    // Fire and forget — IPC returns immediately with the runId
+    const win = BrowserWindow.getAllWindows()[0]
+    if (win == null) throw new Error('No active window to run the pipeline against')
+
+    return submitRun({
+      db: projectDb,
+      globalDb: db,
+      win,
+      projectId: projectRow.id,
+      projectPath: projectRow.path,
+      taskId,
+      config,
+      pipelineName: name,
+      modelOverride,
+      startedBy
+    })
+  }
   ipcMain.handle(
     IPC_CHANNELS.RUNS_SUBMIT,
-    async (
-      _event,
-      taskId: string,
-      pipelineName: string,
-      // M5-07: execution-time-only per-run model override, never persisted —
-      // optional so every pre-existing caller (which only ever passes
-      // taskId/pipelineName) is unaffected.
-      modelOverride?: string
-    ): Promise<{ runId: string }> => {
-      // Look up which project owns this task
+    // The model is only for this run, and not saved
+    async (_event, taskId: string, pipelineName?: string, modelOverride?: string): Promise<{ runId: string }> => {
       const projectPath = taskProjectIndex.get(taskId)
-      if (!projectPath) throw new Error(`Task not found: ${taskId}`)
-
-      const projectDb = getProjectDb(projectPath)
-
-      // Look up task from per-project DB
-      const task = getTask(projectDb, taskId)
-      if (task == null) throw new Error(`Task not found: ${taskId}`)
-
-      // Look up project from registry
-      const projectRow = db
-        .prepare('SELECT * FROM projects WHERE id = ?')
-        .get(task.projectId) as ProjectRow | undefined
-      if (!projectRow) throw new Error(`Project not found: ${task.projectId}`)
-
-      // An edit made just before starting the run may not be on disk yet.
-      flushAstServices()
-
-      // Parse shopfloor.yaml
-      const yamlPath = join(projectRow.path, 'shopfloor.yaml')
-      const yamlContent = readFileSync(yamlPath, 'utf8')
-      const name = pipelineName ?? 'default'
-      const { config, errors } = parseShopfloorYaml(yamlContent, name)
-      if (!config || errors.length > 0) {
-        throw new Error(`Invalid shopfloor.yaml: ${errors[0]?.message ?? 'parse failed'}`)
-      }
-      if (!Object.hasOwn(config.pipelines, name)) throw new Error(`This project has no pipeline named "${name}".`)
-
-      // Fire and forget — IPC returns immediately with the runId
-      const win = BrowserWindow.getAllWindows()[0]
-      if (win == null) throw new Error('No active window to run the pipeline against')
-
-      return submitRun({
-        db: projectDb,
-        globalDb: db,
-        win,
-        projectId: projectRow.id,
-        projectPath: projectRow.path,
-        taskId,
-        config,
-        pipelineName: name,
-        modelOverride
-      })
+      if (projectPath == null) throw new Error(`Task not found: ${taskId}`)
+      return startTask(projectPath, taskId, pipelineName ?? 'default', { modelOverride })
     }
   )
 
@@ -1819,8 +1835,9 @@ export function registerHandlers(
 
   const listProjects = (): Array<{ id: string; name: string; path: string }> => db.prepare('SELECT id, name, path FROM projects').all() as Array<{ id: string; name: string; path: string }>
   registerToolLibraryHandlers(listProjects)
-  registerSchematicHandlers(listProjects)
+  registerSchematicHandlers(listProjects, (project, runId) => getSessionForRun(getProjectDb(project), runId)?.path)
   registerCaptureHandlers(listProjects)
+  registerBoardHandlers((projectId) => openProject(projectId).projectDb)
   registerAuthorizedTargetsHandlers(listProjects)
   registerToolLessonHandlers(db, listProjects)
   registerRunSpaceHandlers(listProjects)

@@ -29,7 +29,7 @@ import { useHistory } from '@renderer/lib/use-history'
 
 export interface SchematicEditorProps {
   project: Project
-  opened: OpenSchematic
+  opened: OpenSchematic & { /** The copy of the project that a run works on, when it is in there. */ copy?: string }
   workingOn: ToolFrameProps['workingOn']
   /** What the first click does, when something was sent here. */
   start: Mode
@@ -67,7 +67,9 @@ const counted = (n: number, what: string): string[] => (n === 0 ? [] : [`${n} ${
 /** One schematic, with the parts to place on the left and what is selected on the right. */
 export function SchematicEditor({ project, opened, workingOn, start, onStarted, files, problem: importProblem, onOpen, onNew, onImport }: SchematicEditorProps): React.JSX.Element {
   const { schematics, toolLibrary } = window.shopfloor
-  const { file } = opened
+  const { file, copy } = opened
+  /** Where the file is: in the project, or in the copy that a run works on. */
+  const folder = copy ?? project.id
   const history = useHistory(opened.design)
   const design = history.now
   const [path, setPath] = React.useState('')
@@ -126,13 +128,13 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
   const save = React.useCallback(
     async (evenIfChanged = false): Promise<void> => {
       const now = latest.current
-      const next = await schematics.save(project.id, file, now, evenIfChanged ? undefined : mark.current)
+      const next = await schematics.save(folder, file, now, evenIfChanged ? undefined : mark.current)
       setConflict(next == null)
       if (next == null) return
       mark.current = next
       saved.current = now
     },
-    [schematics, project.id, file]
+    [schematics, folder, file]
   )
   React.useEffect(() => {
     if (design !== saved.current && !conflict) queue(file, () => save())
@@ -141,7 +143,7 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
   /** Takes over what the file has now. Undo brings back what was here. */
   const reload = React.useCallback(async (): Promise<void> => {
     try {
-      const found = await schematics.open(project.id, file)
+      const found = await schematics.open(folder, file)
       mark.current = found.mark
       saved.current = found.design
       setConflict(false)
@@ -149,12 +151,12 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
     } catch (err) {
       toast.error('The file could not be read', { description: errorReason(err, 'Please try again.') })
     }
-  }, [schematics, project.id, file, change])
+  }, [schematics, folder, file, change])
 
   React.useEffect(() => {
     // An agent or another program may have changed it in the meantime
     const look = async (): Promise<void> => {
-      const now = await schematics.mark(project.id, file).catch(() => mark.current)
+      const now = await schematics.mark(folder, file).catch(() => mark.current)
       if (now === mark.current) return
       if (latest.current === saved.current && now != null) {
         await reload()
@@ -164,7 +166,7 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
     const onFocus = (): void => void look()
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
-  }, [schematics, project.id, file, reload])
+  }, [schematics, folder, file, reload])
 
   /** Leaves this schematic only once it is saved. */
   async function leave(then: () => void): Promise<void> {
@@ -209,7 +211,7 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
               setShowing('sheet')
               void load()
               // Designs can be updated from there
-              void schematics.mark(project.id, file).then((now) => (now !== mark.current ? reload() : undefined), () => undefined)
+              void schematics.mark(folder, file).then((now) => (now !== mark.current ? reload() : undefined), () => undefined)
             }}
           >
             Back to the schematic
@@ -286,7 +288,7 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
       detailsLabel="Details"
       actions={
         <>
-          <span role="status" className="text-xs text-text-muted">{conflict || saving.kind === 'failed' ? '' : saving.kind === 'saving' ? 'Saving' : 'Saved'}</span>
+          <span role="status" className="text-xs text-text-muted">{conflict || saving.kind === 'failed' ? '' : saving.kind === 'saving' ? 'Saving' : 'Saved'}{copy != null && ' in the copy of the run'}</span>
           <Button size="sm" variant="secondary" onClick={() => { setIsChecking(true); setTold(null); setChosen([]) }}>Check wiring</Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -377,7 +379,8 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
           <span className="mx-1 h-5 border-l border-border" />
           <IconButton icon={Undo2} label="Undo" disabled={!history.canUndo} onClick={undo} />
           <IconButton icon={Redo2} label="Redo" disabled={!history.canRedo} onClick={redo} />
-          <span className="flex min-w-0 flex-1 items-center justify-center gap-3 text-sm">
+          {/* It keeps this room, so that a narrow toolbar has two rows from the start */}
+          <span className="flex min-w-60 flex-1 items-center justify-center gap-3 text-sm">
             {asked != null && (
               <>
                 <span role="status" className="truncate">{asked}</span>

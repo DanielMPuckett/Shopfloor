@@ -1,3 +1,5 @@
+import { BOARD_METHODS, type BoardApi } from '@shared/board'
+import { plainBoard } from '@shared/testing/board'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import React from 'react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
@@ -161,6 +163,7 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           openDialog: async () => sampleProject,
           clone: async () => sampleProject,
           createPractice: async () => sampleProject,
+          createSample: async () => ({ project: sampleProject, taskId: 't' }),
           createNew: async () => sampleProject,
           getFacts: async () => ({ hasPipelines: false, testCommand: 'npm test', hasRemote: true }),
           createYaml: async () => undefined
@@ -420,10 +423,12 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           importKicad: async () => null,
           exportFile: async () => null
         },
+        board: Object.fromEntries(BOARD_METHODS.map((method) => [method, async () => plainBoard()])) as unknown as BoardApi,
         captures: {
           list: async () => [],
           open: async () => { throw new Error('Not available in Storybook') },
           pick: async () => null,
+          sample: async () => { throw new Error('Not available in Storybook') },
           recordSetup: async () => ({ cards: [], missing: null, asksPassword: false }),
           record: async () => null,
           stopRecording: async () => undefined,

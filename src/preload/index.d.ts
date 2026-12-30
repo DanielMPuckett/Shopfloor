@@ -1,6 +1,7 @@
 import type { ToolLessonProgress } from '@shared/ipc-types'
 import type { AuthorizedTargets, AuthorizedTargetsInput, AuthorizedTargetsState } from '@shared/authorized-targets'
 import type { RunSpaceLimits, RunSpaceEvent, RunSpaceRecord, RunSpaceStart, RunSpaceState, SnapshotChanges, SnapshotInfo } from '@shared/run-space'
+import type { BoardApi } from '@shared/board'
 import type { CaptureProgress, CapturesApi } from '@shared/captures'
 import type { SchematicsApi } from '@shared/schematics'
 import type { VaultApi } from '@shared/vault'
@@ -21,6 +22,8 @@ declare global {
         list: () => Promise<Project[]>
         openDialog: () => Promise<Project | null>
         clone: (repoUrl: string) => Promise<Project>
+        /** Makes the project that shows how tools work together, with its task. */
+        createSample: (model: string) => Promise<{ project: Project; taskId: string }>
         createPractice: () => Promise<Project>
         createNew: (name: string) => Promise<Project>
         getFacts: (projectPath: string) => Promise<ProjectFacts>
@@ -259,6 +262,8 @@ declare global {
       }
       /** The Schematic editor's files. */
       schematics: SchematicsApi
+      /** The stages and fields of a project's Board. */
+      board: BoardApi
       /** The Packet analyzer's captures. */
       captures: CapturesApi & { onProgress: (callback: (progress: CaptureProgress) => void) => () => void }
       /** The Isolated run space of a project. */

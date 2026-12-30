@@ -3,6 +3,8 @@ import { randomUUID } from 'crypto'
 import type { AttachedItem, AttachItemInput, OpenedItem } from '../../shared/ipc-types'
 import { itemProblem, type AttachedFrom, type TaskAttachment, type TaskItem } from '../../shared/item-types'
 import type { PortItem } from '../../shared/pipeline-types'
+import { fieldValues, getBoard } from './board-setup'
+import { blockersOf, getTask } from './task-status'
 import { insertTask } from './insert-task'
 
 // ---------------------------------------------------------------------------
@@ -28,10 +30,17 @@ export function taskAsItem(db: Database.Database, taskId: string): PortItem | nu
   const attachments = db
     .prepare('SELECT id, name, type, version, from_json, value_json FROM task_items WHERE task_id = ? ORDER BY rowid')
     .all(taskId) as Array<AttachmentRow & { value_json: string }>
+  const task = getTask(db, taskId)
+  const blockedBy = blockersOf(db, taskId)
+  const values = fieldValues(db, taskId).get(taskId)
+  const fields = getBoard(db).fields.flatMap(({ id, name }) => (values?.[id] != null ? [[name, values[id]] as const] : []))
   const value: TaskItem = {
     id: taskId,
     title: row.title.trim() === '' ? 'Task' : row.title,
     ...(row.description ? { description: row.description } : {}),
+    ...(fields.length > 0 ? { fields: Object.fromEntries(fields) } : {}),
+    ...(task?.doneWhen != null ? { doneWhen: task.doneWhen } : {}),
+    ...(blockedBy.length > 0 ? { blockedBy } : {}),
     ...(attachments.length > 0
       ? {
           attachments: attachments.map((a) => ({

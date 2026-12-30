@@ -1,6 +1,6 @@
 import { closeSync, openSync, writeFileSync, writeSync } from 'fs'
 import path from 'path'
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { exampleCapture } from '../src/shared/capture/example'
 import { test } from './fixtures/electron'
 import { createTempProject } from './fixtures/temp-project'
@@ -16,12 +16,47 @@ const shot = async (page: Page, name: string): Promise<void> => {
   if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/packets-${name}.png` })
 }
 
+/** Only the conversations that fit are on the page, which are few in a small window. */
+async function scrollToTalk(page: Page, name: RegExp): Promise<Locator> {
+  const list = page.getByRole('complementary', { name: 'Conversations' }).getByRole('list')
+  const button = list.getByRole('button', { name })
+  await list.hover()
+  await expect(async () => {
+    if ((await button.count()) === 0) await page.mouse.wheel(0, 150)
+    await expect(button).toBeVisible({ timeout: 300 })
+  }).toPass({ timeout: 15_000 })
+  return button
+}
+
 test('a person opens a capture and finds the packet that refused a connection', async ({ page }) => {
   const { projectDir, cleanup } = await createTempProject()
   writeFileSync(path.join(projectDir, 'garden.pcapng'), exampleCapture())
   writeFileSync(path.join(projectDir, 'damaged.pcapng'), exampleCapture().subarray(0, 3000))
   try {
     await open(page, projectDir)
+    // It only records once the person says that they may
+    await page.getByRole('button', { name: 'Record', exact: true }).click()
+    const record = page.getByRole('dialog', { name: 'Record network traffic' })
+    await expect(record).toBeVisible()
+    await shot(page, 'record')
+    const isReady = (await record.getByRole('checkbox').count()) > 0
+    if (isReady) {
+      await expect(record.getByRole('button', { name: 'Record' })).toBeDisabled()
+      await record.getByRole('checkbox').check()
+      await expect(record.getByRole('button', { name: 'Record' })).toBeEnabled()
+    }
+    // The system asks for a password, which nobody can type in a test, but an administrator is not asked
+    if (isReady && process.getuid?.() === 0) {
+      await record.getByRole('button', { name: 'Record' }).click()
+      await expect(page.getByText(/^Recording from .*, 0:0[1-9]$/)).toBeVisible()
+      await shot(page, 'recording')
+      await page.getByRole('button', { name: 'Stop' }).click()
+      await expect(page.getByText(/Recorded .*\.pcap/)).toBeVisible()
+      await shot(page, 'recorded')
+      await page.getByRole('button', { name: 'All captures' }).click()
+      await expect(page.getByRole('list', { name: 'Captures' })).toContainText('Kept by Shopfloor')
+    } else await page.keyboard.press('Escape')
+
     await page.getByRole('button', { name: /^garden\.pcapng/ }).click()
     await expect(page.getByText(/conversations failed/)).toBeVisible()
     const packets = page.getByRole('grid', { name: 'Packets' })
@@ -29,6 +64,7 @@ test('a person opens a capture and finds the packet that refused a connection', 
     await shot(page, 'open')
     await page.getByText('Refused').first().click()
     await expect(packets.getByRole('row')).toHaveCount(3)
+    await expect(packets.getByRole('row').nth(1)).toContainText('39')
     await packets.focus()
     await page.keyboard.press('End')
     const details = page.getByRole('complementary', { name: 'Packet details' })
@@ -40,7 +76,7 @@ test('a person opens a capture and finds the packet that refused a connection', 
     // What went wrong is in words, and leads to the packet
     const problems = page.getByRole('list', { name: 'Problems' })
     await expect(problems).toContainText('it takes no connections on port 80')
-    await page.getByRole('button', { name: /^192\.168\.1\.20:51001/ }).click()
+    await (await scrollToTalk(page, /^192\.168\.1\.20:51001/)).click()
     await page.getByRole('button', { name: 'What they said' }).click()
     await expect(page.getByRole('list', { name: 'Messages' })).toContainText('Kale, leeks')
     await shot(page, 'conversation')
@@ -49,6 +85,8 @@ test('a person opens a capture and finds the packet that refused a connection', 
     await shot(page, 'problem')
 
     // The filter helps while it is typed, says what is wrong, and works on what a packet has
+    await page.getByRole('complementary', { name: 'Conversations' }).getByRole('list').hover()
+    await page.mouse.wheel(0, -2000)
     await page.getByRole('button', { name: /^All packets/ }).click()
     const filter = page.getByRole('combobox', { name: 'Filter packets' })
     await filter.pressSequentially('http.resp')
@@ -117,6 +155,54 @@ test('the app goes on while a large capture is read', async ({ page }) => {
     await expect(packets.getByRole('row', { selected: true })).toContainText(String(count))
     test.info().annotations.push({ type: "time", description: JSON.stringify({ count, longest }) })
     await shot(page, 'large')
+  } finally {
+    await cleanup()
+  }
+})
+
+test('a person learns how a web page reaches their computer', async ({ page }) => {
+  const { projectDir, cleanup } = await createTempProject()
+  try {
+    await open(page, projectDir)
+    await page.getByRole('main').getByRole('button', { name: 'Learn', exact: true }).click()
+    const lesson = page.getByRole('complementary', { name: 'Lesson' })
+    const next = lesson.getByRole('button', { name: /^(Next|Finish)$/ })
+    const did = async (): Promise<void> => {
+      await expect(lesson.getByText('You did it')).toBeVisible()
+      await next.click()
+    }
+    const packets = page.getByRole('grid', { name: 'Packets' })
+    const talks = page.getByRole('complementary', { name: 'Conversations' })
+    await next.click()
+    await expect(next).toBeDisabled()
+    await lesson.getByRole('button', { name: 'Open the sample capture' }).click()
+    await expect(page.getByText(/^garden-and-shop\.pcapng/).or(page.getByText('garden-and-shop.pcapng'))).toBeVisible()
+    await shot(page, 'lesson-sample')
+    await did()
+    await packets.getByText('garden.example (A) is 192.0.2.80').click()
+    await did()
+    await (await scrollToTalk(page, /^192\.168\.1\.20:51000/)).click()
+    await did()
+    await page.getByRole('button', { name: 'What they said' }).click()
+    await shot(page, 'lesson-read')
+    await did()
+    await talks.getByRole('list').hover()
+    await page.mouse.wheel(0, -2000)
+    await (await scrollToTalk(page, /^192\.168\.1\.20:51003/)).click()
+    await did()
+    await expect(next).toBeDisabled()
+    await page.getByRole('list', { name: 'Problems' }).getByRole('button', { name: /^Packet/ }).click()
+    await shot(page, 'lesson-why')
+    await did()
+    await next.click()
+    await talks.getByRole('list').hover()
+    await page.mouse.wheel(0, -2000)
+    await talks.getByRole('button', { name: /^All packets/ }).click()
+    await page.getByPlaceholder(/^Filter/).fill('shop.example')
+    await expect(packets.getByRole('row')).toHaveCount(3)
+    await did()
+    await next.click()
+    await expect(lesson.getByText('You finished this lesson.')).toBeVisible()
   } finally {
     await cleanup()
   }

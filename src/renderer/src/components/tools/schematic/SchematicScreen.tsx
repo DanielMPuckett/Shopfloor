@@ -10,7 +10,7 @@ import { StateLabel } from '@components/ui/StateLabel'
 import { toast } from '@components/ui/Toast'
 import { errorReason } from '@renderer/lib/error-reason'
 import type { CircuitItem } from '@shared/item-types'
-import type { OpenSchematic, SchematicFile } from '@shared/schematics'
+import { copyOfRun, type OpenSchematic, type SchematicFile } from '@shared/schematics'
 import { entryFromItem } from './Details'
 import { SELECT, type Mode } from './SheetCanvas'
 import { SchematicEditor } from './SchematicEditor'
@@ -20,9 +20,11 @@ export function SchematicScreen({ project, opened }: ToolScreenProps): React.JSX
   const { schematics } = window.shopfloor
   const [files, setFiles] = React.useState<SchematicFile[] | null>(null)
   const [error, setError] = React.useState<string | null>(null)
-  const [open, setOpen] = React.useState<OpenSchematic | null>(null)
+  /** With the copy of the run it is in, unless it is in the project itself. */
+  const [open, setOpen] = React.useState<(OpenSchematic & { copy?: string }) | null>(null)
   const [naming, setNaming] = React.useState(false)
   const item = opened?.item
+  const madeIn = opened?.from?.runId
   const sentFile = item?.type === 'circuit' ? (item.value as CircuitItem).file?.path : undefined
   /** What was sent here is ready to be put on the first schematic that opens. */
   const [start, setStart] = React.useState<Mode>(() => {
@@ -40,7 +42,7 @@ export function SchematicScreen({ project, opened }: ToolScreenProps): React.JSX
   }, [schematics, project.id])
 
   const show = React.useCallback(
-    async (find: () => Promise<OpenSchematic | null>, failed: string): Promise<void> => {
+    async (find: () => Promise<(OpenSchematic & { copy?: string }) | null>, failed: string): Promise<void> => {
       try {
         const found = await find()
         if (found == null) return
@@ -55,8 +57,14 @@ export function SchematicScreen({ project, opened }: ToolScreenProps): React.JSX
   )
   React.useEffect(() => void load(), [load])
   React.useEffect(() => {
-    if (sentFile != null) void show(() => schematics.open(project.id, sentFile), 'The schematic that was sent could not be opened.')
-  }, [sentFile, show, schematics, project.id])
+    if (sentFile == null) return
+    void show(async () => {
+      // While the run goes on, it has a copy with its own changes, and what a person changes there is part of the run
+      const copy = madeIn != null ? copyOfRun(project.id, madeIn) : undefined
+      const found = copy != null ? await schematics.open(copy, sentFile).catch(() => null) : null
+      return found != null ? { ...found, copy } : schematics.open(project.id, sentFile)
+    }, 'The schematic that was sent could not be opened.')
+  }, [sentFile, madeIn, show, schematics, project.id])
 
   const openFile = (file: string): Promise<void> => show(() => schematics.open(project.id, file), 'It could not be opened.')
   const importKicad = (): Promise<void> =>
@@ -82,7 +90,7 @@ export function SchematicScreen({ project, opened }: ToolScreenProps): React.JSX
     return (
       <>
         <SchematicEditor
-          key={open.file}
+          key={`${open.copy ?? ''} ${open.file}`}
           project={project}
           opened={open}
           workingOn={workingOn}

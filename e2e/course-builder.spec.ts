@@ -118,6 +118,31 @@ test('an exported course can be imported and finished', async ({ page, electronA
     await page.getByRole('button', { name: 'Check my work' }).click()
     await expect(page.getByText('Course finished')).toBeVisible({ timeout: 30_000 })
   } finally {
-    rmSync(folder, { recursive: true, force: true })
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5 })
+  }
+})
+
+test('the check of a task in a real project is tested in a project that the author chooses', async ({ page, electronApp }) => {
+  const documents = mkdtempSync(join(tmpdir(), 'shopfloor-documents-'))
+  try {
+    await electronApp.evaluate(({ app }, dir) => app.setPath('documents', dir), documents)
+    await page.getByRole('button', { name: 'Learn' }).click()
+    await page.getByRole('button', { name: 'New course' }).click()
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByRole('radio', { name: 'In a project the learner chooses' }).check()
+    await page.getByRole('button', { name: 'Lessons', exact: true }).click()
+    await page.getByRole('button', { name: 'Add lesson' }).click()
+    await page.getByRole('button', { name: 'Add code task' }).click()
+    await writeCode(page, "console.log(require('fs').existsSync('shopfloor.yaml') ? 'found' : 'missing')")
+    await page.getByRole('button', { name: 'Test the check' }).click()
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/check-project.png` })
+    await page.getByRole('button', { name: 'Make a practice project' }).click()
+    await expect(page.getByText('The check accepts the solution')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText('found', { exact: true })).toBeVisible()
+    await expect(page.getByText('Project: practice')).toBeVisible()
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/check-tested.png` })
+  } finally {
+    await electronApp.close()
+    rmSync(documents, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
 })

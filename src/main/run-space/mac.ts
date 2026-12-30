@@ -29,12 +29,34 @@ const GUARDED = '{ cat <&3; kill -KILL 0; } >/dev/null 2>&1 & exec 3<&-; exec "$
  */
 const TEXT_ENCODING = `export __CF_USER_TEXT_ENCODING=0x${(process.getuid?.() ?? 0).toString(16).toUpperCase()}:0x0:0x0; `
 
+/**
+ * What the system's own libraries look for in every program. It stays blocked, but isn't put in the log, for
+ * the same reason.
+ */
+const QUIET = [
+  ['mach-lookup', 'global-name', 'com.apple.diagnosticd'],
+  ['mach-lookup', 'global-name', 'com.apple.SystemConfiguration.configd'],
+  ['sysctl-read', 'sysctl-name', 'kern.iossupportversion']
+].map(([call, by, name]) => `(deny ${call} (${by} "${name}") (with no-report))\n`).join('') +
+  // The guard tries to end every program it can reach, which gives hundreds of lines, and then macOS drops others
+  '(deny signal (target others) (with no-report))\n'
+
+/**
+ * Adds that to the rules, which are between quotes in the command that starts a program inside them. It also
+ * gives the proxy by its number: to look up the name "localhost", a program asks the system several times,
+ * which is blocked, and those repeats made the log lose the attempts around them.
+ */
+export const quiet = (command: string): string =>
+  command
+    .replace(/(['"])\(version 1\)\n/, (start, quote: string) => start + (quote === '"' ? QUIET.replaceAll('"', '\\"') : QUIET))
+    .replace(/((?!NO_)\b\w*_PROXY(?:_ADDRESS)?=(?:\w+:\/\/)?(?:[^@\s'"]*@)?)localhost\b/gi, (_, before: string) => `${before}127.0.0.1`)
+
 export const mac: SpaceSystem = {
   hidden: ['/'],
   programFolders: (env) => [...PROGRAMS, ...LINKS, ...ownPrograms(env)].filter((path) => existsSync(path)),
   readable: (read, write) => [...read, ...write],
   problem: async () => (existsSync('/usr/bin/sandbox-exec') ? null : 'This Mac has no sandbox-exec, which an isolated run space needs.'),
-  start: ({ argv }) => ({ program: '/bin/sh', args: ['-c', TEXT_ENCODING + GUARDED, 'sh', ...argv] }),
+  start: ({ argv }) => ({ program: '/bin/sh', args: ['-c', TEXT_ENCODING + GUARDED, 'sh', ...argv.map(quiet)] }),
   watch: async ({ argv }, _walls, onAttempt) => {
     // Every rule has this mark, and the system puts it in its log with each attempt it blocks
     const mark = /CMD64_\S+?_SBX/.exec(argv.join(' '))?.[0]
@@ -60,7 +82,7 @@ export const mac: SpaceSystem = {
     /** Is blocked itself, again and again, until that shows up in the log. The log is in order, but starts late and can leave out a line. */
     const waitFor = async (name: string): Promise<void> => {
       const rule = `(version 1)(allow default)(deny file-read-data (literal "/private/etc/hosts") (with message "${name}"))`
-      for (const giveUp = Date.now() + 10_000; !seen.has(name); ) {
+      for (const giveUp = Date.now() + 30_000; !seen.has(name); ) {
         if (Date.now() > giveUp) throw new Error('macOS took too long to say what it blocked.')
         await run('/usr/bin/sandbox-exec', ['-p', rule, '/bin/cat', '/private/etc/hosts']).catch(() => undefined)
         await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, 100))])
@@ -92,7 +114,7 @@ export const mac: SpaceSystem = {
     }
   },
   startProblem: () => null,
-  gaps: ['When a program is blocked many times in a row, macOS can lose the attempt after that. It was still blocked.']
+  gaps: ['The log of macOS can leave attempts out. They were still blocked.']
 }
 
 const follow: Watch['follow'] = (pid, onMemory) => {

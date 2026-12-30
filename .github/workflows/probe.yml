@@ -1,19 +1,20 @@
 name: Probe
-on: { push: { branches: [claude/probe-ollama] } }
-permissions: { contents: read }
+on:
+  push:
+    branches: ['claude/probe-ollama']
+permissions:
+  contents: read
 jobs:
-  rec:
-    strategy: { fail-fast: false, matrix: { os: [windows-latest, macos-latest, ubuntu-latest] } }
-    runs-on: ${{ matrix.os }}
+  acl:
+    runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with: { version: 10 }
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
-      - run: npx vitest run src/main/tools/packet-analyzer/__tests__/record.test.ts
-      - if: always() && runner.os == 'Windows'
-        shell: pwsh
-        run: Get-ChildItem C:\ProgramData -Filter Shopfloor*; pktmon status; pktmon filter list; pktmon filter add a -i 1.2.3.4; pktmon filter list
+        with:
+          node-version-file: '.nvmrc'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - run: pnpm install
+      - run: pnpm vitest run --config probe.config.ts

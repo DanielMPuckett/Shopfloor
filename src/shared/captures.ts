@@ -115,6 +115,8 @@ export interface CapturesApi {
   open: (projectId: string, id: string, file: CaptureEntry['file']) => Promise<CaptureSummary>
   /** Asks for a file anywhere on the computer. Null when the person cancels. */
   pick: (projectId: string, id: string) => Promise<CaptureSummary | null>
+  /** Puts the lesson's sample in Shopfloor's files of the project, and opens it. */
+  sample: (projectId: string, id: string) => Promise<CaptureSummary>
   recordSetup: () => Promise<RecordSetup>
   /** Records, and then opens what it recorded. `mayRecord` is the person's word that they may. Null when it was stopped before it began. */
   record: (projectId: string, id: string, ask: RecordAsk & { mayRecord: boolean }) => Promise<CaptureSummary | null>
@@ -137,7 +139,7 @@ export interface CapturesApi {
   close: (id: string) => Promise<void>
 }
 
-export const CAPTURE_METHODS = ['list', 'open', 'pick', 'recordSetup', 'record', 'stopRecording', 'talks', 'view', 'more', 'rows', 'packet', 'find', 'follow', 'item', 'evidence', 'close'] as const satisfies ReadonlyArray<keyof CapturesApi>
+export const CAPTURE_METHODS = ['list', 'open', 'pick', 'sample', 'recordSetup', 'record', 'stopRecording', 'talks', 'view', 'more', 'rows', 'packet', 'find', 'follow', 'item', 'evidence', 'close'] as const satisfies ReadonlyArray<keyof CapturesApi>
 
 /** How far the reading of a capture is, from 0 to 1. Before that, whether it is recorded already. */
 export interface CaptureProgress {

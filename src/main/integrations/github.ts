@@ -361,6 +361,35 @@ async function getPullRequest(
   return (await response.json()) as { head: { sha: string } }
 }
 
+export interface GithubState {
+  number: number
+  title: string
+  url: string
+  state: 'open' | 'draft' | 'merged' | 'closed'
+  merged?: { at: number; sha: string }
+}
+
+/** The newest pull request of a branch, or null when it has none. */
+export async function getPullRequestOfBranch(repo: string, branch: string): Promise<GithubState | null> {
+  const token = await requireGithubToken('see your pull requests')
+  const head = encodeURIComponent(`${repo.split('/')[0]}:${branch}`)
+  const response = await fetch(`https://api.github.com/repos/${repo}/pulls?state=all&per_page=1&head=${head}`, { headers: GITHUB_API_HEADERS(token) })
+  if (!response.ok) await throwGithubErrorResponse(response, 'pull request lookup')
+  const [pr] = (await response.json()) as Array<{ number: number; title: string; html_url: string; state: string; draft: boolean; merged_at: string | null; merge_commit_sha: string | null }>
+  if (pr == null) return null
+  const { number, title, html_url: url, merged_at: at, merge_commit_sha: sha } = pr
+  if (at != null) return { number, title, url, state: 'merged', ...(sha != null ? { merged: { at: Date.parse(at), sha } } : {}) }
+  return { number, title, url, state: pr.state === 'closed' ? 'closed' : pr.draft ? 'draft' : 'open' }
+}
+
+export async function getIssueState(repo: string, number: number): Promise<GithubState> {
+  const token = await requireGithubToken('see your issues')
+  const response = await fetch(`https://api.github.com/repos/${repo}/issues/${number}`, { headers: GITHUB_API_HEADERS(token) })
+  if (!response.ok) await throwGithubErrorResponse(response, `issue #${number} lookup`)
+  const issue = (await response.json()) as { title: string; html_url: string; state: string }
+  return { number, title: issue.title, url: issue.html_url, state: issue.state === 'closed' ? 'closed' : 'open' }
+}
+
 /** Every page of a list. GitHub gives at most 100 entries at a time. */
 async function getAllPages<T>(path: string, token: string, what: string): Promise<T[]> {
   const all: T[] = []

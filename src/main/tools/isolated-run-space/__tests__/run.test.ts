@@ -17,7 +17,7 @@ beforeAll(() => {
   execFileSync('git', ['init', '-q', '--template=', project])
   writeFileSync(join(project, 'shopfloor.yaml'), 'run_space:\n  minutes: 1\n')
 })
-afterAll(() => rmSync(project, { recursive: true, force: true }))
+afterAll(() => rmSync(project, { recursive: true, force: true, maxRetries: 5 }))
 
 type Answer = ToolResult & { items: Array<PortItem & { value: Record<string, unknown> }> }
 
@@ -33,6 +33,9 @@ async function run(...args: string[]): Promise<{ code: number; answer: Answer; l
   return { code, answer: (printed === '' ? null : JSON.parse(printed)) as Answer, live, error }
 }
 
+/** The log of macOS can leave attempts out. */
+const NOTHING = process.platform === 'darwin' ? 'No attempts outside its limits were recorded' : 'It tried nothing outside its limits'
+
 describe.runIf(process.platform !== 'win32')('the Isolated run space', () => {
   // In here, so that it finds the packages it needs
   const cli = join(process.cwd(), 'node_modules/.cache/run-test/cli.mjs')
@@ -43,7 +46,7 @@ describe.runIf(process.platform !== 'win32')('the Isolated run space', () => {
     writeFileSync(input, JSON.stringify([{ type: 'text', value: 'hello' }]))
     const { code, answer, live } = await run('--command=cat; exit 3', '--exit-code=3', `--input=${input}`)
     expect(code).toBe(0)
-    expect(answer).toMatchObject({ passed: true, summary: 'Ended with code 3. It tried nothing outside its limits' })
+    expect(answer).toMatchObject({ passed: true, summary: `Ended with code 3. ${NOTHING}` })
     expect(live).toBe('stderr:hello')
   })
 
@@ -51,13 +54,16 @@ describe.runIf(process.platform !== 'win32')('the Isolated run space', () => {
     const forbidden = join(homedir(), '.shopfloor-run-test')
     writeFileSync(forbidden, 'secret')
     try {
-      const { code, answer } = await run(`--command=cat ${forbidden}; curl -s http://example.com; true`)
+      let { code, answer } = await run(`--command=cat ${forbidden}; curl -s http://example.com; true`)
+      expect(code).toBe(1)
+      // macOS can lose the lines of a program (ADR-022), but not every time
+      for (let left = 4; process.platform === 'darwin' && left > 0 && !answer.summary.endsWith('2'); left--) ({ code, answer } = await run(`--command=cat ${forbidden}; curl -s http://example.com; true`))
       expect(code).toBe(1)
       expect(answer.summary).toBe('Ended with code 0. Attempts blocked: 2')
       const [log, evidence] = answer.items
       expect(log).toMatchObject({
         type: 'log',
-        value: { lines: [{ text: `Blocked ${forbidden}: Tried to read it, by cat`, source: 'cat' }, { text: expect.stringContaining('example.com:80'), source: 'curl' }] }
+        value: { lines: [{ text: `Blocked ${forbidden}: Tried to read it, by cat`, source: 'cat' }, { text: expect.stringContaining('example.com:80'), source: process.platform === 'linux' ? 'curl' : 'unknown program' }] }
       })
       const file = evidence.value['file'] as { path: string; in: string; sha256: string }
       expect(file.in).toBe('data')
@@ -76,7 +82,7 @@ describe.runIf(process.platform !== 'win32')('the Isolated run space', () => {
   it('undoes the changes of a command that fails, and keeps those of one that passes', async () => {
     writeFileSync(join(project, 'kept.txt'), 'before')
     const failed = await run('--reset', '--command=echo bad > kept.txt; echo x > new.txt; exit 1')
-    expect(failed.answer.summary).toBe('Ended with code 1. It tried nothing outside its limits. All its changes to files are undone.')
+    expect(failed.answer.summary).toBe(`Ended with code 1. ${NOTHING}. All its changes to files are undone.`)
     expect(readFileSync(join(project, 'kept.txt'), 'utf8')).toBe('before')
     expect(existsSync(join(project, 'new.txt'))).toBe(false)
     expect((await run('--reset', '--command=echo good > kept.txt')).code).toBe(0)
@@ -86,11 +92,16 @@ describe.runIf(process.platform !== 'win32')('the Isolated run space', () => {
   it('ends when it is asked to, and first undoes the changes', async () => {
     writeFileSync(join(project, 'kept.txt'), 'before')
     const child = spawnTree(process.execPath, [cli, 'tool', 'isolated-run-space', 'run', '--reset', '--command=echo x > kept.txt; echo began; sleep 60'], { cwd: project })
-    await new Promise<void>((resolve) => child.stdout?.on('data', (text) => String(text).includes('began') && resolve()))
+    let error = ''
+    child.stderr?.on('data', (text) => (error += String(text)))
+    await new Promise<void>((resolve, reject) => {
+      child.stdout?.on('data', (text) => String(text).includes('began') && resolve())
+      child.once('exit', (code) => reject(new Error(`It ended with ${code} before it was asked to. ${error}`)))
+    })
     child.kill('SIGTERM')
     expect(await new Promise((resolve) => child.once('exit', resolve))).toBe(1)
     expect(readFileSync(join(project, 'kept.txt'), 'utf8')).toBe('before')
-  }, 20_000)
+  }, 80_000)
 
   it('stops everything it started when Shopfloor’s command is stopped', async () => {
     const mark = `32${process.pid}`

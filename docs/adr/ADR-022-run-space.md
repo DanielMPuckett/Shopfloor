@@ -80,8 +80,12 @@ use it on those steps too. Tool servers attached to an agent step run outside as
 - The system's log says what it blocked. Shopfloor waits until its own mark shows up in the log before the
   command starts, and again after it has ended, so nothing in between is missed. An account that can't
   read the log can't use a run space, because there would be no record. When a program is blocked at the same
-  thing many times in a row, macOS puts that in one line and can lose the line after it. So an attempt can be
-  missing from the record. It was still blocked.
+  thing many times in a row, macOS puts that in one line and can lose the line after it. It can also lose
+  all lines of one program that ended quickly. We ran one program 50 times, and 8 times its lines
+  were gone, also when it ended slowly. The system doesn't say that it lost something. So an attempt can be
+  missing from the record. It was still blocked: in 20 other runs
+  that checked this too, 4 had no record, and all 20 were blocked. The tests check
+  the blocking in every run, and the record in one of up to five runs.
 - For a connection without the proxy, the log only has the port. For a request that the proxy refused,
   nothing says which program made it.
 - macOS doesn't end what a command started when the command ends. A guard outside the walls does that, also

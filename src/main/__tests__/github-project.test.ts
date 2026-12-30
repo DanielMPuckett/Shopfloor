@@ -172,7 +172,7 @@ describe('createGithubRepo', () => {
   })
 
   it('creates nothing for a project without commits', async () => {
-    rmSync(join(project, '.git'), { recursive: true, force: true })
+    rmSync(join(project, '.git'), { recursive: true, force: true, maxRetries: 5 })
     await expect(createGithubRepo(project, 'app', true, true)).rejects.toThrow('no commits')
     expect(requests).toEqual([])
   })

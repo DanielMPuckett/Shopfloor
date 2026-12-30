@@ -2,9 +2,9 @@ import { spawn, type ChildProcess } from 'child_process'
 import { randomUUID } from 'crypto'
 import { createWriteStream, existsSync, rmSync, statSync, writeFileSync } from 'fs'
 import { copyFile, mkdir, readFile, rename, rm } from 'fs/promises'
-import { isIP } from 'net'
 import { networkInterfaces, tmpdir } from 'os'
 import { dirname, join } from 'path'
+import { addressBits } from '../../../shared/capture/filter'
 import { MOST_SECONDS, type NetworkCard, type RecordAsk, type RecordSetup } from '../../../shared/captures'
 import { dataFolder } from '../../data-files'
 import { ToolInputError } from '../input-error'
@@ -44,7 +44,7 @@ export function networkCards(): NetworkCard[] {
     return address == null || (isInternal && process.platform === 'win32') ? [] : [{ id, address, isInternal }]
   })
   // The first is the one that is offered: a card with an address of a network
-  const rank = ({ address, isInternal }: NetworkCard): number => (isInternal ? 2 : isIP(address) === 4 && !address.startsWith('169.254.') ? 0 : 1)
+  const rank = ({ address, isInternal }: NetworkCard): number => (isInternal ? 2 : addressBits(address)?.size === 32 && !address.startsWith('169.254.') ? 0 : 1)
   return cards.sort((a, b) => rank(a) - rank(b))
 }
 
@@ -86,7 +86,7 @@ export async function record(project: string, ask: RecordAsk, recording: Recordi
   const card = networkCards().find(({ id }) => id === ask.card)
   if (card == null) throw new ToolInputError(`This computer has no network card "${ask.card}" that is switched on. It has: ${networkCards().map(({ id }) => id).join(', ')}.`)
   if (!Number.isInteger(ask.seconds) || ask.seconds < 1 || ask.seconds > MOST_SECONDS) throw new ToolInputError(`A recording takes from 1 to ${MOST_SECONDS} seconds.`)
-  if (ask.address != null && isIP(ask.address) === 0) throw new ToolInputError(`"${ask.address}" is not the address of a computer, such as 192.168.1.20.`)
+  if (ask.address != null && addressBits(ask.address) == null) throw new ToolInputError(`"${ask.address}" is not the address of a computer, such as 192.168.1.20.`)
   const { missing } = await recordSetup(recording.rights)
   if (missing != null) throw new ToolInputError(missing)
 

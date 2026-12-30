@@ -17,7 +17,10 @@ export interface OpenSchematic {
   mark: string
 }
 
-/** What the Schematic editor's screen asks for. */
+/** The copy of a project that a run works on, in place of the id of the project. */
+export const copyOfRun = (projectId: string, runId: string): string => `${projectId}/runs/${runId}`
+
+/** What the Schematic editor's screen asks for. `projectId` can also be the copy of a run. */
 export interface SchematicsApi {
   list: (projectId: string) => Promise<SchematicFile[]>
   open: (projectId: string, file: string) => Promise<OpenSchematic>
