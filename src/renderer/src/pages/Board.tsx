@@ -19,7 +19,7 @@ import { Select } from '@components/ui/Select'
 import { StateLabel } from '@components/ui/StateLabel'
 import { toast } from '@components/ui/Toast'
 import { LearnButton, LessonPanel } from '@components/tools/lessons/LessonPanel'
-import type { WorkBoardState } from '@components/tools/lessons/work-board'
+import { addPracticePipeline, type WorkBoardState } from '@components/tools/lessons/work-board'
 import { WORK_BOARD, type SentState } from '@renderer/lib/send-to'
 import { errorReason } from '@renderer/lib/error-reason'
 import { cn } from '@renderer/lib/utils'
@@ -168,6 +168,7 @@ export function Board(): React.JSX.Element {
   const { items, boards, loaded, unreadable, refresh } = useBoardTasks(projects)
   const columns = React.useMemo(() => columnsOf(boards), [boards])
   const [isChanging, setIsChanging] = React.useState(false)
+  const [hasPractice, setHasPractice] = React.useState(false)
   const [importing, setImporting] = React.useState<BoardImport | null>(null)
   /** The board of the one project that is shown. */
   const board = boards.get(shown)
@@ -298,7 +299,10 @@ export function Board(): React.JSX.Element {
               ))}
             </div>}
             {/* Not before the tasks are here, or the lesson would take them for new ones */}
-            {loaded.some((p) => p.id === id) && <LessonPanel toolId={WORK_BOARD} state={{ tasks: items.map(({ task }) => task) } satisfies WorkBoardState} />}
+            {loaded.some((p) => p.id === id) && <LessonPanel toolId={WORK_BOARD} state={{ tasks: items.map(({ task }) => task), hasPractice } satisfies WorkBoardState} onMake={async () => {
+              await addPracticePipeline(projects[0].path)
+              setHasPractice(true)
+            }} />}
           </div>
           <DragOverlay>
             {dragged != null && <p className="bg-bg-raised px-3 py-2.5 text-sm font-semibold text-text">{dragged.title}</p>}
