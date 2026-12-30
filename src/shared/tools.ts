@@ -210,6 +210,17 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
           { name: 'expect', kind: 'text', summary: 'The addresses and networks that may be in it, such as 192.168.1.0/24, 203.0.113.7. Any address is fine when left out.' },
           { name: 'repeats', kind: 'number', summary: 'How many packets may be sent again. None when left out.' }
         ]
+      },
+      {
+        id: 'record',
+        name: 'Record network traffic',
+        summary: 'Records what goes through a network card of this computer. Passes when there was any traffic.',
+        approval: 'It records network traffic, which can hold messages of other people. Only allow it on a network that you may monitor. The system can ask for your password too.',
+        options: [
+          { name: 'seconds', kind: 'number', summary: 'How long it records. 10 when left out, and an hour at most.' },
+          { name: 'card', kind: 'text', summary: 'The network card, such as eth0. When left out, the first one that is connected.' },
+          { name: 'address', kind: 'text', summary: 'Only record what goes to or comes from this address. A computer that the step received is used when left out.' }
+        ]
       }
     ]
   },

@@ -18,6 +18,9 @@ export function testCaptures(files: Record<string, Uint8Array>): CapturesApi {
       return finish(session.read())
     },
     pick: async () => null,
+    recordSetup: async () => ({ cards: [{ id: 'Wi-Fi', address: '192.168.1.20', isInternal: false }, { id: 'lo', address: '127.0.0.1', isInternal: true }], missing: null, asksPassword: true }),
+    record: async () => null,
+    stopRecording: async () => undefined,
     talks: async (id, from, count) => get(id).talks(from, count),
     view: async (id, spec) => get(id).view(spec),
     more: async (id, view) => get(id).more(view),

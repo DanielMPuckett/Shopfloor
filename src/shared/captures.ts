@@ -82,12 +82,44 @@ export interface CaptureView {
   lanes: Array<{ protocol: string; packets: number; marks: TimeMark[] }>
 }
 
+/** An hour. A recorder that lost its app ends by itself then. */
+export const MOST_SECONDS = 3600
+
+export interface NetworkCard {
+  /** Its name, as the system has it. */
+  id: string
+  address: string
+  /** What stays inside this computer. */
+  isInternal: boolean
+}
+
+export interface RecordSetup {
+  /** The first one is the most likely. */
+  cards: NetworkCard[]
+  /** What has to be installed before it can record, or null. */
+  missing: string | null
+  /** The system asks for the password of an administrator, or for a yes. */
+  asksPassword: boolean
+}
+
+export interface RecordAsk {
+  card: string
+  seconds: number
+  /** Records only what goes to or comes from this address. */
+  address?: string
+}
+
 export interface CapturesApi {
   list: (projectId: string) => Promise<CaptureEntry[]>
   /** `id` is chosen by the screen, and stands for the capture from then on. */
   open: (projectId: string, id: string, file: CaptureEntry['file']) => Promise<CaptureSummary>
   /** Asks for a file anywhere on the computer. Null when the person cancels. */
   pick: (projectId: string, id: string) => Promise<CaptureSummary | null>
+  recordSetup: () => Promise<RecordSetup>
+  /** Records, and then opens what it recorded. `mayRecord` is the person's word that they may. Null when it was stopped before it began. */
+  record: (projectId: string, id: string, ask: RecordAsk & { mayRecord: boolean }) => Promise<CaptureSummary | null>
+  /** Ends a recording, which is opened then. */
+  stopRecording: (id: string) => Promise<void>
   talks: (id: string, from: number, count: number) => Promise<TalkRow[]>
   /** What it finds in a moment. A filter over many packets takes longer, and `more` goes on with it. */
   view: (id: string, spec: ViewSpec) => Promise<CaptureView>
@@ -105,10 +137,11 @@ export interface CapturesApi {
   close: (id: string) => Promise<void>
 }
 
-export const CAPTURE_METHODS = ['list', 'open', 'pick', 'talks', 'view', 'more', 'rows', 'packet', 'find', 'follow', 'item', 'evidence', 'close'] as const satisfies ReadonlyArray<keyof CapturesApi>
+export const CAPTURE_METHODS = ['list', 'open', 'pick', 'recordSetup', 'record', 'stopRecording', 'talks', 'view', 'more', 'rows', 'packet', 'find', 'follow', 'item', 'evidence', 'close'] as const satisfies ReadonlyArray<keyof CapturesApi>
 
-/** How far the reading of a capture is, from 0 to 1. */
+/** How far the reading of a capture is, from 0 to 1. Before that, whether it is recorded already. */
 export interface CaptureProgress {
   id: string
   done: number
+  isRecording?: boolean
 }
