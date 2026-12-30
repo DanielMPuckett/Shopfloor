@@ -48,6 +48,20 @@ describe('AstService', () => {
     rmSync(tmpDir, { recursive: true, force: true })
   })
 
+  it('deletes a pipeline that was added since the file was read', () => {
+    const file = join(tmpDir, 'shopfloor.yaml')
+    writeFileSync(file, SAMPLE_YAML, 'utf8')
+    svc = new AstService(tmpDir, () => undefined)
+    const ast = svc.load()
+    svc.update({ ...ast, pipelines: { ...ast.pipelines, practice: { steps: [{ type: 'run-tests', name: 'verify' }] } } })
+    svc.flush()
+    expect(readFileSync(file, 'utf8')).toContain('practice:')
+    svc.update(ast)
+    svc.flush()
+    expect(readFileSync(file, 'utf8')).not.toContain('practice:')
+    expect(readFileSync(file, 'utf8')).toContain('default:')
+  })
+
   it('loads an existing shopfloor.yaml and returns PipelineAST', () => {
     writeFileSync(join(tmpDir, 'shopfloor.yaml'), SAMPLE_YAML, 'utf8')
     svc = new AstService(tmpDir, () => undefined)

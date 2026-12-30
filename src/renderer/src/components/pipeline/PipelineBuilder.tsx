@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Play, Plus } from 'lucide-react'
 import { FollowedRunBar } from './FollowedRunBar'
 import { PipelineTabs } from './PipelineTabs'
+import { PipelineLesson } from './PipelineLesson'
 import { RunPipelineDialog } from './RunPipelineDialog'
 import { SourceView } from './SourceView'
 import { StepPanel } from './StepPanel'
@@ -163,7 +164,8 @@ export function PipelineBuilder({ projectId, projectPath, focusStep, openPipelin
   }
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
+    <div className="flex h-full max-lg:flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {/* Conflict banner */}
       {conflict != null && (
         <div className="flex items-center gap-3 px-4 py-2 bg-[var(--color-warning)]/15 border-b border-[var(--color-warning)]/30 text-sm">
@@ -396,6 +398,8 @@ export function PipelineBuilder({ projectId, projectPath, focusStep, openPipelin
           </p>
         </DialogContent>
       </Dialog>
+    </div>
+    <PipelineLesson projectId={projectId} pipelines={ast.pipelines} followed={followed} projectPath={projectPath} />
     </div>
   )
 }

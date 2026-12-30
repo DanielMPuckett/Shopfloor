@@ -5,7 +5,7 @@ Stores logins, keys and certificates and hands them to pipelines safely.
 - **Group:** Code and dependency security, Cyber security
 - **Who uses it:** Everyone
 - **Existing products:** 1Password, Bitwarden, KeePassXC, HashiCorp Vault
-- **Status:** Being built. Everything works. Its lesson comes next
+- **Status:** Built
 
 ## What it must do
 

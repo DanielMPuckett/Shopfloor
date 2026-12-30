@@ -26,6 +26,11 @@ it('makes a program that gets everything when nothing holds it, and changes noth
   expect(readFileSync(join(project, 'shopfloor.yaml'), 'utf8')).toBe('version: 1\n')
 })
 
+it('knows how each system writes a variable', async () => {
+  const command = (platform: NodeJS.Platform): Promise<string> => preparePractice('password-and-secrets-vault-first-secret', dir, { platform })
+  expect([await command('win32'), await command('linux')]).toEqual(['echo The key is %PRACTICE_KEY%', 'echo "The key is $PRACTICE_KEY"'])
+})
+
 it('makes nothing for a lesson without practice', async () => {
   await expect(preparePractice('../x', project)).rejects.toThrow('nothing to practise on')
 })
