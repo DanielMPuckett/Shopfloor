@@ -31,6 +31,8 @@ export interface DetailsProps {
   /** Opens a sheet, by the blocks that lead to it. */
   onSheet: (path: string) => void
   onEditPart: (entry: LibraryEntry) => void
+  /** Puts a part that only this schematic has in the library. */
+  onKeepPart: (id: string) => void
 }
 
 const from = (): AttachedFrom => ({ tool: 'Schematic editor', madeBy: 'you', at: new Date().toISOString() })
@@ -70,7 +72,7 @@ export function Details(props: DetailsProps): React.JSX.Element {
   return <WholeDetails {...props} />
 }
 
-function PartDetails({ projectId, design, settled, use, part, nets, entries, onChange, onWire, onEditPart }: DetailsProps & { part: PlacedPart; nets: Net[]; settled: CircuitDesign }): React.JSX.Element {
+function PartDetails({ projectId, design, settled, use, part, nets, entries, onChange, onWire, onEditPart, onKeepPart }: DetailsProps & { part: PlacedPart; nets: Net[]; settled: CircuitDesign }): React.JSX.Element {
   const kept = design.library.part[part.part]
   const { value } = kept
   const ref = refAt(part, use.path)
@@ -138,6 +140,7 @@ function PartDetails({ projectId, design, settled, use, part, nets, entries, onC
       </section>
       <div className="flex flex-wrap gap-2">
         {inLibrary != null && inLibrary.place !== 'built-in' && <Button size="sm" variant="secondary" onClick={() => onEditPart(inLibrary)}>Edit part</Button>}
+        {inLibrary == null && <Button size="sm" variant="secondary" onClick={() => onKeepPart(part.part)}>Add to library</Button>}
         <SendItem projectId={projectId} currentToolId="schematic-editor" source={{ name: kept.name, type: 'part', item: { type: 'part', value: { id: part.part, name: kept.name, version: kept.version, ...value } }, from: from() }} />
       </div>
     </div>

@@ -40,3 +40,14 @@ command line program.
 - The connections of a large design take a moment to work out: 0.2 seconds for 1,500 parts on 37 sheets.
 - A file of that size has 2 MB and takes 2 seconds to open.
 - Two people who change the same sheet can get a conflict in Git, but only where they changed the same things.
+
+## Symbols of parts
+
+A part without a drawing of its own gets a box with its pins, so a person can use a part as soon as its
+pins are known. The first change in the symbol editor turns that box into a drawing that is kept with the
+part. The list of pins and the drawing always have the same pins.
+
+A symbol library of KiCad (`.kicad_sym`) can have hundreds of symbols, so a person chooses which ones to
+take. A symbol that `extends` another one is written out in full. Neither a footprint nor a simulation
+model is needed. A part that only an imported schematic has can be added to the project's library, and the
+schematic then uses that one.

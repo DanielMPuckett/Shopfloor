@@ -84,7 +84,7 @@ function arc(from: Point, through: Point, to: Point): Step[] {
 }
 
 /** One shape, with `at` to put it where it belongs. */
-function drawShape(shape: Drawing, role: Role, at: (p: Point) => Point = (p) => p, isTurned = false): Mark {
+export function drawShape(shape: Drawing, role: Role, at: (p: Point) => Point = (p) => p, isTurned = false): Mark {
   if (shape.kind === 'text') {
     const upright = (shape.turn === 90) !== isTurned
     return { kind: 'text', role, at: at(shape.at), text: shape.text, size: shape.size ?? TEXT, align: shape.align === 'left' ? 'start' : shape.align === 'right' ? 'end' : 'middle', sits: 'middle', ...(upright ? { turn: 90 } : {}) }
