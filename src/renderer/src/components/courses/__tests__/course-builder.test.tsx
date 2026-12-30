@@ -3,9 +3,9 @@ import * as React from 'react'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CodeTaskFiles, CourseSummary, LearnerCourseSummary, LessonBlock, LessonGraph } from '@shared/ipc-types'
+import type { CodeTaskFiles, CourseSummary, EnrollmentState, LearnerCourseSummary, LessonBlock, LessonGraph } from '@shared/ipc-types'
 import { useAutosave, type Autosave } from '@renderer/lib/use-autosave'
-import { renderPage, stubApi } from '@renderer/testing/render-page'
+import { PROJECT, renderPage, stubApi } from '@renderer/testing/render-page'
 import { CourseBuilder } from '../CourseBuilder'
 import { CourseListPage } from '../CourseListPage'
 import { cleanPath } from '../CodeFiles'
@@ -23,6 +23,9 @@ const COURSE: CourseSummary = {
 const first = { ...newLesson('First'), id: 'first' }
 const second = { ...newLesson('Second'), id: 'second' }
 
+const enrolledWith = (realProjectId: string | null): EnrollmentState => ({
+  enrollmentId: 'e', currentTrack: null, realProjectId, lastSeenVersionStamp: null
+})
 const courses = {
   get: vi.fn(async () => COURSE),
   getGraph: vi.fn(async (): Promise<LessonGraph> => ({ nodes: [first, second], edges: [{ fromLessonId: 'first', toLessonId: 'second' }] })),
@@ -30,6 +33,8 @@ const courses = {
   saveTrackDefinitions: vi.fn(async () => undefined),
   saveGraph: vi.fn(async (_id: string, _nodes: LessonGraph['nodes'], _edges: LessonGraph['edges']) => undefined),
   update: vi.fn(async () => undefined),
+  getEnrollment: vi.fn(async () => enrolledWith(null)),
+  setRealProject: vi.fn(async () => undefined),
   deleteLesson: vi.fn(async () => undefined),
   delete: vi.fn(async () => undefined)
 }
@@ -50,7 +55,13 @@ const saved = (): Promise<unknown> => waitFor(() => expect(screen.getByText('Sav
 const pressed = (name: RegExp): string | null => screen.getByRole('button', { name }).getAttribute('aria-pressed')
 
 async function openBuilder(): Promise<void> {
-  stubApi({ courses, lessonContent, codeTask, tutorRules: { get: async () => [], save: async () => undefined } })
+  stubApi({
+    courses,
+    lessonContent,
+    codeTask,
+    projects: { list: async () => [PROJECT] },
+    tutorRules: { get: async () => [], save: async () => undefined }
+  })
   renderPage(<CourseBuilder courseId="c" />, '/learn/:courseId/edit', '/learn/c/edit')
   await screen.findByDisplayValue('Sums')
 }
@@ -158,6 +169,28 @@ describe('the course builder', () => {
     const order = [courses.saveGraph, lessonContent.saveBlocks, codeTask.saveStages, codeTask.saveFiles, codeTask.dryRunStage]
     const calledAt = order.map((call) => call.mock.invocationCallOrder[0])
     expect(calledAt).toEqual([...calledAt].sort((a, b) => a - b))
+  })
+
+  it('asks in which project to test a check, once', async () => {
+    courses.get.mockResolvedValueOnce({ ...COURSE, sandboxMode: 'real-project' })
+    await openBuilder()
+    await userEvent.click(await screen.findByRole('button', { name: 'Add code task' }))
+    const test = await screen.findByRole('button', { name: 'Test the check' })
+    await userEvent.click(test)
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.getByText('Not tested')).toBeTruthy())
+    expect(codeTask.dryRunStage).not.toHaveBeenCalled()
+
+    await userEvent.click(test)
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: PROJECT.name }))
+    expect(await screen.findByText('The check does not accept the solution')).toBeTruthy()
+    expect(courses.setRealProject).toHaveBeenCalledWith('c', PROJECT.id)
+    expect(screen.getByText(`Project: ${PROJECT.name}`)).toBeTruthy()
+
+    courses.getEnrollment.mockResolvedValueOnce(enrolledWith(PROJECT.id))
+    await userEvent.click(test)
+    await waitFor(() => expect(codeTask.dryRunStage).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('shows why it could not save, and saves on another try', async () => {

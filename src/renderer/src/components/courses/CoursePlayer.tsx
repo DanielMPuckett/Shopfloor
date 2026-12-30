@@ -87,7 +87,13 @@ function Lesson({ lesson, ownProject, projectId, onProject, onChangeProject, onF
             if (block.kind === 'text') return <p key={block.id} className="whitespace-pre-wrap text-sm leading-relaxed text-text">{block.textBody}</p>
             if (!isTask(block)) return null
             if (block.kind === 'quiz') return <LessonQuiz key={block.id} questions={block.questions ?? []} onPassed={() => pass(block)} />
-            if (ownProject && projectId == null) return <RealProjectPicker key={block.id} onChoose={onProject} />
+            if (ownProject && projectId == null) {
+              return (
+                <div key={block.id} className="border-t border-border pt-4">
+                  <RealProjectPicker onChoose={onProject} />
+                </div>
+              )
+            }
             return (
               <LessonCodeTask
                 key={block.id}
