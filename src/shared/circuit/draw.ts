@@ -145,6 +145,18 @@ export function textRuns(text: string): TextRun[] {
   return runs
 }
 
+/** The lines of a text, and where each stands. */
+export function textRows({ text, size, sits, at }: Extract<Mark, { kind: 'text' }>): Array<{ y: number; runs: TextRun[] }> {
+  const rows = text.split('\n')
+  const high = size * 1.4
+  // From the middle of a capital letter to the line it stands on
+  const first = sits === 'on' ? -(rows.length - 1) * high : sits === 'under' ? size : size / 2 - ((rows.length - 1) * high) / 2
+  return rows.map((row, i) => ({ y: at[1] + first + i * high, runs: textRuns(row) }))
+}
+
+/** The size of a font is more than the height of its capital letters. */
+export const fontSize = (size: number): number => size * 1.35
+
 export const plainText = (text: string): string => textRuns(text).map((run) => run.text).join('')
 
 // ---------------------------------------------------------------------------

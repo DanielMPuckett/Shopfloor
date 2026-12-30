@@ -1,0 +1,169 @@
+import { existsSync, readFileSync, writeFileSync } from 'fs'
+import path from 'path'
+import { expect, type Page } from '@playwright/test'
+import { parse } from 'yaml'
+import { test } from './fixtures/electron'
+import { createTempProject } from './fixtures/temp-project'
+
+interface SavedSheet {
+  parts?: Array<{ ref?: string; part: string; at: [number, number]; turn?: number }>
+  wires?: unknown[]
+}
+
+async function open(page: Page, projectDir: string): Promise<void> {
+  await page.evaluate(async (dir) => {
+    const project = await window.shopfloor.projects.register(dir)
+    window.dispatchEvent(new CustomEvent('shopfloor:refresh-projects'))
+    window.location.hash = `#/projects/${project.id}/tools/schematic-editor`
+  }, projectDir)
+}
+
+test('a person draws a circuit with the mouse, and changes it with the keyboard', async ({ page, electronApp }) => {
+  test.setTimeout(120_000)
+  const { projectDir, cleanup } = await createTempProject()
+  const shot = async (name: string): Promise<void> => {
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/schematic-${name}.png` })
+  }
+  const file = path.join(projectDir, 'circuits', 'lamp.circuit.yaml')
+  const sheet = (): SavedSheet => (parse(readFileSync(file, 'utf8')) as { sheets: { main: SavedSheet } }).sheets.main
+  const drawing = page.getByRole('application', { name: 'Drawing of Lamp' })
+  const details = page.getByRole('complementary', { name: 'Details' })
+  try {
+    await open(page, projectDir)
+    await page.getByRole('button', { name: 'New schematic' }).click()
+    await page.getByLabel('Name').fill('Lamp')
+    await page.getByRole('button', { name: 'Create' }).click()
+    await expect(drawing).toBeVisible()
+    await shot('empty')
+
+    const area = await drawing.boundingBox()
+    if (area == null) throw new Error('The drawing has no size')
+    const [x, y] = [area.x + area.width / 2, area.y + area.height / 2]
+    const place = async (name: string, dx: number, dy: number): Promise<void> => {
+      await page.getByRole('button', { name: `Place ${name}`, exact: true }).click()
+      await page.mouse.move(x + dx, y + dy)
+      if (name === 'LED') await shot('placing')
+      await page.mouse.click(x + dx, y + dy)
+    }
+    await place('Battery', -200, 0)
+    await place('Resistor', 0, -120)
+    await page.keyboard.press('r')
+    await expect.poll(() => sheet().parts?.[1].turn).toBe(90)
+    await place('LED', 200, 0)
+    await expect(details.getByRole('heading', { name: 'LED' })).toBeVisible()
+    await shot('placed')
+
+    // From pin to pin, with the keyboard alone
+    const wire = async (from: string, to: number): Promise<void> => {
+      await page.keyboard.press('Escape')
+      for (let i = 0; i < 10 && !(await details.getByRole('button', { name: `Wire from ${from}` }).isVisible()); i++) await page.keyboard.press('n')
+      await details.getByRole('button', { name: `Wire from ${from}` }).click()
+      for (let i = 0; i < to; i++) await page.keyboard.press('n')
+      await page.keyboard.press('Enter')
+    }
+    // Pins in order: BT1 1, BT1 2, D1 1, D1 2, R1 1, R1 2
+    await wire('BT1 pin 1', 4)
+    await wire('R1 pin 2', 4)
+    await wire('D1 pin 1', 5)
+    await expect.poll(() => sheet().wires?.length).toBe(3)
+    await drawing.focus()
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('n')
+    await page.keyboard.press('n')
+    await expect(details.getByText(/R1 pin 2/)).toBeVisible()
+    await shot('wired')
+
+    // Its wires follow a part, and every change can be undone
+    const before = readFileSync(file, 'utf8')
+    await page.keyboard.press('m')
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight')
+    await shot('moving')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => readFileSync(file, 'utf8')).not.toBe(before)
+    await expect(details.getByText(/R1 pin 2/)).toBeVisible()
+    await page.keyboard.press('Control+z')
+    await expect.poll(() => readFileSync(file, 'utf8')).toBe(before)
+    await page.keyboard.press('Control+d')
+    await expect.poll(() => sheet().parts?.map((p) => p.ref)).toContain('D2')
+    await page.keyboard.press('Delete')
+    await expect.poll(() => readFileSync(file, 'utf8')).toBe(before)
+
+    // Another program changed it while this screen has nothing unsaved
+    writeFileSync(file, before.replace('name: Lamp', 'name: Reading lamp'))
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(page.getByRole('application', { name: 'Drawing of Reading lamp' })).toBeVisible()
+    await shot('done')
+  } finally {
+    await electronApp.close()
+    await cleanup()
+  }
+})
+
+test('a sheet with 500 parts stays smooth', async ({ page, electronApp }) => {
+  test.setTimeout(180_000)
+  const { projectDir, cleanup } = await createTempProject()
+  try {
+    const value = { value: '10 kΩ', prefix: 'R', pins: [{ number: '1', name: '', kind: 'passive' }, { number: '2', name: '', kind: 'passive' }] }
+    const at = (i: number): [number, number] => [(i % 25) * 38.1, Math.floor(i / 25) * 12.7]
+    const parts = Array.from({ length: 500 }, (_, i) => ({ id: `p${i}`, part: 'resistor', ref: `R${i + 1}`, at: at(i) }))
+    // Each is connected to the next one in its row
+    const wires = parts.flatMap((_, i) => (i % 25 === 24 ? [] : [[[at(i)[0] + 7.62, at(i)[1]], [at(i)[0] + 30.48, at(i)[1]]]]))
+    writeFileSync(path.join(projectDir, 'large.circuit.yaml'), JSON.stringify({ format: 1, name: 'Large', library: { part: { resistor: { name: 'Resistor', version: 1, value } } }, sheets: { main: { name: 'Main', parts, wires } } }))
+    await open(page, projectDir)
+    await page.getByRole('list', { name: 'Schematics' }).getByRole('button', { name: /Large/ }).click()
+    const drawing = page.getByRole('application', { name: 'Drawing of Large' })
+    await expect(drawing).toBeVisible()
+    await page.getByRole('complementary', { name: 'Details' }).getByRole('button', { name: /^R263/ }).click()
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/schematic-large.png` })
+
+    // How long the page needs for each step of the mouse or keyboard
+    const longest = async (what: string, act: () => Promise<void>): Promise<number> => {
+      await page.evaluate(() => {
+        const store = window as unknown as { frames: number[]; watching: boolean }
+        store.frames = []
+        store.watching = true
+        let last = performance.now()
+        const step = (now: number): void => {
+          store.frames.push(now - last)
+          last = now
+          if (store.watching) requestAnimationFrame(step)
+        }
+        requestAnimationFrame(step)
+      })
+      await act()
+      const frames = await page.evaluate(() => {
+        const store = window as unknown as { frames: number[]; watching: boolean }
+        store.watching = false
+        return store.frames
+      })
+      const sorted = [...frames].sort((a, b) => a - b)
+      const usual = sorted[Math.floor(sorted.length * 0.9)]
+      process.stdout.write(`${what}: ${frames.length} frames, 9 of 10 within ${usual.toFixed(0)} ms, longest ${sorted[sorted.length - 1].toFixed(0)} ms\n`)
+      return usual
+    }
+    const area = await drawing.boundingBox()
+    if (area == null) throw new Error('The drawing has no size')
+    const middle = [area.x + area.width / 2, area.y + area.height / 2] as const
+    const moving = await longest('moving a part', async () => {
+      await drawing.focus()
+      await page.keyboard.press('m')
+      for (let i = 0; i < 40; i++) await page.keyboard.press(i % 2 === 0 ? 'ArrowRight' : 'ArrowDown')
+      await page.keyboard.press('Enter')
+    })
+    const panning = await longest('moving the sheet', async () => {
+      await page.mouse.move(...middle)
+      await page.mouse.down({ button: 'middle' })
+      await page.mouse.move(middle[0] + 200, middle[1] + 100, { steps: 40 })
+      await page.mouse.up({ button: 'middle' })
+    })
+    const zooming = await longest('zooming', async () => {
+      for (let i = 0; i < 20; i++) await page.mouse.wheel(0, i < 10 ? 100 : -100)
+    })
+    // Generous, for computers that draw without a graphics card
+    for (const usual of [moving, panning, zooming]) expect(usual).toBeLessThan(150)
+    expect(existsSync(path.join(projectDir, 'large.circuit.yaml'))).toBe(true)
+  } finally {
+    await electronApp.close()
+    await cleanup()
+  }
+})

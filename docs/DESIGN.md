@@ -276,6 +276,7 @@ Every tool uses the same parts, so that a user who knows one tool can find their
 | `src/renderer/src/components/tools/SendItem.tsx` | Send to for a real item. It opens the receiving tool's screen (`screens.ts`) with the item in it |
 | `src/renderer/src/components/tools/lessons/LessonPanel.tsx` | The Learn button and the lesson beside the tool. `ToolFrame` shows both when it gets `lesson` |
 | `src/renderer/src/components/library/ToolLibrary.tsx` | What users add to a tool, such as parts: search, preview, copy, import, export, change, delete, and which designs use an entry. A tool gives its preview and its fields in `entryViews.ts` |
+| `src/renderer/src/components/circuit/Marks.tsx` | Draws parts, wires and labels from `src/shared/circuit/draw.ts`, so that a part looks the same in the library, on a sheet and in a picture |
 | `src/renderer/src/components/tools/ToolPicker.tsx` | Search over every tool, for Send to and for adding a step to a pipeline |
 | `src/renderer/src/components/tools/toolInfo.ts` | What a tool accepts and makes, its pipeline step, and which ports join when two tools are connected |
 | `src/renderer/src/components/pipeline/ToolOptionFields.tsx` | The settings of an action, from its list in `src/shared/tools.ts` |

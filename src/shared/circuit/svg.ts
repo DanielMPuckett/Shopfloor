@@ -1,6 +1,6 @@
 import type { CircuitDesign, SheetUse } from './design'
 import { refAt, unitAt } from './design'
-import { boxOfMarks, drawBlock, drawDot, drawDrawing, drawLabel, drawLine, drawNote, drawPart, drawUnused, grown, paperSize, partTexts, textRuns, type Box, type Mark, type Role } from './draw'
+import { boxOfMarks, drawBlock, drawDot, drawDrawing, drawLabel, drawLine, drawNote, drawPart, drawUnused, fontSize, grown, paperSize, partTexts, textRows, type Box, type Mark, type Role } from './draw'
 
 /** All that is on one use of a sheet, from back to front. */
 export function drawSheet(design: CircuitDesign, use: SheetUse): Mark[] {
@@ -41,20 +41,15 @@ function svgMark(mark: Mark): string {
   const ink = INK[mark.role]
   if (mark.kind === 'text') {
     const [x, y] = mark.at
-    const rows = mark.text.split('\n')
-    const high = mark.size * 1.4
-    // From the middle of a capital letter to the line it stands on
-    const first = mark.sits === 'on' ? -(rows.length - 1) * high : mark.sits === 'under' ? mark.size : mark.size / 2 - ((rows.length - 1) * high) / 2
-    const spans = rows.map((row, i) => {
-      const runs = textRuns(row).map(({ text, style }) => {
+    const spans = textRows(mark).map(({ y: base, runs }) => {
+      const texts = runs.map(({ text, style }) => {
         if (style === 'over') return `<tspan text-decoration="overline">${escaped(text)}</tspan>`
         if (style != null) return `<tspan baseline-shift="${style}" font-size="70%">${escaped(text)}</tspan>`
         return escaped(text)
       })
-      return `<tspan x="${n(x)}" y="${n(y + first + i * high)}">${runs.join('')}</tspan>`
+      return `<tspan x="${n(x)}" y="${n(base)}">${texts.join('')}</tspan>`
     })
-    // The size of a font is more than the height of its capital letters
-    return `<text fill="${ink}" font-size="${n(mark.size * 1.35)}" text-anchor="${mark.align}"${mark.role === 'ref' ? ' font-weight="600"' : ''}${mark.turn != null ? ` transform="rotate(-90 ${n(x)} ${n(y)})"` : ''}>${spans.join('')}</text>`
+    return `<text fill="${ink}" font-size="${n(fontSize(mark.size))}" text-anchor="${mark.align}"${mark.role === 'ref' ? ' font-weight="600"' : ''}${mark.turn != null ? ` transform="rotate(-90 ${n(x)} ${n(y)})"` : ''}>${spans.join('')}</text>`
   }
   const look = `stroke="${mark.width > 0 ? ink : 'none'}" stroke-width="${n(mark.width)}" fill="${mark.fill === 'line' ? ink : mark.fill === 'paper' ? PAPER_FILL : 'none'}"`
   if (mark.kind === 'circle') return `<circle cx="${n(mark.at[0])}" cy="${n(mark.at[1])}" r="${n(mark.radius)}" ${look}/>`

@@ -411,6 +411,14 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           onEvent: () => () => undefined
         },
         toolLessons: { progress: async () => [], save: async () => undefined, practice: async () => 'sh practice.sh' },
+        schematics: {
+          list: async () => [],
+          open: async () => { throw new Error('Not available in Storybook') },
+          mark: async () => null,
+          save: async () => null,
+          create: async () => { throw new Error('Not available in Storybook') },
+          importKicad: async () => null
+        },
         toolLibrary: {
           list: async () => ({ entries: [], problems: [] }),
           create: async () => { throw new Error('Not available in Storybook') },

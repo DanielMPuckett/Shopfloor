@@ -1,7 +1,7 @@
 import type { PartValue } from '../item-types'
 import type { KeptEntry } from '../library/kinds'
-import { MAIN, pinsOf, sheetUses, unitAt, type CircuitDesign, type KeptPart, type PlacedPart, type Sheet } from './design'
-import { boxOf, boxOfMarks, drawLabel, drawNote, drawPart, type Box } from './draw'
+import { MAIN, pinsOf, refAt, sheetUses, unitAt, type CircuitDesign, type KeptPart, type PlacedPart, type Sheet } from './design'
+import { boxOf, boxOfMarks, drawLabel, drawNote, drawPart, plainText, type Box } from './draw'
 import { isOn } from './nets'
 import { GRID, STEPS_PER_MM, tidy, type Placement, type Point } from './symbol'
 
@@ -157,6 +157,20 @@ export function toggle(design: CircuitDesign, sheetId: string, list: 'dots' | 'u
   return withSheet(design, sheetId, (s) => ({ ...s, [list]: s[list].some((p) => same(p, at)) ? s[list].filter((p) => !same(p, at)) : [...s[list], at] }))
 }
 
+export const addNote = (design: CircuitDesign, sheetId: string, text: string, at: Point): Placed => ({
+  design: withSheet(design, sheetId, (s) => ({ ...s, notes: [...s.notes, { text, at, align: 'left' }] })),
+  things: [`notes ${design.sheets[sheetId].notes.length}`]
+})
+
+export const changeNote = (design: CircuitDesign, sheetId: string, index: number, text: string): CircuitDesign =>
+  withSheet(design, sheetId, (s) => ({ ...s, notes: s.notes.map((note, i) => (i === index ? { ...note, text } : note)) }))
+
+/** Gives a design the part as it is in the library now, everywhere it is used. */
+export const updatePart = (design: CircuitDesign, { id, name, version, value }: KeptEntry): CircuitDesign => ({
+  ...design,
+  library: { ...design.library, part: { ...design.library.part, [id]: { name, version, value: value as PartValue } } }
+})
+
 export const changePart = (design: CircuitDesign, sheetId: string, id: string, patch: Partial<PlacedPart>): CircuitDesign =>
   withSheet(design, sheetId, (s) => ({
     ...s,
@@ -242,6 +256,7 @@ function change(design: CircuitDesign, sheetId: string, things: readonly Thing[]
     pins: endsOn({ ...before, parts, blocks, wires: [], taps: [] }, design),
     corners: new Set(before.wires.filter((wire, i) => !has('wires', wire, i) && !went.has(placeKey(wire[0])) && !went.has(placeKey(wire[wire.length - 1]))).flat().map(placeKey))
   }
+  avoid.bodies = bodiesOn({ parts }, design)
   /** The next wires go around this one's corners. */
   const settled = (wire: Point[]): Point[] => {
     for (const p of wire) avoid.corners.add(placeKey(p))
@@ -281,29 +296,54 @@ function change(design: CircuitDesign, sheetId: string, things: readonly Thing[]
   return withSheet(next, sheetId, (s) => connect(s, next, [...touched, ...passedBy(s, next, moved)], found))
 }
 
-interface Avoid {
+export interface Avoid {
   /** Pins, which a wire must not pass: it would look as if it were connected there. */
   pins: readonly Point[]
   /** Corners of other wires, by place. Two wires with a corner on one place are connected. */
   corners: Set<string>
+  /** Bodies of parts, which a wire goes around when there is a way. */
+  bodies?: readonly Box[]
 }
+
+const bodies = new WeakMap<PlacedPart, Box>()
+const bodiesOn = (sheet: Pick<Sheet, 'parts'>, design: Pick<CircuitDesign, 'library'>): Box[] =>
+  sheet.parts.flatMap((part) => {
+    const { value } = design.library.part[part.part]
+    if (value.supply != null) return []
+    const known = bodies.get(part) ?? drawPart(value, part, part.unit).body
+    bodies.set(part, known)
+    return [known]
+  })
+/** Whether a line along the grid goes through a box, and not only along its edge. */
+const crosses = (line: readonly Point[], { left, top, right, bottom }: Box): boolean =>
+  line.slice(1).some(([bx, by], i) => {
+    const [ax, ay] = line[i]
+    return Math.max(ax, bx) > left && Math.min(ax, bx) < right && Math.max(ay, by) > top && Math.min(ay, by) < bottom
+  })
 
 const isClear = (line: Point[], { pins, corners }: Avoid): boolean => {
   const [from, to] = [line[0], line[line.length - 1]]
   return !pins.some((p) => !same(p, from) && !same(p, to) && isOn(p, line)) && !line.slice(1, -1).some((p) => corners.has(placeKey(p)))
 }
 
+/** What a new wire has to go around. */
+export const avoidOn = (sheet: Sheet, design: Pick<CircuitDesign, 'library'>): Avoid => ({ pins: endsOn({ ...sheet, wires: [], taps: [] }, design), corners: new Set(sheet.wires.flatMap((wire) => wire.slice(1, -1)).map(placeKey)), bodies: bodiesOn(sheet, design) })
+
 /** A way along the grid from one place to another that passes none of `avoid`, if there is a short one. */
 export function route(from: Point, to: Point, firstUp: boolean, avoid: Avoid): Point[] {
-  const isFree = (line: Point[]): boolean => isClear(line, avoid)
   const ways = [around(from, to, firstUp), around(from, to, !firstUp)]
-  // Around it: first a few steps to one side
+  // Around it: a few steps to one side, from the start or from the end
   for (const far of [2, 3, 4, 6].map((n) => n * GRID)) {
     for (const by of [far, -far]) {
-      ways.push(straightened([from, [from[0], tidy(from[1] + by)], [to[0], tidy(from[1] + by)], to]), straightened([from, [tidy(from[0] + by), from[1]], [tidy(from[0] + by), to[1]], to]))
+      for (const [x, y] of [from, to]) {
+        const [aside, level] = [tidy(x + by), tidy(y + by)]
+        const [flat, upright] = [straightened([from, [from[0], level], [to[0], level], to]), straightened([from, [aside, from[1]], [aside, to[1]], to])]
+        ways.push(...(firstUp ? [flat, upright] : [upright, flat]))
+      }
     }
   }
-  return ways.find(isFree) ?? ways[0]
+  const clear = ways.filter((line) => isClear(line, avoid))
+  return clear.find((line) => !avoid.bodies?.some((body) => crosses(line, body))) ?? clear[0] ?? ways[0]
 }
 
 /** A wire whose ends moved, with its parts still straight. `held` are places where something else may be connected to it. */
@@ -342,6 +382,21 @@ function pivot(design: CircuitDesign, sheetId: string, things: readonly Thing[])
   return box != null ? onGrid([(box.left + box.right) / 2, (box.top + box.bottom) / 2]) : null
 }
 
+type Facing = Pick<Placement, 'turn' | 'mirror'>
+
+export function turnedLeft({ turn, mirror }: Facing): Facing {
+  // What is mirrored turns the other way inside
+  const next = turnOf((turn ?? 0) + (mirror != null ? -90 : 90))
+  return { ...(next != null ? { turn: next } : {}), ...(mirror != null ? { mirror } : {}) }
+}
+
+export function mirrored({ turn, mirror: now }: Facing, axis: 'x' | 'y'): Facing {
+  if (now == null) return { ...(turn != null ? { turn } : {}), mirror: axis }
+  // Twice the same is nothing, and both together is half a turn
+  const next = now === axis ? turn : turnOf((turn ?? 0) + 180)
+  return next != null ? { turn: next } : {}
+}
+
 /** A quarter turn against the clock. */
 export function turnLeft(design: CircuitDesign, sheetId: string, things: readonly Thing[]): CircuitDesign {
   const centre = pivot(design, sheetId, things)
@@ -349,11 +404,7 @@ export function turnLeft(design: CircuitDesign, sheetId: string, things: readonl
   const [cx, cy] = centre
   return change(design, sheetId, things, {
     at: ([x, y]) => [tidy(cx + (y - cy)), tidy(cy - (x - cx))],
-    // What is mirrored turns the other way inside
-    part: ({ turn = 0 as Turn, mirror }) => {
-      const next = turnOf(turn + (mirror != null ? -90 : 90))
-      return { ...(next != null ? { turn: next } : {}), ...(mirror != null ? { mirror } : {}) }
-    },
+    part: turnedLeft,
     isMove: false
   })
 }
@@ -365,12 +416,7 @@ export function mirror(design: CircuitDesign, sheetId: string, things: readonly 
   const [cx, cy] = centre
   return change(design, sheetId, things, {
     at: ([x, y]) => (axis === 'y' ? [tidy(2 * cx - x), y] : [x, tidy(2 * cy - y)]),
-    part: ({ turn, mirror: now }) => {
-      if (now == null) return { ...(turn != null ? { turn } : {}), mirror: axis }
-      // Twice the same is nothing, and both together is half a turn
-      const next = now === axis ? turn : turnOf((turn ?? 0) + 180)
-      return next != null ? { turn: next } : {}
-    },
+    part: (part) => mirrored(part, axis),
     isMove: false
   })
 }
@@ -483,6 +529,51 @@ const distance = ([px, py]: Point, [ax, ay]: Point, [bx, by]: Point): number => 
   return Math.hypot(px - ax - t * dx, py - ay - t * dy)
 }
 const farFrom = (p: Point, line: readonly Point[]): number => Math.min(...line.slice(1).map((b, i) => distance(p, line[i], b)))
+
+export interface SheetPin {
+  /** The part or block it is on. */
+  thing: Thing
+  /** What people call it: `R1 pin 2` or `U1 pin 3, Out`. */
+  label: string
+  at: Point
+  /** Whether it points up or down, so that a wire leaves it that way. */
+  isUpright: boolean
+}
+
+/** Every pin on a sheet that a wire can go to, part by part. */
+export function sheetPins({ library, sheets }: CircuitDesign, sheetId: string, path = ''): SheetPin[] {
+  const sheet = sheets[sheetId]
+  return [
+    ...sheet.parts.flatMap((part) => {
+      const { name: partName, value } = library.part[part.part]
+      const label = refAt(part, path) ?? part.value ?? value.value ?? partName
+      return pinsOf(part, value, unitAt(part, path)).map(({ pin, drawn, at }): SheetPin => ({
+        thing: `parts ${part.id}`,
+        label: value.supply != null ? label : `${label} pin ${pin.number}${pin.name !== '' ? `, ${plainText(pin.name)}` : ''}`,
+        at,
+        isUpright: (drawn.towards === 'up' || drawn.towards === 'down') !== (part.turn === 90 || part.turn === 270)
+      }))
+    }),
+    ...sheet.blocks.flatMap((b) => b.pins.map((pin): SheetPin => ({ thing: `blocks ${b.id}`, label: `${b.name} pin ${pin.name}`, at: pin.at, isUpright: pin.at[0] > b.at[0] && pin.at[0] < tidy(b.at[0] + b.size[0]) })))
+  ]
+}
+
+/** What people call a thing. */
+export function labelOfThing({ library, sheets }: CircuitDesign, sheetId: string, thing: Thing, path = ''): string {
+  const sheet = sheets[sheetId]
+  const [list, key] = [listOf(thing), keyOf(thing)]
+  if (list === 'parts') {
+    const part = sheet.parts.find((p) => p.id === key)
+    if (part == null) return ''
+    const kept = library.part[part.part]
+    return [refAt(part, path), kept.name, part.value ?? kept.value.value].filter((text) => text != null && text !== '').join(', ')
+  }
+  if (list === 'blocks') return `Block ${sheet.blocks.find((b) => b.id === key)?.name ?? ''}`
+  const i = Number(key)
+  if (list === 'labels') return `Label ${plainText(sheet.labels[i].name)}`
+  if (list === 'notes') return `Note: ${sheet.notes[i].text}`
+  return { wires: 'Wire', dots: 'Connection', unused: 'Left open', buses: 'Bus', taps: 'Bus wire', drawings: 'Drawing' }[list]
+}
 
 /** What a click at a place means: the smallest thing there, and a wire only when nothing else is. */
 export function thingAt(design: CircuitDesign, sheetId: string, at: Point, reach: number, path = ''): Thing | null {

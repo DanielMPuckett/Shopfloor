@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { keep } from '../../library/kinds'
 import { BUILT_IN_PARTS } from '../../library/parts'
 import { designText, emptyDesign, pinsOf, readDesign, type CircuitDesign } from '../design'
-import { addWire, around, changePart, copy, everything, mirror, move, onGrid, paste, placePart, remove, thingAt, thingsIn, toggle, turnLeft, type Thing } from '../edit'
+import { addWire, around, avoidOn, changePart, copy, everything, mirror, move, onGrid, paste, placePart, remove, route, thingAt, thingsIn, toggle, turnLeft, type Thing } from '../edit'
 import { readKicad } from '../kicad/read'
 import { circuitItem } from '../nets'
 import type { Point } from '../symbol'
@@ -110,7 +110,7 @@ describe('dots', () => {
   it('come where a wire passes over a pin', () => {
     const one = placePart(emptyDesign('Test'), 'main', entry('resistor'), { at: [50.8, 50.8] })
     const end = pin(one.design, one.things[0], '1')
-    const wired = addWire(one.design, 'main', [[end[0], end[1] - 10.16], [end[0], end[1] + 2.54]].map(([x, y], i) => (i === 0 ? [x - 5.08, end[1]] : [x + 5.08, y - 2.54])) as Point[])
+    const wired = addWire(one.design, 'main', [[end[0], end[1] - 10.16], [end[0], end[1] + 2.54]].map(([x, y], i): Point => (i === 0 ? [x - 5.08, end[1]] : [x + 5.08, y - 2.54])))
     expect(isDot(wired.design, end)).toBe(true)
   })
 })
@@ -147,4 +147,14 @@ it('finds what is under a click and inside a box', () => {
   expect(thingAt(design, 'main', [10, 10], 1)).toBeNull()
   expect(thingsIn(design, 'main', { left: 40, top: 40, right: 60, bottom: 60 })).toEqual([a])
   expect(thingsIn(design, 'main', { left: 0, top: 0, right: 200, bottom: 200 })).toHaveLength(3)
+})
+
+describe('a new wire', () => {
+  it('goes around the body of a part', () => {
+    const one = placePart(emptyDesign('Test'), 'main', entry('battery'), { at: [50.8, 50.8] })
+    const minus = pin(one.design, one.things[0], '2')
+    // The straight way from above would lead through the battery
+    const line = route([76.2, 50.8], minus, false, avoidOn(one.design.sheets['main'], one.design))
+    expect(line.at(-2)?.[1]).toBeGreaterThanOrEqual(minus[1])
+  })
 })

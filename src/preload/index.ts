@@ -1,6 +1,7 @@
 import type { ToolLessonProgress } from '../shared/ipc-types'
 import type { AuthorizedTargets, AuthorizedTargetsInput, AuthorizedTargetsState } from '../shared/authorized-targets'
 import type { RunSpaceLimits, RunSpaceEvent, RunSpaceRecord, RunSpaceStart, RunSpaceState, SnapshotChanges, SnapshotInfo } from '../shared/run-space'
+import { SCHEMATIC_METHODS, type SchematicsApi } from '../shared/schematics'
 import type { VaultApi } from '../shared/vault'
 import { VAULT_METHODS } from '../shared/vault-methods'
 import type { EntryRef, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '../shared/library/kinds'
@@ -415,6 +416,7 @@ const shopfloorAPI = {
       }
     }
   },
+  schematics: Object.fromEntries(SCHEMATIC_METHODS.map((method) => [method, (...args: unknown[]) => ipcRenderer.invoke(IPC_CHANNELS.SCHEMATIC_CALL, method, ...args)])) as unknown as SchematicsApi,
   runSpace: {
     get: (projectId: string) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_GET, projectId) as Promise<RunSpaceState>,
     saveLimits: (projectId: string, limits: RunSpaceLimits) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_SAVE_LIMITS, projectId, limits) as Promise<void>,
