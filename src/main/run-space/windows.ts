@@ -67,10 +67,16 @@ async function startFollowing(): Promise<{ follow: Watch['follow']; stop: () => 
   }
 }
 
+/** Nothing but `showWay` gives someone these two rights alone. */
+const showsItself = async (folder: string): Promise<boolean> =>
+  run('icacls.exe', [folder], { windowsHide: true }).then(({ stdout }) => /\((?:S,RA|RA,S)\)/.test(stdout), () => false)
+
 /**
  * Node.js and others look at each folder on the way to a file. In the person's
  * own folder that is refused, so it is allowed here: only to see that they are
- * there, not what is in them.
+ * there, not what is in them. One folder after the other, from the top: Windows
+ * goes through what is inside a folder it changes, and would undo a change made
+ * there at the same time. So it is looked at again, as another run may do the same.
  */
 async function showWay(paths: string[]): Promise<void> {
   const home = homedir()
@@ -80,7 +86,11 @@ async function showWay(paths: string[]): Promise<void> {
   const sid = (await srt.checkWindowsSandboxStatusAsync({ srtWin })).user.groupSid
   if (sid == null) return
   // Folders of another account can't be changed. Then a command says itself what it can't open.
-  await Promise.allSettled([...folders].map((folder) => run('icacls.exe', [folder, '/grant', `*${sid}:(RA,S)`], { windowsHide: true })))
+  for (const folder of [...folders].sort((a, b) => a.length - b.length)) {
+    for (let tries = 0; tries < 3 && !(await showsItself(folder)); tries++) {
+      await run('icacls.exe', [folder, '/grant', `*${sid}:(RA,S)`], { windowsHide: true }).catch(() => undefined)
+    }
+  }
 }
 
 /** A line of a batch file that sets a variable. Outside quotes, some characters would start something else. */
