@@ -141,6 +141,7 @@ export async function runTool(projectPath: string, { language, command }: Toolin
   if (output.timedOut) return { ok: false, reason: `Stopped after ${TIMEOUT_MINUTES} minutes without a result.` }
   const findings = PARSERS[language](output)
   if (findings == null) {
+    if (/npx canceled due to missing packages/.test(output.stderr)) return { ok: false, reason: `This project doesn’t have the tool for "${command}". Install it in the project, then check again.` }
     const said = (output.stderr.trim() || output.stdout.trim()).slice(0, 2000)
     return { ok: false, reason: said || `It ended with code ${output.code} and no result.` }
   }

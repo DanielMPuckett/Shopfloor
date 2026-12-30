@@ -19,9 +19,11 @@ export interface ToolingConfig {
 
 // Each command requests machine-readable output where the tool supports it,
 // so static-analysis.ts's parsers have a stable format to normalize from.
+// Without --no-install, npx would download ESLint after every run of a project
+// that doesn't use it, only to say that it has no settings.
 const DEFAULT_TOOL_BY_LANGUAGE: Record<DetectedLanguage, string> = {
-  javascript: 'npx eslint . --format json',
-  typescript: 'npx eslint . --format json',
+  javascript: 'npx --no-install eslint . --format json',
+  typescript: 'npx --no-install eslint . --format json',
   python: 'ruff check . --output-format json',
   go: 'go vet ./...'
 }

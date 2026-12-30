@@ -71,7 +71,7 @@ describe('resolveTooling', () => {
   it('de-duplicates javascript and typescript to a single ESLint entry', () => {
     const config = resolveTooling(['javascript', 'typescript'])
     expect(config.tools).toHaveLength(1)
-    expect(config.tools[0].command).toBe('npx eslint . --format json')
+    expect(config.tools[0].command).toBe('npx --no-install eslint . --format json')
   })
 
   it('returns no tools for an empty language list', () => {
