@@ -568,6 +568,9 @@ export const IPC_CHANNELS = {
   RUN_MANUAL_TAKEOVER: 'run:manual-takeover',
   AUTHORIZED_TARGETS_GET: 'authorized-targets:get',
   AUTHORIZED_TARGETS_SAVE: 'authorized-targets:save',
+  /** All of the vault's, by the name of the method. */
+  VAULT_CALL: 'vault:call',
+  VAULT_CHANGED: 'vault:changed',
   RUN_SPACE_GET: 'run-space:get',
   RUN_SPACE_SAVE_LIMITS: 'run-space:save-limits',
   RUN_SPACE_START: 'run-space:start',

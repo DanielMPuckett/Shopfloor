@@ -7,7 +7,12 @@ import { z } from 'zod'
 
 /** Why the vault can't do something, in words for the person. */
 export class VaultError extends Error {
-  constructor(readonly reason: 'locked' | 'missing' | 'wrong-password' | 'damaged' | 'newer' | 'refused', message: string) {
+  constructor(
+    readonly reason: 'locked' | 'missing' | 'wrong-password' | 'damaged' | 'newer' | 'refused',
+    message: string,
+    /** Whether a damaged vault has a good second copy. */
+    readonly secondCopy = false
+  ) {
     super(message)
   }
 }
@@ -68,7 +73,8 @@ export async function readVault(path: string): Promise<VaultFile> {
       'damaged',
       second
         ? 'The file of the vault is damaged, but its second copy is good. Choose Use the second copy to go on. The damaged file is kept.'
-        : `The file of the vault is damaged, and so is its second copy. Nothing was changed. If you have a backup of ${path}, put it back.`
+        : `The file of the vault is damaged, and so is its second copy. Nothing was changed. If you have a backup of ${path}, put it back.`,
+      second
     )
   }
 }

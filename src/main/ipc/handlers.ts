@@ -7,6 +7,7 @@ import { sendToWindow } from '../send-to-window'
 import { pickPath, pickSavePath } from '../open-dialog'
 import { registerAuthorizedTargetsHandlers } from './authorized-targets-handlers'
 import { registerRunSpaceHandlers } from './run-space-handlers'
+import { registerVaultHandlers } from './vault-handlers'
 import { registerToolLessonHandlers } from './tool-lesson-handlers'
 import { registerToolLibraryHandlers } from './tool-library-handlers'
 import { systemName } from '../system-name'
@@ -1814,11 +1815,12 @@ export function registerHandlers(
     }
   )
 
-  const listProjects = (): Array<{ id: string; path: string }> => db.prepare('SELECT id, path FROM projects').all() as Array<{ id: string; path: string }>
+  const listProjects = (): Array<{ id: string; name: string; path: string }> => db.prepare('SELECT id, name, path FROM projects').all() as Array<{ id: string; name: string; path: string }>
   registerToolLibraryHandlers(listProjects)
   registerAuthorizedTargetsHandlers(listProjects)
   registerToolLessonHandlers(db, listProjects)
   registerRunSpaceHandlers(listProjects)
+  registerVaultHandlers(listProjects)
 
   // ---- library:list-items --------------------------------------------------
   // Global library (skills/rules/prompts/personas/tools) — reads the app-level

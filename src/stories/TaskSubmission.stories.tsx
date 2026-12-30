@@ -370,6 +370,25 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
           getSystem: async () => 'Ubuntu 24.04, x64'
         },
         authorizedTargets: { get: async () => ({ list: null, refused: [] }), save: async () => { throw new Error('Not available in Storybook') } },
+        vault: {
+          state: async () => ({ exists: false, unlocked: false, systemUnlock: false, systemProblem: null, lockAfterMinutes: 15, damage: null }),
+          create: async () => undefined,
+          unlock: async () => undefined,
+          unlockWithSystem: async () => undefined,
+          lock: async () => undefined,
+          list: async () => [],
+          users: async () => [],
+          value: async () => '',
+          copy: async () => 30,
+          add: async () => { throw new Error('Not available in Storybook') },
+          edit: async () => { throw new Error('Not available in Storybook') },
+          remove: async () => undefined,
+          setLockAfter: async () => undefined,
+          changePassword: async () => undefined,
+          setSystemUnlock: async () => undefined,
+          useSecondCopy: async () => undefined,
+          onChange: () => () => undefined
+        },
         runSpace: {
           get: async () => { throw new Error('Not available in Storybook') },
           saveLimits: async () => undefined,

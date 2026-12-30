@@ -16,14 +16,14 @@ let dir: string
 let path: string
 let kept: SystemKeeper
 let vault: Vault
-const locked = vi.fn()
-const again = (): Vault => new Vault(kept, locked, path)
+const changed = vi.fn()
+const again = (): Vault => new Vault(kept, changed, path)
 const files = (): string[] => readdirSync(dir).map((name) => join(dir, name))
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'vault-'))
   path = join(dir, 'vault.json')
-  locked.mockClear()
+  changed.mockClear()
   // Stands in for the system: turns it around
   const turn = (text: string): string => [...text].reverse().join('')
   kept = { problem: async () => null, keep: async (text) => turn(text), giveBack: async (text) => turn(text) }
@@ -95,6 +95,7 @@ describe('opening it', () => {
     await vault.create(PASSWORD)
     await vault.setLockAfter(5)
     vi.useFakeTimers()
+    changed.mockClear()
     vault.touch()
     vi.advanceTimersByTime(4 * 60_000)
     vault.touch()
@@ -102,7 +103,7 @@ describe('opening it', () => {
     expect(vault.unlocked).toBe(true)
     vi.advanceTimersByTime(60_000)
     expect(vault.unlocked).toBe(false)
-    expect(locked).toHaveBeenCalledOnce()
+    expect(changed).toHaveBeenCalledOnce()
     vi.useRealTimers()
     const other = again()
     await other.unlock(PASSWORD)

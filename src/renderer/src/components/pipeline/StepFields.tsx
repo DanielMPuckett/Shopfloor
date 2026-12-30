@@ -14,6 +14,7 @@ import { AgentToolDialog } from './AgentToolDialog'
 import { FieldRow } from './FieldRow'
 import { LibraryItemsField } from './LibraryItemsField'
 import { ModelPicker } from './ModelPicker'
+import { SecretsField } from './SecretsField'
 import { ToolOptionFields } from './ToolOptionFields'
 import type {
   PipelineStep,
@@ -288,6 +289,7 @@ function RunShellEditor({
           multiline
         />
       </FieldRow>
+      <SecretsField type={step.type} secrets={step.secrets ?? {}} onChange={(secrets) => onChange({ ...step, secrets })} />
       <RunSpaceToggle value={step.run_space} onChange={(run_space) => onChange({ ...step, run_space })} />
       <ToggleField
         value={step.continue_on_error}
@@ -314,6 +316,7 @@ function RunTestsEditor({
           placeholder="pnpm test"
         />
       </FieldRow>
+      <SecretsField type={step.type} secrets={step.secrets ?? {}} onChange={(secrets) => onChange({ ...step, secrets })} />
       <RunSpaceToggle value={step.run_space} onChange={(run_space) => onChange({ ...step, run_space })} />
       <ToggleField
         value={step.continue_on_error}
@@ -436,6 +439,7 @@ function CustomStepEditor({
           className="w-full px-3 py-1.5 text-sm bg-[var(--color-bg-subtle)] border border-[var(--color-border)] rounded-[var(--radius-md)] outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
         />
       </FieldRow>
+      <SecretsField type={step.type} secrets={step.secrets ?? {}} onChange={(secrets) => onChange({ ...step, secrets })} />
       <ToggleField
         value={step.continue_on_error}
         onChange={(v) => onChange({ ...step, continue_on_error: v })}

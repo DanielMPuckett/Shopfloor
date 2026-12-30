@@ -1,6 +1,8 @@
 import type { ToolLessonProgress } from '../shared/ipc-types'
 import type { AuthorizedTargets, AuthorizedTargetsInput, AuthorizedTargetsState } from '../shared/authorized-targets'
 import type { RunSpaceLimits, RunSpaceEvent, RunSpaceRecord, RunSpaceStart, RunSpaceState, SnapshotChanges, SnapshotInfo } from '../shared/run-space'
+import type { VaultApi } from '../shared/vault'
+import { VAULT_METHODS } from '../shared/vault-methods'
 import type { EntryRef, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '../shared/library/kinds'
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
@@ -402,6 +404,16 @@ const shopfloorAPI = {
   authorizedTargets: {
     get: (projectId: string) => ipcRenderer.invoke(IPC_CHANNELS.AUTHORIZED_TARGETS_GET, projectId) as Promise<AuthorizedTargetsState>,
     save: (projectId: string, list: AuthorizedTargetsInput) => ipcRenderer.invoke(IPC_CHANNELS.AUTHORIZED_TARGETS_SAVE, projectId, list) as Promise<AuthorizedTargets>
+  },
+  vault: {
+    ...(Object.fromEntries(VAULT_METHODS.map((method) => [method, (...args: unknown[]) => ipcRenderer.invoke(IPC_CHANNELS.VAULT_CALL, method, ...args)])) as unknown as VaultApi),
+    onChange: (callback: () => void) => {
+      const listener = (): void => callback()
+      ipcRenderer.on(IPC_CHANNELS.VAULT_CHANGED, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.VAULT_CHANGED, listener)
+      }
+    }
   },
   runSpace: {
     get: (projectId: string) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_GET, projectId) as Promise<RunSpaceState>,

@@ -11,7 +11,7 @@ import { toast } from '@components/ui/Toast'
 import { errorReason } from '@renderer/lib/error-reason'
 import { relativeTime } from '@renderer/lib/relative-time'
 import { shortPath } from '@renderer/lib/utils'
-import type { AutomaticStartRef, Project } from '@shared/ipc-types'
+import { IPC_CHANNELS, type AutomaticStartRef, type Project } from '@shared/ipc-types'
 
 // ---------------------------------------------------------------------------
 // Hub — M3-07. The app's real root/landing screen (see App.tsx's
@@ -114,6 +114,12 @@ export function Hub(): React.JSX.Element {
   // make opening Hub wait on AppShell's background poll interval.
   React.useEffect(() => {
     void refresh(projects)
+  }, [projects, refresh])
+
+  // A run that starts to wait for the person shows up at once
+  React.useEffect(() => {
+    const stop = window.electron.ipcRenderer.on(IPC_CHANNELS.RUN_GATE_PENDING, () => void refresh(projects))
+    return () => void stop()
   }, [projects, refresh])
 
   function answerMissed(start: AutomaticStartRef, run: boolean): void {

@@ -1,6 +1,7 @@
 import type { ToolLessonProgress } from '@shared/ipc-types'
 import type { AuthorizedTargets, AuthorizedTargetsInput, AuthorizedTargetsState } from '@shared/authorized-targets'
 import type { RunSpaceLimits, RunSpaceEvent, RunSpaceRecord, RunSpaceStart, RunSpaceState, SnapshotChanges, SnapshotInfo } from '@shared/run-space'
+import type { VaultApi } from '@shared/vault'
 import type { EntryRef, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '@shared/library/kinds'
 import type { McpServerDefinition } from '@shared/pipeline-types'
 import type { ToolServerTool } from '@shared/tool-servers'
@@ -248,6 +249,11 @@ declare global {
       authorizedTargets: {
         get: (projectId: string) => Promise<AuthorizedTargetsState>
         save: (projectId: string, list: AuthorizedTargetsInput) => Promise<AuthorizedTargets>
+      }
+      /** The Password and secrets vault, for all projects. */
+      vault: VaultApi & {
+        /** Called when it opens or locks, and when something in it changed. */
+        onChange: (callback: () => void) => () => void
       }
       /** The Isolated run space of a project. */
       runSpace: {
