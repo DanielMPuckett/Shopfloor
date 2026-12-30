@@ -141,7 +141,7 @@ function readItems(items: unknown): PortItem[] | string {
     const problem = typeof type !== 'string' || value === undefined ? 'needs "type" and "value"' : itemProblem({ type, value })
     if (problem != null) {
       const format = typeof type === 'string' && isKnownItemType(type) ? ` The format of a ${type} item, as JSON Schema: ${JSON.stringify(itemFormat(type))}` : ''
-      return `Item ${i + 1}: ${problem}.${format}`
+      return `Item ${i + 1}: ${problem.replace(/\.$/, '')}.${format}`
     }
   }
   return items as PortItem[]

@@ -158,8 +158,8 @@ test('a person takes over from the agent, and repairs what a check returned in i
 test('a real model repairs the circuit', async ({ page, electronApp }) => {
   const model = process.env.REAL_OLLAMA_MODEL
   test.skip(process.env.REAL_OLLAMA_URL == null || model == null, 'Needs a real Ollama')
-  // Without a graphics card, each try takes 5 to 15 minutes
-  test.setTimeout(50 * 60_000)
+  // Without a graphics card, each try takes 3 to 10 minutes
+  test.setTimeout(35 * 60_000)
   await inDocuments(async (project, documents) => {
     try {
       await electronApp.evaluate(({ app }, dir) => app.setPath('documents', dir), documents)
@@ -167,13 +167,13 @@ test('a real model repairs the circuit', async ({ page, electronApp }) => {
       await start(page)
       const gate = run(page).getByText('Is the light repaired?', { exact: false })
       const ended = run(page).getByRole('button', { name: 'Close run' })
-      await expect(gate.or(ended)).toBeVisible({ timeout: 45 * 60_000 })
+      await expect(gate.or(ended)).toBeVisible({ timeout: 30 * 60_000 })
       // Says how often it was sent back, also when it never got there
       const steps = (await stepsOf(page)).join('\n')
       process.stdout.write(`${steps}\n`)
       await expect(gate, steps).toBeVisible()
       await step(page, 'repair').click()
-      await expect(result(page)).toContainText('Schematic editor')
+      await expect(result(page)).toContainText('Used Check the wiring')
       await step(page, 'check the wiring').click()
       await expect(result(page).getByRole('button', { name: /Garden station$/ })).toBeVisible()
       await run(page).getByRole('button', { name: 'Approve', exact: true }).click()
