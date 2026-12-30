@@ -35,6 +35,11 @@ model is no place for them. The vault keeps them on this computer, for all proje
   when the app closes, it is taken off the clipboard, unless something else was copied since. A clipboard
   history of the system can still have it.
 
+- **Weak, reused and old passwords are found on this computer.** zxcvbn-ts (MIT) knows the common ones and
+  guesses the rest. Its optional check of leaked passwords on the internet isn't used. Old means more than a
+  year. Security advice no longer asks for regular changes, so each warning can be dismissed, and it stays
+  away until the value changes.
+
 ## Secrets in a pipeline
 
 - **A step names what it needs.** `secrets: { DEPLOY_KEY: deploy-key }` gives the command of that step, and

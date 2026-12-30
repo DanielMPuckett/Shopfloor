@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Lock, Plus, Search } from 'lucide-react'
+import { Lock, Plus, Search, TriangleAlert } from 'lucide-react'
 import { SendItem } from '@components/tools/SendItem'
 import { ResultBar } from '@components/tools/ResultBar'
 import { ToolFrame } from '@components/tools/ToolFrame'
@@ -10,15 +10,16 @@ import { toast } from '@components/ui/Toast'
 import { errorReason } from '@renderer/lib/error-reason'
 import { useVault } from '@renderer/lib/use-vault'
 import { cn } from '@renderer/lib/utils'
-import { isUsedBy, type SecretInfo, type SecretUser } from '@shared/vault'
+import { isUsedBy, type SecretInfo, type SecretUser, type SecretWarning } from '@shared/vault'
 import { KIND_ICONS, KIND_LABELS } from './kinds'
 import { OpenVault } from './OpenVault'
 import { SecretForm } from './SecretForm'
 import { SecretView } from './SecretView'
 import { VaultSettings } from './VaultSettings'
+import { Warnings } from './Warnings'
 
 const TOOL_ID = 'password-and-secrets-vault'
-type Showing = { what: 'secret'; id: string } | { what: 'edit'; id: string } | { what: 'new'; given?: string } | null
+type Showing = { what: 'secret'; id: string } | { what: 'edit'; id: string } | { what: 'new'; given?: string } | { what: 'warnings' } | null
 
 const has = (secret: SecretInfo, text: string): boolean => [secret.name, KIND_LABELS[secret.kind], ...Object.values(secret.shown)].some((part) => part.toLowerCase().includes(text.toLowerCase()))
 
@@ -26,18 +27,18 @@ const has = (secret: SecretInfo, text: string): boolean => [secret.name, KIND_LA
 export function VaultScreen({ project, opened }: ToolScreenProps): React.JSX.Element {
   const { state, secrets, error } = useVault()
   const [users, setUsers] = React.useState<SecretUser[]>([])
+  const [warnings, setWarnings] = React.useState<SecretWarning[]>([])
   const [search, setSearch] = React.useState('')
   const [showing, setShowing] = React.useState<Showing>(() => (opened?.item.type === 'text' ? { what: 'new', given: String(opened.item.value) } : null))
   const unlocked = state?.unlocked === true && state.damage == null
 
   React.useEffect(() => {
     let left = false
-    window.shopfloor.vault.users().then(
-      (found) => {
-        if (!left) setUsers(found)
-      },
-      () => undefined
-    )
+    const load = <T,>(asked: Promise<T>, show: (found: T) => void): void => void asked.then((found) => { if (!left) show(found) }, () => undefined)
+    load(window.shopfloor.vault.users(), setUsers)
+    // None of the last ones may stay once the vault is locked
+    if (secrets.length === 0) setWarnings([])
+    else load(window.shopfloor.vault.warnings(), setWarnings)
     return () => {
       left = true
     }
@@ -47,7 +48,7 @@ export function VaultScreen({ project, opened }: ToolScreenProps): React.JSX.Ele
   const asked = opened?.item.type === 'secret-ref' ? (opened.item.value as { name: string }).name : null
   const askedFor = asked != null ? secrets.find((secret) => isUsedBy(secret, { ref: asked })) : undefined
   const now = showing ?? (askedFor != null ? { what: 'secret' as const, id: askedFor.id } : null)
-  const chosen = now != null && now.what !== 'new' ? secrets.find(({ id }) => id === now.id) : undefined
+  const chosen = now != null && 'id' in now ? secrets.find(({ id }) => id === now.id) : undefined
 
   async function lock(): Promise<void> {
     try {
@@ -89,6 +90,18 @@ export function VaultScreen({ project, opened }: ToolScreenProps): React.JSX.Ele
               <Input type="search" aria-label="Find a secret" placeholder="Find" leftIcon={<Search size={14} aria-hidden="true" />} className="pl-9" value={search} onClear={() => setSearch('')} onChange={(event) => setSearch(event.target.value)} />
             </div>
             {matching.length === 0 && <p className="px-5 pb-4 text-sm text-text-muted">{secrets.length === 0 ? 'None yet' : 'None found'}</p>}
+            {warnings.length > 0 && (
+              <button
+                type="button"
+                aria-current={now?.what === 'warnings' ? 'true' : undefined}
+                className={cn('flex w-full items-center gap-3 border-b border-border px-5 py-2.5 text-left text-sm -outline-offset-2 hover:bg-accent-subtle', now?.what === 'warnings' && 'bg-accent-subtle')}
+                onClick={() => setShowing({ what: 'warnings' })}
+              >
+                <TriangleAlert size={16} className="shrink-0 text-text-muted" aria-hidden="true" />
+                <span className="flex-1">Warnings</span>
+                <span className="tabular-nums">{warnings.filter(({ dismissed }) => !dismissed).length}</span>
+              </button>
+            )}
             <ul aria-label="Secrets" className="divide-y divide-border">
               {matching.map((secret) => {
                 const Icon = KIND_ICONS[secret.kind]
@@ -125,9 +138,11 @@ export function VaultScreen({ project, opened }: ToolScreenProps): React.JSX.Ele
           onSaved={({ id }) => setShowing({ what: 'secret', id })}
           onCancel={() => setShowing(now.what === 'edit' ? { what: 'secret', id: now.id } : null)}
         />
+      ) : now?.what === 'warnings' ? (
+        <Warnings warnings={warnings} secrets={secrets} onOpen={(id) => setShowing({ what: 'secret', id })} />
       ) : chosen != null ? (
         <>
-          <SecretView secret={chosen} users={users.filter((user) => isUsedBy(chosen, user))} onEdit={() => setShowing({ what: 'edit', id: chosen.id })} />
+          <SecretView secret={chosen} users={users.filter((user) => isUsedBy(chosen, user))} warnings={warnings.filter(({ secretId, dismissed }) => secretId === chosen.id && !dismissed)} onEdit={() => setShowing({ what: 'edit', id: chosen.id })} />
           <p className="flex items-center gap-1 px-5 pb-5 text-sm text-text-muted">
             Send its name, never its value
             <SendItem

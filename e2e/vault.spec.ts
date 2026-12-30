@@ -66,6 +66,21 @@ test('a person keeps a secret, and a pipeline uses it without showing it', async
     await expect(page.getByText(VALUE)).toBeHidden()
     await expect(page.getByRole('region', { name: 'Used in' })).toContainText('No pipeline names it')
 
+    // A weak password is told apart, and can be let be
+    await page.getByRole('button', { name: 'New secret' }).click()
+    await page.getByLabel('Name', { exact: true }).fill('old-forum')
+    await page.getByLabel('Kind').selectOption('login')
+    await page.getByLabel('Password', { exact: true }).fill('password1')
+    await page.getByRole('button', { name: 'Save' }).click()
+    await page.getByRole('button', { name: 'Warnings 1' }).click()
+    await expect(page.getByRole('list', { name: 'Warnings' })).toContainText('less than a second')
+    await shot('warnings')
+    await page.getByRole('button', { name: 'Dismiss: old-forum Weak' }).click()
+    await expect(page.getByText('Nothing to warn about')).toBeVisible()
+    await page.getByText('Dismissed (1)').click()
+    await page.getByRole('list', { name: 'Dismissed' }).getByRole('button', { name: 'old-forum', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'old-forum' })).toBeVisible()
+
     // A step names it
     await page.evaluate((id) => (window.location.hash = `#/projects/${id}/pipeline`), projectId)
     await page.getByRole('button', { name: /^deploy, / }).click()

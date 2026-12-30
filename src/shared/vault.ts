@@ -76,6 +76,18 @@ export interface VaultState {
   damage: { message: string; secondCopy: boolean } | null
 }
 
+export const WARNING_KINDS = ['weak', 'reused', 'old'] as const
+export interface SecretWarning {
+  secretId: string
+  kind: (typeof WARNING_KINDS)[number]
+  /** Never has the value in it. */
+  reason: string
+  dismissed: boolean
+  /** The other secrets it is about. */
+  others: string[]
+}
+export const OLD_AFTER_DAYS = 365
+
 /** A step that names a secret, in any project of this person. */
 export interface SecretUser {
   projectId: string
@@ -94,6 +106,9 @@ export interface VaultApi {
   lock: () => Promise<void>
   list: () => Promise<SecretInfo[]>
   users: () => Promise<SecretUser[]>
+  /** Weak, reused and old passwords, also the dismissed ones. */
+  warnings: () => Promise<SecretWarning[]>
+  dismissWarning: (id: string, kind: SecretWarning['kind'], dismissed: boolean) => Promise<void>
   value: (id: string, field: string) => Promise<string>
   /** Puts it on the clipboard, and takes it off after a while. Returns after how many seconds. */
   copy: (id: string, field: string) => Promise<number>
