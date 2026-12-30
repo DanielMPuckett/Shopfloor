@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'child_process'
 import { randomBytes } from 'crypto'
-import { existsSync, mkdirSync, rmSync, statSync } from 'fs'
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'fs'
 import { homedir } from 'os'
 import { basename, dirname, join, sep } from 'path'
 import { promisify } from 'util'
@@ -89,6 +89,21 @@ function setVariable(name: string, value: string): string {
   return `set "${name}=${value}"`
 }
 
+/** What a person types in cmd.exe, as a line of a batch file. There a single % would start a variable or a number. */
+export function asBatch(command: string): string {
+  const line = command.replace(/%[^%\s:="]+(?::[^%]*)?%|%/g, (part) => (part === '%' ? '%%' : part))
+  return `@echo off\r\n${/^[\x20-\x7e]*$/.test(line) ? '' : 'chcp 65001 >nul\r\n'}${line}\r\n`
+}
+
+/** A command as the other account gets no input, so what there is for it is put in a file. */
+function withInput(command: string, { text, folder }: { text: string; folder: string }): string {
+  if (text === '') return command
+  const [batch, file] = ['run.cmd', 'input.txt'].map((name) => join(folder, name))
+  writeFileSync(batch, asBatch(command))
+  writeFileSync(file, text)
+  return `"${batch}" < "${file}"`
+}
+
 export const windows: SpaceSystem = {
   // The command runs as another account, which can't open the person's own folder in the first place
   hidden: [],
@@ -101,11 +116,11 @@ export const windows: SpaceSystem = {
     return user.provisioned && wfp.state === 'installed' ? null : 'Windows has to be set up once for isolated run spaces. Choose Set up this computer in the Isolated run space, or run: shopfloor tool isolated-run-space set-up'
   },
   start: ({ argv }) => ({ program: argv[0], args: argv.slice(1) }),
-  ownHome: (command, env) => {
+  ownHome: (command, env, input) => {
     // In the folder of its own account, where nobody else can delete it
     const own = `%TEMP%\\space-${randomBytes(6).toString('hex')}`
     const variables = [`set "HOME=${own}\\home"`, `set "USERPROFILE=${own}\\home"`, `set "TEMP=${own}\\tmp"`, `set "TMP=${own}\\tmp"`, ...Object.entries(env).map(([name, value]) => setVariable(name, value))]
-    return { command: [`mkdir "${own}\\home" "${own}\\tmp"`, ...variables, command].join('& '), tidy: `rmdir /s /q "${own}"` }
+    return { command: [`mkdir "${own}\\home" "${own}\\tmp"`, ...variables, withInput(command, input)].join('& '), tidy: `rmdir /s /q "${own}"` }
   },
   prepare: async ({ cwd, visible, writable, locked }) => {
     // A rule for a file that doesn't exist has no effect here, and this file holds the limits
