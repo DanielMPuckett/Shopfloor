@@ -78,7 +78,9 @@ use it on those steps too. Tool servers attached to an agent step run outside as
 
 - The system's log says what it blocked. Shopfloor waits until its own mark shows up in the log before the
   command starts, and again after it has ended, so nothing in between is missed. An account that can't
-  read the log can't use a run space, because there would be no record.
+  read the log can't use a run space, because there would be no record. When a program is blocked at the same
+  thing many times in a row, macOS puts that in one line and can lose the line after it. So an attempt can be
+  missing from the record. It was still blocked.
 - For a connection without the proxy, the log only has the port. For a request that the proxy refused,
   nothing says which program made it.
 - macOS doesn't end what a command started when the command ends. A guard outside the walls does that, also
