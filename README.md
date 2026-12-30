@@ -75,6 +75,9 @@ the file for your system from [Releases](https://github.com/DanielMPuckett/Shopf
 
   Isolated run spaces also need `bubblewrap`, `socat`, `ripgrep` and `strace`.
 
+On Windows, isolated run spaces have to be set up once: open the Isolated run space and choose
+**Set up this computer**. macOS needs nothing.
+
 **2. Add a project**
 
 Click **Open Project** and choose a local Git repository, or clone one by URL. If the project
