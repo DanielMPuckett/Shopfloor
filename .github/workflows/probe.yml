@@ -11,7 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        m: ['ministral-3:3b', 'ministral-3:3b ', 'ministral-3:3b  ', 'ministral-3:3b   ']
+        m: ['ministral-3:3b', 'qwen2.5:7b', 'qwen3:4b-instruct']
+        n: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,4 +38,4 @@ jobs:
           grep -iE "truncat|error|warn|context" "$RUNNER_TEMP/ollama.log" | tail -20 || true
         env:
           REAL_OLLAMA_URL: http://127.0.0.1:11500
-          REAL_OLLAMA_MODEL: ministral-3:3b
+          REAL_OLLAMA_MODEL: ${{ matrix.m }}
