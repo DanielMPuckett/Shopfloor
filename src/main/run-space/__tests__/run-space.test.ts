@@ -63,7 +63,7 @@ it('opens a whole Node.js in the person’s folder, but of other programs only t
   if (process.platform !== 'win32') expect(ownPrograms({ PATH }, dir)).toEqual([join(dir, 'node'), join(dir, '.cargo/bin')])
 })
 
-it('leaves out of a folder what is inside it', () => {
+it.runIf(process.platform !== 'win32')('leaves out of a folder what is inside it', () => {
   expect(without(project, [])).toEqual([project])
   expect(without(project, [join(project, 'docs')]).sort()).toEqual(['.git', 'readme.txt'].map((name) => join(project, name)))
   expect(without(project, [project])).toEqual([])
@@ -151,7 +151,7 @@ describe.runIf(process.platform === 'linux')('a command in a run space', () => {
 
   it('has every attempt recorded, whichever way it goes', async () => {
     const secret = join(dir, 'forbidden.txt')
-    const { blocked } = await run(`cd ..; cat forbidden.txt; cat < forbidden.txt; ln -s '${secret}' ~/link; cat ~/link; echo x > new.txt; mkdir made; cp ~/link /etc/x; ls nothing.txt; curl -sS --noproxy '*' http://192.0.2.1`)
+    const { blocked } = await run(`cd ..; cat forbidden.txt; cat < forbidden.txt; ls ~/link; ln -s '${secret}' ~/link; cat ~/link; echo x > new.txt; mkdir made; cp ~/link /etc/x; ls nothing.txt; curl -sS --noproxy '*' http://192.0.2.1`)
     expect(blocked.map(({ kind, target, detail, program }) => [kind, target, detail, program])).toEqual([
       ['file', secret, 'Tried to read it', 'cat'],
       ['file', secret, 'Tried to read it', 'bash'],

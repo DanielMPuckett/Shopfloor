@@ -50,6 +50,8 @@ export class Trace {
   private readonly programs = new Map<string, string>()
   private readonly folders = new Map<string, string>()
   private readonly allowed = new Set<string>()
+  /** Which name server to ask. Programs look here each time, and on many computers it is a link to a hidden folder. */
+  private readonly resolver = realPath('/etc/resolv.conf')
   private rest = ''
   private started = false
 
@@ -130,9 +132,10 @@ export class Trace {
       !SYSTEM_INFO.some((folder) => within(path, folder)) &&
       (change
         ? refused || !writable.some((folder) => within(real, folder)) || locked.some((folder) => within(real, folder))
-        : isThere(real) && ![...visible, ...writable].some((folder) => within(real, folder)))
+        : real !== this.resolver && isThere(real) && ![...visible, ...writable].some((folder) => within(real, folder)))
     if (blocked) found(real)
-    else if (this.allowed.size < 100_000) this.allowed.add(key)
+    // Where the command can change files, the same path can lead elsewhere later
+    else if (this.allowed.size < 100_000 && !writable.some((folder) => within(path, folder))) this.allowed.add(key)
   }
 }
 
