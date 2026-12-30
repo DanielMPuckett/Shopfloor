@@ -99,6 +99,60 @@ test('a person draws a circuit with the mouse, and changes it with the keyboard'
   }
 })
 
+test('a person makes a block and uses it twice', async ({ page, electronApp }) => {
+  test.setTimeout(120_000)
+  const { projectDir, cleanup } = await createTempProject()
+  const file = path.join(projectDir, 'circuits', 'filters.circuit.yaml')
+  const saved = (): string => readFileSync(file, 'utf8')
+  const details = page.getByRole('complementary', { name: 'Details' })
+  const toolbar = page.getByRole('toolbar', { name: 'Drawing' })
+  const put = async (keys: string[] = []): Promise<void> => {
+    await expect(page.getByRole('application')).toBeFocused()
+    for (const key of keys) await page.keyboard.press(key)
+    await page.keyboard.press('Enter')
+  }
+  try {
+    await open(page, projectDir)
+    await page.getByRole('button', { name: 'New schematic' }).click()
+    await page.getByLabel('Name').fill('Filters')
+    await page.getByRole('button', { name: 'Create' }).click()
+
+    await toolbar.getByRole('button', { name: 'Block' }).click()
+    await page.getByLabel('Name').last().fill('Left')
+    await page.getByRole('button', { name: 'Choose its place' }).click()
+    await put()
+    await details.getByRole('button', { name: 'Open sheet' }).click()
+    await expect(page.getByRole('application', { name: 'Drawing of Filters, Left' })).toBeVisible()
+    await page.getByRole('button', { name: 'Place Resistor', exact: true }).click()
+    await put()
+    // Its label goes on the upper pin
+    await toolbar.getByRole('button', { name: 'Label' }).click()
+    await page.getByLabel('Name').last().fill('IN')
+    await page.getByRole('button', { name: 'Choose its place' }).click()
+    await put(['ArrowUp', 'ArrowUp', 'ArrowUp'])
+    await expect(details.getByLabel('Label')).toHaveValue('IN')
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/schematic-inside.png` })
+
+    await page.getByRole('navigation', { name: 'Sheets that lead here' }).getByRole('button', { name: 'Main' }).click()
+    await toolbar.getByRole('button', { name: 'Block' }).click()
+    await page.getByLabel('Name').last().fill('Right')
+    await page.getByRole('combobox', { name: 'Sheet' }).click()
+    await page.getByRole('option', { name: 'Left' }).click()
+    await page.getByRole('button', { name: 'Choose its place' }).click()
+    await put(Array.from({ length: 4 }, () => 'Shift+ArrowDown'))
+    await expect(details.getByText('Used 2 times. A change in it changes all of them.')).toBeVisible()
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/schematic-blocks.png` })
+    await expect.poll(saved).toContain('ref: R2')
+
+    await page.keyboard.press('Escape')
+    await details.getByRole('region', { name: 'Sheets' }).getByRole('button', { name: 'Right' }).click()
+    await expect(details.getByRole('button', { name: /^R2/ })).toBeVisible()
+  } finally {
+    await electronApp.close()
+    await cleanup()
+  }
+})
+
 test('a sheet with 500 parts stays smooth', async ({ page, electronApp }) => {
   test.setTimeout(180_000)
   const { projectDir, cleanup } = await createTempProject()

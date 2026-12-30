@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { ChevronDown, FlipHorizontal2, Minus, Plus, Redo2, RotateCcwSquare, Scan, Spline, Trash2, Undo2, type LucideIcon } from 'lucide-react'
+import { Cable, ChevronDown, ChevronRight, FlipHorizontal2, Layers, Minus, Plus, Redo2, RotateCcwSquare, Scan, Spline, Tag, Trash2, Type, Undo2, type LucideIcon } from 'lucide-react'
 import { EntryEditor } from '@components/library/EntryEditor'
 import { ToolLibrary } from '@components/library/ToolLibrary'
 import { ResultBar } from '@components/tools/ResultBar'
@@ -18,7 +18,8 @@ import { keep, type LibraryEntry } from '@shared/library/kinds'
 import type { OpenSchematic, SchematicFile } from '@shared/schematics'
 import { Details } from './Details'
 import { PartsPanel } from './PartsPanel'
-import { SELECT, SheetCanvas, WIRE, type CanvasHandle, type Mode } from './SheetCanvas'
+import { AddDialog } from './AddDialog'
+import { BUS, SELECT, SheetCanvas, WIRE, type CanvasHandle, type Mode } from './SheetCanvas'
 import { useHistory } from './use-history'
 
 export interface SchematicEditorProps {
@@ -40,6 +41,10 @@ const KEYS: ReadonlyArray<[string, string]> = [
   ['Enter', 'pick, place or connect'],
   ['N', 'next part, or next pin for a wire'],
   ['W', 'wire'],
+  ['B', 'bus, one line for many wires'],
+  ['L', 'label'],
+  ['S', 'block, a sheet shown as one part'],
+  ['T', 'text'],
   ['M', 'move'],
   ['R', 'turn'],
   ['X, Y', 'mirror'],
@@ -64,13 +69,17 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
   const { file } = opened
   const history = useHistory(opened.design)
   const design = history.now
-  const [use] = React.useState(() => sheetUses(opened.design)[0])
+  const [path, setPath] = React.useState('')
+  const uses = React.useMemo(() => sheetUses(design), [design])
+  // An undo can take away the block that led here
+  const use = uses.find((u) => u.path === path) ?? uses[0]
   const [chosen, setChosen] = React.useState<readonly Thing[]>([])
   const selection = React.useMemo(() => stillThere(design.sheets[use.sheet], chosen), [design, use, chosen])
   const [mode, setMode] = React.useState<Mode>(start)
   const [entries, setEntries] = React.useState<LibraryEntry[]>([])
   const [libraryError, setLibraryError] = React.useState<string | null>(null)
   const [showing, setShowing] = React.useState<'sheet' | 'library' | 'new-part' | LibraryEntry>('sheet')
+  const [adding, setAdding] = React.useState<'label' | 'block' | 'note' | null>(null)
   const canvas = React.useRef<CanvasHandle>(null)
 
   React.useEffect(() => {
@@ -204,9 +213,22 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
     )
   }
 
+  const go = (to: string): void => {
+    setPath(to)
+    setChosen([])
+    setMode(SELECT)
+    canvas.current?.focus()
+  }
+  /** The sheets that led here, from the first one. */
+  const way = use.path === '' ? [] : [uses[0], ...use.path.split('/').flatMap((_, i, ids) => uses.find((u) => u.path === ids.slice(0, i + 1).join('/')) ?? [])]
   const hasSelection = selection.length > 0 && mode.kind === 'select'
   // In the toolbar, because the drawing must not jump away under the mouse
-  const asked = { select: null, place: mode.kind === 'place' ? `Choose a place for ${mode.entry.name}` : null, note: 'Choose a place for the text', wire: mode.kind === 'wire' && mode.corners.length === 0 ? 'Choose where the wire begins' : 'Choose where the wire goes', move: 'Choose where it goes' }[mode.kind]
+  const asked = {
+    select: null,
+    label: mode.kind === 'label' ? `Choose a place for ${mode.label.name}` : null,
+    block: mode.kind === 'block' ? `Choose a place for ${mode.name}` : null,
+    place: mode.kind === 'place' ? `Choose a place for ${mode.entry.name}` : null, note: 'Choose a place for the text', wire: mode.kind === 'wire' && mode.corners.length === 0 ? 'Choose where the wire begins' : 'Choose where the wire goes', move: 'Choose where it goes'
+  }[mode.kind]
   const others = files.filter((f) => f.file !== file && f.problem == null)
   return (
     <ToolFrame
@@ -256,6 +278,8 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
             setChosen([thing])
             canvas.current?.show(thing)
           }}
+          uses={uses}
+          onSheet={go}
           onWire={(pin) => canvas.current?.wireFrom(pin)}
           onEditPart={setShowing}
         />
@@ -263,7 +287,12 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
     >
       <div className="flex h-full flex-col">
         <div role="toolbar" aria-label="Drawing" className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-3 py-1">
-          <IconButton icon={Spline} label="Wire" aria-pressed={mode.kind === 'wire'} onClick={() => { setMode(mode.kind === 'wire' ? SELECT : WIRE); canvas.current?.focus() }} />
+          <IconButton icon={Spline} label="Wire" aria-pressed={mode.kind === 'wire' && mode.isBus !== true} onClick={() => { setMode(mode.kind === 'wire' ? SELECT : WIRE); canvas.current?.focus() }} />
+          <IconButton icon={Cable} label="Bus" aria-pressed={mode.kind === 'wire' && mode.isBus === true} onClick={() => { setMode(mode.kind === 'wire' ? SELECT : BUS); canvas.current?.focus() }} />
+          <IconButton icon={Tag} label="Label" onClick={() => setAdding('label')} />
+          <IconButton icon={Layers} label="Block" onClick={() => setAdding('block')} />
+          <IconButton icon={Type} label="Text" onClick={() => setAdding('note')} />
+          <span className="mx-1 h-5 border-l border-border" />
           <IconButton icon={RotateCcwSquare} label="Turn" disabled={!hasSelection} onClick={() => act(turnLeft(design, use.sheet, selection))} />
           <IconButton icon={FlipHorizontal2} label="Mirror" disabled={!hasSelection} onClick={() => act(mirror(design, use.sheet, selection, 'y'))} />
           <IconButton icon={Trash2} label="Delete" disabled={!hasSelection} onClick={() => act(remove(design, use.sheet, selection))} />
@@ -292,10 +321,36 @@ export function SchematicEditor({ project, opened, workingOn, start, onStarted, 
             </dl>
           </Hint>
         </div>
+        {way.length > 0 && (
+          <nav aria-label="Sheets that lead here" className="flex shrink-0 flex-wrap items-center border-b border-border px-3 py-1 text-xs">
+            {way.map((u, i) => (
+              <React.Fragment key={u.path}>
+                {i > 0 && <ChevronRight size={14} className="text-text-muted" aria-hidden="true" />}
+                <button type="button" aria-current={u.path === use.path ? 'page' : undefined} className="rounded-md px-2 py-1 text-text-muted hover:bg-accent-subtle hover:text-text aria-[current]:font-semibold aria-[current]:text-text" onClick={() => go(u.path)}>
+                  {u.names[u.names.length - 1] ?? design.sheets[u.sheet].name}
+                </button>
+              </React.Fragment>
+            ))}
+          </nav>
+        )}
         <div className="min-h-0 flex-1">
-          <SheetCanvas ref={canvas} design={design} use={use} selection={selection} mode={mode} onMode={setMode} onSelect={setChosen} onChange={change} onUndo={undo} onRedo={redo} />
+          <SheetCanvas onOpenBlock={(id) => go(use.path === '' ? id : `${use.path}/${id}`)} onAdd={setAdding} ref={canvas} design={design} use={use} selection={selection} mode={mode} onMode={setMode} onSelect={setChosen} onChange={change} onUndo={undo} onRedo={redo} />
         </div>
       </div>
+      {adding != null && (
+        <AddDialog
+          what={adding}
+          design={design}
+          use={use}
+          onClose={() => setAdding(null)}
+          onAdd={(next) => {
+            setAdding(null)
+            setMode(next)
+            // The dialog gives the focus back first
+            setTimeout(() => canvas.current?.focus(), 50)
+          }}
+        />
+      )}
     </ToolFrame>
   )
 }

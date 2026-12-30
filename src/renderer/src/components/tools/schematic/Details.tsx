@@ -1,15 +1,19 @@
 import * as React from 'react'
+import { ArrowDown, ArrowLeftRight, ArrowUp } from 'lucide-react'
 import { SendItem } from '@components/tools/SendItem'
+import { Hint } from '@components/ui/Hint'
 import { Button } from '@components/ui/Button'
 import { Input } from '@components/ui/Input'
 import { Select } from '@components/ui/Select'
 import { StateLabel } from '@components/ui/StateLabel'
 import { Textarea } from '@components/ui/Textarea'
-import { pinsOf, refAt, symbolOf, unitAt, type CircuitDesign, type PlacedPart, type SheetUse } from '@shared/circuit/design'
+import { sideOf } from '@shared/circuit/blocks'
+import { pinsOf, refAt, symbolOf, unitAt, type Block, type CircuitDesign, type NetLabel, type PlacedPart, type SheetUse } from '@shared/circuit/design'
 import { plainText, unitLetter } from '@shared/circuit/draw'
-import { changeNote, changePart, keyOf, labelOfThing, updatePart, type SheetPin, type Thing } from '@shared/circuit/edit'
-import { circuitItem, findNets, isReal, netPins, type Net } from '@shared/circuit/nets'
-import type { Point } from '@shared/circuit/symbol'
+import { moveBlockPin, renameBlock, renameSheet, resizeBlock } from '@shared/circuit/edit-blocks'
+import { changeLabel, changeNote, changePart, keyOf, labelOfThing, onGrid, outwardOf, updatePart, type SheetPin, type Thing } from '@shared/circuit/edit'
+import { busMembers, circuitItem, findNets, isReal, netPins, type Net } from '@shared/circuit/nets'
+import { GRID, type Point } from '@shared/circuit/symbol'
 import type { AttachedFrom } from '@shared/item-types'
 import type { KeptEntry, LibraryEntry } from '@shared/library/kinds'
 
@@ -23,6 +27,9 @@ export interface DetailsProps {
   onChange: (design: CircuitDesign, key?: string) => void
   onSelect: (thing: Thing) => void
   onWire: (pin: SheetPin) => void
+  uses: readonly SheetUse[]
+  /** Opens a sheet, by the blocks that lead to it. */
+  onSheet: (path: string) => void
   onEditPart: (entry: LibraryEntry) => void
 }
 
@@ -53,6 +60,11 @@ export function Details(props: DetailsProps): React.JSX.Element {
         <Textarea label="Note" rows={6} value={sheet.notes[index]?.text ?? ''} onChange={(e) => props.onChange(changeNote(design, use.sheet, index, e.target.value), thing)} />
       </div>
     )
+  }
+  if (thing?.startsWith('labels ')) return <LabelDetails key={thing} {...props} index={Number(keyOf(thing))} />
+  if (thing?.startsWith('blocks ')) {
+    const block = sheet.blocks.find((b) => b.id === keyOf(thing))
+    if (block != null) return <BlockDetails key={block.id} {...props} block={block} />
   }
   if (thing != null) return <p className="p-4 text-sm">{labelOfThing(design, use.sheet, thing, use.path)}</p>
   return <WholeDetails {...props} />
@@ -118,7 +130,7 @@ function PartDetails({ projectId, design, settled, use, part, nets, entries, onC
                     {net != null ? [...(net.named ? [net.name] : []), ...net.pins].join(', ') : unused.some((p) => same(p, at)) ? 'Left open' : 'Not connected'}
                   </span>
                 </span>
-                <Button size="sm" variant="ghost" aria-label={`Wire from ${label}`} onClick={() => onWire({ thing: `parts ${part.id}`, label, at, isUpright: (drawn.towards === 'up' || drawn.towards === 'down') !== (part.turn === 90 || part.turn === 270) })}>Wire</Button>
+                <Button size="sm" variant="ghost" aria-label={`Wire from ${label}`} onClick={() => onWire({ thing: `parts ${part.id}`, label, at, outward: outwardOf(drawn, part) })}>Wire</Button>
               </li>
             )
           })}
@@ -146,7 +158,86 @@ function WireDetails({ net, design }: DetailsProps & { net?: Net }): React.JSX.E
   )
 }
 
-function WholeDetails({ projectId, file, design, use, onChange, onSelect }: DetailsProps): React.JSX.Element {
+export const REACH = { sheet: 'This sheet', everywhere: 'Every sheet', block: 'The block of this sheet' } as const
+export const SIGNALS = { none: 'Not said', input: 'Into this sheet', output: 'Out of this sheet', both: 'Both ways', passive: 'Neither' } as const
+const optionsOf = (names: Record<string, string>): Array<{ value: string; label: string }> => Object.entries(names).map(([value, label]) => ({ value, label }))
+
+/** Where a label leads. The main sheet has no block. */
+export const reachOptions = (use: SheetUse, now?: string): Array<{ value: string; label: string }> => optionsOf(REACH).filter(({ value }) => value !== 'block' || use.path !== '' || now === 'block')
+export const signalOptions = optionsOf(SIGNALS)
+
+function LabelDetails({ design, use, index, onChange }: DetailsProps & { index: number }): React.JSX.Element {
+  const label = design.sheets[use.sheet].labels[index]
+  const [name, setName] = React.useState(label.name)
+  React.useEffect(() => setName(label.name), [label.name])
+  const change = (patch: Partial<NetLabel>, key?: string): void => onChange(changeLabel(design, use.sheet, index, patch), key)
+  const members = busMembers(label.name, design.busGroups)
+  return (
+    <div className="flex flex-col gap-4 p-4">
+      <Input
+        label="Label"
+        value={name}
+        onChange={(e) => {
+          setName(e.target.value)
+          if (e.target.value !== '') change({ name: e.target.value }, `label ${index}`)
+        }}
+      />
+      {members != null && <p className="text-xs text-text-muted">{`Bus of ${members.length}: ${members.slice(0, 8).map((m) => m.name).join(', ')}${members.length > 8 ? ' and more' : ''}`}</p>}
+      <Select label="Connects to" value={label.reach} options={reachOptions(use, label.reach)} onValueChange={(reach) => change({ reach: reach as NetLabel['reach'] })} />
+      {label.reach !== 'sheet' && <Select label="Signal" value={label.signal ?? 'none'} options={signalOptions} onValueChange={(signal) => change({ signal: signal === 'none' ? undefined : (signal as NetLabel['signal']) })} />}
+    </div>
+  )
+}
+
+function BlockDetails({ design, use, block, onChange, onSheet }: DetailsProps & { block: Block }): React.JSX.Element {
+  const inside = design.sheets[block.sheet]
+  const times = Object.values(design.sheets).flatMap((sheet) => sheet.blocks).filter((b) => b.sheet === block.sheet).length
+  const pins = [...block.pins].sort((a, b) => a.at[0] - b.at[0] || a.at[1] - b.at[1])
+  const act = (next: CircuitDesign): void => onChange(next)
+  const small = 'grid size-7 place-items-center rounded-md text-text-muted hover:bg-accent-subtle hover:text-text'
+  return (
+    <div className="flex flex-col gap-4 p-4">
+      <Input label="Block" value={block.name} onChange={(e) => e.target.value !== '' && onChange(renameBlock(design, use.sheet, block.id, e.target.value), `block ${block.id}`)} />
+      <div>
+        <Input label="Sheet" value={inside.name} onChange={(e) => e.target.value !== '' && onChange(renameSheet(design, block.sheet, e.target.value), `sheet ${block.sheet}`)} />
+        {times > 1 && <p className="mt-1 text-xs text-text-muted">Used {times} times. A change in it changes all of them.</p>}
+      </div>
+      <Button size="sm" variant="secondary" className="self-start" onClick={() => onSheet(use.path === '' ? block.id : `${use.path}/${block.id}`)}>Open sheet</Button>
+      <div className="grid grid-cols-2 gap-3">
+        {(['Width', 'Height'] as const).map((label, i) => (
+          <Input
+            key={label}
+            label={label}
+            type="number"
+            min={4}
+            value={Math.round(block.size[i] / GRID)}
+            onChange={(e) => {
+              const size = Number(e.target.value) * GRID
+              if (size > 0) act(resizeBlock(design, use.sheet, block.id, onGrid(i === 0 ? [size, block.size[1]] : [block.size[0], size])))
+            }}
+          />
+        ))}
+      </div>
+      <section aria-label="Pins">
+        <h3 className="mb-1 text-xs text-text-muted">{pins.length === 0 ? 'No pins yet' : 'Pins'} <Hint label="pins of a block">Each label on its sheet that connects to the block gives it a pin.</Hint></h3>
+        {pins.length > 0 && (
+          <ul className="divide-y divide-border border-y border-border">
+            {pins.map((pin) => (
+              <li key={pin.name} className="flex items-center gap-1 py-1 text-sm">
+                <span className="min-w-0 flex-1 truncate">{plainText(pin.name)}</span>
+                <button type="button" className={small} aria-label={`Move ${pin.name} up`} title="Up" onClick={() => act(moveBlockPin(design, use.sheet, block.id, pin.name, 'up'))}><ArrowUp size={14} aria-hidden="true" /></button>
+                <button type="button" className={small} aria-label={`Move ${pin.name} down`} title="Down" onClick={() => act(moveBlockPin(design, use.sheet, block.id, pin.name, 'down'))}><ArrowDown size={14} aria-hidden="true" /></button>
+                <button type="button" className={small} aria-label={`Move ${pin.name} to the other side`} title="Other side" onClick={() => act(moveBlockPin(design, use.sheet, block.id, pin.name, sideOf(block, pin) === 'left' ? 'right' : 'left'))}><ArrowLeftRight size={14} aria-hidden="true" /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  )
+}
+
+function WholeDetails({ projectId, file, design, use, uses, onChange, onSelect, onSheet }: DetailsProps): React.JSX.Element {
   const parts = design.sheets[use.sheet].parts
     .filter((part) => isReal(refAt(part, use.path), design.library.part[part.part].value))
     .map((part) => ({ part, ref: refAt(part, use.path) ?? '' }))
@@ -155,6 +246,20 @@ function WholeDetails({ projectId, file, design, use, onChange, onSelect }: Deta
     <div className="flex flex-col gap-4 p-4">
       <Input label="Name" value={design.name} onChange={(e) => e.target.value !== '' && onChange({ ...design, name: e.target.value }, 'name')} />
       <p className="break-all font-mono text-xs text-text-muted">{file}</p>
+      {uses.length > 1 && (
+        <section aria-label="Sheets">
+          <h3 className="mb-1 text-xs text-text-muted">Sheets</h3>
+          <ul className="border-y border-border py-1">
+            {uses.map((u) => (
+              <li key={u.path} style={{ paddingLeft: `${u.names.length}rem` }}>
+                <button type="button" aria-current={u.path === use.path ? 'true' : undefined} className="block w-full truncate rounded-md px-2 py-1 text-left text-sm -outline-offset-2 hover:bg-accent-subtle aria-[current]:font-semibold" onClick={() => onSheet(u.path)}>
+                  {u.names[u.names.length - 1] ?? design.sheets[u.sheet].name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section aria-label="Parts">
         <h3 className="mb-1 text-xs text-text-muted">{parts.length === 0 ? 'No parts yet' : `Parts, ${parts.length}`}</h3>
         {parts.length > 0 && (
