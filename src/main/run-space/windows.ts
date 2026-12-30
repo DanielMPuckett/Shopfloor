@@ -23,6 +23,10 @@ export async function setUpWindows(): Promise<void> {
   // Without access to the person's own folder, which the library would otherwise give to every run space
   const { cancelled } = await srt.installWindowsSandboxAsync({ srtWin, skipProfileGrant: true })
   if (cancelled === true) throw new Error('Windows was not given permission, so nothing was changed.')
+  // Tries whether the network is really closed. The first time, Windows also makes the folder of the new
+  // account, and keeps the whole computer busy: better now than in the middle of a run. It can take longer
+  // than the library waits, and is there the second time.
+  await srt.verifyWindowsWfpEgress({ srtWin }).catch(() => srt.verifyWindowsWfpEgress({ srtWin }))
 }
 
 /**
