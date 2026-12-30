@@ -333,6 +333,30 @@ describe('AnthropicProvider', () => {
     })
   })
 
+  describe('with its commands in the run space', () => {
+    it('has file tools only, which see nothing outside the copy', async () => {
+      mockQuery.mockReturnValue(messages([]))
+      for await (const _ of new AnthropicProvider().execute({ ...step, run_space: true }, { ...context, canEdit: true })) {
+        // drain
+      }
+      const { tools, hooks, systemPrompt } = (mockQuery.mock.calls.at(-1)?.[0] as { options: Options }).options
+      expect(tools).toEqual(['Read', 'Glob', 'Grep', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
+      expect(systemPrompt).toContain('run_command')
+      const use = async (tool_name: string, tool_input: object): Promise<string> => {
+        const said = await hooks?.PreToolUse?.[0].hooks[0]({ hook_event_name: 'PreToolUse', tool_name, tool_input } as never, undefined, {} as never)
+        return said != null && 'hookSpecificOutput' in said ? 'refused' : 'allowed'
+      }
+      expect(await use('Read', { file_path: join(context.worktreePath, 'a.ts') })).toBe('allowed')
+      expect(await use('Grep', { pattern: '../..' })).toBe('allowed')
+      expect(await use('Glob', { pattern: '**/*.{ts,tsx}' })).toBe('allowed')
+      expect(await use('Read', { file_path: '/etc/passwd' })).toBe('refused')
+      expect(await use('Grep', { pattern: 'key', path: '../..' })).toBe('refused')
+      expect(await use('Glob', { pattern: '../../**' })).toBe('refused')
+      expect(await use('Glob', { pattern: '{src,../..}/**' })).toBe('refused')
+      expect(await use('Glob', { pattern: '~/.ssh/*' })).toBe('refused')
+    })
+  })
+
   it('fails when Claude reports an error as its result', async () => {
     mockQuery.mockReturnValue(messages([{ type: 'result', subtype: 'success', is_error: true, result: 'Invalid API key' }]))
     await expect(async () => {

@@ -42,7 +42,7 @@ import { describeLibraryItems, findStepLibraryItems, withLibraryItems } from '..
 import { describeRule } from '@shared/pipeline-rules'
 import { missingProviderMessage } from '../providers/missing-provider'
 import { providerRegistry } from '../providers/registry'
-import { hasChanges, saveUnfinishedWork, writeBranchOutput } from '../output/branch-output'
+import { hasChanges, hasCommitHooks, saveUnfinishedWork, writeBranchOutput } from '../output/branch-output'
 import { findNestedWork } from '../output/nested-repos'
 import { GithubOutputError } from '../integrations/github'
 import {
@@ -91,7 +91,10 @@ import {
 import { attachmentsOf, attachToTask, taskAsItem } from '../tasks/task-items'
 import { findToolAction, toolCall, type ToolResult } from '../../shared/tools'
 import { agentTools } from '../tools/agent-tools'
+import { blockedInWords, runCommandTool } from '../tools/run-command'
 import { openAgentBridge } from '../tools/agent-bridge'
+import { commandInSpace } from '../run-space/use'
+import { howItEnded } from '../../shared/run-space'
 import { withShopfloorCommand } from '../tools/shopfloor-command'
 import { recordRuleOverride } from './rule-override-service'
 import {
@@ -561,6 +564,8 @@ export interface PipelineContext {
   /** See `StoredLaunchParams`. */
   startChain?: string[]
   uncommitted?: boolean
+  /** Set by the run itself, once a step's commands ran in the Isolated run space. */
+  spaceUse?: { used: boolean }
   // M5-07: execution-time-only model override for this one run — applied to
   // every `invoke-model` step (including ones reached via `if-grade-below`
   // branch sub-pipelines and `per-item` sub-pipelines, since those recurse
@@ -705,14 +710,15 @@ async function runCommandWithItems(
   inputs: StepInputs,
   onItemsError: (message: string) => void,
   onResult: (result: ToolResult) => void,
-  run: (itemEnv: Record<string, string>, output: CommandOutput) => Promise<void>
+  run: (itemEnv: Record<string, string>, output: CommandOutput) => Promise<void>,
+  itemsFolder?: string
 ): Promise<{ output: StepOutput; exitCode: number | null }> {
   const files = await createItemFiles(node, inputs, {
     task: taskAsItem(ctx.db, ctx.taskId),
     runId: ctx.runId,
     pipelineName: ctx.pipelineName,
     stepKey: stepKey(ctx, node)
-  })
+  }, itemsFolder)
   const output: CommandOutput = { stdout: '', log: '', exitCode: null }
   let result: ToolResult | undefined
   try {
@@ -811,6 +817,38 @@ function runCommand(
       else reject(err)
     })
   })
+}
+
+/**
+ * The same in the Isolated run space. What it blocked is shown, and the exit code
+ * still decides: many programs only look for something that they can do without.
+ */
+async function runCommandInSpace(
+  ctx: PipelineContext,
+  step: RunShellStep | RunTestsStep,
+  command: string,
+  { cwd, env, printed, goodCodes }: { cwd: string; env: Record<string, string>; printed: CommandOutput; goodCodes: number[] }
+): Promise<void> {
+  const { db, win, runId, projectPath, signal } = ctx
+  const show = (role: AgentMessage['role'], type: AgentMessage['type'], text: string): void =>
+    sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE, insertMessage(db, projectPath, runId, step.name, role, type, text))
+  if (ctx.spaceUse != null) ctx.spaceUse.used = true
+  let line = ''
+  const onOutput = (text: string): void => {
+    printed.stdout += text
+    printed.log += text
+    const lines = (line + text).split(/\r?\n/)
+    line = lines.pop() ?? ''
+    for (const full of lines) show('tool', 'shell-stdout', full)
+  }
+  const record = await commandInSpace({ command }, { cwd, env, signal, onOutput })
+  if (line !== '') show('tool', 'shell-stdout', line)
+  signal?.throwIfAborted()
+  if (record.blocked.length > 0) show('system', 'info', blockedInWords(record))
+  printed.exitCode = record.exitCode
+  if (step.continue_on_error === true) return
+  if (record.stoppedBy != null) throw new Error(`Command "${command}": ${howItEnded(record, record.limits)}`)
+  if (record.exitCode == null || !goodCodes.includes(record.exitCode)) throw new Error(`Command "${command}" exited with code ${record.exitCode}`)
 }
 
 /** The exit codes that a command's rules ask for. Without such a rule, only 0 means it went well. */
@@ -922,7 +960,9 @@ async function executeStep(
     let agentItems: PortItem[] | null = null
 
     const { text: inputText, images: inputImages } = describeInputs(inputs, ctx.taskId)
-    const attachedServers = effectiveStep.mcp_servers ?? []
+    const inSpace = effectiveStep.run_space === true
+    // The terminal would run commands outside the run space, which has its own tool for them
+    const attachedServers = (effectiveStep.mcp_servers ?? []).filter((name) => !inSpace || name !== TERMINAL_SERVER)
     const attachedTools = bindTools(toolsForServers(attachedServers), worktreePath, ctx.signal)
     let closeServers = async (): Promise<void> => undefined
     const agentEnded = new AbortController()
@@ -950,7 +990,18 @@ async function executeStep(
         onUse: (use) => recordToolUse(db, waveStepId, use),
         onItems: (items) => attachToTask(db, ctx.taskId, attachmentsOf(items, ctx.taskId))
       })
-      let agentStep = effectiveStep
+      if (inSpace) {
+        if (ctx.spaceUse != null) ctx.spaceUse.used = true
+        const runSpaceTool = runCommandTool({
+          cwd: worktreePath,
+          env: providerContext.portEnv,
+          signal: toolSignal,
+          onUse: (use) => recordToolUse(db, waveStepId, use),
+          onBlocked: (record) => sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE, insertMessage(db, projectPath, runId, step.name, 'system', 'info', blockedInWords(record)))
+        })
+        ownTools.set(runSpaceTool.name, runSpaceTool)
+      }
+      let agentStep: InvokeModelStep = { ...effectiveStep, mcp_servers: attachedServers }
       let serverDefinitions = providerContext.mcpServerDefinitions
       if (ownTools.size > 0 && PROVIDERS_THAT_START_SERVERS.has(providerName) && !PROVIDERS_WITH_OWN_TOOLS.has(providerName)) {
         const bridge = await openAgentBridge(ownTools)
@@ -1186,6 +1237,7 @@ async function executeStep(
   } else if (step.type === 'run-shell' || step.type === 'run-tests') {
     const command: string =
       step.type === 'run-tests' ? ((step as RunTestsStep).command ?? 'pnpm test') : (step as RunShellStep).command
+    const inSpace = (step as RunShellStep | RunTestsStep).run_space === true
 
     // M3-02: same declared file-overlap guard as the 'custom' branch above —
     // only 'run-shell' declares touches_files (run-tests steps don't write
@@ -1203,13 +1255,21 @@ async function executeStep(
       reportItemsError,
       saveResult,
       (itemEnv, printed) =>
-        runCommand(ctx, step as RunShellStep | RunTestsStep, command, {
-          cwd: worktreePath,
-          env: { ...withShopfloorCommand(process.env), ...itemEnv },
-          printed,
-          label: 'Command',
-          goodCodes: goodExitCodes(node)
-        })
+        inSpace
+          ? runCommandInSpace(ctx, step as RunShellStep | RunTestsStep, command, {
+              cwd: worktreePath,
+              env: { ...providerContext.portEnv, ...itemEnv },
+              printed,
+              goodCodes: goodExitCodes(node)
+            })
+          : runCommand(ctx, step as RunShellStep | RunTestsStep, command, {
+              cwd: worktreePath,
+              env: { ...withShopfloorCommand(process.env), ...itemEnv },
+              printed,
+              label: 'Command',
+              goodCodes: goodExitCodes(node)
+            }),
+      inSpace ? join(worktreePath, '.shopfloor-step-outputs') : undefined
     )
 
     return { inputTokens: null, outputTokens: null, exitCode, output }
@@ -2082,7 +2142,8 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
 
     // 5. Execute each step sequentially
     const taskItem = taskAsItem(db, ctx.taskId) ?? undefined
-    await runGraph(pipeline, { ...ctx, taskItem }, handle.path, providerContext)
+    const spaceUse = { used: false }
+    await runGraph(pipeline, { ...ctx, taskItem, spaceUse }, handle.path, providerContext)
     await waitForItemRuns(ctx, itemRuns)
     controller.signal.throwIfAborted()
     activeRuns.delete(runId)
@@ -2155,6 +2216,10 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
     // request would only look like work.
     if (!ctx.isEvaluation && !noChanges) {
       try {
+        if (spaceUse.used && (await hasCommitHooks(handle.path))) {
+          const text = 'This project runs programs of its own when work is committed (git hooks). They did not run for this commit, because a step that used the Isolated run space could have changed them. Your own git runs them again.'
+          sendToWindow(win, IPC_CHANNELS.RUN_MESSAGE, insertMessage(db, ctx.projectPath, runId, ctx.pipelineName, 'system', 'info', text))
+        }
         const outputResult = await writeBranchOutput({
           db,
           projectPath: ctx.projectPath,
@@ -2167,6 +2232,7 @@ export async function executePipeline(params: PipelineContext): Promise<void> {
               ? { ...config, project: { ...config.project, output: { ...config.project.output, mode: 'local' } } }
               : config,
           taskTitle,
+          withoutHooks: spaceUse.used,
           sourceIssueNumber: taskRow?.source_issue_number ?? null
         })
         branchUrl = outputResult.branchUrl

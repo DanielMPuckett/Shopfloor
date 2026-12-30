@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { z } from 'zod'
@@ -123,8 +123,10 @@ export interface CommandRun {
   stepKey: string
 }
 
-export async function createItemFiles(node: GraphNode, inputs: StepInputs, run: CommandRun): Promise<ItemFiles> {
-  const dir = await mkdtemp(join(tmpdir(), 'shopfloor-items-'))
+/** `parent` is for a command that can't see the temporary folder. */
+export async function createItemFiles(node: GraphNode, inputs: StepInputs, run: CommandRun, parent = tmpdir()): Promise<ItemFiles> {
+  await mkdir(parent, { recursive: true })
+  const dir = await mkdtemp(join(parent, 'shopfloor-items-'))
   const inputPath = join(dir, 'input.json')
   const outputPath = join(dir, 'output.json')
   const resultPath = join(dir, 'result.json')

@@ -21,12 +21,22 @@ export function readLimits(cwd: string): RunSpaceLimits {
   return parseRunSpace((parse(text) as { run_space?: unknown } | null)?.run_space)
 }
 
-/** What a command may never change, whatever its limits say: with these it could widen them. */
+/** Settings of the AI tools, which can name programs to start. The next agent in this copy would start them outside. */
+const AGENT_SETTINGS = ['.claude', '.codex', '.grok', '.mcp.json']
+
+/** What a command may never change, whatever its limits say: with these it could widen them, or have others do things for it. */
 export function lockedPaths(cwd: string): string[] {
   const project = projectOf(cwd)
+  const copy = copyOf(cwd)
   const data = join(project, '.shopfloor')
-  // A run's copy is in that folder, and the command works in it
-  return [join(project, 'shopfloor.yaml'), join(project, '.git'), ...(copyOf(cwd) === project ? [data] : [dataFolder(cwd), join(data, 'snapshots'), ...['state.db', 'state.db-wal', 'state.db-shm'].map((name) => join(data, name))]), join(homedir(), '.shopfloor')]
+  return [
+    join(project, 'shopfloor.yaml'),
+    join(project, '.git'),
+    // In a run's copy it is a file that names the git data to use
+    ...(copy === project ? [data] : [join(copy, '.git'), dataFolder(cwd), join(data, 'snapshots'), ...['state.db', 'state.db-wal', 'state.db-shm'].map((name) => join(data, name))]),
+    ...AGENT_SETTINGS.map((name) => join(copy, name)),
+    join(homedir(), '.shopfloor')
+  ]
 }
 
 /** The folders in the limits as full paths. Those of the project are the ones in the run's copy. */

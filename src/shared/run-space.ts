@@ -148,6 +148,9 @@ export function howItEnded({ stoppedBy, exitCode, blocked, moreBlocked }: Pick<R
   return `${stoppedBy != null ? end[stoppedBy] : `Ended with code ${exitCode ?? 'none'}`}. ${tried === 0 ? 'It tried nothing outside its limits' : `Attempts blocked: ${tried}`}`
 }
 
+/** Names the variable with a command's own variables, as JSON. The run space passes no other on. */
+export const COMMAND_ENV = 'SHOPFLOOR_RUN_SPACE_ENV'
+
 /** Reads `run_space` from the pipeline file. Throws in words for the person when it is wrong. */
 export function parseRunSpace(value: unknown): RunSpaceLimits {
   const parsed = runSpaceLimits.safeParse(value ?? {})

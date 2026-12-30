@@ -43,7 +43,7 @@ test('a person runs a command with limits, allows what it needs and goes back to
     const needs = process.platform === 'win32' ? 'example.com:80' : outside
     program(`const http = require('http'); const fs = require('fs')
       if (process.platform !== 'win32') { try { console.log(fs.readFileSync(${JSON.stringify(outside)}, 'utf8')) } catch (e) { console.log('refused') } }
-      else { const p = new URL(process.env.HTTP_PROXY); http.get({ host: p.hostname, port: p.port, path: 'http://example.com/', headers: { 'Proxy-Authorization': 'Basic ' + Buffer.from(decodeURIComponent(p.username + ':' + p.password)).toString('base64') } }, (r) => { console.log('refused', r.statusCode); r.resume() }) }`)
+      else { const p = new URL(process.env.HTTP_PROXY); http.get({ host: p.hostname, port: p.port, path: 'http://example.com/', agent: new http.Agent(), headers: { 'Proxy-Authorization': 'Basic ' + Buffer.from(decodeURIComponent(p.username + ':' + p.password)).toString('base64') } }, (r) => { console.log('refused', r.statusCode); r.resume() }) }`)
     await run.click()
     await expect(output).toContainText('refused', { timeout: 60_000 })
     const attempts = page.getByRole('region', { name: 'Blocked attempts' })
@@ -87,6 +87,30 @@ test('a person runs a command with limits, allows what it needs and goes back to
     expect(existsSync(path.join(projectDir, 'made.txt'))).toBe(false)
   } finally {
     rmSync(outside, { force: true })
+    await electronApp.close()
+    await cleanup()
+  }
+})
+
+test('a pipeline step is set to run in the run space', async ({ page, electronApp }) => {
+  test.setTimeout(90_000)
+  const { projectDir, cleanup } = await createTempProject()
+  try {
+    await page.evaluate(async (dir) => {
+      const project = await window.shopfloor.projects.register(dir)
+      window.dispatchEvent(new CustomEvent('shopfloor:refresh-projects'))
+      window.location.hash = `#/projects/${project.id}/pipeline`
+    }, projectDir)
+    await page.getByRole('button', { name: 'Add step' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Run a command' }).click()
+    await page.getByRole('checkbox', { name: 'Isolated run space' }).check()
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/run-space-step.png` })
+    const steps = (): Array<{ type: string; run_space?: boolean }> =>
+      (parse(readFileSync(path.join(projectDir, 'shopfloor.yaml'), 'utf8')).pipelines.default.nodes ?? []).map((n: { step: object }) => n.step)
+    await expect.poll(() => steps().some((step) => step.run_space === true)).toBe(true)
+    await page.getByRole('checkbox', { name: 'Isolated run space' }).uncheck()
+    await expect.poll(() => steps().some((step) => 'run_space' in step)).toBe(false)
+  } finally {
     await electronApp.close()
     await cleanup()
   }

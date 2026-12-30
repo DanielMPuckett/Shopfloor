@@ -58,7 +58,7 @@ export async function startFakeOpenAiModel(): Promise<FakeOpenAiModel> {
       requests.push(body)
       const { tools = [] } = JSON.parse(body) as { tools?: Array<{ name?: string; function?: { name: string } }> }
       // Side requests, such as Grok Build's for a title, don't offer these tools.
-      const isAgent = tools.some((tool) => ['exec_command', 'read_file'].includes(tool.name ?? tool.function?.name ?? ''))
+      const isAgent = tools.some((tool) => ['exec_command', 'read_file', 'view_image'].includes(tool.name ?? tool.function?.name ?? ''))
       const events = request.url?.endsWith('/responses') === true ? responsesEvents : chatEvents
       response.writeHead(200, { 'content-type': 'text/event-stream' })
       const next = isAgent ? answers.shift() : undefined

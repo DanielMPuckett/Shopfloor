@@ -195,14 +195,20 @@ export function grokArgs(
     '--no-auto-update',
     '--no-plan',
     ...(model !== '' ? ['--model', model] : []),
-    ...permissionArgs(context.canEdit === true, names, platform),
+    ...permissionArgs(context.canEdit === true, names, platform, step.run_space === true),
     ...(names.length > 0 ? ['--agent', agentPath] : []),
     '--prompt-file',
     promptPath
   ]
 }
 
-function permissionArgs(canEdit: boolean, servers: string[], platform: NodeJS.Platform): string[] {
+/**
+ * For a step in the Isolated run space, which gives it a tool for commands.
+ * `search_tool` and `use_tool` are how it finds and calls that one.
+ */
+const FILE_TOOLS_ONLY = ['--no-subagents', '--disable-web-search', '--tools', 'read_file,grep,list_dir,search_replace,write,todo_write,search_tool,use_tool']
+
+function permissionArgs(canEdit: boolean, servers: string[], platform: NodeJS.Platform, runSpace: boolean): string[] {
   // Without a server on this step, the ones in the person's own Grok Build
   // settings stay out of reach: they may act far outside the run's copy.
   const noServers = servers.length === 0 ? ['--deny', 'MCPTool'] : []
@@ -219,8 +225,7 @@ function permissionArgs(canEdit: boolean, servers: string[], platform: NodeJS.Pl
       '--sandbox',
       'workspace',
       '--always-approve',
-      '--disallowed-tools',
-      withoutTools.join(','),
+      ...(runSpace ? FILE_TOOLS_ONLY : ['--disallowed-tools', withoutTools.join(',')]),
       ...noServers
     ]
   }
@@ -231,9 +236,7 @@ function permissionArgs(canEdit: boolean, servers: string[], platform: NodeJS.Pl
     'dontAsk',
     '--allow',
     'Edit(./**)',
-    '--no-subagents',
-    '--disallowed-tools',
-    [...withoutTools, 'run_terminal_command', 'monitor'].join(','),
+    ...(runSpace ? FILE_TOOLS_ONLY : ['--no-subagents', '--disallowed-tools', [...withoutTools, 'run_terminal_command', 'monitor'].join(',')]),
     ...servers.flatMap((name) => ['--allow', `MCPTool(${name}__*)`]),
     ...noServers
   ]

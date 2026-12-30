@@ -6,7 +6,7 @@ import { supportsVision } from './vision'
 import { supportsToolCalling } from './tool-calling'
 import { buildOcrFallbackText } from '../ocr/extract-text'
 import { createFileTools } from '../mcp/file-tools'
-import { AGENT_RULES } from './prompt'
+import { agentRules } from './prompt'
 
 interface OllamaTagsResponse {
   models: Array<{ name: string }>
@@ -111,7 +111,7 @@ export class OllamaProvider implements Provider {
     const messages: ModelMessage[] = [
       {
         role: 'system',
-        content: [step.system_prompt, context.canEdit === true && canUseTools ? AGENT_RULES : undefined]
+        content: [step.system_prompt, context.canEdit === true && canUseTools ? agentRules(step) : undefined]
           .filter((part) => part != null)
           .join('\n\n')
       },

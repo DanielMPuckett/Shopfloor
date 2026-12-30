@@ -1,14 +1,10 @@
-import { mkdtemp, rm, writeFile } from 'fs/promises'
-import { tmpdir } from 'os'
-import { join, posix } from 'path'
 import type { RunSpaceEvent, RunSpaceStart, RunSpaceState } from '../../shared/run-space'
-import type { PortItem } from '../../shared/pipeline-types'
-import { findToolAction } from '../../shared/tools'
 import { runTool } from '../tools/run-tool'
 import { readLimits } from './limits'
-import { listRecords, readRecord } from './records'
+import { listRecords } from './records'
 import { listSnapshots } from './snapshots'
 import { spaceSystem } from './system'
+import { commandInSpace, doInSpace } from './use'
 
 // ---------------------------------------------------------------------------
 // The run a person started on the screen, one for each project. It is a program
@@ -30,7 +26,7 @@ export class LiveRuns {
 
   private readonly problems = new Map<string, string>()
 
-  constructor(private readonly send: (projectId: string, event: RunSpaceEvent) => void, private readonly useTool: typeof runTool = runTool) {}
+  constructor(private readonly send: (projectId: string, event: RunSpaceEvent) => void, private readonly runner: typeof runTool = runTool) {}
 
   async state(projectId: string, cwd: string): Promise<RunSpaceState> {
     const [problem, runs, snapshots] = await Promise.all([(await spaceSystem()).problem(), listRecords(cwd), listSnapshots(cwd)])
@@ -70,11 +66,7 @@ export class LiveRuns {
       this.runs.delete(projectId)
       this.send(projectId, event)
     }
-    return this.use('run', { command, reset }, cwd, items, run.stop.signal, onOutput)
-      .then((made) => {
-        const evidence = made.find(({ type }) => type === 'evidence')?.value as { file: { path: string } }
-        return readRecord(cwd, posix.basename(evidence.file.path, '.json'))
-      })
+    return commandInSpace({ command, reset }, { cwd, items, signal: run.stop.signal, onOutput }, this.runner)
       .then(
         (record) => end({ type: 'ended', record }),
         (err: unknown) => {
@@ -90,21 +82,6 @@ export class LiveRuns {
   }
 
   async setUp(cwd: string): Promise<void> {
-    await this.use('set-up', {}, cwd)
-  }
-
-  private async use(actionId: string, options: Record<string, unknown>, cwd: string, items: RunSpaceStart['items'] = [], signal?: AbortSignal, onOutput?: (text: string) => void): Promise<PortItem[]> {
-    const found = findToolAction(`isolated-run-space/${actionId}`)
-    if (found == null) throw new Error(`The Isolated run space can't do "${actionId}".`)
-    const folder = await mkdtemp(join(tmpdir(), 'shopfloor-run-space-'))
-    try {
-      const [input, output] = ['input.json', 'output.json'].map((file) => join(folder, file))
-      await writeFile(input, JSON.stringify(items))
-      const done = await this.useTool(found.tool, found.action, options, { cwd, signal, onOutput, env: { SHOPFLOOR_INPUT_ITEMS_PATH: input, SHOPFLOOR_OUTPUT_ITEMS_PATH: output } })
-      if ('problem' in done) throw new Error(done.problem)
-      return done.items
-    } finally {
-      await rm(folder, { recursive: true, force: true })
-    }
+    await doInSpace('set-up', {}, { cwd }, this.runner)
   }
 }

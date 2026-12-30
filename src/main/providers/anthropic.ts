@@ -1,5 +1,6 @@
 import { spawn } from 'child_process'
 import { homedir } from 'os'
+import { isAbsolute } from 'path'
 import { z } from 'zod'
 import type { Options, SDKUserMessage, McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
 import type {
@@ -18,7 +19,7 @@ import { saveCredential, loadCredential, clearCredential } from './keychain'
 import { supportsVision } from './vision'
 import { buildOcrFallbackText } from '../ocr/extract-text'
 import { resolveInside } from '../worktree/confine'
-import { AGENT_RULES } from './prompt'
+import { agentRules } from './prompt'
 import { resolveAttachedMcpServers } from './mcp-config-files'
 
 // The Agent SDK is ESM-only and this main-process bundle is CommonJS, so it is
@@ -69,6 +70,7 @@ function inputShape(schema: McpToolInputSchema | undefined): Record<string, z.Zo
 // What Claude may do without asking, since nobody is there to ask.
 // ---------------------------------------------------------------------------
 
+const READING_TOOLS = ['Read', 'Glob', 'Grep']
 const FILE_CHANGING_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']
 
 /** For the callers that want a text answer: no tools, and no asking for them. */
@@ -86,9 +88,13 @@ const TEXT_ONLY_OPTIONS: Options = { tools: [], permissionMode: 'dontAsk' }
  *   and `canUseTool` refuses the rest.
  * - Everything else that would need a person's approval is refused too. The
  *   refusal tells Claude why, so it can go on another way.
+ *
+ * For a step in the Isolated run space it has only file tools, which also read
+ * nothing outside the copy, and a tool of Shopfloor's for commands.
  */
-function agentOptions(worktreePath: string): Options {
+function agentOptions(worktreePath: string, runSpace: boolean): Options {
   return {
+    ...(runSpace ? { tools: [...READING_TOOLS, ...FILE_CHANGING_TOOLS] } : {}),
     permissionMode: 'acceptEdits',
     sandbox: {
       enabled: true,
@@ -107,18 +113,22 @@ function agentOptions(worktreePath: string): Options {
     hooks: {
       PreToolUse: [
         {
-          matcher: FILE_CHANGING_TOOLS.join('|'),
+          matcher: [...FILE_CHANGING_TOOLS, ...(runSpace ? READING_TOOLS : [])].join('|'),
           hooks: [
             async (input) => {
               if (input.hook_event_name !== 'PreToolUse') return {}
-              const { file_path, notebook_path } = (input.tool_input ?? {}) as Record<string, unknown>
-              const path = file_path ?? notebook_path
-              if (typeof path === 'string' && resolveInside(worktreePath, path) != null) return {}
+              const { file_path, notebook_path, path: folder, pattern } = (input.tool_input ?? {}) as Record<string, unknown>
+              const reads = READING_TOOLS.includes(input.tool_name)
+              const path = file_path ?? notebook_path ?? (reads ? (folder ?? '.') : undefined)
+              const inside = (target: unknown): boolean => typeof target === 'string' && resolveInside(worktreePath, target) != null
+              // Glob takes a path in its pattern too
+              const leaves = input.tool_name === 'Glob' && typeof pattern === 'string' && (isAbsolute(pattern) || /^~|(^|[\\/{,])\.\.([\\/},]|$)/.test(pattern))
+              if (inside(path) && !leaves) return {}
               return {
                 hookSpecificOutput: {
                   hookEventName: 'PreToolUse',
                   permissionDecision: 'deny',
-                  permissionDecisionReason: `You can only change files in your copy of the project, ${worktreePath}.`
+                  permissionDecisionReason: `You can only ${reads ? 'read' : 'change'} files in your copy of the project, ${worktreePath}.`
                 }
               }
             }
@@ -357,10 +367,10 @@ export class AnthropicProvider implements Provider {
         options: {
           ...PROCESS_OPTIONS,
           ...(await credentialOptions()),
-          ...(context.canEdit === true ? agentOptions(context.worktreePath) : TEXT_ONLY_OPTIONS),
+          ...(context.canEdit === true ? agentOptions(context.worktreePath, step.run_space === true) : TEXT_ONLY_OPTIONS),
           abortController,
           model: modelId,
-          systemPrompt: context.canEdit === true ? `${role}\n\n${AGENT_RULES}` : role,
+          systemPrompt: context.canEdit === true ? `${role}\n\n${agentRules(step)}` : role,
           cwd: context.worktreePath,
           ...(attachedTools != null || Object.keys(ownServers).length > 0
             ? {

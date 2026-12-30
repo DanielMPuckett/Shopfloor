@@ -21,7 +21,7 @@ function cmd(value: string): string {
   return `"${value.replaceAll('%', '%%')}"`
 }
 
-/** The same command as a program to start without a shell. */
+/** The same command as a program to start without a shell. The command itself may not import this: the build would move it to another folder. */
 export function shopfloorProgram(): { command: string; args: string[]; env: Record<string, string> } {
   return { command: process.execPath, args: [join(__dirname, 'cli.js')], env: { ELECTRON_RUN_AS_NODE: '1' } }
 }

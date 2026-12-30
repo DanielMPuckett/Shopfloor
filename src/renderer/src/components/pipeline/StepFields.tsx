@@ -3,6 +3,7 @@ import React from 'react'
 import { X, Plus, Wrench, Eye, ScanText } from 'lucide-react'
 import { Button } from '@components/ui/Button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@components/ui/DropdownMenu'
+import { Hint } from '@components/ui/Hint'
 import { StateLabel } from '@components/ui/StateLabel'
 import { ToolServerDialog } from '@components/ToolServers'
 import { TERMINAL_SERVER } from '@shared/tool-servers'
@@ -73,22 +74,42 @@ function TextField({
 function ToggleField({
   value,
   onChange,
-  label
+  label,
+  hint
 }: {
   value: boolean | undefined
   onChange: (v: boolean) => void
   label: string
+  hint?: string
 }): React.JSX.Element {
   return (
-    <label className="flex items-center gap-2 cursor-pointer">
-      <input
-        type="checkbox"
-        checked={value ?? false}
-        onChange={(e) => onChange(e.target.checked)}
-        className="w-4 h-4 accent-[var(--color-accent)]"
-      />
-      <span className="text-sm text-[var(--color-text)]">{label}</span>
-    </label>
+    <div className="flex items-center gap-2">
+      <label className="flex items-center gap-2 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={value ?? false}
+          onChange={(e) => onChange(e.target.checked)}
+          className="w-4 h-4 accent-[var(--color-accent)]"
+        />
+        <span className="text-sm text-[var(--color-text)]">{label}</span>
+      </label>
+      {hint != null && <Hint label={label.toLowerCase()}>{hint}</Hint>}
+    </div>
+  )
+}
+
+function RunSpaceToggle({ value, onChange, isAgent = false }: { value: boolean | undefined; onChange: (v: true | undefined) => void; isAgent?: boolean }): React.JSX.Element {
+  return (
+    <ToggleField
+      value={value}
+      onChange={(v) => onChange(v ? true : undefined)}
+      label="Isolated run space"
+      hint={
+        isAgent
+          ? 'The agent’s commands only reach the files and addresses that you allow under Tools. It gets no web search. Tool servers you attach still run outside.'
+          : 'The command only reaches the files and addresses that you allow under Tools.'
+      }
+    />
   )
 }
 
@@ -240,6 +261,7 @@ function InvokeModelEditor({
         actions={step.tools ?? []}
         onChangeActions={(names) => onChange({ ...step, tools: names.length > 0 ? names : undefined })}
       />
+      <RunSpaceToggle value={step.run_space} onChange={(run_space) => onChange({ ...step, run_space })} isAgent />
       <ToggleField
         value={step.continue_on_error}
         onChange={(v) => onChange({ ...step, continue_on_error: v })}
@@ -266,6 +288,7 @@ function RunShellEditor({
           multiline
         />
       </FieldRow>
+      <RunSpaceToggle value={step.run_space} onChange={(run_space) => onChange({ ...step, run_space })} />
       <ToggleField
         value={step.continue_on_error}
         onChange={(v) => onChange({ ...step, continue_on_error: v })}
@@ -291,6 +314,7 @@ function RunTestsEditor({
           placeholder="pnpm test"
         />
       </FieldRow>
+      <RunSpaceToggle value={step.run_space} onChange={(run_space) => onChange({ ...step, run_space })} />
       <ToggleField
         value={step.continue_on_error}
         onChange={(v) => onChange({ ...step, continue_on_error: v })}

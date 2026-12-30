@@ -61,6 +61,16 @@ describe('CodexProvider', () => {
     expect(call().args).toEqual(['exec', '--json', '--skip-git-repo-check', '--sandbox', 'read-only', '-'])
   })
 
+  it('has no commands or web search of its own when its commands go through the run space', async () => {
+    installCodex([completed])
+    await run({ canEdit: true }, { ...step, run_space: true })
+    const given = call().args.join(' ')
+    expect(given).toContain('features.shell_tool=false')
+    expect(given).toContain('features.unified_exec=false')
+    expect(given).toContain('web_search="disabled"')
+    expect(call().prompt).toContain('run_command')
+  })
+
   it("shows Codex's answer, commands, file changes and usage", async () => {
     const command = { id: 'c1', type: 'command_execution', command: 'ls', aggregated_output: 'a.txt\n', exit_code: 0 }
     installCodex([

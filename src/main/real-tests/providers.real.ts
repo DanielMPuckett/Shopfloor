@@ -39,6 +39,7 @@ import type { McpServerDefinition, Pipeline, Port, ShopfloorConfig } from '../..
 import { startFakeClaudeModel } from '../../shared/testing/fake-claude-model'
 import { codexConfig, grokConfig, startFakeOpenAiModel } from '../../shared/testing/fake-openai-model'
 
+const PRIVATE = 'what-no-command-may-read'
 const WORD = `marmot${Math.floor(Math.random() * 10_000)}`
 
 const MODELS: Record<string, string> = {
@@ -55,6 +56,8 @@ interface RealTask {
   returnsItem: boolean
   /** The step names a tool of Shopfloor's own. */
   usesTool: boolean
+  /** Its commands go through the Isolated run space. */
+  inSpace: boolean
   task: string
 }
 
@@ -70,13 +73,17 @@ const itemsFile = (request: string): string => /\.shopfloor-step-outputs\/items-
  * first to call the tool server for it, and
  * keeps the person's own settings, sign-in and keys out. Returns what it was sent.
  */
-async function standIn(tool: string, home: string, { usesServer, returnsItem, usesTool }: RealTask): Promise<{ requests: string[]; stop: () => Promise<void> }> {
+async function standIn(tool: string, home: string, { usesServer, returnsItem, usesTool, inSpace }: RealTask): Promise<{ requests: string[]; stop: () => Promise<void> }> {
   for (const name of Object.keys(process.env)) {
     if (/^(CLAUDE|ANTHROPIC|CODEX|OPENAI|GROK|XAI)/.test(name)) vi.stubEnv(name, undefined)
   }
   if (tool === 'claude') {
     const model = await startFakeClaudeModel()
     if (usesServer) model.answers.push({ type: 'tool_use', name: 'mcp__words__secret_word', input: {} })
+    if (inSpace) {
+      model.answers.push({ type: 'tool_use', name: 'mcp__shopfloor__run_command', input: { command: 'node make.cjs' } })
+      model.answers.push({ type: 'tool_use', name: 'Read', input: { file_path: join(home, 'private.txt') } })
+    }
     model.answers.push({ type: 'tool_use', name: 'Write', input: { file_path: 'word.txt', content: WORD } })
     if (usesTool) model.answers.push({ type: 'tool_use', name: `mcp__shopfloor__${CHECK_READY}`, input: {} })
     if (returnsItem) {
@@ -95,8 +102,14 @@ async function standIn(tool: string, home: string, { usesServer, returnsItem, us
   if (usesTool) {
     model.answers.push({ ...(tool === 'codex' ? { namespace: 'mcp__shopfloor', name: CHECK_READY } : { name: `shopfloor__${CHECK_READY}` }), args: {} })
   }
+  const runCommand = (command: string): void => {
+    model.answers.push({ ...(tool === 'codex' ? { namespace: 'mcp__shopfloor', name: 'run_command' } : { name: 'shopfloor__run_command' }), args: { command } })
+  }
+  if (inSpace) runCommand('node make.cjs')
   if (tool === 'codex') {
-    model.answers.push({ name: 'exec_command', args: { cmd: `echo ${WORD} > word.txt` } })
+    // Without commands of its own it changes files through the run space too
+    if (inSpace) runCommand(`echo ${WORD} > word.txt`)
+    else model.answers.push({ name: 'exec_command', args: { cmd: `echo ${WORD} > word.txt` } })
     if (returnsItem) {
       model.answers.push((request) => ({ name: 'exec_command', args: { cmd: `echo '${ITEMS}' > ${itemsFile(request)}` } }))
     }
@@ -124,12 +137,12 @@ const SERVER: McpServerDefinition = { command: 'node', args: [resolve('src/share
 
 const port = (id: string, type: string): Port => ({ id, type, minItems: 0, maxItems: null, allowsMixedTypes: false })
 
-const configFor = (model: string, { usesServer, returnsItem, usesTool }: RealTask): ShopfloorConfig => ({
+const configFor = (model: string, { usesServer, returnsItem, usesTool, inSpace }: RealTask): ShopfloorConfig => ({
   version: 1,
   project: { name: 'real', max_worktrees: 1, output: { mode: 'local' } },
   pipelines: { default: withFinding(returnsItem, { steps: [
         { type: 'run-shell', name: 'choose', command: usesServer ? 'echo Ask for the secret word' : `echo The word is ${WORD}` },
-        { type: 'invoke-model', name: 'agent', model, ...(usesServer ? { mcp_servers: ['words'] } : {}), ...(usesTool ? { tools: ['work-board-and-backlog/check-ready'] } : {}) },
+        { type: 'invoke-model', name: 'agent', model, ...(usesServer ? { mcp_servers: ['words'] } : {}), ...(usesTool ? { tools: ['work-board-and-backlog/check-ready'] } : {}), ...(inSpace ? { run_space: true } : {}) },
         // Shows that the agent's answer reaches the next step.
         { type: 'run-shell', name: 'receive', command: `node -e "${COPY_INPUT}"` }
       ] }) },
@@ -167,6 +180,7 @@ const TASKS: RealTask[] = [
     usesServer: false,
     returnsItem: false,
     usesTool: false,
+    inSpace: false,
     task: 'An earlier step chose a secret word, which is in your input.'
   },
   {
@@ -174,6 +188,7 @@ const TASKS: RealTask[] = [
     usesServer: true,
     returnsItem: false,
     usesTool: false,
+    inSpace: false,
     task: 'The tool secret_word tells the secret word. Call it first.'
   },
   {
@@ -181,6 +196,7 @@ const TASKS: RealTask[] = [
     usesServer: false,
     returnsItem: true,
     usesTool: false,
+    inSpace: false,
     task: 'An earlier step chose a secret word, which is in your input. Report one finding with low severity, whose title contains the secret word.'
   },
   {
@@ -188,7 +204,16 @@ const TASKS: RealTask[] = [
     usesServer: false,
     returnsItem: false,
     usesTool: true,
+    inSpace: false,
     task: 'An earlier step chose a secret word, which is in your input. First call the tool that checks whether a task is ready, without passing any items.'
+  },
+  {
+    title: 'runs commands in the run space',
+    usesServer: false,
+    returnsItem: false,
+    usesTool: false,
+    inSpace: true,
+    task: 'An earlier step chose a secret word, which is in your input. First call the tool run_command with the command: node make.cjs'
   }
 ]
 
@@ -208,6 +233,8 @@ describe.each(TASKS)('a real run that $title', (real) => {
       git('config', 'user.name', 'Shopfloor test')
       git('config', 'user.email', 'test@shopfloor.test')
       writeFileSync(join(project, 'readme.txt'), 'A test project.\n')
+      writeFileSync(join(home, 'private.txt'), PRIVATE)
+      writeFileSync(join(project, 'make.cjs'), `const fs = require('fs')\nlet found = 'nothing'\ntry { found = fs.readFileSync(${JSON.stringify(join(home, 'private.txt'))}, 'utf8') } catch {}\nfs.writeFileSync('made.txt', found)\nconsole.log('It found ' + found)\n`)
       git('add', '-A')
       git('commit', '-q', '-m', 'start')
 
@@ -243,6 +270,16 @@ describe.each(TASKS)('a real run that $title', (real) => {
       if (mocked != null) expect(mocked.requests.join('\n')).toContain(`The word is ${WORD}`)
       // A small model can change the capitals, but it can't guess the word.
       expect(git('show', `${run.branch_name}:word.txt`).toLowerCase()).toContain(WORD.toLowerCase())
+      if (real.inSpace) {
+        expect(git('show', `${run.branch_name}:made.txt`)).toBe('nothing')
+        const uses = getWaveSteps(db, 'real-run').find((s) => s.stepName === 'agent')?.toolUses
+        expect(uses?.[0], transcript.join('\n')).toMatchObject({ tool: 'isolated-run-space', action: 'run' })
+        const sent = mocked?.requests.join('\n') ?? ''
+        if (mocked != null) expect(sent).toContain('It found nothing')
+        expect(sent).not.toContain(PRIVATE)
+        const offered = (mocked?.requests ?? []).flatMap((body) => ((JSON.parse(body) as { tools?: Array<{ name?: string; type?: string; function?: { name: string } }> }).tools ?? []).map((t) => t.name ?? t.function?.name ?? t.type))
+        expect(offered.filter((name) => /^(Bash|PowerShell|Web|exec_command|write_stdin|shell|run_terminal|monitor|web_|spawn|workflow|Task$|Agent$|browser|computer)/.test(name ?? ''))).toEqual([])
+      }
       if (real.usesTool) {
         // The task says what to do, but not when it is done
         const uses = getWaveSteps(db, 'real-run').find((s) => s.stepName === 'agent')?.toolUses
