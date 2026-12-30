@@ -78,6 +78,7 @@ async function start({ command, limits, cwd, env = {}, input = '', onOutput, sig
   const writable = [...(system.ownHome == null ? [home, temp] : []), ...folders.write]
   const visible = [...system.programFolders(process.env), helpers, sockets, ...system.readable(folders.read, writable)]
   const locked = lockedPaths(cwd)
+  const tidyUp = await system.prepare?.({ cwd, visible, writable, locked })
   const walls: SandboxRuntimeConfig = {
     ...system.settings?.(helpers),
     network: { allowedDomains: limits.network, deniedDomains: [], strictAllowlist: true },
@@ -93,8 +94,8 @@ async function start({ command, limits, cwd, env = {}, input = '', onOutput, sig
 
   const record = new AttemptRecord()
   // Its own reports about files aren't needed beside the watch, and would hide calls from it
-  await SandboxManager.initialize(walls)
   try {
+    await SandboxManager.initialize(walls)
     const store = SandboxManager.getSandboxViolationStore()
     const fromProxy: Attempt[] = []
     let known = store.getTotalCount()
@@ -164,6 +165,7 @@ async function start({ command, limits, cwd, env = {}, input = '', onOutput, sig
   } finally {
     SandboxManager.cleanupAfterCommand()
     await SandboxManager.reset()
+    tidyUp?.()
   }
 }
 

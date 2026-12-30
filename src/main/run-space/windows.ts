@@ -1,10 +1,14 @@
-import { spawn } from 'child_process'
+import { execFile, spawn } from 'child_process'
 import { randomBytes } from 'crypto'
-import { existsSync } from 'fs'
-import { join } from 'path'
+import { existsSync, mkdirSync, rmSync, statSync } from 'fs'
+import { homedir } from 'os'
+import { basename, dirname, join, sep } from 'path'
+import { promisify } from 'util'
 import { createInterface } from 'readline'
 import { helperFolder } from './helpers'
 import { ownPrograms, type SpaceSystem, type Watch } from './system'
+
+const run = promisify(execFile)
 
 const program = (helpers: string): string => join(helpers, 'srt-win', process.arch, 'srt-win.exe')
 
@@ -63,6 +67,22 @@ async function startFollowing(): Promise<{ follow: Watch['follow']; stop: () => 
   }
 }
 
+/**
+ * Node.js and others look at each folder on the way to a file. In the person's
+ * own folder that is refused, so it is allowed here: only to see that they are
+ * there, not what is in them.
+ */
+async function showWay(paths: string[]): Promise<void> {
+  const home = homedir()
+  const folders = new Set<string>()
+  for (const path of paths) for (let up = dirname(path); up.startsWith(home + sep); up = dirname(up)) folders.add(up)
+  const { srt, srtWin } = await library()
+  const sid = (await srt.checkWindowsSandboxStatusAsync({ srtWin })).user.groupSid
+  if (sid == null) return
+  // Folders of another account can't be changed. Then a command says itself what it can't open.
+  await Promise.allSettled([...folders].map((folder) => run('icacls.exe', [folder, '/grant', `*${sid}:(RA,S)`], { windowsHide: true })))
+}
+
 /** A line that sets a variable in cmd.exe. Its rules leave no way to write these characters. */
 function setVariable(name: string, value: string): string {
   if (/["%\r\n]/.test(value)) throw new Error(`The variable ${name} can't have " or % or a line break in it on Windows.`)
@@ -87,9 +107,18 @@ export const windows: SpaceSystem = {
     const variables = [`set "HOME=${own}\\home"`, `set "USERPROFILE=${own}\\home"`, `set "TEMP=${own}\\tmp"`, `set "TMP=${own}\\tmp"`, ...Object.entries(env).map(([name, value]) => setVariable(name, value))]
     return { command: [`mkdir "${own}\\home" "${own}\\tmp"`, ...variables, command].join('& '), tidy: `rmdir /s /q "${own}"` }
   },
-  watch: async (_wrapped, { cwd, writable }) => {
+  prepare: async ({ cwd, visible, writable, locked }) => {
     // A rule for a file that doesn't exist has no effect here, and this file holds the limits
     if (writable.some((folder) => folder === cwd) && !existsSync(join(cwd, 'shopfloor.yaml'))) throw new Error(`There is no shopfloor.yaml in ${cwd}. On Windows, a run space needs one, or a command could make it and choose its own limits.`)
+    // For a path that is missing, the library makes an empty file. Shopfloor's own folder has to be a folder.
+    for (const path of locked) if (basename(path) === '.shopfloor') mkdirSync(path, { recursive: true })
+    const missing = locked.filter((path) => !existsSync(path))
+    await showWay([...visible, ...writable])
+    return () => {
+      for (const path of missing) if (statSync(path, { throwIfNoEntry: false })?.size === 0) rmSync(path, { force: true })
+    }
+  },
+  watch: async () => {
     const { follow, stop } = await startFollowing()
     return { attach: () => undefined, finish: async () => stop(), programAt: () => undefined, follow }
   },

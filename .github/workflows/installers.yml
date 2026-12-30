@@ -54,10 +54,7 @@ jobs:
       # What an isolated run space needs (ADR-022)
       - name: Prepare for run spaces
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y bubblewrap socat ripgrep strace
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        run: sh scripts/allow-sandboxes.sh
       - name: Test the packaged app (Linux)
         if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum pnpm run smoke:packaged

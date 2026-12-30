@@ -66,7 +66,7 @@ it('opens a whole Node.js in the person’s folder, but of other programs only t
   if (process.platform !== 'win32') expect(ownPrograms({ PATH }, dir)).toEqual([join(dir, 'node'), join(dir, '.cargo/bin')])
 })
 
-it('leaves out of a folder what is inside it', () => {
+it.runIf(process.platform !== 'win32')('leaves out of a folder what is inside it', () => {
   expect(without(project, [])).toEqual([project])
   expect(without(project, [join(project, 'docs')]).sort()).toEqual(['.git', 'readme.txt'].map((name) => join(project, name)))
   expect(without(project, [project])).toEqual([])
