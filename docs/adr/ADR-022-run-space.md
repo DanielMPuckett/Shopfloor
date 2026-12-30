@@ -74,6 +74,7 @@ A command could leave something behind for a program outside. In a run's copy it
 `.claude`, `.codex`, `.grok` or `.mcp.json`, and the project's git hooks don't run when Shopfloor commits
 the work of such a run. **A later step without `run_space` runs the changed project with no walls**, so
 use it on those steps too. Tool servers attached to an agent step run outside as well.
+
 ### macOS
 
 - The system's log says what it blocked. Shopfloor waits until its own mark shows up in the log before the
