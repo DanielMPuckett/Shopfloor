@@ -5,7 +5,7 @@ Runs any command, app or AI agent with limits on files and network, then resets.
 - **Group:** Safe sandbox, Used by every field
 - **Who uses it:** Developers, security testers, AI agent users
 - **Existing products:** Docker Desktop, Windows Sandbox, sandbox-runtime
-- **Status:** Being built. The command works on Linux and macOS; the screen and the lesson follow.
+- **Status:** Being built. The command works on all three systems; the screen and the lesson follow.
 
 ## What it must do
 
