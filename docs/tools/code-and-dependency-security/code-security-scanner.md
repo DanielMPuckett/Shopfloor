@@ -37,7 +37,7 @@ An agent's change is scanned, findings return to the same agent, and the loop st
   exec: shopfloor tool code-security-scanner scan
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

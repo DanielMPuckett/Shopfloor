@@ -1,5 +1,7 @@
 import * as React from 'react'
 import { Plus, Upload } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { LIBRARY_KINDS } from '@shared/library/kinds'
 import type { ConfigImportDraft, LibraryItem, LibraryItemKind } from '@shared/ipc-types'
 import { ImportReview } from '@components/library/ImportReview'
 import { KIND_LABEL, LibraryItemEditor, type LibraryTarget } from '@components/library/LibraryItemEditor'
@@ -20,6 +22,7 @@ function targetKey(target: LibraryTarget): string {
 }
 
 export function Library(): React.JSX.Element {
+  const navigate = useNavigate()
   const [items, setItems] = React.useState<LibraryItem[] | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const [target, setTarget] = React.useState<LibraryTarget | null>(null)
@@ -107,6 +110,14 @@ export function Library(): React.JSX.Element {
               </section>
             )
           })}
+          <section aria-label="For tools" className="mb-3">
+            <h2 className="px-6 py-1 text-xs font-medium text-text-muted">For tools</h2>
+            {Object.values(LIBRARY_KINDS).map(({ id, plural }) => (
+              <button key={id} type="button" onClick={() => leave(() => void navigate(`/library/${id}`))} className="block w-full truncate px-6 py-1.5 text-left capitalize text-text hover:bg-bg-raised">
+                {plural}
+              </button>
+            ))}
+          </section>
         </nav>
         <div className="min-w-0 flex-1 overflow-y-auto">
           {drafts.length > 0 ? (

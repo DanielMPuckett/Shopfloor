@@ -37,7 +37,7 @@ A notebook runs with new data each night and its key numbers become checks for t
   exec: shopfloor tool code-notebook run
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

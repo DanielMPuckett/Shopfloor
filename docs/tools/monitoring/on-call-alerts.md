@@ -38,7 +38,7 @@ An alert waits while an agent gathers facts, then reaches a person with the like
   exec: shopfloor tool on-call-alerts status
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

@@ -56,6 +56,11 @@ jobs:
       - name: Type check
         run: pnpm typecheck
 
+      # What an isolated run space needs (ADR-022). Ubuntu doesn't let programs make their own by default.
+      - name: Prepare for run spaces
+        if: runner.os == 'Linux'
+        run: sh scripts/allow-sandboxes.sh
+
       - name: Unit tests
         run: pnpm test
 

@@ -38,7 +38,7 @@ A small fix is tested, sent to 10 percent of users and extended only if crashes 
   exec: shopfloor tool over-the-air-updater release
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

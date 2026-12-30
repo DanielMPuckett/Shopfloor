@@ -37,7 +37,7 @@ When a connection test fails, the pipeline records a short capture and an agent 
   exec: shopfloor tool packet-analyzer analyze
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

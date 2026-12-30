@@ -158,7 +158,8 @@ const GATE_KIND_LABELS: Partial<Record<string, string>> = {
   'risky-action': 'Risky action',
   'manual-takeover': 'Manual takeover',
   'handoff-stop': 'Handoff stop',
-  'file-overlap': 'File overlap with another run'
+  'file-overlap': 'File overlap with another run',
+  'tool-approval': 'Wants to use a tool'
 }
 
 async function loadPausedRunItems(

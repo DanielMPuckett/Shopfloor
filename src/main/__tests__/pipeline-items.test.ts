@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import type Database from 'better-sqlite3'
@@ -9,6 +9,11 @@ import { IPC_CHANNELS } from '../../shared/ipc-types'
 import { getDatabase } from '../db/database'
 import { getWaveSteps } from '../game/wave-service'
 import { executePipeline, requestManualTakeover, resolveGate, type PipelineContext } from '../pipeline/runner'
+import type { TaskAttachment } from '../../shared/item-types'
+import { findToolAction } from '../../shared/tools'
+import { buildCommand } from '../testing/build-command'
+import { taskAsItem } from '../tasks/task-items'
+import { listTasks } from '../tasks/task-status'
 import { describeInputs, parseReturnedItems, type StepInputs } from '../pipeline/step-items'
 
 // ---------------------------------------------------------------------------
@@ -18,7 +23,19 @@ import { describeInputs, parseReturnedItems, type StepInputs } from '../pipeline
 // ---------------------------------------------------------------------------
 
 let dir: string
-const { agent } = vi.hoisted(() => ({ agent: vi.fn() }))
+const { agent, program } = vi.hoisted(() => ({ agent: vi.fn(), program: { path: '' } }))
+/** For an agent that does more than answer. */
+let agentTurn: ((name: string, ctx: RunContext) => Promise<string>) | null = null
+
+// The app's command, which is only built with the app
+vi.mock('../tools/shopfloor-command', () => ({
+  shopfloorProgram: () => ({ command: process.execPath, args: [program.path], env: {} }),
+  withShopfloorCommand: (env: NodeJS.ProcessEnv) => ({ ...env })
+}))
+beforeAll(async () => {
+  program.path = await buildCommand()
+})
+afterAll(() => rmSync(program.path, { force: true }))
 
 vi.mock('electron', () => ({ app: { getPath: vi.fn(() => ':memory:') } }))
 vi.mock('../worktree/manager', () => ({
@@ -35,7 +52,8 @@ vi.mock('../providers/registry', () => ({
       name: 'ollama',
       execute: (step: InvokeModelStep, ctx: RunContext) =>
         (async function* () {
-          yield { type: 'token' as const, content: agent(step.name, ctx) as string, timestamp: 0 }
+          const said = agentTurn != null ? await agentTurn(step.name, ctx) : (agent(step.name, ctx) as string)
+          yield { type: 'token' as const, content: said, timestamp: 0 }
         })()
     }))
   }
@@ -78,8 +96,19 @@ function node(id: string, step: GraphNode['step'], extra: Partial<GraphNode> = {
   return { id, name: id, step, inputPorts: [port('in')], outputPorts: [port('out')], rules: [], ...extra }
 }
 
-/** What a script received, one entry for each time it ran. */
+/** What a script received, one entry for each time it ran. Leaves out the run's own task, which every first step gets. */
 function received(id: string): Ports[] {
+  return receivedAll(id).map((ports) =>
+    Object.fromEntries(
+      Object.entries(ports).flatMap(([name, items]) => {
+        const others = items.filter((item) => (item.value as { id?: string } | null)?.id == null)
+        return others.length > 0 || items.length === 0 ? [[name, others]] : []
+      })
+    )
+  )
+}
+
+function receivedAll(id: string): Ports[] {
   const file = join(dir, `${id}.log`)
   if (!existsSync(file)) return []
   return readFileSync(file, 'utf8')
@@ -127,6 +156,7 @@ beforeEach(() => {
   db.prepare("INSERT INTO runs (id, task_id, status) VALUES (?, 't', 'pending')").run(runId)
   send.mockReset()
   agent.mockReset().mockReturnValue('reply')
+  agentTurn = null
 })
 
 afterEach(() => {
@@ -165,7 +195,7 @@ const ok = { status: 'success', error: null }
 
 describe('items passed along an edge', () => {
   it('reach the next custom step unchanged, each on the port its edge leads to', async () => {
-    const circuit = { parts: [{ ref: 'R1', ohms: 4700 }], note: 'quotes " and\nnew lines' }
+    const circuit = { name: 'Sensor', parts: [{ ref: 'R1', ohms: 4700 }], nets: [], note: 'quotes " and\nnew lines' }
     const draw = script('draw', `give({ circuit: [{ value: ${JSON.stringify(circuit)} }], notes: [{ value: 'n1' }, { value: 'n2' }] })`, {
       outputPorts: [port('circuit', 'circuit'), port('notes', 'text')]
     })
@@ -190,7 +220,7 @@ describe('items passed along an edge', () => {
   })
 
   it('reach an agent in its prompt, and its reply goes on to the next step', async () => {
-    const first = script('first', "give({ out: [{ type: 'finding', value: { severity: 'high' } }] })")
+    const first = script('first', "give({ out: [{ type: 'finding', value: { title: 'Loose wire', severity: 'high' } }] })")
     const review = node('review', { type: 'invoke-model', name: 'review', model: 'ollama/x' })
     const last = script('last', '')
 
@@ -240,6 +270,284 @@ describe('items passed along an edge', () => {
   })
 })
 
+describe('the run’s own task', () => {
+  const own = { type: 'task', value: { id: 't', title: 't' } }
+  const from = { tool: 'Schematic editor', madeBy: 'you', at: '2026-12-29T20:00:00Z' }
+  const attached = (id: string, value = 'x'): TaskAttachment => ({ id, name: id, item: { type: 'text', value }, from })
+  const withItems = (...attachments: TaskAttachment[]): PortItem => ({ type: 'task', value: { id: 't', title: 't', attachments } })
+
+  it('goes to the first steps, on a port that takes it, and not to later ones', async () => {
+    const nodes = [
+      script('any', 'give({ out: [] })'),
+      script('own', 'give({ out: [] })', { inputPorts: [port('text', 'text'), port('task', 'task')] }),
+      script('neither', 'give({ out: [] })', { inputPorts: [port('text', 'text')] }),
+      script('later', '')
+    ]
+    expect(await run(graph(nodes, ['any.out>later.in']))).toEqual(ok)
+    expect(receivedAll('any')).toEqual([{ in: [own] }])
+    expect(receivedAll('own')).toEqual([{ task: [own] }])
+    expect(receivedAll('neither')).toEqual([{}])
+    expect(receivedAll('later')).toEqual([{ in: [] }])
+  })
+
+  it('keeps what steps attach to it, and brings it to the next run', async () => {
+    const give = (...a: TaskAttachment[]): string => `give({ out: [${JSON.stringify(withItems(...a))}] })`
+    const nodes = [script('a', give(attached('one'), attached('two'))), script('b', give(attached('two', 'better')))]
+    expect(await run(graph(nodes, ['a.out>b.in']))).toEqual(ok)
+    // A step that leaves something out doesn't remove it
+    expect(taskAsItem(db, 't')).toEqual(withItems(attached('one'), attached('two', 'better')))
+    expect(listTasks(db, 'p')[0].items).toEqual([
+      { id: 'one', name: 'one', type: 'text', from },
+      { id: 'two', name: 'two', type: 'text', from }
+    ])
+    await run(graph([script('next', '')]))
+    expect(receivedAll('next')).toEqual([{ in: [withItems(attached('one'), attached('two', 'better'))] }])
+  })
+
+  it('keeps what a failed check attached', async () => {
+    await run(graph([script('a', `give({ out: [${JSON.stringify(withItems(attached('why')))}] }); process.exitCode = 1`, { rules: [loopRule('none')] })]))
+    expect(listTasks(db, 'p')[0].items).toHaveLength(1)
+  })
+
+  it('is not told twice to an agent, unless something is attached', () => {
+    const inputs = (...items: PortItem[]): StepInputs => ({ ports: { in: items }, items, feedback: [], received: true })
+    expect(describeInputs(inputs(own), 't').text).toBe('')
+    expect(describeInputs(inputs(own), 'other').text).toContain('"title": "t"')
+    const { text: shown } = describeInputs(inputs(withItems(attached('one', 'alone'), attached('two', 'only here')), text('alone')), 't')
+    expect(shown.match(/alone/g)).toHaveLength(1)
+    expect(shown).toContain('only here')
+  })
+})
+
+describe('a step that can only return text', () => {
+  it('fails when its ports hold something else', async () => {
+    const say = script('say', "console.log('hi')", { outputPorts: [port('out', 'circuit')] })
+    expect(await run(graph([say]))).toEqual({ status: 'failed', error: 'Step "say" should return circuit items, but it only returned text.' })
+  })
+
+  it('still says what went wrong to the step that handles it', async () => {
+    const risky = script('risky', "console.error('no power'); process.exitCode = 1", {
+      outputPorts: [port('out', 'circuit')],
+      rules: [{ id: 'f', kind: 'fallback', tier: 'locked', governanceScope: 'both', fallbackEdgeId: 'risky.out>fix.in' }]
+    })
+    expect(await run(graph([risky, script('fix', '')], ['risky.out>fix.in']))).toEqual(ok)
+    expect(received('fix')[0]['in'][0]).toMatchObject({ type: 'text', value: expect.stringContaining('no power') as string })
+  })
+})
+
+describe('an agent whose ports hold other types', () => {
+  const agentWith = (outputPorts: Port[], step: Partial<InvokeModelStep> = {}): GraphNode =>
+    node('look', { type: 'invoke-model', name: 'look', model: 'claude-x', ...step }, { outputPorts })
+  const last = (): GraphNode => script('last', '', { inputPorts: [port('t'), port('f')] })
+  const both = [port('text', 'text'), port('found', 'finding')]
+  const edges = ['look.text>last.t', 'look.found>last.f']
+  const finding = { title: 'Open door', severity: 'high' }
+  const block = (value: unknown): string => `Done.\n\`\`\`json\n${JSON.stringify(value)}\n\`\`\``
+  /** Does what an agent with file tools does. */
+  const writes = (value: unknown) => (_name: string, ctx: RunContext): string => {
+    const file = /\.shopfloor-step-outputs\/items-\w+\.json/.exec(ctx.inputText ?? '')
+    writeFileSync(join(dir, file?.[0] ?? 'none'), typeof value === 'string' ? value : JSON.stringify(value))
+    return 'Looked around.'
+  }
+
+  it('is told the format, and returns the items it writes besides its reply', async () => {
+    agent.mockImplementation(writes({ finding: [finding, { ...finding, title: 'Open window' }] }))
+    expect(await run(graph([agentWith(both), last()], edges))).toEqual(ok)
+    expect(received('last')).toEqual([
+      { t: [text('Looked around.')], f: [{ type: 'finding', value: finding }, { type: 'finding', value: { ...finding, title: 'Open window' } }] }
+    ])
+    const asked = (agent.mock.calls[0][1] as RunContext).inputText
+    expect(asked).toContain('Format of a finding item')
+    expect(asked).toContain('"critical"')
+    expect(listTasks(db, 'p')[0].items).toMatchObject([
+      { name: 'Open door', type: 'finding', from: { tool: 'Agent "look"', step: 'look' } },
+      { name: 'Open window' }
+    ])
+    // Not part of the work
+    expect(readdirSync(join(dir, '.shopfloor-step-outputs'))).toEqual([])
+  })
+
+  it('in Ollama is held to the format after its work', async () => {
+    agent.mockReturnValue(block({ finding: [finding] }))
+    expect(await run(graph([agentWith([port('found', 'finding')], { model: 'ollama/x' }), last()], ['look.found>last.f']))).toEqual(ok)
+    const { inputText, endWith } = agent.mock.calls[0][1] as RunContext
+    expect(inputText).not.toContain('JSON Schema')
+    expect(endWith?.question).toContain('finding')
+    const { finding: list } = endWith?.schema['properties'] as Record<string, { type: string; items: { required: string[]; properties: Record<string, unknown> } }>
+    expect(list).toMatchObject({ type: 'array', items: { required: ['title', 'severity'], properties: { title: { type: 'string' }, severity: { enum: ['info', 'low', 'medium', 'high', 'critical'] } } } })
+    // Not every program that writes to a format knows these
+    expect(JSON.stringify(endWith?.schema)).not.toMatch(/"(pattern|minLength|maximum|minimum|exclusiveMinimum)":/)
+  })
+
+  it('can end its reply with the items when it has no file tools', async () => {
+    agent.mockReturnValue(block({ finding: [finding] }))
+    expect(await run(graph([agentWith([port('found', 'finding')]), last()], ['look.found>last.f']))).toEqual(ok)
+    expect(received('last')[0]['f']).toEqual([{ type: 'finding', value: finding }])
+  })
+
+  it('may have nothing to report', async () => {
+    agent.mockReturnValue(block({ finding: [] }))
+    expect(await run(graph([agentWith(both), last()], edges))).toEqual(ok)
+    expect(received('last')[0]['f']).toEqual([])
+  })
+
+  it('is asked to correct a wrong item, with what was wrong and what it said', async () => {
+    agent.mockReturnValueOnce(block({ finding: [{ ...finding, severity: 'awful' }] })).mockReturnValueOnce(block({ finding: [finding] }))
+    expect(await run(graph([agentWith(both), last()], edges))).toEqual(ok)
+    expect(agent).toHaveBeenCalledTimes(2)
+    const again = (agent.mock.calls[1][1] as RunContext).inputText
+    expect(again).toContain('finding, number 1:')
+    expect(again).toContain('severity')
+    expect(again).toContain('awful')
+    expect(received('last')[0]['f']).toEqual([{ type: 'finding', value: finding }])
+  })
+
+  it('fails the step after two corrections', async () => {
+    const { status, error } = await run(graph([agentWith(both), last()], edges))
+    expect(status).toBe('failed')
+    expect(error).toContain('"look" did not return items Shopfloor can use, also after 2 corrections.')
+    expect(agent).toHaveBeenCalledTimes(3)
+    expect(received('last')).toEqual([])
+  })
+
+  it('returns files it made, with their real size and fingerprint', async () => {
+    writeFileSync(join(dir, 'a.pcap'), 'abc')
+    agent.mockImplementation(writes({ capture: [{ name: 'a', kind: 'network', file: { path: 'a.pcap', bytes: 9 } }] }))
+    expect(await run(graph([agentWith([port('found', 'capture')]), last()], ['look.found>last.f']))).toEqual(ok)
+    expect(received('last')[0]['f'][0].value).toEqual({
+      name: 'a',
+      kind: 'network',
+      file: { path: 'a.pcap', bytes: 3, sha256: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad' }
+    })
+  })
+
+  it.each([
+    ['is not there', { path: 'gone.pcap' }, 'the file "gone.pcap" does not exist.'],
+    ['is outside the project', { path: '../a.pcap' }, 'inside the project'],
+    ['is in Shopfloor’s own folder', { path: 'a.pcap', in: 'data' }, 'can only return files from the project folder']
+  ])('can not return a file that %s', async (_case, file, problem) => {
+    agent.mockImplementation(writes({ capture: [{ name: 'a', kind: 'network', file }] }))
+    expect((await run(graph([agentWith([port('found', 'capture')])]))).error).toContain(problem)
+  })
+
+  it.each([
+    ['broken JSON', '{', 'not valid JSON'],
+    ['a list', [], 'must be an object'],
+    ['a type nobody asked for', { finding: [], circuit: [] }, '"circuit" is not one of the types'],
+    ['no list for its type', {}, '"finding" must hold a list'],
+    ['too many', { finding: [finding, finding] }, 'may return only 1']
+  ])('is told about %s', async (_case, value, problem) => {
+    agent.mockImplementation(writes(value))
+    expect((await run(graph([agentWith([{ ...port('found', 'finding'), maxItems: 1 }])]))).error).toContain(problem)
+  })
+
+  it('keeps what every run of a per-item step made', async () => {
+    const list = script('list', "give({ out: [1, 2].map((value) => ({ type: 'number', value })) })")
+    const each = node('each', { type: 'per-item', name: 'each', subPipelineName: 'sub', waitForAll: true })
+    agent.mockImplementation(writes({ finding: [finding] }))
+    expect(await run({ default: graph([list, each], ['list.out>each.in']), sub: graph([agentWith(both)]) })).toEqual(ok)
+    expect(listTasks(db, 'p')[0].items).toHaveLength(2)
+  })
+})
+
+describe('an agent that uses Shopfloor’s tools', () => {
+  const CHECK = 'work-board-and-backlog/check-ready'
+  const NAME = 'work_board_and_backlog_check_ready'
+  const worker = (tools?: string[]): GraphNode => node('work', { type: 'invoke-model', name: 'work', model: 'ollama/x', ...(tools != null ? { tools } : {}) })
+  const lastTry = (): ReturnType<typeof getWaveSteps>[number] | undefined => getWaveSteps(db, runId).find((s) => s.stepName === 'work')
+  /** Lets the agent call its tools, one after the other. */
+  const calls = (...args: Array<Record<string, unknown>>): string[] => {
+    const answers: string[] = []
+    agentTurn = async (_name, ctx) => {
+      for (const arg of args) answers.push((await ctx.mcpTools?.get(NAME)?.call(arg))?.content ?? 'no such tool')
+      return 'Done.'
+    }
+    return answers
+  }
+  const ready = { type: 'task', value: { title: 'New', description: 'Do it', doneWhen: [{ text: 'It works' }] } }
+
+  it('is given only the actions its step names', async () => {
+    const seen: string[][] = []
+    agentTurn = async (_name, ctx) => {
+      seen.push([...(ctx.mcpTools?.keys() ?? [])])
+      return 'Done.'
+    }
+    expect(await run(graph([worker([CHECK]), worker()].map((n, i) => ({ ...n, id: `n${i}`, step: { ...n.step, name: `work${i}` } })), ['n0.out>n1.in']))).toEqual(ok)
+    expect(seen).toEqual([[NAME], []])
+  })
+
+  it('gets the tool’s answer, and the run keeps each use', async () => {
+    const answers = calls({ items: [ready] }, { items: [{ type: 'finding', value: {} }] }, { speed: 9 })
+    expect(await run(graph([worker([CHECK])]))).toEqual(ok)
+    expect(JSON.parse(answers[0])).toMatchObject({ passed: true, summary: 'Ready to start: 1' })
+    expect(answers[1]).toMatch(/^Error: Item 1: /)
+    expect(answers[2]).toBe('Error: There is no setting "speed".')
+    const uses = lastTry()?.toolUses
+    expect(uses).toMatchObject([
+      { tool: 'work-board-and-backlog', action: 'check-ready', result: { passed: true, summary: 'Ready to start: 1' } },
+      { problem: expect.stringContaining('Item 1') as string },
+      { problem: 'There is no setting "speed".' }
+    ])
+    expect(JSON.parse(uses?.[0].input ?? '')).toEqual({ items: [ready] })
+  })
+
+  it('can’t start with a tool that Shopfloor doesn’t have', async () => {
+    expect((await run(graph([worker(['work-board-and-backlog/fly'])]))).error).toContain('which Shopfloor doesn\'t have')
+    expect(agent).not.toHaveBeenCalled()
+  })
+
+  describe('that needs a person', () => {
+    const action = findToolAction(CHECK)?.action as { approval?: string }
+    beforeEach(() => (action.approval = 'It costs money.'))
+    afterEach(() => delete action.approval)
+    const pause = (): Promise<string> =>
+      vi.waitFor(() => {
+        const { context_json: context } = db.prepare('SELECT context_json FROM run_pauses WHERE resolved_at IS NULL').get() as { context_json: string }
+        return (JSON.parse(context) as { prompt: string }).prompt
+      })
+
+    it('waits, and runs once it is allowed', async () => {
+      const answers = calls({ items: [ready] })
+      const done = run(graph([worker([CHECK])]))
+      expect(await pause()).toContain('It costs money.')
+      expect(answers).toEqual([])
+      resolveGate(runId, 'work', 'approve')
+      expect(await done).toEqual(ok)
+      expect(JSON.parse(answers[0])).toMatchObject({ passed: true })
+    })
+
+    it('tells the agent when it is not allowed', async () => {
+      const answers = calls({ items: [ready] })
+      const done = run(graph([worker([CHECK])]))
+      await pause()
+      resolveGate(runId, 'work', 'reject')
+      expect(await done).toEqual(ok)
+      expect(answers[0]).toMatch(/^Error: A person did not allow this/)
+      expect(lastTry()?.toolUses).toMatchObject([{ problem: expect.stringContaining('did not allow') as string }])
+    })
+
+    it('no longer asks once the agent has given up waiting', async () => {
+      agentTurn = async (_name, ctx) => {
+        ctx.mcpTools?.get(NAME)?.call({ items: [ready] }).catch(() => undefined)
+        await pause()
+        return 'I went on without it.'
+      }
+      expect(await run(graph([worker([CHECK])]))).toEqual(ok)
+      expect(db.prepare('SELECT COUNT(*) AS n FROM run_pauses WHERE resolved_at IS NULL').get()).toEqual({ n: 0 })
+      expect(resolveGate(runId, 'work', 'approve')).toBeFalsy()
+      expect(lastTry()?.toolUses).toBeUndefined()
+    })
+
+    it('waits in a tool’s own step too, which fails when it is not allowed', async () => {
+      const step = node('check', { type: 'custom', name: 'check', exec: 'shopfloor tool work-board-and-backlog check-ready' })
+      const done = run(graph([step]))
+      expect(await pause()).toContain('Check that a task is ready')
+      resolveGate(runId, 'check', 'reject')
+      expect((await done).error).toContain('A person did not allow "Check that a task is ready"')
+    })
+  })
+})
+
 describe('items after a failure', () => {
   const failing = (body: string): GraphNode =>
     script('risky', body, {
@@ -247,9 +555,9 @@ describe('items after a failure', () => {
     })
 
   it('are the ones the failed command returned', async () => {
-    const risky = failing("give({ out: [{ type: 'finding', value: 'bad wiring' }] }); process.exitCode = 1")
+    const risky = failing("give({ out: [{ type: 'problem', value: 'bad wiring' }] }); process.exitCode = 1")
     expect(await run(graph([risky, script('fix', '')], ['risky.out>fix.in']))).toEqual(ok)
-    expect(received('fix')).toEqual([{ in: [{ type: 'finding', value: 'bad wiring' }] }])
+    expect(received('fix')).toEqual([{ in: [{ type: 'problem', value: 'bad wiring' }] }])
   })
 
   it.each(['out: []', "other: [{ value: 'x' }]"])('are the error when it returned { %s }', async (given) => {
@@ -486,7 +794,7 @@ describe('how strict a rule is', () => {
 describe('items in a loop', () => {
   it('replace those of a side branch that joins the path again later', async () => {
     const nodes = [
-      script('make', "give({ out: [{ type: 'text', value: 'draft ' + (input.in ? 2 : 1) }] })"),
+      script('make', "give({ out: [{ type: 'text', value: 'draft ' + input.in.length }] })"),
       script('side', 'give({ out: input.in })'),
       script('away', ''),
       script('check', "give({ out: input.in }); process.exitCode = input.in[0].value === 'draft 1' ? 1 : 0", {
@@ -512,7 +820,7 @@ describe('items in a loop', () => {
       sub: graph([script('work', "give({ out: [{ value: input.in[0].value.name ?? input.in[0].value }] })")])
     }
     expect(await run(pipelines)).toEqual(ok)
-    expect(received('work').map((ports) => ports['in'][0].value)).toEqual([{ name: 'old', dependsOn: [] }, 'no plan'])
+    expect(received('work').map((ports) => ports['in'][0].value)).toEqual([{ name: 'old', title: 'old', dependsOn: [] }, 'no plan'])
   })
 
   it('bring the original input and only the latest feedback, and every step in the loop runs again', async () => {
@@ -526,7 +834,7 @@ describe('items in a loop', () => {
       script(
         'check',
         `const n = fs.readFileSync(__filename.replace('.cjs', '.log'), 'utf8').trim().split('\\n').length
-give({ out: n < 3 ? [{ type: 'finding', value: n }] : input.in })
+give({ out: n < 3 ? [{ type: 'problem', value: n }] : input.in })
 process.exitCode = n < 3 ? 1 : 0`,
         { rules: [loopRule('check.out>make.feedback')] }
       ),
@@ -538,8 +846,8 @@ process.exitCode = n < 3 ? 1 : 0`,
     const brief = [text('brief')]
     expect(received('make')).toEqual([
       { in: brief },
-      { in: brief, feedback: [{ type: 'finding', value: 1 }] },
-      { in: brief, feedback: [{ type: 'finding', value: 2 }] }
+      { in: brief, feedback: [{ type: 'problem', value: 1 }] },
+      { in: brief, feedback: [{ type: 'problem', value: 2 }] }
     ])
     expect(received('check')).toEqual([{ in: [text('draft 2')] }, { in: [text('draft 3')] }, { in: [text('draft 4')] }])
     expect(received('last')).toEqual([{ in: [text('draft 4')] }])
@@ -548,7 +856,7 @@ process.exitCode = n < 3 ? 1 : 0`,
   it('make a join inside the loop wait for new items from every branch', async () => {
     const pass = 'give({ out: input.in })'
     const nodes = [
-      script('make', "give({ out: [{ type: 'text', value: 'try ' + (input.in ? 2 : 1) }] })"),
+      script('make', "give({ out: [{ type: 'text', value: 'try ' + input.in.length }] })"),
       script('b1', pass),
       script('b2', pass),
       script('join', "give({ out: [{ value: 'again' }] }); process.exitCode = input.in[0].value === 'try 1' ? 1 : 0", {
@@ -610,12 +918,15 @@ describe('items at a per-item step', () => {
       sub: graph([script('work', '')])
     }
     expect(await run(pipelines)).toEqual(ok)
-    expect(received('work')).toEqual([{ in: [{ type: 'task', value: tasks[1] }] }, { in: [{ type: 'task', value: tasks[0] }] }])
+    expect(received('work')).toEqual([
+      { in: [{ type: 'task', value: { ...tasks[1], title: 'a' } }] },
+      { in: [{ type: 'task', value: { ...tasks[0], title: 'b' } }] }
+    ])
   })
 
   it('can be missing: a step that starts the pipeline runs once, and again on a retry', async () => {
     const first = each({}, { rules: [loopRule('each.out>each.in')] })
-    const work = script('work', 'process.exitCode = input.in ? 0 : 1')
+    const work = script('work', 'process.exitCode = input.in.length > 1 ? 0 : 1')
     const pipelines = {
       default: graph([first, script('last', '')], ['each.out>each.in', 'each.out>last.in']),
       sub: graph([work])
@@ -672,6 +983,12 @@ describe('items at a per-item step', () => {
 })
 
 describe('items a run starts with', () => {
+  it('must have the right format', async () => {
+    const entryPoints = [{ id: 'ep', kind: 'manual' as const, targetNodeId: 'first', defaultInputItems: [{ type: 'secret-ref', value: 'hunter2' }] }]
+    const result = await run(graph([script('first', '')], [], { entryPoints }), { entryPointId: 'ep' })
+    expect(result.error).toMatch(/starting items can't be used: a secret-ref item has the wrong format/)
+  })
+
   it('go to the port that suits each one', async () => {
     const first = script('first', '', { inputPorts: [port('any'), port('pr', 'pr')] })
     const inputItems = [{ type: 'pr', value: 1 }, text('hi')]
@@ -726,9 +1043,9 @@ describe('parseReturnedItems', () => {
   const target = node('n', { type: 'custom', name: 'n', exec: '' }, { outputPorts: [port('a', 'text'), port('b')] })
 
   it('uses the port’s type for items without one', () => {
-    expect(parseReturnedItems('\uFEFF{"a":[{"value":""}],"b":[{"type":"pr","value":null}]}', target)).toEqual({
+    expect(parseReturnedItems('\uFEFF{"a":[{"value":""}],"b":[{"type":"pr","value":3}]}', target)).toEqual({
       a: [text('')],
-      b: [{ type: 'pr', value: null }]
+      b: [{ type: 'pr', value: 3 }]
     })
   })
 
@@ -738,7 +1055,10 @@ describe('parseReturnedItems', () => {
     ['{"a":{}}', /must hold a list/],
     ['{"a":["x"]}', /needs a "value"/],
     ['{"a":[{"type":1,"value":1}]}', /not text/],
-    ['{"a":[{"type":"image","value":1}]}', /takes "text" items, not "image"/]
+    ['{"a":[{"type":"image","value":1}]}', /takes "text" items, not "image"/],
+    ['{"b":[{"type":"finding","value":{"title":"Loose wire"}}]}', /on port "b", a finding item has the wrong format: "severity" is missing/],
+    ['{"b":[{"type":"pr","value":1,"version":2}]}', /newer Shopfloor/],
+    ['{"b":[{"type":"pr","value":1,"version":"1"}]}', /not a whole number/]
   ])('refuses %s', (raw, message) => {
     expect(() => parseReturnedItems(raw, target)).toThrow(message)
   })

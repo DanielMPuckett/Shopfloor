@@ -1,15 +1,19 @@
 import * as React from 'react'
 import { DndContext, DragOverlay, PointerSensor, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { Plus } from 'lucide-react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import type { Project, Task, TaskStage } from '@shared/ipc-types'
 import { STAGES, TaskCard, type BoardTask, type TaskCardActions } from '@components/board/TaskCard'
 import { TaskDialog } from '@components/board/TaskDialog'
+import { AttachItemDialog } from '@components/board/AttachItemDialog'
 import { Button } from '@components/ui/Button'
 import { Dialog, DialogContent } from '@components/ui/Dialog'
 import { Input } from '@components/ui/Input'
 import { Select } from '@components/ui/Select'
 import { toast } from '@components/ui/Toast'
+import { LearnButton, LessonPanel } from '@components/tools/lessons/LessonPanel'
+import type { WorkBoardState } from '@components/tools/lessons/work-board'
+import { WORK_BOARD, type SentState } from '@renderer/lib/send-to'
 import { errorReason } from '@renderer/lib/error-reason'
 import { cn } from '@renderer/lib/utils'
 import { useAppStore } from '@stores/appStore'
@@ -17,8 +21,9 @@ import { useAppStore } from '@stores/appStore'
 const REFRESH_MS = 2000
 
 /** The tasks of these projects, read again and again so that cards move with their runs. */
-function useBoardTasks(projects: Project[]): { items: BoardTask[] | null; unreadable: Project[]; refresh: () => Promise<void> } {
+function useBoardTasks(projects: Project[]): { items: BoardTask[] | null; loaded: Project[]; unreadable: Project[]; refresh: () => Promise<void> } {
   const [items, setItems] = React.useState<BoardTask[] | null>(null)
+  const [loaded, setLoaded] = React.useState<Project[]>([])
   const [unreadable, setUnreadable] = React.useState<Project[]>([])
   const latest = React.useRef<symbol>()
 
@@ -28,6 +33,7 @@ function useBoardTasks(projects: Project[]): { items: BoardTask[] | null; unread
     // One that was asked for later has the newer answer
     if (turn !== latest.current) return
     setItems(lists.flatMap((list, i) => (list.status === 'fulfilled' ? list.value : []).map((task) => ({ task, project: projects[i] }))))
+    setLoaded(projects)
     setUnreadable(projects.filter((_, i) => lists[i].status === 'rejected'))
   }, [projects])
 
@@ -40,7 +46,7 @@ function useBoardTasks(projects: Project[]): { items: BoardTask[] | null; unread
     }
   }, [refresh])
 
-  return { items, unreadable, refresh }
+  return { items, loaded, unreadable, refresh }
 }
 
 interface ColumnProps extends TaskCardActions {
@@ -107,14 +113,20 @@ function AddTask({ projectId, onAdded }: { projectId: string; onAdded: () => voi
 export function Board(): React.JSX.Element {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  /** What Send to brought here, until it is attached or left. */
+  const sent = (useLocation().state as SentState | null)?.sent
   const all = useAppStore((s) => s.projects)
   const [picked, setPicked] = React.useState('all')
 
   const shown = id ?? picked
   const projects = React.useMemo(() => (shown === 'all' ? all : all.filter((p) => p.id === shown)), [all, shown])
-  const { items, unreadable, refresh } = useBoardTasks(projects)
+  const { items, loaded, unreadable, refresh } = useBoardTasks(projects)
 
   const [editing, setEditing] = React.useState<BoardTask | null>(null)
+  // Sent from the open task: the question comes in its place
+  React.useEffect(() => {
+    if (sent != null) setEditing(null)
+  }, [sent])
   const [deleting, setDeleting] = React.useState<BoardTask | null>(null)
   const [dragged, setDragged] = React.useState<Task | null>(null)
   // A click opens the task, so a drag only starts after some distance.
@@ -155,6 +167,7 @@ export function Board(): React.JSX.Element {
     <div className="flex h-full flex-col">
       <header className="flex items-center justify-between gap-3 border-b border-border px-5 py-3">
         <h1 className="text-lg font-bold text-text">{id == null ? 'All boards' : 'Board'}</h1>
+        {id != null && <LearnButton toolId={WORK_BOARD} />}
         {id == null && (
           <Select
             ariaLabel="Project"
@@ -177,19 +190,23 @@ export function Board(): React.JSX.Element {
           onDragEnd={onDragEnd}
           onDragCancel={() => setDragged(null)}
         >
-          <div className="flex min-h-0 flex-1 overflow-x-auto">
-            {STAGES.map(({ stage, label }) => (
-              <Column
-                key={stage}
-                stage={stage}
-                label={label}
-                items={items.filter(({ task }) => task.stage === stage).sort((a, b) => b.task.createdAt - a.task.createdAt)}
-                showProject={shown === 'all'}
-                {...actions}
-              >
-                {stage === 'backlog' && shown !== 'all' && <AddTask projectId={shown} onAdded={() => void refresh()} />}
-              </Column>
-            ))}
+          <div className="flex min-h-0 flex-1 max-lg:flex-col">
+            <div className="flex min-h-0 min-w-0 flex-1 overflow-x-auto">
+              {STAGES.map(({ stage, label }) => (
+                <Column
+                  key={stage}
+                  stage={stage}
+                  label={label}
+                  items={items.filter(({ task }) => task.stage === stage).sort((a, b) => b.task.createdAt - a.task.createdAt)}
+                  showProject={shown === 'all'}
+                  {...actions}
+                >
+                  {stage === 'backlog' && shown !== 'all' && <AddTask projectId={shown} onAdded={() => void refresh()} />}
+                </Column>
+              ))}
+            </div>
+            {/* Not before the tasks are here, or the lesson would take them for new ones */}
+            {loaded.some((p) => p.id === id) && <LessonPanel toolId={WORK_BOARD} state={{ tasks: items.map(({ task }) => task) } satisfies WorkBoardState} />}
           </div>
           <DragOverlay>
             {dragged != null && <p className="bg-bg-raised px-3 py-2.5 text-sm font-semibold text-text">{dragged.title}</p>}
@@ -197,6 +214,15 @@ export function Board(): React.JSX.Element {
         </DndContext>
       )}
       {editing != null && <TaskDialog key={editing.task.id} item={editing} onChanged={() => void refresh()} onClose={() => setEditing(null)} />}
+      {sent != null && id != null && items != null && (
+        <AttachItemDialog
+          projectId={id}
+          sent={sent}
+          tasks={items.map(({ task }) => task)}
+          onAttached={() => void refresh()}
+          onClose={() => void navigate(`/projects/${id}/board`, { replace: true })}
+        />
+      )}
       {deleting != null && (
         <Dialog open onOpenChange={() => setDeleting(null)}>
           <DialogContent

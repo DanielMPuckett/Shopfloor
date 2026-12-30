@@ -37,7 +37,7 @@ The Virtual circuit board sends sensor messages, and the pipeline checks that th
   exec: shopfloor tool smart-device-message-client expect
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

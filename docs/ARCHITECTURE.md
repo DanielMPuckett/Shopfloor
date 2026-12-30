@@ -298,25 +298,48 @@ steps:
 Both hold a JSON object with a list of items for each port:
 
 ```json
-{ "in": [{ "type": "circuit", "value": { "parts": ["R1", "C4"] } }] }
+{ "in": [{ "type": "finding", "value": { "title": "R1 is not connected", "severity": "high" } }] }
 ```
 
 - In a plain list of steps, the ports are called `in` and `out`. In a flowchart they are the ids of
   the node's own ports.
-- `value` can be any JSON. `type` can be left out of a returned item, which then gets the port's type.
+- `type` can be left out of a returned item, which then gets the port's type.
+- `value` can be any JSON for a type you name yourself. Shopfloor's own types have a checked format
+  ([the list](tools/how-tools-work.md#what-passes-between-tools)), and a wrong item fails the step.
+  `version` says which version of the format the item has, and can be left out.
+- The first step also gets the run's task, as a `task` item. Items attached to it in a returned `task`
+  item with the same `id` are kept with the task on the Board.
 - A port that is left out returns nothing. An unknown port or a type that doesn't fit fails the step.
 - A command that writes no file returns what it printed, as one text item.
 - A command that fails can still return items. They go to the fallback or loop step, so a check can
   exit with an error and report what it found.
-- Large files should stay in the project folder, with their path in the item.
+- Large data stays in a file in the project folder, with its path in the item, such as
+  `"file": { "path": "captures/login.pcap" }`.
+
+An agent step returns items too: give its output a type, such as `finding`, and the agent is told the
+format, checked, and asked to correct what is wrong up to two times. An output of the type `text` gets its
+reply.
+
+**Tools.** `shopfloor tool <name> <action>` runs a tool that is built into Shopfloor, and works in every
+command step, also from the installed app ([ADR-018](adr/ADR-018-tool-command.md)).
+
+An agent step can only use the actions it names. Each use is kept with the step, and an action that needs
+approval waits for a person:
+
+```yaml
+- type: invoke-model
+  name: plan
+  model: anthropic/claude-sonnet-5-5
+  tools: [work-board-and-backlog/check-ready]
+```
 
 `run-shell` and `run-tests` steps get the same two variables.
 
 ```js
 import { readFileSync, writeFileSync } from 'node:fs'
 
-const { in: circuits = [] } = JSON.parse(readFileSync(process.env.SHOPFLOOR_INPUT_ITEMS_PATH, 'utf8'))
-const findings = circuits.flatMap((item) => check(item.value))
+const { in: notes = [] } = JSON.parse(readFileSync(process.env.SHOPFLOOR_INPUT_ITEMS_PATH, 'utf8'))
+const findings = notes.flatMap((item) => check(item.value)) // [{ title, severity }]
 writeFileSync(
   process.env.SHOPFLOOR_OUTPUT_ITEMS_PATH,
   JSON.stringify({ out: findings.map((value) => ({ type: 'finding', value })) })

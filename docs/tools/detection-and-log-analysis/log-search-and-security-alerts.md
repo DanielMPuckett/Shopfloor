@@ -37,7 +37,7 @@ A new alert starts a pipeline that gathers related events, writes a short summar
   exec: shopfloor tool log-search-and-security-alerts search
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

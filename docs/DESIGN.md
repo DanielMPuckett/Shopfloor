@@ -259,7 +259,7 @@ Top bar links in muted text. The current one is ink with a 3px ink underline; a 
 | Review | Files, diff with its comments / guided tour / preview, checks and verdict |
 | Code | File tree, editor and terminal, servers, preview and CI |
 | Tech debt | The last check, with why a tool failed; the trend; then the problems, errors first |
-| Library | List, editor, writing assistant |
+| Library | List, editor, writing assistant; under "For tools", the library of each tool |
 | Learn | Course list, drag-and-drop builder, course player |
 | Add project | One step at a time, starting from the user's experience |
 
@@ -272,8 +272,12 @@ Every tool uses the same parts, so that a user who knows one tool can find their
 | `src/renderer/src/components/tools/ToolFrame.tsx` | Header, result, left list, main area, right details |
 | `src/renderer/src/components/tools/ResultBar.tsx` | What the last check found and the measured reason, directly under the header |
 | `src/renderer/src/components/tools/SendToMenu.tsx` | The one way to pass an item on. The tools that open the item come first; every other tool gets a task with the item attached |
+| `src/renderer/src/components/tools/SendItem.tsx` | Send to for a real item. It opens the receiving tool's screen (`screens.ts`) with the item in it |
+| `src/renderer/src/components/tools/lessons/LessonPanel.tsx` | The Learn button and the lesson beside the tool. `ToolFrame` shows both when it gets `lesson` |
+| `src/renderer/src/components/library/ToolLibrary.tsx` | What users add to a tool, such as parts: search, preview, copy, import, export, change, delete, and which designs use an entry. A tool gives its preview and its fields in `entryViews.ts` |
 | `src/renderer/src/components/tools/ToolPicker.tsx` | Search over every tool, for Send to and for adding a step to a pipeline |
 | `src/renderer/src/components/tools/toolInfo.ts` | What a tool accepts and makes, its pipeline step, and which ports join when two tools are connected |
+| `src/renderer/src/components/pipeline/ToolOptionFields.tsx` | The settings of an action, from its list in `src/shared/tools.ts` |
 | `src/renderer/src/components/items/ItemChip.tsx` | One item, the same in every tool: icon, name, state lamp |
 | `ItemOriginLine`, in `src/renderer/src/components/items/ItemChip.tsx` | Which tool an item came from, who made it and when |
 | `src/renderer/src/components/ui/StateLabel.tsx` | One of the five states, lamp and name together |

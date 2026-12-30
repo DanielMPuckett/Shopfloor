@@ -75,7 +75,7 @@ describe('Learn', () => {
 
   it('makes a course, and edits yours but only copies a built-in one', async () => {
     const copy = vi.fn(async () => 'copied')
-    stubApi({ courses: { list: async () => [list('set', 'Built in'), list('own', 'Mine')], create: async () => 'new', copy } })
+    stubApi({ toolLessons: { progress: async () => [] }, courses: { list: async () => [list('set', 'Built in'), list('own', 'Mine')], create: async () => 'new', copy } })
     const page = renderPage(<CourseListPage />, '/learn', '/learn')
     const builtIn = within(await screen.findByRole('listitem', { name: 'Built in' }))
     expect(builtIn.queryByRole('button', { name: 'Edit' })).toBeNull()
@@ -90,7 +90,7 @@ describe('Learn', () => {
   })
 
   it('says why a course could not be made', async () => {
-    stubApi({ courses: { list: async () => [], create: async () => { throw new Error('disk is full') } } })
+    stubApi({ toolLessons: { progress: async () => [] }, courses: { list: async () => [], create: async () => { throw new Error('disk is full') } } })
     renderPage(<CourseListPage />, '/learn', '/learn')
     await userEvent.click(await screen.findByRole('button', { name: 'New course' }))
     expect((await screen.findByRole('alert')).textContent).toBe('disk is full')

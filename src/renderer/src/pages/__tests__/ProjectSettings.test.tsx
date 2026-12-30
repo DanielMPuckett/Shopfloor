@@ -8,6 +8,7 @@ import { renderPage, stubApi, type ApiStub } from '@renderer/testing/render-page
 import { ProjectSettings } from '../ProjectSettings'
 
 const api = {
+  authorizedTargets: { get: vi.fn(async () => ({ list: null, refused: [] })) },
   toolServers: { list: vi.fn(async () => ({})) },
   techDebt: {
     getTooling: vi.fn(async () => ({ tools: [{ language: 'typescript', command: 'eslint .' }] })),

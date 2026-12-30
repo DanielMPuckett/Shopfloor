@@ -700,6 +700,43 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       `ALTER TABLE rewrite_skill_proposals ADD COLUMN run_id TEXT`,
       `ALTER TABLE rewrite_skill_proposals ADD COLUMN retry INTEGER NOT NULL DEFAULT 0`
     ]
+  },
+  {
+    version: 25,
+    statements: [
+      // What a tool's action measured (ToolResult in src/shared/tools.ts), as JSON.
+      `ALTER TABLE wave_steps ADD COLUMN result_json TEXT`
+    ]
+  },
+  {
+    version: 26,
+    statements: [
+      // The items attached to a task, such as a circuit. See src/main/tasks/task-items.ts.
+      `CREATE TABLE IF NOT EXISTS task_items (
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL,
+        version INTEGER,
+        value_json TEXT NOT NULL,
+        from_json TEXT NOT NULL,
+        PRIMARY KEY (task_id, id)
+      )`
+    ]
+  },
+  {
+    version: 27,
+    statements: [
+      // The type and name of what a step returned, as JSON. Not the items themselves.
+      `ALTER TABLE wave_steps ADD COLUMN items_json TEXT`
+    ]
+  },
+  {
+    version: 28,
+    statements: [
+      // Every use of a tool by the step's agent (AgentToolUse in src/shared/ipc-types.ts), as a JSON list.
+      `ALTER TABLE wave_steps ADD COLUMN tool_uses_json TEXT`
+    ]
   }
 ]
 
@@ -1285,6 +1322,17 @@ const GLOBAL_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       `UPDATE code_task_stages SET command_allowed = 1 WHERE lesson_id IN (
          SELECT lessons.id FROM lessons JOIN courses ON courses.id = lessons.course_id
          WHERE courses.source = 'set' OR courses.made_here = 1)`
+    ]
+  },
+  {
+    version: 14,
+    statements: [
+      // The guided lessons of the tools, which ship with the app
+      `CREATE TABLE tool_lesson_progress (
+        lesson_id TEXT PRIMARY KEY,
+        steps_done INTEGER NOT NULL,
+        finished_at INTEGER
+      )`
     ]
   }
 ]

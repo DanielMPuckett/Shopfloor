@@ -37,7 +37,7 @@ This is the standard test step. A failure goes to the agent with the exact error
   exec: shopfloor tool test-runner run
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

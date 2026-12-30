@@ -37,7 +37,7 @@ On each API change, the pipeline lists breaking changes, runs every example and 
   exec: shopfloor tool api-reference-builder check
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

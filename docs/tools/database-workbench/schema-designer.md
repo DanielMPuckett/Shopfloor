@@ -37,7 +37,7 @@ An agent proposes tables for a feature, a person edits the drawing, and the Migr
   exec: shopfloor tool schema-designer validate
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

@@ -15,7 +15,8 @@ export interface ToolCall {
 export interface FakeOpenAiModel {
   /** Ends in `/v1`. */
   url: string
-  answers: ToolCall[]
+  /** A function gets the request, for a call that depends on what the agent was asked. */
+  answers: Array<ToolCall | ((request: string) => ToolCall)>
   /** What the program sent, as JSON. */
   requests: string[]
   stop: () => Promise<void>
@@ -42,7 +43,7 @@ context_window = 100000
 `
 
 export async function startFakeOpenAiModel(): Promise<FakeOpenAiModel> {
-  const answers: ToolCall[] = []
+  const answers: FakeOpenAiModel['answers'] = []
   const requests: string[] = []
   let count = 0
 
@@ -60,7 +61,8 @@ export async function startFakeOpenAiModel(): Promise<FakeOpenAiModel> {
       const isAgent = tools.some((tool) => ['exec_command', 'read_file'].includes(tool.name ?? tool.function?.name ?? ''))
       const events = request.url?.endsWith('/responses') === true ? responsesEvents : chatEvents
       response.writeHead(200, { 'content-type': 'text/event-stream' })
-      for (const event of events(isAgent ? answers.shift() : undefined, `call_${++count}`)) {
+      const next = isAgent ? answers.shift() : undefined
+      for (const event of events(typeof next === 'function' ? next(body) : next, `call_${++count}`)) {
         const type = 'type' in event ? `event: ${String(event.type)}\n` : ''
         response.write(`${type}data: ${JSON.stringify(event)}\n\n`)
       }

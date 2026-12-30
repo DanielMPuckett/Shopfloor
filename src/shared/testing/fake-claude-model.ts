@@ -12,7 +12,8 @@ export type ClaudeAnswer =
 export interface FakeClaudeModel {
   /** For the program's `ANTHROPIC_BASE_URL`. */
   url: string
-  answers: ClaudeAnswer[]
+  /** A function gets the request, for an answer that depends on what the agent was asked. */
+  answers: Array<ClaudeAnswer | ((request: string) => ClaudeAnswer)>
   /** What the program sent, as JSON. */
   requests: string[]
   /** The key or the sign-in that came with each request. */
@@ -21,7 +22,7 @@ export interface FakeClaudeModel {
 }
 
 export async function startFakeClaudeModel(): Promise<FakeClaudeModel> {
-  const answers: ClaudeAnswer[] = []
+  const answers: FakeClaudeModel['answers'] = []
   const requests: string[] = []
   const credentials: string[] = []
   let count = 0
@@ -39,7 +40,7 @@ export async function startFakeClaudeModel(): Promise<FakeClaudeModel> {
       const { stream, tools, model } = JSON.parse(body) as { stream?: boolean; tools?: object[]; model: string }
       // Side requests, such as one for a title, have no tools.
       const next = (tools?.length ?? 0) > 0 ? answers.shift() : undefined
-      const { type, ...answer } = next ?? { type: 'text' as const, text: 'done' }
+      const { type, ...answer } = (typeof next === 'function' ? next(body) : next) ?? { type: 'text' as const, text: 'done' }
       const block = type === 'text' ? { type, ...answer } : { type, id: `toolu_${++count}`, ...answer }
       const message = {
         id: `msg_${count}`,

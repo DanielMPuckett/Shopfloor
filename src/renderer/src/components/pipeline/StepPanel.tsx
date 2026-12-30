@@ -1,6 +1,7 @@
 import { NativeSelect } from '@components/ui/NativeSelect'
 import * as React from 'react'
 import { Plus, Trash2, X } from 'lucide-react'
+import type { WaveStep } from '@shared/ipc-types'
 import type { Edge, GraphNode, McpServerDefinition, PipelineData, PipelineStep, Port } from '@shared/pipeline-types'
 import { arePortTypesCompatible } from '@shared/pipeline-graph'
 import { ITEM_TYPES, itemTypeInfo } from '@components/items/itemTypes'
@@ -8,6 +9,7 @@ import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { RulesField } from './RulesField'
 import { StepFields } from './StepFields'
+import { StepResult } from './StepResult'
 import { stepKind } from './stepKinds'
 
 type Side = 'in' | 'out'
@@ -130,6 +132,8 @@ export interface StepPanelProps {
   problems: string[]
   pipelineNames: string[]
   mcpServers?: Record<string, McpServerDefinition>
+  /** The step's last try in the run that is shown. */
+  lastTry?: WaveStep
   onChangeStep: (step: PipelineStep) => void
   onChangeNode: (node: GraphNode) => void
   /** Rules can change connections too, so they change the whole pipeline. */
@@ -147,6 +151,7 @@ export function StepPanel({
   problems,
   pipelineNames,
   mcpServers,
+  lastTry,
   onChangeStep,
   onChangeNode,
   onChangePipeline,
@@ -163,6 +168,7 @@ export function StepPanel({
         <Button variant="ghost" size="sm" leftIcon={<Trash2 size={14} />} onClick={onRemove}>Remove step</Button>
         <Button variant="ghost" size="sm" aria-label="Close settings" onClick={onClose}><X size={16} /></Button>
       </header>
+      {lastTry != null && <StepResult step={lastTry} />}
       <div className="relative grid min-h-0 flex-1 grid-cols-1 gap-8 overflow-y-auto px-4 pb-4 pt-3 min-[900px]:grid-cols-[minmax(260px,5fr)_minmax(210px,3fr)_minmax(280px,4fr)]">
         <div>
           <div className="mb-4">

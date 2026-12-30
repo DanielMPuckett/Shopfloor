@@ -51,6 +51,10 @@ jobs:
       - name: Warn when the app has grown
         if: runner.os == 'Linux'
         run: node scripts/app-size.mjs
+      # What an isolated run space needs (ADR-022)
+      - name: Prepare for run spaces
+        if: runner.os == 'Linux'
+        run: sh scripts/allow-sandboxes.sh
       - name: Test the packaged app (Linux)
         if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum pnpm run smoke:packaged

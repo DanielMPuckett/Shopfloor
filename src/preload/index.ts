@@ -1,9 +1,12 @@
+import type { ToolLessonProgress } from '../shared/ipc-types'
+import type { AuthorizedTargets, AuthorizedTargetsInput, AuthorizedTargetsState } from '../shared/authorized-targets'
+import type { EntryRef, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '../shared/library/kinds'
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { IPC_CHANNELS } from '../shared/ipc-types'
 import type { McpServerDefinition } from '@shared/pipeline-types'
 import type { ToolServerTool } from '@shared/tool-servers'
-import type { Project, Task, TaskImage, Run, RunFile, RunWithTitle, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, StoredRecommendation, GithubStatus, GithubProjectSetup, GithubDeviceFlowStart, GithubDeviceFlowPollResult, AgentMessage, GithubIssueFilter, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LibraryItemInProject, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride, CourseImportResult, CourseCommand, CourseExportResult, CourseSummary, LessonGraph, LessonGraphNode, LessonGraphEdge, TutorRule, TutorRuleInput, TutorFileWriteCheckResult, LessonBlock, LessonBlockInput, LessonActivityEntry, TutorWriteAttempt, TutorActionOutcome, CodeTaskStageInput, CodeTaskStageSummary, CodeTaskCheckRunResult, CourseSandboxMode, CourseTrackDefinition, GenerateLessonContentResult, GradeOpenEndedQuizResponseResult, LearnerCourseSummary, PlayerSidebar, EnrollmentState, TaskChanges, TechDebt, RunExercise, ExerciseResult, PostReviewCommentParams, AutomaticStart, AutomaticStartRef, CodeTaskFiles } from '../shared/ipc-types'
+import type { Project, Task, TaskImage, AttachItemInput, OpenedItem, Run, RunFile, RunWithTitle, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, StoredRecommendation, GithubStatus, GithubProjectSetup, GithubDeviceFlowStart, GithubDeviceFlowPollResult, AgentMessage, GithubIssueFilter, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LibraryItemInProject, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride, CourseImportResult, CourseCommand, CourseExportResult, CourseSummary, LessonGraph, LessonGraphNode, LessonGraphEdge, TutorRule, TutorRuleInput, TutorFileWriteCheckResult, LessonBlock, LessonBlockInput, LessonActivityEntry, TutorWriteAttempt, TutorActionOutcome, CodeTaskStageInput, CodeTaskStageSummary, CodeTaskCheckRunResult, CourseSandboxMode, CourseTrackDefinition, GenerateLessonContentResult, GradeOpenEndedQuizResponseResult, LearnerCourseSummary, PlayerSidebar, EnrollmentState, TaskChanges, TechDebt, RunExercise, ExerciseResult, PostReviewCommentParams, AutomaticStart, AutomaticStartRef, CodeTaskFiles } from '../shared/ipc-types'
 import type { ProjectFacts, ProjectSetup } from '../shared/starter-pipelines'
 import type { PipelineAST, PipelineConflict, RuleDraft, SaveSourceResult } from '../shared/pipeline-types'
 
@@ -43,7 +46,11 @@ const shopfloorAPI = {
     delete: (projectPath: string, taskId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.TASKS_DELETE, { projectPath, taskId }) as Promise<void>,
     getImages: (taskId: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.TASKS_GET_IMAGES, taskId) as Promise<TaskImage[]>
+      ipcRenderer.invoke(IPC_CHANNELS.TASKS_GET_IMAGES, taskId) as Promise<TaskImage[]>,
+    attachItem: (input: AttachItemInput) => ipcRenderer.invoke(IPC_CHANNELS.TASKS_ATTACH_ITEM, input) as Promise<{ taskId: string; itemId: string }>,
+    /** One attached item with its content, or without `itemId` the task itself with everything attached. */
+    getItem: (projectId: string, taskId: string, itemId?: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TASKS_GET_ITEM, { projectId, taskId, itemId }) as Promise<OpenedItem | null>
   },
   toolServers: {
     list: (projectPath: string) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_SERVERS_LIST, { projectPath }) as Promise<Record<string, McpServerDefinition>>,
@@ -390,6 +397,32 @@ const shopfloorAPI = {
       ipcRenderer.on(IPC_CHANNELS.UPDATE_DOWNLOADED, listener)
       return () => ipcRenderer.removeListener(IPC_CHANNELS.UPDATE_DOWNLOADED, listener)
     }
+  },
+  authorizedTargets: {
+    get: (projectId: string) => ipcRenderer.invoke(IPC_CHANNELS.AUTHORIZED_TARGETS_GET, projectId) as Promise<AuthorizedTargetsState>,
+    save: (projectId: string, list: AuthorizedTargetsInput) => ipcRenderer.invoke(IPC_CHANNELS.AUTHORIZED_TARGETS_SAVE, projectId, list) as Promise<AuthorizedTargets>
+  },
+  toolLessons: {
+    progress: () => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LESSONS_PROGRESS) as Promise<ToolLessonProgress[]>,
+    save: (lessonId: string, stepsDone: number, finished: boolean) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LESSONS_SAVE, lessonId, stepsDone, finished) as Promise<void>
+  },
+  toolLibrary: {
+    list: (kind: string, projectId?: string) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_LIST, kind, projectId) as Promise<LibraryContents>,
+    create: (projectId: string | undefined, place: OwnPlace, entry: NewEntry) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_CREATE, projectId, place, entry) as Promise<LibraryEntry>,
+    change: (projectId: string | undefined, entry: LibraryEntry) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_CHANGE, projectId, entry) as Promise<LibraryEntry>,
+    approve: (projectId: string | undefined, entry: LibraryEntry) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_APPROVE, projectId, entry) as Promise<LibraryEntry>,
+    copy: (projectId: string | undefined, from: EntryRef, to: OwnPlace) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_COPY, projectId, from, to) as Promise<LibraryEntry>,
+    importFile: (projectId: string | undefined, kind: string, place: OwnPlace) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_IMPORT, projectId, kind, place) as Promise<LibraryEntry | null>,
+    exportFile: (projectId: string | undefined, entry: EntryRef) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_EXPORT, projectId, entry) as Promise<string | null>,
+    findUses: (projectId: string | undefined, entry: EntryRef) => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_FIND_USES, projectId, entry) as Promise<UsesFound>,
+    updateDesigns: (projectId: string | undefined, entry: EntryRef, seen: string, designs: LibraryUse[]) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_UPDATE_DESIGNS, projectId, entry, seen, designs) as Promise<void>,
+    delete: (projectId: string | undefined, entry: EntryRef, evenIfUsed?: boolean) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_DELETE, projectId, entry, evenIfUsed) as Promise<UsesFound | null>
   },
   library: {
     listItems: (kind?: LibraryItemKind) =>

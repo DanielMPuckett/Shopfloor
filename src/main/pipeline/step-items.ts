@@ -1,9 +1,20 @@
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import { z } from 'zod'
 import type { GraphNode, Port, PortItem } from '../../shared/pipeline-types'
+import { canBeText, itemProblem, type TaskItem } from '../../shared/item-types'
 import { arePortTypesCompatible } from '../../shared/pipeline-graph'
 import type { RunContextImage } from '../../shared/provider-types'
+import type { ToolResult } from '../../shared/tools'
+
+const toolResult = z.object({
+  tool: z.string(),
+  action: z.string(),
+  passed: z.boolean(),
+  summary: z.string(),
+  measures: z.array(z.object({ name: z.string(), value: z.union([z.string(), z.number()]), ok: z.boolean().optional() }))
+}) satisfies z.ZodType<ToolResult>
 
 // ---------------------------------------------------------------------------
 // The items a pipeline step receives and returns (ADR-015). `runGraph` in
@@ -24,7 +35,7 @@ export interface StepInputs {
 
 export type StepOutput =
   /** The step's own words: an agent's reply or what a command printed. */
-  | { kind: 'text'; text: string }
+  | { kind: 'text'; text: string; failed?: boolean }
   /** Items the step didn't make itself, such as those a human gate let through. */
   | { kind: 'items'; items: PortItem[] }
   /**
@@ -39,12 +50,15 @@ export function itemsOnPort(output: StepOutput, portId: string, port: Port | und
   if (output.kind === 'ports') {
     const items = output.ports[portId] ?? []
     if (items.length > 0 || output.failure == null) return items
-    return itemsOnPort({ kind: 'text', text: output.failure }, portId, port)
+    return itemsOnPort({ kind: 'text', text: output.failure, failed: true }, portId, port)
   }
   if (output.kind === 'text') {
     // The port's declared type is the author saying what the step's text is,
     // for example `pr` for a command that prints a pull request's address.
-    return [{ type: port == null || port.type === 'any' ? 'text' : port.type, value: output.text }]
+    const type = port == null || port.type === 'any' ? 'text' : port.type
+    if (canBeText(type)) return [{ type, value: output.text }]
+    // What went wrong must reach the step that handles it, whatever the port was for.
+    return output.failed === true || port?.allowsMixedTypes === true ? [{ type: 'text', value: output.text }] : []
   }
   if (port == null || port.allowsMixedTypes) return output.items
   const matching = output.items.filter((item) => arePortTypesCompatible(item.type, port.type))
@@ -57,6 +71,16 @@ export function allItems(output: StepOutput, node: GraphNode): PortItem[] {
   if (output.kind === 'ports') return Object.values(output.ports).flat()
   if (output.kind === 'items') return output.items
   return itemsOnPort(output, node.outputPorts[0]?.id ?? '', node.outputPorts[0])
+}
+
+/**
+ * Throws when a step only has words to return, and none of its ports can hold
+ * them: a circuit can't be made out of an agent's reply.
+ */
+export function refuseTextForOtherTypes(output: StepOutput, node: GraphNode): void {
+  if (output.kind !== 'text' || node.outputPorts.length === 0 || node.outputPorts.some((p) => p.allowsMixedTypes || canBeText(p.type))) return
+  const types = [...new Set(node.outputPorts.map((p) => p.type))].join(' or ')
+  throw new Error(`Step "${node.name}" should return ${types} items, but it only returned text.`)
 }
 
 /** The input port that suits an item best: its own type, then any type, then the first one. */
@@ -81,20 +105,46 @@ export function passOn(inputs: StepInputs, text: string): StepOutput {
 // ---------------------------------------------------------------------------
 
 export interface ItemFiles {
-  env: { SHOPFLOOR_INPUT_ITEMS_PATH: string; SHOPFLOOR_OUTPUT_ITEMS_PATH: string }
+  env: Record<string, string>
   /** The items the command returned, or undefined if it wrote no file. Throws if the file is wrong. */
   read(): Promise<Record<string, PortItem[]> | undefined>
+  /** What a `shopfloor tool` command measured, or undefined if the command wrote no such thing. */
+  readResult(): Promise<ToolResult | undefined>
   remove(): Promise<void>
 }
 
-export async function createItemFiles(node: GraphNode, inputs: StepInputs): Promise<ItemFiles> {
+/** The run a command belongs to, which `shopfloor tool` writes on what it makes. */
+export interface CommandRun {
+  /** The run's own task as it is now, for a tool that comes after steps that don't pass it on. */
+  task: PortItem | null
+  runId: string
+  pipelineName: string
+  /** The step and the item it works on, the same on every try. */
+  stepKey: string
+}
+
+export async function createItemFiles(node: GraphNode, inputs: StepInputs, run: CommandRun): Promise<ItemFiles> {
   const dir = await mkdtemp(join(tmpdir(), 'shopfloor-items-'))
   const inputPath = join(dir, 'input.json')
   const outputPath = join(dir, 'output.json')
+  const resultPath = join(dir, 'result.json')
+  const taskPath = join(dir, 'task.json')
   await writeFile(inputPath, JSON.stringify(inputs.ports))
+  if (run.task != null) await writeFile(taskPath, JSON.stringify(run.task))
 
   return {
-    env: { SHOPFLOOR_INPUT_ITEMS_PATH: inputPath, SHOPFLOOR_OUTPUT_ITEMS_PATH: outputPath },
+    env: {
+      SHOPFLOOR_INPUT_ITEMS_PATH: inputPath,
+      SHOPFLOOR_OUTPUT_ITEMS_PATH: outputPath,
+      SHOPFLOOR_RESULT_PATH: resultPath,
+      ...(run.task != null ? { SHOPFLOOR_TASK_PATH: taskPath } : {}),
+      SHOPFLOOR_RUN_ID: run.runId,
+      SHOPFLOOR_PIPELINE: run.pipelineName,
+      SHOPFLOOR_STEP: node.name,
+      SHOPFLOOR_STEP_KEY: run.stepKey,
+      // A tool doesn't know the step it runs in, so it is told where its items can go
+      SHOPFLOOR_OUTPUT_PORTS: JSON.stringify(node.outputPorts.map(({ id, type, allowsMixedTypes }) => ({ id, type, allowsMixedTypes })))
+    },
     async read() {
       let raw: string
       try {
@@ -106,6 +156,16 @@ export async function createItemFiles(node: GraphNode, inputs: StepInputs): Prom
         throw err
       }
       return parseReturnedItems(raw, node)
+    },
+    async readResult() {
+      const raw = await readFile(resultPath, 'utf8').catch(() => null)
+      if (raw == null) return undefined
+      try {
+        return toolResult.parse(JSON.parse(raw))
+      } catch {
+        // The step's exit code and items still count
+        return undefined
+      }
     },
     async remove() {
       // A leftover temp folder is harmless; failing a finished step is not.
@@ -147,7 +207,14 @@ export function parseReturnedItems(raw: string, node: GraphNode): Record<string,
       if (!port.allowsMixedTypes && !arePortTypesCompatible(type, port.type)) {
         return fail(`port "${portId}" takes "${port.type}" items, not "${type}".`)
       }
-      return { type, value: entry['value'] }
+      const version = entry['version']
+      if (version !== undefined && !(Number.isInteger(version) && (version as number) > 0)) {
+        return fail(`an item on port "${portId}" has a "version" that is not a whole number.`)
+      }
+      const item: PortItem = { type, value: entry['value'], ...(version !== undefined ? { version: version as number } : {}) }
+      const problem = itemProblem(item)
+      if (problem != null) return fail(`on port "${portId}", ${problem}`)
+      return item
     })
   }
   return ports
@@ -183,13 +250,37 @@ function shorten(text: string, limit: number): string {
   return `${start}\n[${text.length - start.length - end.length} characters left out]\n${end}`
 }
 
+/**
+ * A task as an agent sees it. Every prompt already starts with the run's own
+ * task, and an attached item that also came by itself is shown only once.
+ */
+function taskForPrompt(item: PortItem, all: PortItem[], ownTaskId: string | undefined): unknown {
+  if (itemProblem(item) != null) return item.value
+  const { id, attachments = [], ...task } = item.value as TaskItem
+  const alone = new Set(all.filter((other) => other.type !== 'task').map((other) => JSON.stringify(other.value)))
+  const own = id != null && id === ownTaskId
+  const shown = attachments.map((a) => ({
+    name: a.name,
+    type: a.item.type,
+    from: a.from.tool,
+    ...(alone.has(JSON.stringify(a.item.value)) ? {} : { value: a.item.value })
+  }))
+  if (own && shown.length === 0) return task.doneWhen != null ? { doneWhen: task.doneWhen } : null
+  const { title, description, ...rest } = task
+  return { ...(own ? rest : { title, description, ...rest }), ...(shown.length > 0 ? { attached: shown } : {}) }
+}
+
 /** What an agent step is shown of its input. `text` is empty when there is nothing to show. */
-export function describeInputs(inputs: StepInputs): { text: string; images: RunContextImage[] } {
+export function describeInputs(inputs: StepInputs, ownTaskId?: string): { text: string; images: RunContextImage[] } {
   const images: RunContextImage[] = []
   const parts: Array<{ open: string; body: string }> = []
+  const all = Object.values(inputs.ports).flat()
 
   for (const [port, items] of Object.entries(inputs.ports)) {
-    for (const { type, value } of items) {
+    for (const item of items) {
+      const { type } = item
+      const value = type === 'task' ? taskForPrompt(item, all, ownTaskId) : item.value
+      if (value == null) continue
       if (isImage(value)) {
         images.push({ name: value.name, mediaType: value.mediaType, base64Data: value.base64Data })
         continue

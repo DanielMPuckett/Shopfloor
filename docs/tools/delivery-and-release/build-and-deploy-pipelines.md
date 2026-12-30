@@ -37,7 +37,7 @@ A merge starts the build, tests and staging release. A person approves productio
   exec: shopfloor tool build-and-deploy-pipelines deploy
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

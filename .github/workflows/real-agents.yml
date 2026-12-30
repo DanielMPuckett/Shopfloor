@@ -22,9 +22,18 @@ permissions:
 
 jobs:
   ollama:
-    name: Ollama
+    name: Ollama (${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
+    # Without a graphics card, one task takes 5 to 15 minutes, and longer on a busy machine
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: files and servers, tests: 'changes a file|calls a tool server' }
+          - { part: checked items, tests: 'returns a checked item' }
+          # Also every task that is added later
+          - { part: the rest, tests: '^(?!.*(changes a file|calls a tool server|returns a checked item))' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,9 +52,10 @@ jobs:
           OLLAMA_CONTEXT_LENGTH=16384 nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
           timeout 60 sh -c 'until ollama list; do sleep 1; done'
           ollama pull qwen3:4b
-      - run: pnpm test:real providers
+      - run: pnpm test:real providers -t "$TESTS"
         env:
           REAL_TOOLS: ollama
+          TESTS: ${{ matrix.tests }}
 
   stand-in-models:
     name: Claude, Codex and Grok Build
@@ -63,10 +73,7 @@ jobs:
       - name: Install Codex, Grok Build and what the sandboxes need
         run: |
           npm install -g @openai/codex @xai-official/grok
-          sudo apt-get update
-          sudo apt-get install -y bubblewrap socat
-          # Ubuntu doesn't let programs make their own sandbox by default.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sh scripts/allow-sandboxes.sh
       - run: pnpm test:real providers
         env:
           REAL_TOOLS: claude,codex,grok
@@ -91,11 +98,7 @@ jobs:
       - run: npm install -g @xai-official/grok
       - name: Install what the sandbox needs
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y bubblewrap
-          # Newer Ubuntu versions don't let programs make their own sandbox by default.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+        run: sh scripts/allow-sandboxes.sh
       - run: pnpm test:real grok-limits
         env:
           REAL_TOOLS: grok

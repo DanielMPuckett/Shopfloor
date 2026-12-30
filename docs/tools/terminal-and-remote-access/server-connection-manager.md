@@ -37,7 +37,7 @@ A pipeline connects to a staging server, copies a build, restarts the service an
   exec: shopfloor tool server-connection-manager run-remote
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

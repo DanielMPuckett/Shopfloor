@@ -37,7 +37,7 @@ A new bug starts a pipeline that writes a failing test first, then fixes the cod
   exec: shopfloor tool bug-tracker verify
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

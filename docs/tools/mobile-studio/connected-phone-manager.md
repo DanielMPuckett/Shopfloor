@@ -37,7 +37,7 @@ After the emulator tests, the pipeline waits for a connected phone, installs the
   exec: shopfloor tool connected-phone-manager install
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

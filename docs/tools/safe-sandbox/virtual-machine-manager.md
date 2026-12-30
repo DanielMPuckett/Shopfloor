@@ -37,7 +37,7 @@ A pipeline restores a clean machine, installs the app's setup file, runs the ins
   exec: shopfloor tool virtual-machine-manager run-in-guest
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

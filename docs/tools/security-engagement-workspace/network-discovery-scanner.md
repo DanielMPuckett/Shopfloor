@@ -37,7 +37,7 @@ Discovery runs first, its hosts flow one by one into later checks, and new hosts
   exec: shopfloor tool network-discovery-scanner discover
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

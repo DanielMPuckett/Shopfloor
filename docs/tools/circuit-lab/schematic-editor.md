@@ -38,7 +38,7 @@ An agent proposes a sensor circuit, the wiring check runs, the Circuit simulator
   exec: shopfloor tool schematic-editor check-wiring
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

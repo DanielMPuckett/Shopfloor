@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  asksAgentFor,
   connectionProblem,
   insertStep,
   loopBackEdgeIds,
@@ -9,7 +10,8 @@ import {
   replaceStep,
   withGraph
 } from '../pipeline-graph'
-import type { PipelineData, PipelineStep, Rule } from '../pipeline-types'
+import { toolPorts } from '../tools'
+import type { GraphNode, PipelineData, PipelineStep, Port, Rule } from '../pipeline-types'
 import { defined } from '../testing/defined'
 
 const step = (name: string): PipelineStep => ({ type: 'run-shell', name, command: name })
@@ -161,5 +163,84 @@ describe('checking a pipeline', () => {
       ])
     )
     expect(pipelineProblems(removeEdge(chain('a', 'b'), 'edge-0'), []).get('node-1')).toEqual(['Nothing is connected to its input'])
+  })
+})
+
+describe('tools as steps', () => {
+  const check: PipelineStep = { type: 'custom', name: 'check', exec: 'shopfloor tool work-board-and-backlog check-ready' }
+  /** The connections as "a.port>b.port". */
+  const ports = (p: PipelineData): string[] => {
+    const name = (id: string): string | undefined => p.nodes?.find((n) => n.id === id)?.name
+    return defined(p.edges).map((e) => `${name(e.sourceNodeId)}.${e.sourcePortId}>${name(e.targetNodeId)}.${e.targetPortId}`)
+  }
+  /** A tool that isn't built yet, as a node that is already there. */
+  const drawn = (id: string, accepts: string[], produces: string[]): GraphNode => ({
+    id,
+    name: id,
+    step: step(id),
+    rules: [],
+    ...toolPorts({ id, name: id, accepts, produces })
+  })
+  const joined = (nodes: GraphNode[], ...edges: string[]): PipelineData =>
+    withGraph({
+      steps: [],
+      nodes,
+      edges: edges.map((id) => {
+        const [from, to] = id.split('>').map((end) => end.split('.'))
+        return { id, sourceNodeId: from[0], sourcePortId: from[1], targetNodeId: to[0], targetPortId: to[1] }
+      }),
+      entryPoints: []
+    })
+  const agent: PipelineStep = { type: 'invoke-model', name: 'agent', model: 'x' }
+
+  it('get a port for each type they take and make, and the task first', () => {
+    const p = insertStep(chain('a'), check).pipeline
+    const node = defined(p.nodes)[1]
+    expect(node.inputPorts.map((port) => port.type)).toEqual(['task', 'any'])
+    expect(node.outputPorts.map((port) => port.type)).toEqual(['task'])
+  })
+
+  it('go between two steps, with the ports that fit', () => {
+    const p = insertStep(chain('a', 'b'), check, { where: 'after', nodeId: 'node-0' }).pipeline
+    expect(ports(p)).toEqual(['check.out-task>b.in', 'a.out>check.in-any'])
+  })
+
+  it('leave a step joined to what it needs when they can’t make it', () => {
+    const p = insertStep(joined([drawn('draw', [], ['circuit']), drawn('simulate', ['circuit'], [])], 'draw.out-circuit>simulate.in-circuit'), check, {
+      where: 'after',
+      nodeId: 'draw'
+    }).pipeline
+    expect(ports(p)).toEqual(['draw.out-circuit>simulate.in-circuit', 'draw.out-circuit>check.in-any'])
+  })
+
+  it('are joined the way the person chose', () => {
+    const p = insertStep(joined([drawn('draw', [], ['circuit'])]), check, { where: 'after', nodeId: 'draw', join: { from: 'out-circuit', to: 'in-any' } }).pipeline
+    expect(ports(p)).toEqual(['draw.out-circuit>check.in-any'])
+  })
+
+  it('run beside another step on the same input', () => {
+    const p = insertStep(chain('a', 'b', 'c'), check, { where: 'beside', nodeId: 'node-1' }).pipeline
+    expect(ports(p)).toEqual(expect.arrayContaining(['a.out>check.in-any', 'check.out-task>c.in']))
+  })
+
+  it('stay joined by the task when a step between them goes', () => {
+    const p = joined([drawn('draw', [], ['circuit']), drawn('simulate', ['circuit'], ['waveform']), drawn('scope', ['waveform'], [])], 'draw.out-circuit>simulate.in-circuit', 'simulate.out-waveform>scope.in-waveform')
+    expect(ports(removeStep(p, 'simulate'))).toEqual(['draw.out-task>scope.in-task'])
+  })
+
+  it('make an agent before them return the type they need', () => {
+    const from: Port = { id: 'out', type: 'any', minItems: 0, maxItems: null, allowsMixedTypes: true }
+    const to = { ...from, id: 'in', type: 'circuit' }
+    expect(asksAgentFor(agent, from, to)).toBe(true)
+    expect(asksAgentFor(agent, from, { ...to, type: 'task' })).toBe(false)
+    expect(asksAgentFor(agent, from, { ...to, type: 'text' })).toBe(false)
+    expect(asksAgentFor(step('a'), from, to)).toBe(false)
+  })
+
+  it('say what stops them from running', () => {
+    const problems = (exec: string): string[] => [...pipelineProblems(withGraph({ steps: [{ type: 'custom', name: 'a', exec }] }), []).values()].flat()
+    expect(problems('shopfloor tool work-board-and-backlog check-ready')).toEqual([])
+    expect(problems('shopfloor tool work-board-and-backlog fly')).toEqual(['Work board and backlog can\'t do "fly"'])
+    expect(problems('shopfloor tool nothing fly')).toEqual(['Shopfloor has no tool "nothing" yet'])
   })
 })

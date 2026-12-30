@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3'
 import { rmSync } from 'fs'
 import { join } from 'path'
+import { listAttachedItems } from './task-items'
 import type { Task, TaskChanges, TaskStage } from '../../shared/ipc-types'
 
 interface TaskRow {
@@ -75,7 +76,11 @@ export function listTasks(db: Database.Database, projectId: string): Task[] {
   const rows = db
     .prepare(`${SELECT_TASKS} WHERE t.project_id = ? AND t.is_evaluation = 0 ORDER BY t.created_at DESC`)
     .all(projectId) as TaskRow[]
-  return rows.map(rowToTask)
+  const items = listAttachedItems(db, projectId)
+  return rows.map((row) => {
+    const attached = items.get(row.id)
+    return attached != null ? { ...rowToTask(row), items: attached } : rowToTask(row)
+  })
 }
 
 export function getTask(db: Database.Database, taskId: string): Task | null {

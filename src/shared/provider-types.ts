@@ -17,7 +17,7 @@ export interface McpToolResult {
 
 export interface McpToolInputSchema {
   type: 'object'
-  properties?: Record<string, { type?: string; description?: string }>
+  properties?: Record<string, object>
   required?: string[]
 }
 
@@ -49,6 +49,11 @@ export interface RunContext {
    * text answer, so without this a provider must not let the model act.
    */
   canEdit?: boolean
+  /**
+   * Data that the model has to give after its work. Only for a provider that can
+   * hold a model to a JSON Schema: its reply then ends with a ```json block.
+   */
+  endWith?: { question: string; schema: Record<string, unknown> }
   /** Aborted when the person stops the run. */
   signal?: AbortSignal
   portEnv: Record<string, string>

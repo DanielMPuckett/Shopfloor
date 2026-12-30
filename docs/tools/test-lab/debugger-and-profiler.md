@@ -37,7 +37,7 @@ When a speed check fails, the pipeline records a profile and gives the slowest c
   exec: shopfloor tool debugger-and-profiler profile
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

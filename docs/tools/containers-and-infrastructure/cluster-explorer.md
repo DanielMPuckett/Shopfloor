@@ -37,7 +37,7 @@ A pipeline previews a change, asks for approval, applies it and watches until it
   exec: shopfloor tool cluster-explorer rollout-status
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

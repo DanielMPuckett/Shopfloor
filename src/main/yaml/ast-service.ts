@@ -213,12 +213,12 @@ export class AstService {
   load(): PipelineAST {
     this.startWatcher()
 
+    this.flush()
     // The builder was closed and opened again before the person chose a version.
     if (this.conflictingDoc != null && this.pendingAST != null) {
       this.emitConflict()
       return this.pendingAST
     }
-    this.flush()
 
     let content = ''
     try {
@@ -256,6 +256,7 @@ export class AstService {
     } else if (this.doc != null) {
       applyAST(this.doc, ast)
     }
+    this.pendingAST = ast
     this.writeNow()
   }
 
@@ -367,11 +368,25 @@ export class AstService {
     this.cancelWrite()
     if (this.doc == null) return
 
+    // The watcher reports an outside edit only a moment later, and a save must not write over it
+    if (this.pendingAST != null && this.isChangedOutside()) {
+      this.onFileChanged()
+      return
+    }
+
     try {
       this.write(this.doc)
     } catch (err) {
       // eslint-disable-next-line no-console
       console.error(`Could not save ${this.yamlPath}`, err)
+    }
+  }
+
+  private isChangedOutside(): boolean {
+    try {
+      return readFileSync(this.yamlPath, 'utf8') !== this.knownContent
+    } catch {
+      return false
     }
   }
 

@@ -88,6 +88,18 @@ describe('AstService', () => {
     expect(written).toContain('implement-changed')
   })
 
+  it('keeps the limits of the run space, which only a person changes', async () => {
+    const limits = 'run_space:\n  network: [ example.com ] # for the tests\n'
+    writeFileSync(join(tmpDir, 'shopfloor.yaml'), SAMPLE_YAML + limits, 'utf8')
+    svc = new AstService(tmpDir, () => undefined)
+    svc.update({ ...svc.load(), pipelines: { default: { steps: [{ type: 'run-tests' as const, name: 'changed' }] } } })
+    await svc.destroy()
+    svc = null
+    const written = readFileSync(join(tmpDir, 'shopfloor.yaml'), 'utf8')
+    expect(written).toContain('name: changed')
+    expect(written).toContain(limits)
+  })
+
   it('extracts the top-level mcp_servers dict for the tool-attachment picker', () => {
     const yamlWithServers = `${SAMPLE_YAML}
 mcp_servers:
@@ -476,6 +488,18 @@ mcp_servers:
       service.resolveConflict(withModel(ast, 'ollama/mine-again'))
       expect(read()).toContain('ollama/mine-again')
       expect(read()).toContain('Disk Change')
+    })
+
+    it('notices an outside edit also before the system reports it', () => {
+      const service = defined(svc)
+      service.update(withModel(service.load(), 'ollama/mine'))
+      write(SAMPLE_YAML.replace('Test Project', 'Disk Change'))
+      service.flush()
+      expect(events.map((e) => e.type)).toEqual(['conflict'])
+      expect(read()).toContain('Disk Change')
+      expect(read()).not.toContain('ollama/mine')
+      // Opened again, it still has what the person did
+      expect(defined(service.load().pipelines['default']).steps[0]).toMatchObject({ model: 'ollama/mine' })
     })
 
     it('saves an edit that is still waiting when the builder is opened again', () => {

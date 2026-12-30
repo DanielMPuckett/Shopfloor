@@ -38,7 +38,7 @@ A new crash group starts a pipeline that reproduces it on an emulator, fixes it 
   exec: shopfloor tool mobile-crash-reporter check-release
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

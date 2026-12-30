@@ -48,7 +48,7 @@ export async function startMockOllama(): Promise<MockOllamaServer> {
           }
           const text = messages.map((message) => message.content ?? '').join('\n')
           // Like a real model: writes a file, then answers once it sees the
-          // tool's result. Given the test tool server, it calls that. Asked for an exercise, it writes one about the change.
+          // tool's result. Given the test tool server or a tool of Shopfloor's, it calls that. Asked for an exercise, it writes one about the change.
           // Its work gets a better grade once it has the skill it wrote after a low one.
           const answers = text.includes('You are a grading agent')
             ? [{ content: JSON.stringify([{ dimension: 'manners', grade: text.includes('hello, friend') ? 'A' : 'D', rationale: 'The greeting is short.' }]) }]
@@ -58,6 +58,8 @@ export async function startMockOllama(): Promise<MockOllamaServer> {
             ? [{ content: 'I checked it. Nothing to change.' }]
             : text.includes('Write an exercise about this change')
             ? [{ content: JSON.stringify(exerciseAbout(text)) }]
+            : tools.some((tool) => tool.function.name === 'work_board_and_backlog_check_ready') && !text.includes('Not ready')
+            ? [{ content: '', tool_calls: [{ function: { name: 'work_board_and_backlog_check_ready', arguments: {} } }] }]
             : tools.some((tool) => tool.function.name === 'secret_word') && !text.includes('The word is')
             ? [{ content: '', tool_calls: ['secret_word', 'draw'].map((name) => ({ function: { name, arguments: {} } })) }]
             : messages.some((message) => message.role === 'tool')

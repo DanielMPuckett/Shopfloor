@@ -17,7 +17,7 @@ An item is a type and a JSON value. Each edge carries the items its source step 
 | Step | What it receives | What it returns |
 |---|---|---|
 | Custom, shell, tests | A JSON file of items by port | A JSON file of items by port, or else what it printed |
-| Agent | Items in its prompt; pictures as images | Its reply, as one text item |
+| Agent | Items in its prompt; pictures as images | Its reply as one text item, and checked items for its typed ports |
 | Human gate, handoff | Items | The same items |
 | Grade branch | Items, given to the branch it takes | The branch's result, or the same items if it takes none |
 | Per-item | Items, one for each run | Every run's result in item order, or the same items if it doesn't wait |
@@ -44,10 +44,25 @@ An agent is shown at most 16,000 characters of input. The longest items are cut 
 when there are too many items the last ones are left out; the prompt says so either way. That leaves
 a model with a small context, such as a local one, room to work.
 
+**The task:** the first steps of a run get its task as an item, after whatever else the run starts with.
+An agent isn't shown it, because every prompt already begins with the task, but it is shown what is
+attached. When a step returns the task with more attached, Shopfloor keeps that with the task. Nothing is
+taken off by leaving it out. A handoff's new task gets the old one's items.
+
+**Formats:** Shopfloor's own types have a version and a format (`src/shared/item-types.ts`), checked when
+a command returns an item and when a run starts with one. A step whose ports can only hold such types
+fails when all it returns is text. A type a developer names is not checked.
+
+**Items from an agent:** the types on an agent step's outputs are what it has to return. The prompt gives
+their formats and names a file in the worktree for them. A model without file tools puts the same JSON at
+the end of its reply, so every AI tool can do it. A model in Ollama is asked for the items after its work
+instead, and Ollama holds the answer to the format, because a small model gets lost in a long one. Shopfloor checks every item and that the files it links
+exist in the project, and fills in their size and fingerprint. The agent gets two tries to correct what is
+wrong, then the step fails. An empty list is a valid answer. The items are kept with the task.
+
 ## Consequences
 
 - Agents in existing pipelines now see the previous step's output, so they use more tokens.
 - A run that was in progress when Shopfloor closed still fails on the next start, as before. Its items
   are lost with it. Continuing it would mean repeating a half-finished step, which may not be safe.
-- An agent can't yet return typed items or fill several ports differently. A custom step can turn its
-  reply into items.
+- An agent whose items are wrong is started again to correct them, which costs more tokens.

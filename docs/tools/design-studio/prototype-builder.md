@@ -37,7 +37,7 @@ The prototype's main path becomes the acceptance test for the built app, step by
   exec: shopfloor tool prototype-builder check-flows
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

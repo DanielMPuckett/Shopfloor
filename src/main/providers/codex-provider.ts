@@ -6,6 +6,7 @@ import { ProviderError } from '../../shared/provider-types'
 import type { InvokeModelStep } from '../../shared/pipeline-types'
 import { killTree, killTreeOnAbort, spawnTree } from '../process-tree'
 import { toResult } from '../mcp/tool-server'
+import { SHOPFLOOR_SERVER, WAIT_FOR_PERSON_S } from '../../shared/tool-servers'
 import { resolveAttachedMcpServers } from './mcp-config-files'
 import { buildCliPrompt } from './prompt'
 
@@ -136,7 +137,7 @@ function codexArgs(step: InvokeModelStep, context: RunContext): string[] {
  * person has marked as trusted, and it would end up in the run's changes.
  */
 export function mcpArgs(servers: Record<string, McpServerDefinition>): string[] {
-  return Object.entries(servers).flatMap(([name, { command, args }]) => {
+  return Object.entries(servers).flatMap(([name, { command, args, env }]) => {
     const key = `mcp_servers.${/^[\w-]+$/.test(name) ? name : JSON.stringify(name)}`
     // TOML strings and arrays of strings are written the same way as in JSON.
     return [
@@ -145,7 +146,10 @@ export function mcpArgs(servers: Record<string, McpServerDefinition>): string[] 
       // The step's author attached it, which is the approval. Nobody is there to ask.
       '-c',
       `${key}.default_tools_approval_mode="approve"`,
-      ...(args != null ? ['-c', `${key}.args=${JSON.stringify(args)}`] : [])
+      ...(args != null ? ['-c', `${key}.args=${JSON.stringify(args)}`] : []),
+      ...Object.entries(env ?? {}).flatMap(([variable, value]) => ['-c', `${key}.env.${variable}=${JSON.stringify(value)}`]),
+      // Shopfloor's own tools may wait for a person
+      ...(name === SHOPFLOOR_SERVER ? ['-c', `${key}.tool_timeout_sec=${WAIT_FOR_PERSON_S}`] : [])
     ]
   })
 }

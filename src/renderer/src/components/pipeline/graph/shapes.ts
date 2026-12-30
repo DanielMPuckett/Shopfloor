@@ -1,4 +1,5 @@
 import type { GraphNode } from '@shared/pipeline-types'
+import { toolCall } from '@shared/tools'
 
 // One shape per node "kind" — reuses the existing flat-builder convention
 // (agent = circle, command = square, decision = diamond, human = hexagon)
@@ -17,7 +18,7 @@ export type NodeShapeKind = 'tool' | 'agent' | 'command' | 'decision' | 'human' 
 
 export function nodeShapeKind(node: GraphNode): NodeShapeKind {
   if (node.step.type === 'per-item') return 'per-item'
-  if (node.step.type === 'custom' && String(node.step.exec).startsWith('shopfloor tool ')) return 'tool'
+  if (toolCall(node.step) != null) return 'tool'
   if (node.inputPorts.length > 1) return 'join'
   switch (node.step.type) {
     case 'invoke-model':

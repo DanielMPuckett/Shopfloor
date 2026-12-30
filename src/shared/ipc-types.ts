@@ -1,6 +1,8 @@
 // Shared IPC types — used by both main process and renderer via preload bridge
 
-import type { PipelineData } from './pipeline-types'
+import type { PipelineData, PortItem } from './pipeline-types'
+import type { AttachedFrom } from './item-types'
+import type { ToolResult } from './tools'
 
 export interface Project {
   id: string
@@ -37,6 +39,43 @@ export interface Task {
   updatedAt: number
   sourceIssueNumber: number | null
   sourceIssueUrl: string | null
+  /** What tools attached to it. */
+  items?: AttachedItem[]
+}
+
+/** How far the person is in the lesson of a tool. */
+export interface ToolLessonProgress {
+  lessonId: string
+  stepsDone: number
+  finishedAt: number | null
+}
+
+/** An item attached to a task, without its content. */
+export interface AttachedItem {
+  id: string
+  name: string
+  type: string
+  from: AttachedFrom
+}
+
+/** Which item to attach: a copy of one that is attached to another task, or one straight from a tool. */
+export type ItemToAttach = { taskId: string; itemId: string } | { name: string; item: PortItem; from: AttachedFrom }
+
+export interface AttachItemInput {
+  projectId: string
+  /** The task to attach it to. Without it, a new task is made and named after the item. */
+  toTaskId?: string
+  what: ItemToAttach
+}
+
+/** An item with its content, as a tool opens it. */
+export interface OpenedItem {
+  name: string
+  item: PortItem
+  /** Left out for the task itself. */
+  from?: AttachedFrom
+  /** The task it is attached to, or that it is. */
+  task?: { id: string; title: string }
 }
 
 export interface GithubIssueSummary {
@@ -209,6 +248,8 @@ export type StopGateKind =
   // touched (per `run_file_touches`) pauses here instead of writing — the
   // same stop-gate mechanism as every other pause, not a new parallel path.
   | 'file-overlap'
+  // An agent, or a tool's own step, wants to use an action that a person has to allow.
+  | 'tool-approval'
 
 export interface RunGatePendingPayload {
   runId: string
@@ -359,6 +400,8 @@ export const IPC_CHANNELS = {
   TASKS_UPDATE: 'tasks:update',
   TASKS_DELETE: 'tasks:delete',
   TASKS_GET_IMAGES: 'tasks:get-images',
+  TASKS_ATTACH_ITEM: 'tasks:attach-item',
+  TASKS_GET_ITEM: 'tasks:get-item',
   RUNS_GET: 'runs:get',
   RUNS_GET_LATEST: 'runs:get-latest',
   RUN_STEP_STARTED: 'run:step-started',
@@ -519,6 +562,20 @@ export const IPC_CHANNELS = {
   RUN_GET_MESSAGES: 'run:get-messages',
   RULES_DRAFT_FROM_TEXT: 'rules:draft-from-text',
   RUN_MANUAL_TAKEOVER: 'run:manual-takeover',
+  AUTHORIZED_TARGETS_GET: 'authorized-targets:get',
+  AUTHORIZED_TARGETS_SAVE: 'authorized-targets:save',
+  TOOL_LESSONS_PROGRESS: 'tool-lessons:progress',
+  TOOL_LESSONS_SAVE: 'tool-lessons:save',
+  TOOL_LIBRARY_LIST: 'tool-library:list',
+  TOOL_LIBRARY_CREATE: 'tool-library:create',
+  TOOL_LIBRARY_CHANGE: 'tool-library:change',
+  TOOL_LIBRARY_APPROVE: 'tool-library:approve',
+  TOOL_LIBRARY_COPY: 'tool-library:copy',
+  TOOL_LIBRARY_IMPORT: 'tool-library:import',
+  TOOL_LIBRARY_EXPORT: 'tool-library:export',
+  TOOL_LIBRARY_FIND_USES: 'tool-library:find-uses',
+  TOOL_LIBRARY_UPDATE_DESIGNS: 'tool-library:update-designs',
+  TOOL_LIBRARY_DELETE: 'tool-library:delete',
   LIBRARY_LIST_ITEMS: 'library:list-items',
   LIBRARY_GET_ITEM: 'library:get-item',
   LIBRARY_CREATE_ITEM: 'library:create-item',
@@ -749,6 +806,24 @@ export interface WaveStep {
   completedAt: number | null
   /** 'person' when a person took the step over and did it themselves. */
   doneBy?: 'person'
+  /** What the tool of this step measured, when it ran one. */
+  result?: ToolResult
+  /** What the step returned, in short. */
+  items?: Array<{ type: string; name: string }>
+  /** Every use of Shopfloor's tools by the step's agent, in order. */
+  toolUses?: AgentToolUse[]
+}
+
+/** One use of a tool by an agent. */
+export interface AgentToolUse {
+  tool: string
+  action: string
+  /** What the agent asked for, as JSON. Long input is cut. */
+  input: string
+  result?: ToolResult
+  /** Why there is no result: it was refused, or the tool broke down. */
+  problem?: string
+  at: string
 }
 
 // M3-02: how many non-terminal runs of the same task are currently at or past

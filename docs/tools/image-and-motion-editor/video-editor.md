@@ -37,7 +37,7 @@ A new feature recording is trimmed of silence, captioned by a local model and gi
   exec: shopfloor tool video-editor render
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

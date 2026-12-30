@@ -37,7 +37,7 @@ When a connector moves on the board, the pipeline rebuilds the case and checks t
   exec: shopfloor tool enclosure-designer check-fit
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

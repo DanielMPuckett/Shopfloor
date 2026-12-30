@@ -37,7 +37,7 @@ A monthly survey compares the office networks with the approved list and reports
   exec: shopfloor tool wi-fi-and-bluetooth-auditor survey
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

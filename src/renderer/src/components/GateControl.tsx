@@ -23,6 +23,7 @@ const GATE_QUESTION: Record<string, string> = {
   'stuck-retry': 'This step keeps failing. Continue anyway?',
   'handoff-stop': 'Start the next pipeline?',
   'file-overlap': 'Another run has changed a file this step wants to write. Continue?',
+  'tool-approval': 'This step wants to use a tool that needs your approval. Allow it?',
   'rule-override': 'This step broke a rule. Let it pass?'
 }
 

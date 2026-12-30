@@ -9,7 +9,7 @@ export interface ItemOrigin {
   tool: string
   /** The person, agent or run that made it, for example "You" or "Run 42". */
   madeBy: string
-  /** When, already worded for people, for example "10:42". */
+  /** When, already worded for people, for example "5 min ago". */
   at: string
 }
 
@@ -73,7 +73,7 @@ export interface ItemOriginLineProps {
   onOpenTool?: (tool: string) => void
 }
 
-/** "From Packet analyzer, by you at 10:42", with a way back to the tool. */
+/** "From Packet analyzer, by you, 5 min ago", with a way back to the tool. */
 export function ItemOriginLine({ origin, onOpenTool }: ItemOriginLineProps): React.JSX.Element {
   return (
     <span className="text-xs text-text-muted">
@@ -89,7 +89,7 @@ export function ItemOriginLine({ origin, onOpenTool }: ItemOriginLineProps): Rea
       ) : (
         origin.tool
       )}
-      , by {origin.madeBy} at {origin.at}
+      , by {origin.madeBy}, {origin.at}
     </span>
   )
 }

@@ -1,0 +1,138 @@
+import * as React from 'react'
+import { Check, GraduationCap, X } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { Button } from '@components/ui/Button'
+import { toast } from '@components/ui/Toast'
+import { errorReason } from '@renderer/lib/error-reason'
+import { TOOL_LESSONS } from '.'
+import type { ToolLesson } from './lesson'
+
+/** The open lesson is part of the address, so that Learn can link to it and a reload keeps it. */
+export const LESSON_PARAM = 'lesson'
+
+function useOpenLesson(toolId: string, lessons: readonly ToolLesson[]): { own: ToolLesson[]; open: ToolLesson | undefined; show: (id: string | null) => void } {
+  const { search, state } = useLocation()
+  const navigate = useNavigate()
+  const own = lessons.filter((lesson) => lesson.tool === toolId)
+  const params = new URLSearchParams(search)
+  return {
+    own,
+    open: own.find((lesson) => lesson.id === params.get(LESSON_PARAM)),
+    show: (id) => {
+      if (id == null) params.delete(LESSON_PARAM)
+      else params.set(LESSON_PARAM, id)
+      // The state holds what was sent to this tool
+      void navigate({ search: params.toString() }, { replace: true, state })
+    }
+  }
+}
+
+interface ToolLessonProps {
+  toolId: string
+  lessons?: readonly ToolLesson[]
+}
+
+/** In the header of every tool. Opens the lesson that the learner should do next. */
+export function LearnButton({ toolId, lessons = TOOL_LESSONS }: ToolLessonProps): React.JSX.Element | null {
+  const { own, open, show } = useOpenLesson(toolId, lessons)
+  if (own.length === 0) return null
+
+  async function toggle(): Promise<void> {
+    if (open != null) return show(null)
+    const progress = await window.shopfloor.toolLessons.progress().catch(() => [])
+    const next = own.find((lesson) => !progress.some((p) => p.lessonId === lesson.id && p.finishedAt != null))
+    show((next ?? own[0]).id)
+  }
+  return (
+    <Button variant="ghost" size="sm" leftIcon={<GraduationCap size={14} />} aria-pressed={open != null} onClick={() => void toggle()}>
+      Learn
+    </Button>
+  )
+}
+
+/** The open lesson, to the right of the tool. `state` is what its steps check. */
+export function LessonPanel({ toolId, state, lessons = TOOL_LESSONS }: ToolLessonProps & { state: unknown }): React.JSX.Element | null {
+  const { own, open, show } = useOpenLesson(toolId, lessons)
+  return open == null ? null : <OpenLesson key={open.id} lesson={open} others={own.filter((l) => l !== open)} state={state} onShow={show} />
+}
+
+function OpenLesson({ lesson, others, state, onShow }: { lesson: ToolLesson; others: ToolLesson[]; state: unknown; onShow: (id: string | null) => void }): React.JSX.Element {
+  const { steps } = lesson
+  /** Null until it is known how far the learner was. */
+  const [at, setAt] = React.useState<number | null>(null)
+  const [start, setStart] = React.useState(state)
+  const latest = React.useRef(state)
+  latest.current = state
+  // Undoing it afterwards doesn't take the step back
+  const [did, setDid] = React.useState(false)
+
+  React.useEffect(() => {
+    let left = false
+    const begin = (stepsDone: number): void => {
+      if (left) return
+      setStart(latest.current)
+      setAt(Math.min(stepsDone, steps.length))
+    }
+    window.shopfloor.toolLessons.progress().then(
+      (all) => begin(all.find((p) => p.lessonId === lesson.id)?.stepsDone ?? 0),
+      () => begin(0)
+    )
+    return () => {
+      left = true
+    }
+  }, [lesson.id, steps.length])
+
+  const step = at != null ? steps[at] : undefined
+  const passed = did || (step != null && (step.done == null || step.done(state, start)))
+  React.useEffect(() => {
+    if (step?.done != null && passed) setDid(true)
+  }, [step, passed])
+
+  function goTo(next: number): void {
+    setAt(next)
+    setStart(state)
+    setDid(false)
+    window.shopfloor.toolLessons
+      .save(lesson.id, next, next === steps.length)
+      .catch((err: unknown) => toast.error(errorReason(err, 'Your progress could not be saved')))
+  }
+
+  return (
+    <aside aria-label="Lesson" className="flex w-80 shrink-0 flex-col overflow-auto border-l border-border bg-bg-subtle p-4 max-lg:max-h-1/2 max-lg:w-full max-lg:border-l-0 max-lg:border-t">
+      <div className="flex items-start gap-2">
+        <h2 className="min-w-0 flex-1 text-sm font-semibold text-text">{lesson.title}</h2>
+        <Button variant="ghost" size="sm" aria-label="Close lesson" onClick={() => onShow(null)}>
+          <X size={14} aria-hidden="true" />
+        </Button>
+      </div>
+      {at != null && step != null && (
+        <>
+          <p className="mb-4 text-xs text-text-muted">Step {at + 1} of {steps.length}</p>
+          <h3 className="mb-2 text-sm font-medium text-text">{step.title}</h3>
+          <p className="text-sm text-text">{step.text}</p>
+          {step.done != null && (
+            <p aria-live="polite" className="mt-3 flex items-center gap-1.5 text-sm text-text-muted">
+              {passed ? <><Check size={14} aria-hidden="true" className="text-success" /> You did it</> : (step.hint ?? 'Waiting for you to do this')}
+            </p>
+          )}
+          <div className="mt-4 flex items-center gap-2">
+            {at > 0 && <Button variant="outline" size="sm" onClick={() => goTo(at - 1)}>Back</Button>}
+            <Button size="sm" disabled={!passed} onClick={() => goTo(at + 1)}>{at + 1 === steps.length ? 'Finish' : 'Next'}</Button>
+            {!passed && <Button variant="ghost" size="sm" onClick={() => goTo(at + 1)}>Skip step</Button>}
+          </div>
+        </>
+      )}
+      {at === steps.length && (
+        <>
+          <p className="my-4 text-sm text-text">You finished this lesson.</p>
+          <div className="flex flex-col items-start gap-2">
+            {others.map((other) => (
+              <Button key={other.id} size="sm" onClick={() => onShow(other.id)}>{other.title}</Button>
+            ))}
+            <Button variant="outline" size="sm" onClick={() => goTo(0)}>Start again</Button>
+          </div>
+        </>
+      )}
+    </aside>
+  )
+}

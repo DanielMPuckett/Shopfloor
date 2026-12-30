@@ -24,7 +24,7 @@ describe('the tool documents', () => {
 
   it('say what each tool takes, makes and runs in a pipeline', () => {
     const incomplete = ALL_TOOLS.filter(
-      (t) => t.accepts.length === 0 || t.produces?.length === 0 || !new RegExp(`^shopfloor tool ${t.id} [\\w-]+$`).test(t.command ?? '')
+      (t) => t.accepts.length === 0 || t.produces?.length === 0 || !new RegExp(`^shopfloor tool ${t.id} [\\w-]+( --.+)?$`).test(t.command ?? '')
     )
     expect(incomplete.map((t) => t.id)).toEqual([])
   })

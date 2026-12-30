@@ -50,6 +50,28 @@ test('a tool server is added, tested, given to a step and called', async ({ page
     await expect(page.getByText('The word is otter')).toBeVisible()
     await expect(page.getByRole('img', { name: 'image-1.png' })).toHaveJSProperty('naturalWidth', 1)
 
+    // An agent that may use one of Shopfloor's own tools, and what the step shows of it
+    await page.evaluate((project) => (window.location.hash = `#/projects/${project}/pipeline`), id)
+    await page.getByRole('button', { name: /^generate, / }).click()
+    await page.getByRole('button', { name: 'Add tool' }).click()
+    await page.getByRole('menuitem', { name: 'Shopfloor tool…' }).click()
+    await dialog.getByRole('button', { name: /^Work board and backlog/ }).click()
+    await dialog.getByRole('checkbox', { name: /^Check that a task is ready/ }).check()
+    await dialog.getByRole('button', { name: 'Done' }).click()
+    await expect(page.getByRole('list', { name: 'Tools of this step' })).toContainText('Check that a task is ready')
+    await expect.poll(() => readFileSync(path.join(projectDir, 'shopfloor.yaml'), 'utf8')).toContain('- work-board-and-backlog/check-ready')
+    await run('Is it ready')
+    await expect(page.getByRole('option', { name: /Is it ready/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Run again' })).toBeVisible({ timeout: 30000 })
+    const runId = await page.evaluate(async (project) => {
+      const task = (await window.shopfloor.tasks.list(project)).find((t) => t.title === 'Is it ready')
+      return (await window.shopfloor.runs.get(task?.id ?? ''))?.id
+    }, id)
+    await page.evaluate(([project, shown]) => (window.location.hash = `#/projects/${project}/pipeline?pipeline=default&run=${shown}`), [id, runId])
+    await page.getByRole('button', { name: /^generate, / }).click()
+    await expect(page.getByRole('list', { name: 'Tools the agent used' })).toContainText('Check that a task is ready: Not ready: 1 of 1')
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/tool-use.png` })
+
     await page.evaluate((project) => (window.location.hash = `#/projects/${project}/settings`), id)
     const servers = page.getByRole('region', { name: 'Tool servers' })
     await expect(servers.getByText('words', { exact: true })).toBeVisible()

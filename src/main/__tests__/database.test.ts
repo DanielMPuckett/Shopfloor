@@ -26,7 +26,7 @@ describe('getDatabase', () => {
       .get() as { version: number } | undefined
 
     expect(row).toBeDefined()
-    expect(row?.version).toBe(24)
+    expect(row?.version).toBe(28)
 
     db.close()
   })
@@ -177,7 +177,7 @@ describe('getDatabase', () => {
     const count = (
       db2.prepare('SELECT COUNT(*) as cnt FROM schema_migrations').get() as { cnt: number }
     ).cnt
-    expect(count).toBe(24) // one for each version
+    expect(count).toBe(28) // one for each version
     db2.close()
   })
 })
@@ -199,7 +199,7 @@ describe('getDatabase (global flavor)', () => {
     const row = db
       .prepare('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1')
       .get() as { version: number } | undefined
-    expect(row?.version).toBe(13)
+    expect(row?.version).toBe(14)
 
     const tables = (
       db

@@ -1,8 +1,11 @@
+import type { ToolLessonProgress } from '@shared/ipc-types'
+import type { AuthorizedTargets, AuthorizedTargetsInput, AuthorizedTargetsState } from '@shared/authorized-targets'
+import type { EntryRef, LibraryContents, LibraryEntry, LibraryUse, NewEntry, OwnPlace, UsesFound } from '@shared/library/kinds'
 import type { McpServerDefinition } from '@shared/pipeline-types'
 import type { ToolServerTool } from '@shared/tool-servers'
 import type { ProjectFacts, ProjectSetup } from '@shared/starter-pipelines'
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { Project, Task, TaskChanges, TaskImage, Run, RunFile, RunWithTitle, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, TechDebt, RunExercise, ExerciseResult, StoredRecommendation, GithubStatus, GithubProjectSetup, GithubDeviceFlowStart, GithubDeviceFlowPollResult, AgentMessage, GithubIssueFilter, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, PostReviewCommentParams, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LibraryItemInProject, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, AutomaticStart, AutomaticStartRef, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride, CourseImportResult, CourseCommand, CourseExportResult, CourseSummary, LessonGraph, LessonGraphNode, LessonGraphEdge, TutorRule, TutorRuleInput, TutorFileWriteCheckResult, LessonBlock, LessonBlockInput, LessonActivityEntry, TutorWriteAttempt, TutorActionOutcome, CodeTaskStageInput, CodeTaskStageSummary, CodeTaskCheckRunResult, CodeTaskFiles, CourseSandboxMode, CourseTrackDefinition, GenerateLessonContentResult, GradeOpenEndedQuizResponseResult, LearnerCourseSummary, PlayerSidebar, EnrollmentState } from '../shared/ipc-types'
+import type { Project, Task, TaskChanges, TaskImage, AttachItemInput, OpenedItem, Run, RunFile, RunWithTitle, WorktreeSession, ProviderStatus, ProviderConfig, EvaluationProviderGroup, WaveStep, WaveSummary, StepRunCount, TechDebt, RunExercise, ExerciseResult, StoredRecommendation, GithubStatus, GithubProjectSetup, GithubDeviceFlowStart, GithubDeviceFlowPollResult, AgentMessage, GithubIssueFilter, GithubIssueSummary, GithubPullRequestSummary, GithubPullRequestFile, PostReviewCommentParams, GithubReviewComment, SubmitPullRequestReviewParams, GithubReviewResult, MergePullRequestParams, GithubMergeResult, GithubCheckRun, GithubDeploymentStatus, GithubPullRequestChecksSummary, GeneratePrComprehensionQuestionResult, CheckPrComprehensionAnswerResult, ToolingConfig, GateDecisionPayload, DimensionGrade, LatestGradeResult, ImprovementNotification, DimensionGradeHistory, UpdateCheckResult, LibraryItem, LibraryItemKind, LibraryItemInProject, LocalLibraryCopy, CreateLibraryItemInput, GeneratePipelineResult, ConfigImportDraft, ConfigImportCommitInput, ConfigImportCommitResult, ExperienceLevel, SuggestLibraryContentResult, RunPause, AutomaticStart, AutomaticStartRef, TerminalOpenResult, TerminalDataEvent, TerminalExitEvent, FileTreeNode, FileReadResult, FileHeadReadResult, FileCreateKind, FileChangedEvent, DevServerOutputEvent, DevServerStatus, DevServerStartResult, MergedRunSummary, HeldAfterMergeFlag, PendingMergeAttributionSuggestion, RewriteSkillProposal, PipelineMetrics, EvaluationRunResult, RuleOverride, CourseImportResult, CourseCommand, CourseExportResult, CourseSummary, LessonGraph, LessonGraphNode, LessonGraphEdge, TutorRule, TutorRuleInput, TutorFileWriteCheckResult, LessonBlock, LessonBlockInput, LessonActivityEntry, TutorWriteAttempt, TutorActionOutcome, CodeTaskStageInput, CodeTaskStageSummary, CodeTaskCheckRunResult, CodeTaskFiles, CourseSandboxMode, CourseTrackDefinition, GenerateLessonContentResult, GradeOpenEndedQuizResponseResult, LearnerCourseSummary, PlayerSidebar, EnrollmentState } from '../shared/ipc-types'
 import type { PipelineAST, PipelineConflict, Rule, RuleDraft, SaveSourceResult } from '../shared/pipeline-types'
 
 declare global {
@@ -35,6 +38,9 @@ declare global {
         /** Only one that never ran. */
         delete: (projectPath: string, taskId: string) => Promise<void>
         getImages: (taskId: string) => Promise<TaskImage[]>
+        attachItem: (input: AttachItemInput) => Promise<{ taskId: string; itemId: string }>
+        /** One attached item with its content, or without `itemId` the task itself with everything attached. */
+        getItem: (projectId: string, taskId: string, itemId?: string) => Promise<OpenedItem | null>
       }
       toolServers: {
         list: (projectPath: string) => Promise<Record<string, McpServerDefinition>>
@@ -235,6 +241,32 @@ declare global {
         download: () => Promise<void>
         install: () => Promise<void>
         onDownloaded: (callback: () => void) => () => void
+      }
+      /** What users add to the tools (ADR-020). `projectId` is the project whose own library is meant too. */
+      /** What the project's security tools may work on. */
+      authorizedTargets: {
+        get: (projectId: string) => Promise<AuthorizedTargetsState>
+        save: (projectId: string, list: AuthorizedTargetsInput) => Promise<AuthorizedTargets>
+      }
+      /** The guided lessons of the tools. */
+      toolLessons: {
+        progress: () => Promise<ToolLessonProgress[]>
+        save: (lessonId: string, stepsDone: number, finished: boolean) => Promise<void>
+      }
+      toolLibrary: {
+        list: (kind: string, projectId?: string) => Promise<LibraryContents>
+        create: (projectId: string | undefined, place: OwnPlace, entry: NewEntry) => Promise<LibraryEntry>
+        change: (projectId: string | undefined, entry: LibraryEntry) => Promise<LibraryEntry>
+        /** Lets designs use an agent's draft. */
+        approve: (projectId: string | undefined, entry: LibraryEntry) => Promise<LibraryEntry>
+        copy: (projectId: string | undefined, from: EntryRef, to: OwnPlace) => Promise<LibraryEntry>
+        /** Asks for the file. Null when the person cancels. */
+        importFile: (projectId: string | undefined, kind: string, place: OwnPlace) => Promise<LibraryEntry | null>
+        exportFile: (projectId: string | undefined, entry: EntryRef) => Promise<string | null>
+        findUses: (projectId: string | undefined, entry: EntryRef) => Promise<UsesFound>
+        updateDesigns: (projectId: string | undefined, entry: EntryRef, seen: string, designs: LibraryUse[]) => Promise<void>
+        /** Null when it is deleted. Otherwise where it is used, and nothing is deleted. */
+        delete: (projectId: string | undefined, entry: EntryRef, evenIfUsed?: boolean) => Promise<UsesFound | null>
       }
       library: {
         listItems: (kind?: LibraryItemKind) => Promise<LibraryItem[]>

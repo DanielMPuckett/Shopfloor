@@ -37,7 +37,7 @@ After approval of the layout, the pipeline creates the files, checks them and pr
   exec: shopfloor tool factory-file-exporter export
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

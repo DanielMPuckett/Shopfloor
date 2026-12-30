@@ -38,7 +38,7 @@ The Attack simulator produces logs, an agent drafts a rule, and tests decide whe
   exec: shopfloor tool detection-rule-editor test
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

@@ -37,7 +37,7 @@ A new-starter form starts a pipeline that prepares the account and groups, and a
   exec: shopfloor tool user-directory-manager check-access
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

@@ -183,7 +183,9 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
             sourceIssueUrl: null
           })),
           list: overrides.tasksList ?? (async () => []),
-          getImages: async () => []
+          getImages: async () => [],
+          attachItem: async () => { throw new Error('Not available in Storybook') },
+          getItem: async () => null
         },
         grading: {
           runNow: async () => [],
@@ -366,6 +368,20 @@ function withMockShopfloor(overrides: ShopfloorOverrides = {}) {
         app: {
           getVersion: async () => '0.1.0',
           getSystem: async () => 'Ubuntu 24.04, x64'
+        },
+        authorizedTargets: { get: async () => ({ list: null, refused: [] }), save: async () => { throw new Error('Not available in Storybook') } },
+        toolLessons: { progress: async () => [], save: async () => undefined },
+        toolLibrary: {
+          list: async () => ({ entries: [], problems: [] }),
+          create: async () => { throw new Error('Not available in Storybook') },
+          change: async (_projectId, entry) => entry,
+          approve: async (_projectId, entry) => entry,
+          copy: async () => { throw new Error('Not available in Storybook') },
+          importFile: async () => null,
+          exportFile: async () => null,
+          findUses: async () => ({ text: '', uses: [], unread: [] }),
+          updateDesigns: async () => undefined,
+          delete: async () => null
         },
         library: {
           listItems: async () => [],

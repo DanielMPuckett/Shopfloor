@@ -37,7 +37,7 @@ The pipeline installs the app, sends each saved message and checks the screen th
   exec: shopfloor tool push-notification-tester send-test
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

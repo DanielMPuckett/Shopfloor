@@ -38,7 +38,7 @@ A new request starts a pipeline that gathers the user's device details and draft
   exec: shopfloor tool help-desk status
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

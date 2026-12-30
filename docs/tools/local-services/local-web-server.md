@@ -37,7 +37,7 @@ The pipeline starts the built site behind the local server, so tests see the sam
   exec: shopfloor tool local-web-server check
 ```
 
-The `shopfloor tool` command is planned and does not exist yet. See [how tools work in Shopfloor](../how-tools-work.md).
+This tool is planned, so its command does not work yet. See [how tools work in Shopfloor](../how-tools-work.md).
 
 ## See how it works
 

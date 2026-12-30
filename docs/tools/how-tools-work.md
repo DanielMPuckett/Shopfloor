@@ -12,42 +12,46 @@ All three use the same code and the same saved data. A person can take over an a
 
 ## What passes between tools
 
-Steps are joined through typed ports. Shopfloor refuses to join two ports whose types do not match. The type system already accepts custom type names, so new types need no change to its format. The [vision](../VISION.md) includes new types. The exact names marked New below are proposals.
+Steps are joined through typed ports. Shopfloor refuses to join two ports whose types do not match. Each type below has a version and a checked format, in [item-types.ts](../../src/shared/item-types.ts). Developers can also name types of their own, which can hold anything.
 
-| Type            | What it holds                                  | Exists today |
-| --------------- | ---------------------------------------------- | ------------ |
-| `text`          | Plain text, prompts and decoded values         | Yes          |
-| `image`         | Pictures and screenshots                       | Yes          |
-| `pr`            | A pull request or local change                 | Yes          |
-| `project-files` | Files in the project or the run's worktree     | New          |
-| `document`      | Pages, reports and filled templates            | New          |
-| `task`          | An entry for the Board                         | New          |
-| `diagram`       | Flowcharts, maps and network drawings          | New          |
-| `design`        | Screens, components and prototypes             | New          |
-| `video`         | Recordings and animations                      | New          |
-| `circuit`       | A schematic with its parts and connections     | New          |
-| `part`          | A reusable part: symbol, footprint and model   | New          |
-| `board`         | A circuit board layout                         | New          |
-| `logic-design`  | Gates or hardware code                         | New          |
-| `firmware`      | A built file for a chip or device              | New          |
-| `waveform`      | Signals over time or frequency                 | New          |
-| `capture`       | Recorded network, web or bus traffic           | New          |
-| `service`       | A running app or server with its address       | New          |
-| `host`          | A computer, phone, board or other device       | New          |
-| `log`           | Text output and events with times              | New          |
-| `metric`        | Named measurements over time                   | New          |
-| `alert`         | Something that needs attention                 | New          |
-| `test-run`      | Recorded test results                          | New          |
-| `finding`       | A problem with severity, place and proof       | New          |
-| `evidence`      | Proof with its source, time and hash           | New          |
-| `case`          | An engagement or investigation with its rules  | New          |
-| `dataset`       | Tables and structured data                     | New          |
-| `model`         | An AI or 3D model                              | New          |
-| `package`       | A library, container image or release file set | New          |
-| `app-build`     | A built app                                    | New          |
-| `binary`        | A compiled program or unknown file             | New          |
-| `infra-plan`    | Planned infrastructure changes                 | New          |
-| `secret-ref`    | The name of a secret, never its value          | New          |
+- An item with the wrong format is refused, and the message says which field is wrong.
+- Large data stays in a file. The item holds a link to it: its path in the project, or in Shopfloor's data folder with `"in": "data"`. An item over 1 MB is refused, except plain text and pictures.
+- A `secret-ref` holds only the name of a secret. Anything else in it is refused.
+
+| Type            | What it holds                                  |
+| --------------- | ---------------------------------------------- |
+| `text`          | Plain text, prompts and decoded values         |
+| `image`         | Pictures and screenshots                       |
+| `pr`            | A pull request or local change                 |
+| `project-files` | Files in the project or the run's worktree     |
+| `document`      | Pages, reports and filled templates            |
+| `task`          | An entry for the Board                         |
+| `diagram`       | Flowcharts, maps and network drawings          |
+| `design`        | Screens, components and prototypes             |
+| `video`         | Recordings and animations                      |
+| `circuit`       | A schematic with its parts and connections     |
+| `part`          | A reusable part: symbol, footprint and model   |
+| `board`         | A circuit board layout                         |
+| `logic-design`  | Gates or hardware code                         |
+| `firmware`      | A built file for a chip or device              |
+| `waveform`      | Signals over time or frequency                 |
+| `capture`       | Recorded network, web or bus traffic           |
+| `service`       | A running app or server with its address       |
+| `host`          | A computer, phone, board or other device       |
+| `log`           | Text output and events with times              |
+| `metric`        | Named measurements over time                   |
+| `alert`         | Something that needs attention                 |
+| `test-run`      | Recorded test results                          |
+| `finding`       | A problem with severity, place and proof       |
+| `evidence`      | Proof with its source, time and hash           |
+| `case`          | An engagement or investigation with its rules  |
+| `dataset`       | Tables and structured data                     |
+| `model`         | An AI or 3D model                              |
+| `package`       | A library, container image or release file set |
+| `app-build`     | A built app                                    |
+| `binary`        | A compiled program or unknown file             |
+| `infra-plan`    | Planned infrastructure changes                 |
+| `secret-ref`    | The name of a secret, never its value          |
 
 ## Every tool can work with every other tool
 
@@ -56,10 +60,18 @@ The lists above join tools that share a type, such as the Schematic editor and t
 **Every tool receives a `task` and returns the same `task`, with its results attached.** This is on top of the types each file lists, so the files do not repeat it.
 
 - A task carries the items attached to it, where each came from, and what must be true for it to be done.
+- A run gives its task to its first step, with everything attached to it so far. A tool after a step that did not pass the task on, such as an agent, gets it from the run.
+- What a tool makes is attached for it by the `shopfloor` command. A step that runs again in the same run replaces what it attached before.
 - A tool opens the attached items it can receive. It shows the rest by name and leaves them unchanged.
 - Send to reaches every tool. The tools that open the item come first. Any other tool gets a task with the item attached.
 - Sending an item to the [Work board](project-and-product-planning/work-board-and-backlog.md) attaches it to a task, or makes a new task for it.
 - Sending a task never skips a rule. Approvals, authorized targets and secrets work the same way as when the tool is opened directly.
+
+## Letting an agent use a tool
+
+- An agent can only use the actions that a person chose in its step.
+- An action that sends something out, costs money or can't be undone says so in its `approval`. The run then asks a person each time, for an agent and for a step of its own.
+- The step shows every use, with what the agent asked for and what the tool answered.
 
 ## Adding a tool to a pipeline
 
@@ -70,7 +82,7 @@ Every tool can be a pipeline step. A person picks it from the list of tools, cho
 - No input is required on its own. A step that needs something it did not get fails and says what is missing.
 - The user's own scripts can be steps too, with ports they name themselves.
 
-Steps already pass items to each other: [ADR-015](../adr/ADR-015-items-between-steps.md) has the rules, and [Custom Steps](../ARCHITECTURE.md#62-custom-steps) has the file format a tool's action reads and writes. **Still to build:** the `shopfloor tool` command, and giving a run's task to its first step as a `task` item.
+Steps already pass items to each other: [ADR-015](../adr/ADR-015-items-between-steps.md) has the rules, and [Custom Steps](../ARCHITECTURE.md#62-custom-steps) has the file format a tool's action reads and writes.
 
 ## Parts and other things users make
 
@@ -82,6 +94,8 @@ A tool that comes with a library lets users add to it. This works the same way i
 - A design keeps the version it was made with. When an entry changes, the user chooses whether to update the designs that use it.
 - Deleting an entry that is in use lists where it is used, and asks first.
 - Entries can be exported and shared as files.
+
+The storage and these rules are built once, in [`tool-library.ts`](../../src/main/library/tool-library.ts). A tool adds its kind of entry to [`kinds.ts`](../../src/shared/library/kinds.ts). [ADR-020](../adr/ADR-020-tool-libraries.md) says how the files look.
 
 An electronic part is one `part` item with a symbol, a footprint and a simulation model. The user can fill these in at different times. Each tool says what is missing when it needs it, so a new part can be drawn into a schematic before it has a footprint.
 
@@ -108,7 +122,20 @@ A pipeline rule may read only a recorded result: a grade, an exit code or a chec
 
 Rules can branch to another step, loop back with a maximum number of tries, take a fallback path, or ask a person. A rule can be locked, overridable or recommended.
 
-The example in each file uses the `custom` step, which exists today. The `shopfloor tool <name> <action>` command it calls is a proposal. The action names are proposals too.
+The example in each file uses the `custom` step with the `shopfloor tool <name> <action>` command. The command finds only tools that are built: `shopfloor tool list` shows them with their actions, from [the one list](../../src/shared/tools.ts) that the app and agents use too. The action names of the other tools are proposals.
+
+A step gets its items by itself. By hand, `--input` and `--output` name files with items, and `--json` prints the result. Exit code 1 means the check failed, and 2 that it could not be done, for example because an item was missing.
+
+## Every tool has a guided lesson
+
+A tool is finished only when it has a lesson for beginners. A test fails when a built tool has none.
+
+- Learn, in the header of every tool, opens the lesson beside the tool. The Learn page lists all of them by field, from beginner to advanced.
+- A lesson takes a few minutes. Each step asks for one thing in the real tool, and most steps check that the learner did it.
+- What was there before a step began doesn't count, and a learner can skip a step that doesn't work out.
+- A tool that can be dangerous teaches on something harmless of the learner's own, such as an example file or a server on this computer.
+
+A lesson is a file in [`lessons`](../../src/renderer/src/components/tools/lessons/work-board.ts), added to the list in `index.ts` there. The tool's screen hands `ToolFrame` what the steps look at.
 
 ## Where things are saved
 
@@ -130,7 +157,7 @@ The example in each file uses the `custom` step, which exists today. The `shopfl
 - It is Shopfloor's own version under the MIT license. No GPL code, artwork, manual text or brand name is copied in.
 - Agents work in their own worktree, never on a person's open files.
 - Anything that cannot be undone pauses for a person. That includes production changes, sending messages, real hardware and public releases.
-- Security tools work only on systems the user is authorized to test. Each engagement has a locked list of authorized targets, and a step aimed anywhere else does not run.
+- Security tools work only on systems the user is authorized to test. A person records the authorized targets, dates and rules in the project's settings, and an action aimed anywhere else does not run. An action that works on another system names its `target` option in `src/shared/tools.ts` and reaches it only through the `network` it is given ([ADR-021](../adr/ADR-021-authorized-targets.md)).
 - Remote-control implants, hidden tunnels, login capture and copied exploit code are not built.
 - Existing engines with a permissive license may be reused under Shopfloor's own screens. Each file lists possible ones, and each license is checked before use.
 - Every tool can be used by keyboard, and its data can be exported.

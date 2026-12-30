@@ -18,7 +18,8 @@ const tasks = {
   list: vi.fn(async (_projectId: string) => list),
   create: vi.fn(async () => task('new')),
   update: vi.fn(async () => task('x')),
-  delete: vi.fn(async () => undefined)
+  delete: vi.fn(async () => undefined),
+  attachItem: vi.fn(async () => ({ taskId: 'Broken', itemId: 'Sensor' }))
 }
 const submit = vi.fn(async () => ({ runId: 'r' }))
 
@@ -39,6 +40,36 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('Board', () => {
+  it('shows what is attached to a task, and where it came from', async () => {
+    const from = { tool: 'Schematic editor', madeBy: 'the default pipeline', at: new Date().toISOString() }
+    list = [task('Idea', { items: ['Old', 'Sensor', 'Report', 'Photo'].map((name) => ({ id: name, name, type: 'circuit', from })) })]
+    show()
+    const card = within(await screen.findByRole('listitem', { name: 'Idea' }))
+    expect(card.getByText('Sensor')).toBeTruthy()
+    expect(card.queryByText('Old')).toBeNull()
+    expect(card.getByText('and 1 more')).toBeTruthy()
+    await userEvent.click(card.getByRole('button', { name: /^Idea/ }))
+    const attached = within(within(screen.getByRole('dialog')).getByRole('region', { name: 'Attached' }))
+    expect(attached.getAllByRole('listitem')).toHaveLength(4)
+    expect(attached.getAllByText(/by the default pipeline, just now/)).toHaveLength(4)
+  })
+
+  it('attaches an item sent from one task to another', async () => {
+    const from = { tool: 'Schematic editor', madeBy: 'you', at: new Date().toISOString() }
+    list = [task('Idea', { items: [{ id: 'i', name: 'Sensor', type: 'circuit', from }] }), task('Broken')]
+    show()
+    await userEvent.click(within(await screen.findByRole('listitem', { name: 'Idea' })).getByRole('button', { name: /^Idea/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Send Sensor to' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Work board and backlog' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Attach to a task' }))
+    await userEvent.click(dialog.getByRole('combobox', { name: 'Task' }))
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['New task “Sensor”', 'Broken'])
+    await userEvent.click(screen.getByRole('option', { name: 'Broken' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Attach' }))
+    expect(tasks.attachItem).toHaveBeenCalledWith({ projectId: 'p', what: expect.objectContaining({ taskId: 'Idea', itemId: 'i' }) as object, toTaskId: 'Broken' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
   it('moves a card when its run changes', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     list = [task('Work', { status: 'running', stage: 'running', started: true })]

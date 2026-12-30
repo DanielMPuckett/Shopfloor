@@ -286,7 +286,7 @@ describe('OllamaProvider', () => {
 
   /** Answers `/api/show` with the capabilities, and each chat request with the next answer. */
   function stubOllama(capabilities: string[] | undefined, answers: object[]) {
-    const chats: Array<{ messages: object[]; tools?: Array<{ function: { name: string } }> }> = []
+    const chats: Array<{ messages: object[]; format?: object; tools?: Array<{ function: { name: string } }> }> = []
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string, init: { body: string }) => {
@@ -334,6 +334,21 @@ describe('OllamaProvider', () => {
     expect(JSON.parse(toolResult.content)).toMatchObject({ name: 'echo', content: 'echoed' })
     // The usage is the sum over both requests.
     expect(out.at(-1)).toMatchObject({ content: 'done', inputTokens: 20, outputTokens: 4 })
+  })
+
+  it('asks for data after the work, held to its format', async () => {
+    const mcpTools = new Map([['echo', { name: 'echo', call: async () => ({ content: 'echoed' }) }]])
+    const chats = stubOllama(['tools'], [callTo('echo', {}), { content: '' }, { content: '{"finding":[]}' }])
+    const schema = { type: 'object' }
+    const out = await collect(
+      { type: 'invoke-model', name: 'agent', model: 'ollama/any-model' },
+      { ...context, canEdit: true, mcpTools, endWith: { question: 'Which findings?', schema } }
+    )
+    expect(chats.map((c) => c.format)).toEqual([undefined, undefined, schema])
+    expect(chats[2]).toMatchObject({ think: false })
+    expect(chats[2].tools).toBeUndefined()
+    expect(chats[2].messages.at(-1)).toEqual({ role: 'user', content: 'Which findings?' })
+    expect(out.at(-1)).toMatchObject({ content: '\n\n```json\n{"finding":[]}\n```', inputTokens: 30, outputTokens: 6 })
   })
 
   it('tells the model when a tool fails or does not exist, and goes on', async () => {
