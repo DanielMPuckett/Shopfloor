@@ -211,7 +211,7 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
 ]
 
 /** Tools that still miss their screen or their lesson. Empty at the end of each phase (#138). */
-export const UNFINISHED_TOOLS: readonly string[] = ['schematic-editor']
+export const UNFINISHED_TOOLS: readonly string[] = []
 
 export function findTool(id: string): BuiltTool | undefined {
   return BUILT_TOOLS.find((t) => t.id === id)
