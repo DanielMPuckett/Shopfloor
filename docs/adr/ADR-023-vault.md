@@ -31,6 +31,21 @@ model is no place for them. The vault keeps them on this computer, for all proje
 - **Only the app opens the vault.** The `shopfloor` command and the steps of a pipeline get what the app
   hands them.
 
+## Secrets in a pipeline
+
+- **A step names what it needs.** `secrets: { DEPLOY_KEY: deploy-key }` gives the command of that step, and
+  of no other, the secret in a variable. `database/username` names one part of a secret.
+- **An agent never gets one.** It could print it in ways that no search finds.
+- **A person allows it first.** The app asks when a pipeline first uses a secret, and again when the command
+  of the step changes. What was allowed is kept inside the vault, so a project can't allow itself.
+- **The run waits while the vault is locked,** and goes on by itself once it is open.
+- **Values are taken out of everything the command gives back,** before it is shown, kept or passed on. That
+  includes base64, hexadecimal and the way they are written in addresses and JSON. A command that writes a
+  value to a file or commits it fails, and the value is overwritten.
+- **A command that means harm can still get a secret out,** for example written backwards or sent to a server.
+  That is why a person allows each command. The Isolated run space limits where it can send anything. On
+  Windows a step can't have both, because variables go through a file there.
+
 ## What was looked at for security
 
 | Someone who…                           | gets                                                                                      |

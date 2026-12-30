@@ -24,6 +24,8 @@ const GATE_QUESTION: Record<string, string> = {
   'handoff-stop': 'Start the next pipeline?',
   'file-overlap': 'Another run has changed a file this step wants to write. Continue?',
   'tool-approval': 'This step wants to use a tool that needs your approval. Allow it?',
+  'secret-use': 'This step wants to use a secret from the vault. Allow it?',
+  'vault-locked': 'This step needs the vault, which is locked. Unlock it to go on.',
   'rule-override': 'This step broke a rule. Let it pass?'
 }
 

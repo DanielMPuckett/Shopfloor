@@ -133,6 +133,23 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
     ]
   },
   {
+    id: 'password-and-secrets-vault',
+    name: 'Password and secrets vault',
+    group: 'Code and dependency security',
+    field: 'Cyber security',
+    summary: 'Keeps logins, keys and certificates encrypted on this computer, and hands them to pipelines without showing them.',
+    accepts: ['text', 'secret-ref'],
+    produces: ['secret-ref'],
+    worksWith: ['secret-scanner', 'encryption-and-certificate-toolkit', 'server-connection-manager'],
+    actions: [
+      {
+        id: 'check-refs',
+        name: 'Check the named secrets',
+        summary: 'Passes when every secret that the pipeline or an item names is in the vault, and none of their values are in the log of the run.'
+      }
+    ]
+  },
+  {
     id: 'work-board-and-backlog',
     name: 'Work board and backlog',
     group: 'Project and product planning',
@@ -152,7 +169,7 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
 ]
 
 /** Tools that still miss their screen or their lesson. Empty at the end of each phase (#138). */
-export const UNFINISHED_TOOLS: readonly string[] = []
+export const UNFINISHED_TOOLS: readonly string[] = ['password-and-secrets-vault']
 
 export function findTool(id: string): BuiltTool | undefined {
   return BUILT_TOOLS.find((t) => t.id === id)

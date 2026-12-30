@@ -42,6 +42,13 @@ function unknownToPlain(value: unknown): unknown {
 // generated nodes through the exact same path hand-authored YAML goes
 // through, rather than a second parallel decoder.
 export function parseStep(raw: unknown): PipelineStep {
+  const step = parseKnownStep(raw)
+  // On any step, so that one which can't have them says so
+  const secrets = (raw as { secrets?: unknown } | null)?.secrets
+  return secrets != null && typeof secrets === 'object' && !Array.isArray(secrets) ? { ...step, secrets: secrets as Record<string, string> } : step
+}
+
+function parseKnownStep(raw: unknown): PipelineStep {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { type: 'unknown', name: '<invalid>' }
   }

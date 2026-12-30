@@ -150,6 +150,8 @@ export function howItEnded({ stoppedBy, exitCode, blocked, moreBlocked }: Pick<R
 
 /** Names the variable with a command's own variables, as JSON. The run space passes no other on. */
 export const COMMAND_ENV = 'SHOPFLOOR_RUN_SPACE_ENV'
+/** Names the variable with the secrets among those, by the name to show instead of each, as JSON. */
+export const COMMAND_SECRETS = 'SHOPFLOOR_RUN_SPACE_SECRETS'
 
 /** Reads `run_space` from the pipeline file. Throws in words for the person when it is wrong. */
 export function parseRunSpace(value: unknown): RunSpaceLimits {

@@ -1,8 +1,8 @@
-import type { ChildProcess } from 'child_process'
 import { createInterface } from 'readline'
+import { PassThrough } from 'stream'
 import { readFile, mkdir } from 'fs/promises'
 import { readFileSync } from 'fs'
-import { join, basename } from 'path'
+import { basename, dirname, join } from 'path'
 import type Database from 'better-sqlite3'
 import type { BrowserWindow } from 'electron'
 import { sendToWindow } from '../send-to-window'
@@ -63,7 +63,7 @@ import { buildTranscript, gradeRun, saveGradeResults } from '../game/grading-eng
 import { recordMergeAttributionSuggestions } from '../game/held-after-merge'
 import { checkTechDebt } from '../tech-debt/tech-debt'
 import { getTaskImages } from '../tasks/task-images'
-import { insertMessage } from './run-messages'
+import { getRunMessages, insertMessage } from './run-messages'
 import {
   recordRunCompleted,
   recordAutoGrade,
@@ -96,6 +96,9 @@ import { openAgentBridge } from '../tools/agent-bridge'
 import { commandInSpace } from '../run-space/use'
 import { howItEnded } from '../../shared/run-space'
 import { withShopfloorCommand } from '../tools/shopfloor-command'
+import { appVault } from '../vault/app-vault'
+import { lookAtRefs, removeFromFiles, secretsForStep, thisMoment, type AskPerson, type StepSecrets } from '../vault/step-secrets'
+import { SECRET_FINDINGS_ENV, secretProblems, secretsOf } from '../../shared/vault'
 import { recordRuleOverride } from './rule-override-service'
 import {
   allItems,
@@ -677,12 +680,25 @@ interface CommandOutput {
   exitCode: number | null
 }
 
-function captureOutput(child: ChildProcess, output: CommandOutput): void {
-  child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
+/** What a command prints, without the secrets it was given. */
+function withoutSecrets(stream: NodeJS.ReadableStream | null, secrets: StepSecrets | null): NodeJS.ReadableStream | null {
+  if (stream == null || secrets == null) return stream
+  const pieces = secrets.mask.inPieces()
+  const masked = new PassThrough({ encoding: 'utf8' })
+  stream.setEncoding('utf8')
+  stream.on('data', (chunk: string) => masked.write(pieces.add(chunk)))
+  stream.on('end', () => masked.end(pieces.end()))
+  return masked
+}
+
+function captureOutput(stdout: NodeJS.ReadableStream | null, stderr: NodeJS.ReadableStream | null, output: CommandOutput): void {
+  stdout?.setEncoding('utf8')
+  stdout?.on('data', (chunk: string) => {
     output.stdout += chunk
     output.log += chunk
   })
-  child.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
+  stderr?.setEncoding('utf8')
+  stderr?.on('data', (chunk: string) => {
     output.log += chunk
   })
 }
@@ -711,7 +727,8 @@ async function runCommandWithItems(
   onItemsError: (message: string) => void,
   onResult: (result: ToolResult) => void,
   run: (itemEnv: Record<string, string>, output: CommandOutput) => Promise<void>,
-  itemsFolder?: string
+  itemsFolder?: string,
+  secrets?: { given: StepSecrets; cwd: string } | null
 ): Promise<{ output: StepOutput; exitCode: number | null }> {
   const files = await createItemFiles(node, inputs, {
     task: taskAsItem(ctx.db, ctx.taskId),
@@ -721,12 +738,20 @@ async function runCommandWithItems(
   }, itemsFolder)
   const output: CommandOutput = { stdout: '', log: '', exitCode: null }
   let result: ToolResult | undefined
+  const clean = <T>(value: T): T => (secrets == null ? value : secrets.given.mask.all(value))
+  const began = secrets != null ? await thisMoment(secrets.cwd) : null
   try {
     try {
       try {
-        await run(files.env, output)
+        try {
+          await run(files.env, output)
+        } finally {
+          // Before anything else can read them, also when the command failed
+          const written = secrets != null && began != null ? await removeFromFiles(secrets.cwd, began, secrets.given.mask, dirname(files.env['SHOPFLOOR_INPUT_ITEMS_PATH'])) : []
+          if (written.length > 0) throw new Error(`"${node.name}" wrote a secret to ${written.join(', ')}. Shopfloor took it out again. A secret must not be in the files of a project.`)
+        }
       } finally {
-        result = await files.readResult()
+        result = clean(await files.readResult())
         if (result != null) onResult(result)
       }
     } catch (err) {
@@ -734,7 +759,7 @@ async function runCommandWithItems(
       const found = result?.passed === false && output.exitCode === 1 ? new Error(`${node.name}: ${result.summary}`) : err
       const error = found instanceof Error ? found : new Error(String(found))
       // The command's own failure matters more than a file it left half done.
-      const ports = await files.read().catch(() => undefined)
+      const ports = clean(await files.read().catch(() => undefined))
       const text = `${error.message}\n${output.log}`.trim()
       throw new CommandFailure(
         error,
@@ -744,11 +769,11 @@ async function runCommandWithItems(
     }
     const text: StepOutput = { kind: 'text', text: output.stdout.trim() || output.log.trim() }
     try {
-      const ports = await files.read()
+      const ports = clean(await files.read())
       return { output: ports != null ? { kind: 'ports', ports } : text, exitCode: output.exitCode }
     } catch (err) {
       if ((node.step as { continue_on_error?: boolean }).continue_on_error !== true) throw err
-      onItemsError((err as Error).message)
+      onItemsError(clean((err as Error).message))
       return { output: text, exitCode: output.exitCode }
     }
   } finally {
@@ -773,14 +798,17 @@ function runCommand(
     /** The exit codes that mean it went well. */
     goodCodes: number[]
     timeoutSeconds?: number
+    secrets?: StepSecrets | null
   }
 ): Promise<void> {
   const { db, win, runId, projectPath, signal } = ctx
-  const { cwd, env, printed, label, goodCodes, timeoutSeconds } = options
+  const { cwd, env, printed, label, goodCodes, timeoutSeconds, secrets } = options
   return new Promise((resolve, reject) => {
     const child = spawnTree(command, [], { shell: true, cwd, env })
     killTreeOnAbort(child, signal)
-    captureOutput(child, printed)
+    const [stdout, stderr] = [child.stdout, child.stderr].map((stream) => withoutSecrets(stream, secrets ?? null))
+    captureOutput(stdout, stderr, printed)
+    const allRead = secrets == null ? [] : [stdout, stderr].map((stream) => new Promise((done) => (stream == null ? done(null) : stream.once('end', done))))
 
     let timedOut = false
     const timer =
@@ -799,17 +827,21 @@ function runCommand(
         )
       })
     }
-    showLines(child.stdout, 'shell-stdout')
-    showLines(child.stderr, 'shell-stderr')
+    showLines(stdout, 'shell-stdout')
+    showLines(stderr, 'shell-stderr')
 
-    child.on('close', (code) => {
-      clearTimeout(timer)
+    const ended = (code: number | null): void => {
       if (!timedOut) printed.exitCode = code
       if (signal?.aborted === true) reject(signal.reason)
       else if (timedOut) reject(new Error(`${label} "${step.name}" timed out after ${timeoutSeconds}s`))
       else if ((code == null || !goodCodes.includes(code)) && !step.continue_on_error) {
         reject(new Error(`${label} "${command}" exited with code ${code}`))
       } else resolve()
+    }
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      if (allRead.length === 0) ended(code)
+      else void Promise.all(allRead).then(() => ended(code))
     })
     child.on('error', (err) => {
       clearTimeout(timer)
@@ -827,7 +859,7 @@ async function runCommandInSpace(
   ctx: PipelineContext,
   step: RunShellStep | RunTestsStep,
   command: string,
-  { cwd, env, printed, goodCodes }: { cwd: string; env: Record<string, string>; printed: CommandOutput; goodCodes: number[] }
+  { cwd, env, printed, goodCodes, secrets }: { cwd: string; env: Record<string, string>; printed: CommandOutput; goodCodes: number[]; secrets?: Record<string, string> }
 ): Promise<void> {
   const { db, win, runId, projectPath, signal } = ctx
   const show = (role: AgentMessage['role'], type: AgentMessage['type'], text: string): void =>
@@ -841,7 +873,7 @@ async function runCommandInSpace(
     line = lines.pop() ?? ''
     for (const full of lines) show('tool', 'shell-stdout', full)
   }
-  const record = await commandInSpace({ command }, { cwd, env, signal, onOutput })
+  const record = await commandInSpace({ command }, { cwd, env, secrets, signal, onOutput })
   if (line !== '') show('tool', 'shell-stdout', line)
   signal?.throwIfAborted()
   if (record.blocked.length > 0) show('system', 'info', blockedInWords(record))
@@ -849,6 +881,58 @@ async function runCommandInSpace(
   if (step.continue_on_error === true) return
   if (record.stoppedBy != null) throw new Error(`Command "${command}": ${howItEnded(record, record.limits)}`)
   if (record.exitCode == null || !goodCodes.includes(record.exitCode)) throw new Error(`Command "${command}" exited with code ${record.exitCode}`)
+}
+
+/** Steps of one run that work side by side ask one after the other: a run waits for one answer of a step. */
+const askingForSecrets = new Map<string, Promise<unknown>>()
+
+function askAboutSecrets(ctx: PipelineContext, stepName: string): AskPerson {
+  const stopped = (): Error => new Error(`A person did not let "${stepName}" use the vault.`)
+  return {
+    unlock: async (prompt) => {
+      const stopWaiting = appVault().onceUnlocked(() => resolveGate(ctx.runId, stepName, 'approve'))
+      try {
+        const { decision } = await pauseForStopGate(ctx, stepName, 'vault-locked', { prompt, approveLabel: 'Go on', rejectLabel: 'Stop' })
+        if (decision !== 'approve') throw stopped()
+      } finally {
+        stopWaiting()
+      }
+    },
+    allow: async (prompt) => {
+      const { decision } = await pauseForStopGate(ctx, stepName, 'secret-use', { prompt, approveLabel: 'Allow', rejectLabel: 'Don’t allow' })
+      if (decision !== 'approve') throw stopped()
+    }
+  }
+}
+
+function oneAfterTheOther<T>(runId: string, act: () => Promise<T>): Promise<T> {
+  const turn = (askingForSecrets.get(runId) ?? Promise.resolve()).then(act)
+  const settled = turn.catch(() => undefined).finally(() => {
+    if (askingForSecrets.get(runId) === settled) askingForSecrets.delete(runId)
+  })
+  askingForSecrets.set(runId, settled)
+  return turn
+}
+
+async function giveSecrets(ctx: PipelineContext, step: PipelineStep, command: string): Promise<StepSecrets | null> {
+  if (Object.keys(secretsOf(step)).length === 0) return null
+  const by = { project: ctx.projectPath, pipeline: ctx.pipelineName, step: step.name, command }
+  return oneAfterTheOther(ctx.runId, () => secretsForStep(step, by, appVault(), askAboutSecrets(ctx, step.name)))
+}
+
+/** What a tool has to be told about the vault, which only the app can open. */
+async function secretFindings(ctx: PipelineContext, stepName: string, action: string, received: PortItem[], signal = ctx.signal): Promise<Record<string, string>> {
+  if (action !== 'password-and-secrets-vault/check-refs') return {}
+  const findings = await oneAfterTheOther(ctx.runId, () =>
+    lookAtRefs({
+      steps: Object.values(ctx.config.pipelines).flatMap((pipeline) => ensureGraph(pipeline).nodes.map(({ step }) => step)),
+      received,
+      log: getRunMessages(ctx.db, ctx.runId).map(({ content }) => content),
+      vault: appVault(),
+      ask: askAboutSecrets({ ...ctx, signal }, stepName)
+    })
+  )
+  return { [SECRET_FINDINGS_ENV]: JSON.stringify(findings) }
 }
 
 /** The exit codes that a command's rules ask for. Without such a rule, only 0 means it went well. */
@@ -922,6 +1006,9 @@ async function executeStep(
   }
   const saveResult = (result: ToolResult): void => saveStepResult(db, waveStepId, result)
 
+  const secretProblem = secretProblems(step)[0]
+  if (secretProblem != null) throw new Error(`"${step.name}": ${secretProblem}.`)
+
   if (step.type === 'invoke-model') {
     const invokeStep = step as InvokeModelStep
     // M5-07: `invokeStep` is a live reference into `ctx.config.pipelines[...]`
@@ -987,6 +1074,7 @@ async function executeStep(
         cwd: worktreePath,
         signal: toolSignal,
         approve: async (prompt) => (await pauseForStopGate({ ...ctx, signal: toolSignal }, step.name, 'tool-approval', { prompt, approveLabel: 'Allow', rejectLabel: 'Don’t allow' })).decision === 'approve',
+        findings: (action, items) => secretFindings(ctx, step.name, action, items, toolSignal),
         onUse: (use) => recordToolUse(db, waveStepId, use),
         onItems: (items) => attachToTask(db, ctx.taskId, attachmentsOf(items, ctx.taskId))
       })
@@ -1186,7 +1274,7 @@ async function executeStep(
       await guardFileOverlap(ctx, step.name, filePath)
     }
 
-    const env = withShopfloorCommand(process.env)
+    const env = { ...withShopfloorCommand(process.env) }
     for (const inputName of customStep.inputs ?? []) {
       const value = process.env[inputName]
       if (value != null) env[inputName.toUpperCase()] = value
@@ -1205,6 +1293,8 @@ async function executeStep(
       if (decision !== 'approve') throw new Error(`A person did not allow "${action.name}".`)
       env.SHOPFLOOR_APPROVED = '1'
     }
+    if (call != null) Object.assign(env, await secretFindings(ctx, step.name, `${call.tool}/${call.action}`, [...inputs.items, ...inputs.feedback]))
+    const secrets = await giveSecrets(ctx, step, customStep.exec)
 
     const { output, exitCode } = await runCommandWithItems(
       ctx,
@@ -1215,12 +1305,15 @@ async function executeStep(
       (itemEnv, printed) =>
         runCommand(ctx, customStep, customStep.exec, {
           cwd: worktreePath,
-          env: { ...env, ...itemEnv },
+          env: { ...env, ...secrets?.env, ...itemEnv },
           printed,
           label: 'Custom step',
           goodCodes: goodExitCodes(node),
-          timeoutSeconds: customStep.timeout
-        })
+          timeoutSeconds: customStep.timeout,
+          secrets
+        }),
+      undefined,
+      secrets != null ? { given: secrets, cwd: worktreePath } : null
     )
 
     if (customStep.outputs != null && customStep.outputs.length > 0) {
@@ -1248,6 +1341,10 @@ async function executeStep(
       }
     }
 
+    // There, variables go through a file
+    if (inSpace && process.platform === 'win32' && Object.keys(secretsOf(step)).length > 0) throw new Error(`"${step.name}" can't get a secret in the Isolated run space on Windows, because it would be written to disk.`)
+    const secrets = await giveSecrets(ctx, step, command)
+
     const { output, exitCode } = await runCommandWithItems(
       ctx,
       node,
@@ -1258,18 +1355,21 @@ async function executeStep(
         inSpace
           ? runCommandInSpace(ctx, step as RunShellStep | RunTestsStep, command, {
               cwd: worktreePath,
-              env: { ...providerContext.portEnv, ...itemEnv },
+              env: { ...providerContext.portEnv, ...secrets?.env, ...itemEnv },
               printed,
-              goodCodes: goodExitCodes(node)
+              goodCodes: goodExitCodes(node),
+              secrets: secrets?.hidden
             })
           : runCommand(ctx, step as RunShellStep | RunTestsStep, command, {
               cwd: worktreePath,
-              env: { ...withShopfloorCommand(process.env), ...itemEnv },
+              env: { ...withShopfloorCommand(process.env), ...secrets?.env, ...itemEnv },
               printed,
               label: 'Command',
-              goodCodes: goodExitCodes(node)
+              goodCodes: goodExitCodes(node),
+              secrets
             }),
-      inSpace ? join(worktreePath, '.shopfloor-step-outputs') : undefined
+      inSpace ? join(worktreePath, '.shopfloor-step-outputs') : undefined,
+      secrets != null ? { given: secrets, cwd: worktreePath } : null
     )
 
     return { inputTokens: null, outputTokens: null, exitCode, output }

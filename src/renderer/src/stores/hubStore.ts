@@ -159,7 +159,9 @@ const GATE_KIND_LABELS: Partial<Record<string, string>> = {
   'manual-takeover': 'Manual takeover',
   'handoff-stop': 'Handoff stop',
   'file-overlap': 'File overlap with another run',
-  'tool-approval': 'Wants to use a tool'
+  'tool-approval': 'Wants to use a tool',
+  'secret-use': 'Wants to use a secret',
+  'vault-locked': 'Needs the vault to be unlocked'
 }
 
 async function loadPausedRunItems(

@@ -329,7 +329,12 @@
           "description": "Step type"
         },
         "name": { "type": "string", "description": "Step identifier" },
-        "continue_on_error": { "type": "boolean" }
+        "continue_on_error": { "type": "boolean" },
+        "secrets": {
+          "type": "object",
+          "description": "Secrets from the vault that this step's command gets: the variable, and the name of the secret. Only for run-shell, run-tests and custom",
+          "additionalProperties": { "type": "string" }
+        }
       },
       "if": { "properties": { "type": { "const": "invoke-model" } }, "required": ["type"] },
       "then": {

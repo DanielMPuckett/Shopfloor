@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto'
+import { isDeepStrictEqual } from 'util'
 import { z } from 'zod'
-import { DEFAULT_LOCK_AFTER, LOCK_AFTER, mainField, MIN_PASSWORD, newSecret, SECRET_FIELDS, storedSecret, type NewSecret, type SecretInfo, type StoredSecret, type VaultState } from '../../shared/vault'
+import { DEFAULT_LOCK_AFTER, LOCK_AFTER, mainField, MIN_PASSWORD, newSecret, SECRET_FIELDS, storedSecret, type NewSecret, type SecretField, type SecretInfo, type SecretUse, type StoredSecret, type VaultState } from '../../shared/vault'
 import { forget, keyFromPassword, newKey, newPasswordWork, open, seal } from './crypto'
 import { readVault, useSecondCopy, VaultError, vaultExists, vaultPath, writeVault, type VaultFile } from './vault-file'
 
@@ -23,7 +24,11 @@ export interface SystemKeeper {
   giveBack: (kept: string) => Promise<string>
 }
 
-const content = z.object({ lockAfterMinutes: z.number(), secrets: z.array(storedSecret) })
+/** What a person allowed: this secret, for this command of this step. Any change asks again. */
+const permission = z.object({ secretId: z.string(), field: z.string(), project: z.string(), pipeline: z.string(), step: z.string(), command: z.string() })
+export type SecretPermission = Omit<z.infer<typeof permission>, 'secretId' | 'field'>
+
+const content = z.object({ lockAfterMinutes: z.number(), secrets: z.array(storedSecret), allowed: z.array(permission) })
 type Content = z.infer<typeof content>
 
 const wrongPassword = (): VaultError => new VaultError('wrong-password', 'This is not the password of the vault.')
@@ -34,6 +39,7 @@ export class Vault {
   private lockAfterMinutes = DEFAULT_LOCK_AFTER as number
   /** One change at a time, or the second would undo the first. */
   private last: Promise<unknown> = Promise.resolve()
+  private waiting: Array<() => void> = []
 
   constructor(private readonly system: SystemKeeper, private readonly onLock: () => void = () => undefined, private readonly path = vaultPath()) {}
 
@@ -56,7 +62,7 @@ export class Vault {
         format: 'shopfloor-vault',
         version: 1,
         password: await lockWith(password, key),
-        content: await sealContent({ lockAfterMinutes: DEFAULT_LOCK_AFTER, secrets: [] }, key)
+        content: await sealContent({ lockAfterMinutes: DEFAULT_LOCK_AFTER, secrets: [], allowed: [] }, key)
       })
       this.opened(key, DEFAULT_LOCK_AFTER)
     })
@@ -87,6 +93,12 @@ export class Vault {
     this.onLock()
   }
 
+  /** Calls back once, when it is next opened. Returns how to stop waiting. */
+  onceUnlocked(act: () => void): () => void {
+    this.waiting.push(act)
+    return () => void (this.waiting = this.waiting.filter((waiting) => waiting !== act))
+  }
+
   /** The person did something with the vault, so the time until it locks starts again. */
   touch(): void {
     clearTimeout(this.timer)
@@ -102,12 +114,28 @@ export class Vault {
 
   /** The value itself. Without a field, the one that is the secret. */
   async value(nameOrId: string, field?: string): Promise<string> {
-    const { secrets } = await this.read()
-    const secret = secrets.find((s) => s.id === nameOrId) ?? secrets.find((s) => same(s.name, nameOrId))
-    if (secret == null) throw new VaultError('refused', `The vault has no secret "${nameOrId}".`)
-    const wanted = field ?? mainField(secret.kind)
-    if (!SECRET_FIELDS[secret.kind].some(({ id }) => id === wanted)) throw new VaultError('refused', `"${secret.name}" has no "${wanted}".`)
-    return secret.fields[wanted] ?? ''
+    return find(await this.read(), nameOrId, field).value
+  }
+
+  /** The values that a step names, and which of them a person hasn't allowed it yet. */
+  async forStep(uses: SecretUse[], by: SecretPermission): Promise<Array<SecretUse & { value: string; hidden: boolean; allowed: boolean }>> {
+    const now = await this.read()
+    return uses.map((use) => {
+      const { secret, field, value } = find(now, use.name, use.field)
+      return { ...use, value, hidden: field.hidden, allowed: now.allowed.some((given) => isDeepStrictEqual(given, { ...by, secretId: secret.id, field: field.id })) }
+    })
+  }
+
+  allow(uses: SecretUse[], by: SecretPermission): Promise<void> {
+    return this.change((now) => {
+      for (const use of uses) {
+        const { secret, field } = find(now, use.name, use.field)
+        const given = { ...by, secretId: secret.id, field: field.id }
+        // The one before was for a command that is no longer there
+        now.allowed = now.allowed.filter((old) => !isDeepStrictEqual({ ...old, command: by.command }, given))
+        now.allowed.push(given)
+      }
+    })
   }
 
   add(given: NewSecret): Promise<SecretInfo> {
@@ -137,7 +165,10 @@ export class Vault {
   }
 
   remove(id: string): Promise<void> {
-    return this.change((now) => void (now.secrets = now.secrets.filter((s) => s.id !== id)))
+    return this.change((now) => {
+      now.secrets = now.secrets.filter((s) => s.id !== id)
+      now.allowed = now.allowed.filter((given) => given.secretId !== id)
+    })
   }
 
   setLockAfter(minutes: number): Promise<void> {
@@ -191,6 +222,7 @@ export class Vault {
     this.key = key
     this.lockAfterMinutes = lockAfterMinutes
     this.touch()
+    for (const waiting of this.waiting.splice(0)) waiting()
   }
 
   private async openWith(file: VaultFile, key: Uint8Array): Promise<void> {
@@ -233,6 +265,15 @@ export class Vault {
 }
 
 const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
+
+function find({ secrets }: Content, nameOrId: string, wanted?: string): { secret: StoredSecret; field: SecretField; value: string } {
+  const secret = secrets.find((s) => s.id === nameOrId) ?? secrets.find((s) => same(s.name, nameOrId))
+  if (secret == null) throw new VaultError('refused', `The vault has no secret "${nameOrId}".`)
+  const field = SECRET_FIELDS[secret.kind].find(({ id }) => id === (wanted ?? mainField(secret.kind)))
+  const value = field != null ? secret.fields[field.id] ?? '' : ''
+  if (field == null || (wanted != null && value === '')) throw new VaultError('refused', `"${secret.name}" in the vault has no "${wanted}".`)
+  return { secret, field, value }
+}
 
 function checkPassword(password: string): void {
   if (password.length < MIN_PASSWORD) throw new VaultError('refused', `Use at least ${MIN_PASSWORD} characters. A few words you can remember work well.`)
