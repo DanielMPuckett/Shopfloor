@@ -23,12 +23,18 @@ const LINKS = ['/etc', '/tmp', '/var']
  */
 const GUARDED = '{ cat <&3; kill -KILL 0; } >/dev/null 2>&1 & exec 3<&-; exec "$@"'
 
+/**
+ * Each program would look for this setting in the person's own folder, which is blocked. The system puts
+ * such repeats in one line of its log, and can lose the line after it: an attempt that matters.
+ */
+const TEXT_ENCODING = `export __CF_USER_TEXT_ENCODING=0x${(process.getuid?.() ?? 0).toString(16).toUpperCase()}:0x0:0x0; `
+
 export const mac: SpaceSystem = {
   hidden: ['/'],
   programFolders: (env) => [...PROGRAMS, ...LINKS, ...ownPrograms(env)].filter((path) => existsSync(path)),
   readable: (read, write) => [...read, ...write],
   problem: async () => (existsSync('/usr/bin/sandbox-exec') ? null : 'This Mac has no sandbox-exec, which an isolated run space needs.'),
-  start: ({ argv }) => ({ program: '/bin/sh', args: ['-c', GUARDED, 'sh', ...argv] }),
+  start: ({ argv }) => ({ program: '/bin/sh', args: ['-c', TEXT_ENCODING + GUARDED, 'sh', ...argv] }),
   watch: async ({ argv }, _walls, onAttempt) => {
     // Every rule has this mark, and the system puts it in its log with each attempt it blocks
     const mark = /CMD64_\S+?_SBX/.exec(argv.join(' '))?.[0]
@@ -86,7 +92,7 @@ export const mac: SpaceSystem = {
     }
   },
   startProblem: () => null,
-  gaps: []
+  gaps: ['When a program is blocked many times in a row, macOS can lose the attempt after that. It was still blocked.']
 }
 
 const follow: Watch['follow'] = (pid, onMemory) => {
