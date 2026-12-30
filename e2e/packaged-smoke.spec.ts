@@ -178,15 +178,16 @@ test.describe('Packaged build smoke test', () => {
   })
 
   test('a command runs in an isolated run space', async ({ electronApp }) => {
-    test.skip(process.platform !== 'linux', 'The other systems follow in #100 and #101')
     const { projectDir, cleanup } = await createTempProject()
     try {
       const { program, app } = await electronApp.evaluate(({ app }) => ({ program: process.execPath, app: app.getAppPath() }))
-      const args = [path.join(app, 'out/main/cli.js'), 'tool', 'isolated-run-space', 'run', '--command=cat shopfloor.yaml; curl -s http://example.com']
-      const { stdout, stderr } = spawnSync(program, args, { cwd: projectDir, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8' })
+      const tool = (...args: string[]): { stdout: string; stderr: string } =>
+        spawnSync(program, [path.join(app, 'out/main/cli.js'), 'tool', 'isolated-run-space', ...args], { cwd: projectDir, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8' })
+      if (process.platform === 'win32') expect(tool('set-up').stderr).toBe('')
+      const { stdout, stderr } = tool('run', process.platform === 'win32' ? '--command=type shopfloor.yaml& curl -s http://example.com' : '--command=cat shopfloor.yaml; curl -s http://example.com')
       expect(stderr).toBe('')
       expect(stdout).toContain('version: 1')
-      expect(stdout).toContain('✗ example.com:80: host is not on the allow list, by curl')
+      expect(stdout).toContain(`✗ example.com:80: host is not on the allow list${process.platform === 'linux' ? ', by curl' : ''}`)
     } finally {
       await electronApp.close()
       await cleanup()
