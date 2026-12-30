@@ -181,11 +181,13 @@ function OpenCapture({ project, capture: { id, summary }, workingOn, actions, st
   const [typed, setTyped] = React.useState(startFilter)
   const [filter, setFilter] = React.useState(startFilter)
   const [view, setView] = React.useState<CaptureView | null>(null)
-  const [selected, setSelected] = React.useState(0)
+  const [asked, setSelected] = React.useState(0)
   const [packet, setPacket] = React.useState<ShownPacket | null>(null)
   const [part, setPart] = React.useState<Part | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const [reading, setReading] = React.useState(false)
+  // A key can still be meant for a longer list, just before another one takes its place
+  const selected = Math.max(0, Math.min(asked, (view?.count ?? 1) - 1))
   const { row, load } = useRows(id, view?.view ?? -1, view?.count ?? 0)
   const no = view != null ? row(selected)?.no : undefined
 
