@@ -1,0 +1,28 @@
+import { CaptureSession, finish } from '@shared/capture/session'
+import { sourceOf } from '@shared/capture/testing'
+import type { CapturesApi } from '@shared/captures'
+
+/** The real reading of captures, without a file or another thread. */
+export function testCaptures(files: Record<string, Uint8Array>): CapturesApi {
+  const open = new Map<string, CaptureSession>()
+  const get = (id: string): CaptureSession => {
+    const session = open.get(id)
+    if (session == null) throw new Error('This capture was closed.')
+    return session
+  }
+  return {
+    list: async () => Object.entries(files).map(([path, { length }]) => ({ file: { path }, name: path, bytes: length, at: '2026-01-01T10:00:00Z' })),
+    open: async (_project, id, { path }) => {
+      const session = new CaptureSession({ ...sourceOf(files[path]), close: () => undefined }, { name: path, path: `/demo/${path}` })
+      open.set(id, session)
+      return finish(session.read())
+    },
+    pick: async () => null,
+    talks: async (id, from, count) => get(id).talks(from, count),
+    view: async (id, spec) => finish(get(id).view(spec)),
+    rows: async (id, view, from, count) => get(id).rows(view, from, count),
+    packet: async (id, no) => get(id).packet(no),
+    item: async () => { throw new Error('Not in a test') },
+    close: async (id) => void open.delete(id)
+  }
+}

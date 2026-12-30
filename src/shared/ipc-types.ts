@@ -573,6 +573,9 @@ export const IPC_CHANNELS = {
   VAULT_CHANGED: 'vault:changed',
   /** All of the Schematic editor's, by the name of the method. */
   SCHEMATIC_CALL: 'schematic:call',
+  /** All of the Packet analyzer's, by the name of the method. */
+  CAPTURE_CALL: 'capture:call',
+  CAPTURE_PROGRESS: 'capture:progress',
   RUN_SPACE_GET: 'run-space:get',
   RUN_SPACE_SAVE_LIMITS: 'run-space:save-limits',
   RUN_SPACE_START: 'run-space:start',

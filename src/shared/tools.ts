@@ -192,6 +192,17 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
     ]
   },
   {
+    id: 'packet-analyzer',
+    name: 'Packet analyzer',
+    group: 'Network lab and packet analyzer',
+    field: 'IT',
+    summary: 'Opens captures of network traffic, and shows who talked to whom and what went wrong.',
+    accepts: ['capture', 'host'],
+    produces: ['capture', 'evidence', 'dataset'],
+    worksWith: ['network-intrusion-detector', 'web-traffic-inspector', 'network-troubleshooting-kit'],
+    actions: []
+  },
+  {
     id: 'work-board-and-backlog',
     name: 'Work board and backlog',
     group: 'Project and product planning',
@@ -211,7 +222,7 @@ export const BUILT_TOOLS: readonly BuiltTool[] = [
 ]
 
 /** Tools that still miss their screen or their lesson. Empty at the end of each phase (#138). */
-export const UNFINISHED_TOOLS: readonly string[] = []
+export const UNFINISHED_TOOLS: readonly string[] = ['packet-analyzer']
 
 export function findTool(id: string): BuiltTool | undefined {
   return BUILT_TOOLS.find((t) => t.id === id)

@@ -1,6 +1,7 @@
 import type { ToolLessonProgress } from '../shared/ipc-types'
 import type { AuthorizedTargets, AuthorizedTargetsInput, AuthorizedTargetsState } from '../shared/authorized-targets'
 import type { RunSpaceLimits, RunSpaceEvent, RunSpaceRecord, RunSpaceStart, RunSpaceState, SnapshotChanges, SnapshotInfo } from '../shared/run-space'
+import { CAPTURE_METHODS, type CaptureProgress, type CapturesApi } from '../shared/captures'
 import { SCHEMATIC_METHODS, type SchematicsApi } from '../shared/schematics'
 import type { VaultApi } from '../shared/vault'
 import { VAULT_METHODS } from '../shared/vault-methods'
@@ -417,6 +418,16 @@ const shopfloorAPI = {
     }
   },
   schematics: Object.fromEntries(SCHEMATIC_METHODS.map((method) => [method, (...args: unknown[]) => ipcRenderer.invoke(IPC_CHANNELS.SCHEMATIC_CALL, method, ...args)])) as unknown as SchematicsApi,
+  captures: {
+    ...(Object.fromEntries(CAPTURE_METHODS.map((method) => [method, (...args: unknown[]) => ipcRenderer.invoke(IPC_CHANNELS.CAPTURE_CALL, method, ...args)])) as unknown as CapturesApi),
+    onProgress: (callback: (progress: CaptureProgress) => void) => {
+      const listener = (_event: unknown, progress: CaptureProgress): void => callback(progress)
+      ipcRenderer.on(IPC_CHANNELS.CAPTURE_PROGRESS, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.CAPTURE_PROGRESS, listener)
+      }
+    }
+  },
   runSpace: {
     get: (projectId: string) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_GET, projectId) as Promise<RunSpaceState>,
     saveLimits: (projectId: string, limits: RunSpaceLimits) => ipcRenderer.invoke(IPC_CHANNELS.RUN_SPACE_SAVE_LIMITS, projectId, limits) as Promise<void>,
