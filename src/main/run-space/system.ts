@@ -60,7 +60,7 @@ export interface SpaceSystem {
   /** What only this system needs to know, given the folder with sandbox-runtime's own programs. */
   settings?: (helpers: string) => Partial<SandboxRuntimeConfig>
   /** For a system that gives the command an account of its own: the line that also sets up its home, and the one that deletes it. */
-  ownHome?: (command: string, env: Record<string, string>) => { command: string; tidy: string }
+  ownHome?: (command: string, env: Record<string, string>, input: { text: string; folder: string }) => { command: string; tidy: string }
   /** Which limits it can't enforce or record fully, in words for the person. */
   gaps: string[]
 }

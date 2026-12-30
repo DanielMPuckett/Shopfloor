@@ -105,7 +105,7 @@ async function start({ command, limits, cwd, env = {}, input = '', onOutput, sig
       if (more > 0) fromProxy.push(...all.slice(-more).map(({ line, timestamp }) => readRefusal(line, timestamp)))
     })
     const wrap = (line: string): Promise<Wrapped> => SandboxManager.wrapWithSandboxArgv(line, undefined, undefined, signal, cwd, { commandId: randomBytes(16).toString('base64url') })
-    const ownHome = system.ownHome?.(command, env)
+    const ownHome = system.ownHome?.(command, env, { text: input, folder: sockets })
     const wrapped = await wrap(ownHome?.command ?? command)
     const passedOn = Object.fromEntries(Object.entries(process.env).filter(([name]) => PASSED_ON.test(name)))
     // Without folders it can't see, or each command would look there first
