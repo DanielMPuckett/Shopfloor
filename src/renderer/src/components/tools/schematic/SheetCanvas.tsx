@@ -1,8 +1,9 @@
 import * as React from 'react'
-import type { CircuitDesign, SheetUse } from '@shared/circuit/design'
-import { boxOf, drawDot, drawLine, drawNote, drawPart, grown, type Box } from '@shared/circuit/draw'
+import type { CircuitDesign, NetLabel, SheetUse } from '@shared/circuit/design'
+import { boxOf, drawBlock, drawDot, drawLabel, drawLine, drawNote, drawPart, grown, type Box } from '@shared/circuit/draw'
+import { addBlock } from '@shared/circuit/edit-blocks'
 import {
-  addNote, addWire, avoidOn, boxOfThing, copy, endsOn, everything, keyOf, labelOfThing, mirror, mirrored, move, onGrid, paste, placePart, remove, route, sheetPins, stillThere, straightened, thingAt, thingsIn, toggle, turnedLeft, turnLeft,
+  addBus, addLabel, addNote, addWire, avoidOn, boxOfThing, copy, endsOn, everything, keyOf, labelOfThing, labelTurn, mirror, mirrored, move, onGrid, paste, placePart, remove, route, sheetPins, stillThere, straightened, thingAt, thingsIn, toggle, turnedLeft, turnLeft,
   type Clip, type Placed, type SheetPin, type Thing
 } from '@shared/circuit/edit'
 import { isOn } from '@shared/circuit/nets'
@@ -17,12 +18,17 @@ export type Mode =
   | { kind: 'select' }
   | ({ kind: 'place'; entry: KeptEntry } & Pick<Placement, 'turn' | 'mirror'>)
   | { kind: 'note'; text: string }
+  /** Without `turn`, it points away from what it is put on. */
+  | { kind: 'label'; label: Omit<NetLabel, 'at' | 'turn'>; turn?: 0 | 90 | 180 | 270 }
+  /** Shows a sheet that is there, or else a new one. */
+  | { kind: 'block'; name: string; sheet?: string }
   /** Without corners, it still has to begin. */
-  | { kind: 'wire'; corners: Point[]; firstUp: boolean }
+  | { kind: 'wire'; corners: Point[]; firstUp: boolean; isBus?: true }
   | { kind: 'move'; things: readonly Thing[]; from: Point }
 
 export const SELECT: Mode = { kind: 'select' }
 export const WIRE: Mode = { kind: 'wire', corners: [], firstUp: false }
+export const BUS: Mode = { ...WIRE, isBus: true }
 
 export interface CanvasHandle {
   focus: () => void
@@ -43,6 +49,10 @@ export interface SheetCanvasProps {
   onMode: (mode: Mode) => void
   onSelect: (things: readonly Thing[]) => void
   onChange: (design: CircuitDesign) => void
+  /** Opens the sheet that a block shows. */
+  onOpenBlock: (id: string) => void
+  /** Asks for what a new label, block or text says. */
+  onAdd: (what: 'label' | 'block' | 'note') => void
   onUndo: () => void
   onRedo: () => void
 }
@@ -62,13 +72,14 @@ const REACH = 6
 let clip: Clip | null = null
 
 const same = (a: Point, b: Point): boolean => a[0] === b[0] && a[1] === b[1]
+const isUpright = (pin?: SheetPin): boolean => pin != null && pin.outward[1] !== 0
 const minus = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]]
 const ARROWS: Record<string, Point> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
 type Gesture = { kind: 'pan'; x: number; y: number; view: View } | { kind: 'drag'; things: readonly Thing[]; at: Point } | { kind: 'box'; at: Point; keep: readonly Thing[] } | { kind: 'wire'; at: Point }
 
 /** A sheet to draw on, with the mouse or with the keyboard alone. */
-export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(function SheetCanvas({ design, use, selection, mode, onMode, onSelect, onChange, onUndo, onRedo }, ref) {
+export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(function SheetCanvas({ design, use, selection, mode, onMode, onSelect, onChange, onOpenBlock, onAdd, onUndo, onRedo }, ref) {
   const svg = React.useRef<SVGSVGElement>(null)
   const [size, setSize] = React.useState<{ w: number; h: number }>({ w: 800, h: 600 })
   const [view, setView] = React.useState<View | null>(null)
@@ -92,7 +103,7 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
     const boxes = everything(sheet).flatMap((thing) => boxOfThing(design, sheetId, thing, use.path) ?? [])
     const all = boxOf(boxes.flatMap((b): Point[] => [[b.left, b.top], [b.right, b.bottom]])) ?? { left: 0, top: 0, right: 100, bottom: 75 }
     const { left, top, right, bottom } = grown(all, 8)
-    const scale = Math.min(14, Math.max(LEAST, Math.min(size.w / (right - left), size.h / (bottom - top))))
+    const scale = Math.min(8, Math.max(LEAST, Math.min(size.w / (right - left), size.h / (bottom - top))))
     return { scale, x: (left + right) / 2 - size.w / scale / 2, y: (top + bottom) / 2 - size.h / scale / 2 }
   }, [design, sheet, sheetId, use.path, size])
   const shown = view ?? fitted()
@@ -149,7 +160,7 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
   }
 
   const wireFrom = (pin: SheetPin): void => {
-    onMode({ kind: 'wire', corners: [pin.at], firstUp: pin.isUpright })
+    onMode({ kind: 'wire', corners: [pin.at], firstUp: isUpright(pin) })
     setSpoken(`Wire from ${pin.label}`)
   }
   React.useImperativeHandle(ref, () => ({
@@ -177,8 +188,13 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
   const lead = mode.kind === 'wire' && mode.corners.length > 0 && avoid != null ? route(mode.corners[mode.corners.length - 1], cursor, mode.firstUp, avoid) : null
   const ghost = React.useMemo(() => {
     if (mode.kind === 'place') return drawPart(mode.entry.value as PartValue, { ...mode, at: cursor }).marks
+    if (mode.kind === 'label') {
+      const turn = mode.turn ?? labelTurn(sheet, design, sheetId, cursor)
+      return drawLabel({ ...mode.label, at: cursor, turn: turn === 0 ? undefined : turn })
+    }
+    if (mode.kind === 'block') return addBlock(design, sheetId, mode, cursor).design.sheets[sheetId].blocks.slice(-1).flatMap((block) => drawBlock(block, mode.name))
     return mode.kind === 'note' ? drawNote({ text: mode.text, at: cursor, align: 'left' }) : []
-  }, [mode, cursor])
+  }, [mode, cursor, design, sheet, sheetId])
 
   // ---- What a click or Enter does ----
 
@@ -187,14 +203,16 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
     onSelect(things)
     onMode(SELECT)
   }
-  const canConnect = (at: Point): boolean => ends.some((end) => same(end, at)) || sheet.wires.some((wire) => isOn(at, wire)) || sheet.labels.some((label) => same(label.at, at))
+  const isBus = mode.kind === 'wire' && mode.isBus === true
+  const canConnect = (at: Point): boolean =>
+    sheet.buses.some((bus) => isOn(at, bus)) || (!isBus && (ends.some((end) => same(end, at)) || sheet.wires.some((wire) => isOn(at, wire)) || sheet.labels.some((label) => same(label.at, at))))
 
   function endWire(corners: readonly Point[]): void {
-    const { design: next, things } = addWire(design, sheetId, corners)
+    const { design: next, things } = (isBus ? addBus : addWire)(design, sheetId, corners)
     if (things.length > 0) onChange(next)
     onSelect([])
     onMode(SELECT)
-    setSpoken(things.length > 0 ? `Connected to ${pinAt(corners[corners.length - 1])?.label ?? 'the wire'}` : '')
+    setSpoken(things.length === 0 ? '' : isBus ? 'Bus added' : `Connected to ${pinAt(corners[corners.length - 1])?.label ?? 'the wire'}`)
   }
 
   function pick(at: Point): void {
@@ -203,6 +221,12 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
         return added(placePart(design, sheetId, mode.entry, { at, ...(mode.turn != null ? { turn: mode.turn } : {}), ...(mode.mirror != null ? { mirror: mode.mirror } : {}) }))
       case 'note':
         return added(addNote(design, sheetId, mode.text, at))
+      case 'label': {
+        const turn = mode.turn ?? labelTurn(sheet, design, sheetId, at)
+        return added(addLabel(design, sheetId, { ...mode.label, at, ...(turn != null && turn !== 0 ? { turn } : {}) }))
+      }
+      case 'block':
+        return added(addBlock(design, sheetId, mode, at))
       case 'move': {
         const next = move(design, sheetId, mode.things, onGrid(minus(at, mode.from)))
         if (next !== design) onChange(next)
@@ -210,19 +234,20 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
       }
       case 'wire': {
         const { corners } = mode
-        if (corners.length === 0) return onMode({ kind: 'wire', corners: [at], firstUp: pinAt(at)?.isUpright ?? false })
+        if (corners.length === 0) return onMode({ ...mode, corners: [at], firstUp: isUpright(pinAt(at)) })
         const last = corners[corners.length - 1]
         // Twice on one place ends it in the open
         if (same(last, at)) return corners.length > 1 ? endWire(corners) : onMode(SELECT)
         const line = [...corners, ...route(last, at, mode.firstUp, avoid ?? avoidOn(sheet, design)).slice(1)]
         if (canConnect(at)) return endWire(line)
         const [from, to] = line.slice(-2)
-        return onMode({ kind: 'wire', corners: straightened(line), firstUp: from[0] !== to[0] })
+        return onMode({ ...mode, corners: straightened(line), firstUp: from[0] !== to[0] })
       }
       case 'select': {
         const pin = pinAt(at)
         if (pin != null) return wireFrom(pin)
         const thing = thingAt(design, sheetId, at, GRID / 4, use.path)
+        if (thing?.startsWith('blocks ') === true && selection.includes(thing)) return onOpenBlock(keyOf(thing))
         return onSelect(thing != null ? [thing] : [])
       }
     }
@@ -312,7 +337,10 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
     const stops =
       mode.kind === 'wire'
         ? pins.map(({ at, label, thing }) => ({ at, label, thing }))
-        : sheet.parts.map((part) => ({ at: part.at, label: labelOfThing(design, sheetId, `parts ${part.id}`, use.path), thing: `parts ${part.id}` as Thing }))
+        : [
+            ...sheet.parts.map((part) => ({ at: part.at, label: labelOfThing(design, sheetId, `parts ${part.id}`, use.path), thing: `parts ${part.id}` as Thing })),
+            ...sheet.blocks.map((block) => ({ at: onGrid([block.at[0] + block.size[0] / 2, block.at[1] + block.size[1] / 2]), label: `Block ${block.name}`, thing: `blocks ${block.id}` as Thing }))
+          ]
     if (stops.length === 0) return
     stops.sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }))
     const now = stops.findIndex(({ at, thing }) => (mode.kind === 'wire' ? same(at, cursor) : selection.includes(thing)))
@@ -371,8 +399,14 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
         return true
       case 'w':
         if (mode.kind === 'wire') return true
-        onMode({ kind: 'wire', corners: [cursor], firstUp: pinAt(cursor)?.isUpright ?? false })
+        onMode({ kind: 'wire', corners: [cursor], firstUp: isUpright(pinAt(cursor)) })
         return true
+      case 'b':
+        onMode({ kind: 'wire', corners: [cursor], firstUp: false, isBus: true })
+        return true
+      case 'l': onAdd('label'); return true
+      case 's': onAdd('block'); return true
+      case 't': onAdd('note'); return true
       case '/':
         if (mode.kind === 'wire') onMode({ ...mode, firstUp: !mode.firstUp })
         return true
@@ -381,6 +415,7 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
         return true
       case 'r':
         if (mode.kind === 'place') onMode({ kind: 'place', entry: mode.entry, ...turnedLeft(mode) })
+        else if (mode.kind === 'label') onMode({ ...mode, turn: (((mode.turn ?? labelTurn(sheet, design, sheetId, cursor) ?? 0) + 90) % 360) as 0 | 90 | 180 | 270 })
         else if (mode.kind === 'select') change(turnLeft(design, sheetId, selection))
         return true
       case 'x':
@@ -426,6 +461,11 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        onDoubleClick={(e) => {
+          const { left, top } = e.currentTarget.getBoundingClientRect()
+          const thing = thingAt(design, sheetId, [shown.x + (e.clientX - left) / scale, shown.y + (e.clientY - top) / scale], REACH / scale, use.path)
+          if (thing?.startsWith('blocks ') === true) onOpenBlock(keyOf(thing))
+        }}
         onContextMenu={(e) => e.preventDefault()}
         onKeyDown={(e) => {
           if (!onKey(e)) return
@@ -460,7 +500,7 @@ export const SheetCanvas = React.forwardRef<CanvasHandle, SheetCanvasProps>(func
         {ghost.length > 0 && <g opacity={0.6}><Marks marks={ghost} /></g>}
         {mode.kind === 'wire' && mode.corners.length > 0 && (
           <>
-            <Marks marks={[drawLine([...mode.corners, ...(lead ?? []).slice(1)], 'wire'), ...(canConnect(cursor) ? [drawDot(cursor)] : [])]} />
+            <Marks marks={[drawLine([...mode.corners, ...(lead ?? []).slice(1)], isBus ? 'bus' : 'wire'), ...(canConnect(cursor) ? [drawDot(cursor)] : [])]} />
           </>
         )}
         {overPin != null && <circle cx={overPin.at[0]} cy={overPin.at[1]} r={Math.max(0.7, 5 / scale)} fill="none" stroke="var(--color-text)" strokeWidth={thin} />}

@@ -193,6 +193,8 @@ export function sheetUses({ sheets }: CircuitDesign): SheetUse[] {
   return uses
 }
 
+export const withSheet = (design: CircuitDesign, sheetId: string, change: (sheet: Sheet) => Sheet): CircuitDesign => ({ ...design, sheets: { ...design.sheets, [sheetId]: change(design.sheets[sheetId]) } })
+
 const symbols = new WeakMap<PartValue, PartSymbol>()
 export function symbolOf(part: PartValue): PartSymbol {
   if (part.symbol != null) return part.symbol

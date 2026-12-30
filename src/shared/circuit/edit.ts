@@ -1,9 +1,11 @@
 import type { PartValue } from '../item-types'
 import type { KeptEntry } from '../library/kinds'
-import { MAIN, pinsOf, refAt, sheetUses, unitAt, type CircuitDesign, type KeptPart, type PlacedPart, type Sheet } from './design'
+import { followLabels } from './blocks'
+import { contains, MAIN, pinsOf, refAt, sheetUses, unitAt, withSheet, type Block, type CircuitDesign, type KeptPart, type NetLabel, type PlacedPart, type Sheet } from './design'
 import { boxOf, boxOfMarks, drawLabel, drawNote, drawPart, plainText, type Box } from './draw'
 import { isOn } from './nets'
-import { GRID, STEPS_PER_MM, tidy, type Placement, type Point } from './symbol'
+import { freeId, idsOn, labelsFor, labelUses, letters, nextRef, refsOf } from './refs'
+import { GRID, STEPS_PER_MM, tidy, turned, type Placement, type Point, type SymbolPin } from './symbol'
 
 // ---------------------------------------------------------------------------
 // Changes to a drawing. Each gives a new design and leaves the old one as it
@@ -31,40 +33,8 @@ const plus = ([x, y]: Point, [dx, dy]: Point): Point => [tidy(x + dx), tidy(y + 
 const same = (a: Point, b: Point): boolean => a[0] === b[0] && a[1] === b[1]
 const placeKey = ([x, y]: Point): string => `${Math.round(x * STEPS_PER_MM)} ${Math.round(y * STEPS_PER_MM)}`
 
-const withSheet = (design: CircuitDesign, id: string, change: (sheet: Sheet) => Sheet): CircuitDesign => ({ ...design, sheets: { ...design.sheets, [id]: change(design.sheets[id]) } })
 const valueOf = (design: CircuitDesign, part: PlacedPart): PartValue => design.library.part[part.part].value
 
-/** An id that nothing on the sheet has. Random, so that two people who add something rarely pick the same one. */
-function freeId(taken: Set<string>): string {
-  for (;;) {
-    const id = Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, '0')
-    // YAML would read these as numbers
-    if (taken.has(id) || /^\d+(e\d+)?$/.test(id)) continue
-    taken.add(id)
-    return id
-  }
-}
-const idsOn = (sheet: Sheet): Set<string> => new Set([...sheet.parts, ...sheet.blocks].map((item) => item.id))
-
-// ---------------------------------------------------------------------------
-// Labels of parts
-// ---------------------------------------------------------------------------
-
-const refsOf = ({ sheets }: CircuitDesign): Set<string> => new Set(Object.values(sheets).flatMap((sheet) => sheet.parts.flatMap((p) => [p.ref ?? '', ...Object.values(p.uses ?? {}).map((u) => u.ref)])))
-
-export function nextRef(prefix: string, taken: Set<string>): string {
-  let n = 1
-  while (taken.has(`${prefix}${n}`)) n++
-  taken.add(`${prefix}${n}`)
-  return `${prefix}${n}`
-}
-
-/** The labels of a new part, one for each use of its sheet. */
-function labelsFor(design: CircuitDesign, sheetId: string, prefix: string, taken: Set<string>): Pick<PlacedPart, 'ref' | 'uses'> {
-  const uses = sheetUses(design).filter((use) => use.sheet === sheetId)
-  if (uses.length <= 1) return { ref: nextRef(prefix, taken) }
-  return { uses: Object.fromEntries(uses.map(({ path }) => [path, { ref: nextRef(prefix, taken) }])) }
-}
 
 // ---------------------------------------------------------------------------
 // Dots: where three or more ends meet
@@ -141,10 +111,31 @@ export function placePart(design: CircuitDesign, sheetId: string, entry: KeptEnt
   return { design: withSheet(added, sheetId, (s) => connect(s, added, pinsOf(part, kept.value).map((p) => p.at))), things: [`parts ${id}`] }
 }
 
+const TAP = 2 * GRID
+
+/** The short slanted wire from a wire's end on a bus, and the wire without that piece. Nothing when there is no room for it. */
+function tapped(sheet: Sheet, line: Point[]): { line: Point[]; tap: [Point, Point] } | null {
+  const [end, next] = line
+  const bus = sheet.buses.find((b) => isOn(end, b))
+  if (bus == null || next == null || Math.hypot(next[0] - end[0], next[1] - end[1]) < TAP) return null
+  const [ux, uy] = [Math.sign(next[0] - end[0]), Math.sign(next[1] - end[1])]
+  const from: Point = [tidy(end[0] + ux * TAP), tidy(end[1] + uy * TAP)]
+  const to = ([-1, 1] as const).map((side): Point => [tidy(end[0] + Math.abs(uy) * side * TAP), tidy(end[1] + Math.abs(ux) * side * TAP)]).find((p) => isOn(p, bus))
+  return to != null ? { line: [from, ...line.slice(1)], tap: [to, from] } : null
+}
+
 export function addWire(design: CircuitDesign, sheetId: string, corners: readonly Point[]): Placed {
-  const line = straightened(corners)
+  let line = straightened(corners)
   if (line.length < 2) return { design, things: [] }
-  const added = withSheet(design, sheetId, (s) => ({ ...s, wires: [...s.wires, line], unused: s.unused.filter((p) => !same(p, line[0]) && !same(p, line[line.length - 1])) }))
+  // A wire leaves a bus at a slant, which is how people see that it is one of many
+  const taps: Array<[Point, Point]> = []
+  for (let i = 0; i < 2; i++) {
+    const found = tapped(design.sheets[sheetId], line)
+    if (found != null) taps.push(found.tap)
+    line = straightened([...(found?.line ?? line)].reverse())
+  }
+  if (line.length < 2) return { design, things: [] }
+  const added = withSheet(design, sheetId, (s) => ({ ...s, taps: [...s.taps, ...taps], wires: [...s.wires, line], unused: s.unused.filter((p) => !same(p, line[0]) && !same(p, line[line.length - 1])) }))
   const sheet = added.sheets[sheetId]
   return { design: withSheet(added, sheetId, (s) => connect(s, added, [line[0], line[line.length - 1], ...passedBy(sheet, added, [line])])), things: [`wires ${sheet.wires.length - 1}`] }
 }
@@ -155,6 +146,40 @@ export const around = (from: Point, to: Point, firstUp = false): Point[] => stra
 /** Puts something at a place, or takes it away when it is already there. */
 export function toggle(design: CircuitDesign, sheetId: string, list: 'dots' | 'unused', at: Point): CircuitDesign {
   return withSheet(design, sheetId, (s) => ({ ...s, [list]: s[list].some((p) => same(p, at)) ? s[list].filter((p) => !same(p, at)) : [...s[list], at] }))
+}
+
+const DIRECTIONS: Record<Turn, Point> = { 0: [1, 0], 90: [0, -1], 180: [-1, 0], 270: [0, 1] }
+
+/** Which way a label at a place points: away from the wire or the pin that it is on. */
+export function labelTurn(sheet: Sheet, design: CircuitDesign, sheetId: string, at: Point): NetLabel['turn'] {
+  const facing = ([dx, dy]: Point): NetLabel['turn'] => turnOf(Number(Object.entries(DIRECTIONS).find(([, [x, y]]) => x === Math.sign(dx) && y === Math.sign(dy))?.[0] ?? 0))
+  for (const wire of sheet.wires) {
+    for (const [end, next] of [wire.slice(0, 2), wire.slice(-2).reverse()]) if (same(end, at)) return facing([end[0] - next[0], end[1] - next[1]])
+  }
+  const pin = sheetPins(design, sheetId).find((p) => same(p.at, at))
+  return pin != null ? facing(pin.outward) : undefined
+}
+
+/** Puts a name on a wire or a pin. One that leads to the block of this sheet gives that block a pin. */
+export function addLabel(design: CircuitDesign, sheetId: string, label: NetLabel): Placed {
+  const before = design.sheets[sheetId]
+  const next = withSheet(design, sheetId, (s) => ({ ...s, labels: [...s.labels, label], unused: s.unused.filter((p) => !same(p, label.at)) }))
+  return { design: followLabels(before, next, sheetId), things: [`labels ${before.labels.length}`] }
+}
+
+export function changeLabel(design: CircuitDesign, sheetId: string, index: number, patch: Partial<NetLabel>): CircuitDesign {
+  const before = design.sheets[sheetId]
+  const next = withSheet(design, sheetId, (s) => ({
+    ...s,
+    labels: s.labels.map((label, i) => (i === index ? (Object.fromEntries(Object.entries({ ...label, ...patch }).filter(([, v]) => v !== undefined)) as NetLabel) : label))
+  }))
+  return followLabels(before, next, sheetId, patch.name != null ? { from: before.labels[index].name, to: patch.name } : undefined)
+}
+
+export function addBus(design: CircuitDesign, sheetId: string, corners: readonly Point[]): Placed {
+  const line = straightened(corners)
+  if (line.length < 2) return { design, things: [] }
+  return { design: withSheet(design, sheetId, (s) => ({ ...s, buses: [...s.buses, line] })), things: [`buses ${design.sheets[sheetId].buses.length}`] }
 }
 
 export const addNote = (design: CircuitDesign, sheetId: string, text: string, at: Point): Placed => ({
@@ -196,7 +221,7 @@ const turnOf = (n: number): PlacedPart['turn'] => {
 }
 
 /** Applies a motion to some things. Wires that end on them come along. */
-function change(design: CircuitDesign, sheetId: string, things: readonly Thing[], motion: Motion): CircuitDesign {
+function change(design: CircuitDesign, sheetId: string, things: readonly Thing[], motion: Motion, blocksNow?: Block[]): CircuitDesign {
   const chosen = new Set(things)
   const before = design.sheets[sheetId]
   const has = (list: List, item: unknown, i: number): boolean => chosen.has(nameOf(list, item, i))
@@ -205,8 +230,7 @@ function change(design: CircuitDesign, sheetId: string, things: readonly Thing[]
   const directed = <T extends { at: Point; turn?: PlacedPart['turn'] }>(item: T): T => {
     if (motion.isMove) return { ...item, at: motion.at(item.at) }
     // Where its text goes to, found by moving the place next to it
-    const step: Record<Turn, Point> = { 0: [1, 0], 90: [0, -1], 180: [-1, 0], 270: [0, 1] }
-    const [from, to] = [motion.at(item.at), motion.at(plus(item.at, step[item.turn ?? 0]))]
+    const [from, to] = [motion.at(item.at), motion.at(plus(item.at, DIRECTIONS[item.turn ?? 0]))]
     const [dx, dy] = [to[0] - from[0], to[1] - from[1]]
     const { turn: _old, ...rest } = item
     const turn = turnOf(dx > 0 ? 0 : dx < 0 ? 180 : dy < 0 ? 90 : 270)
@@ -221,7 +245,7 @@ function change(design: CircuitDesign, sheetId: string, things: readonly Thing[]
     else if (texts?.ref?.hide === true || texts?.value?.hide === true) moved.texts = Object.fromEntries(Object.entries(texts).filter(([, text]) => text.hide).map(([key, text]) => [key, { at: motion.at(text.at), hide: true as const }]))
     return moved
   })
-  const blocks = each('blocks', before.blocks, (block) => {
+  const blocks = blocksNow ?? each('blocks', before.blocks, (block) => {
     const [a, b] = [motion.at(block.at), motion.at(plus(block.at, block.size))]
     const [left, top]: Point = [Math.min(a[0], b[0]), Math.min(a[1], b[1])]
     const size: Point = [tidy(Math.abs(a[0] - b[0])), tidy(Math.abs(a[1] - b[1]))]
@@ -369,6 +393,10 @@ function pulled(wire: Point[], went: Map<string, Point>, held: readonly Point[],
   return line
 }
 
+const STILL: Motion = { at: (p) => p, part: (p) => p, isMove: true }
+/** Gives blocks other pins or another size. Wires on their pins come along. The pins keep their order. */
+export const withBlocks = (design: CircuitDesign, sheetId: string, blocks: Block[]): CircuitDesign => change(design, sheetId, [], STILL, blocks)
+
 export function move(design: CircuitDesign, sheetId: string, things: readonly Thing[], by: Point): CircuitDesign {
   if (by[0] === 0 && by[1] === 0) return design
   return change(design, sheetId, things, { at: (p) => plus(p, by), part: ({ turn, mirror }) => ({ ...(turn != null ? { turn } : {}), ...(mirror != null ? { mirror } : {}) }), isMove: true })
@@ -436,7 +464,7 @@ export function remove(design: CircuitDesign, sheetId: string, things: readonly 
   const pins = before.parts.filter((p) => !after.parts.includes(p)).flatMap((p) => pinsOf(p, valueOf(design, p)).map((pin) => pin.at))
   // A mark on a pin that is gone would mean nothing
   after.unused = after.unused.filter((p) => !pins.some((pin) => same(pin, p)))
-  const next = tidyUp(withSheet(design, sheetId, () => after))
+  const next = labelUses(tidyUp(followLabels(before, withSheet(design, sheetId, () => after), sheetId)))
   return withSheet(next, sheetId, (s) => connect(s, next, [...ends, ...pins].filter((p) => after.dots.some((dot) => same(dot, p)))))
 }
 
@@ -464,8 +492,6 @@ export function copy(design: CircuitDesign, sheetId: string, things: readonly Th
   return { sheet, library: design.library, sheets: design.sheets }
 }
 
-const letters = (ref: string): string => ref.replace(/[\d?]+$/, '')
-
 /** Adds a copy, moved by `by`, with free labels. */
 export function paste(design: CircuitDesign, sheetId: string, clip: Clip, by: Point): Placed {
   const sheet = design.sheets[sheetId]
@@ -480,15 +506,37 @@ export function paste(design: CircuitDesign, sheetId: string, clip: Clip, by: Po
   })
   const library = { ...design.library.part }
   for (const { part } of parts) library[part] ??= clip.library.part[part]
-  // A block of this design keeps its sheet. One of another design can't be taken along.
-  const blocks = clip.sheet.blocks.filter((b) => design.sheets[b.sheet] != null && design.sheets[b.sheet] === clip.sheets[b.sheet]).map((b) => ({ ...b, id: freeId(ids) }))
-  const next = { ...design, library: { ...design.library, part: library } }
+  // A block keeps the sheet that it shows. One that this design doesn't have comes along.
+  const sheets = { ...design.sheets }
+  const blocks = clip.sheet.blocks.flatMap((b): Block[] => {
+    if (sheets[b.sheet]?.name !== clip.sheets[b.sheet].name) bring(clip, b.sheet, sheets, library, refs)
+    return b.sheet === sheetId || contains(sheets, b.sheet, sheetId) ? [] : [{ ...b, id: freeId(ids) }]
+  })
+  const next = { ...design, sheets, library: { ...design.library, part: library } }
   // Moved before it is added, or it would hold on to what it was copied from
   const alone = withSheet(next, sheetId, () => ({ ...clip.sheet, parts, blocks }))
   const added = move(alone, sheetId, everything(alone.sheets[sheetId]), by).sheets[sheetId]
   const things: Thing[] = LISTS.flatMap((list) => added[list].map((item, i) => nameOf(list, item, sheet[list].length + i)))
   const merged = withSheet(next, sheetId, () => ({ ...sheet, ...Object.fromEntries(LISTS.map((list) => [list, [...sheet[list], ...added[list]]])) }))
-  return { design: withSheet(merged, sheetId, (s) => connect(s, merged, [...endsOn(added, next), ...passedBy(s, merged, added.wires)])), things }
+  const joined = withSheet(merged, sheetId, (s) => connect(s, merged, [...endsOn(added, next), ...passedBy(s, merged, added.wires)]))
+  return { design: labelUses(followLabels(sheet, joined, sheetId)), things }
+}
+
+/** Takes a sheet of another design along, with all that it shows. One of the same id and another name is not touched. */
+function bring(from: Clip, sheetId: string, sheets: CircuitDesign['sheets'], library: CircuitDesign['library']['part'], refs: Set<string>): void {
+  if (sheets[sheetId] != null) return
+  // Its parts get free labels here. The units of one part stay together.
+  const renamed = new Map<string, string>()
+  const parts = from.sheets[sheetId].parts.map(({ uses, ...part }): PlacedPart => {
+    library[part.part] ??= from.library.part[part.part]
+    const old = part.ref ?? Object.values(uses ?? {})[0]?.ref
+    if (old == null) return part
+    const ref = renamed.get(old) ?? nextRef(letters(old) || 'U', refs)
+    renamed.set(old, ref)
+    return { ...part, ref }
+  })
+  sheets[sheetId] = { ...from.sheets[sheetId], parts }
+  for (const b of from.sheets[sheetId].blocks) bring(from, b.sheet, sheets, library, refs)
 }
 
 // ---------------------------------------------------------------------------
@@ -536,8 +584,14 @@ export interface SheetPin {
   /** What people call it: `R1 pin 2` or `U1 pin 3, Out`. */
   label: string
   at: Point
-  /** Whether it points up or down, so that a wire leaves it that way. */
-  isUpright: boolean
+  /** Where a wire leaves it to. */
+  outward: Point
+}
+
+const INWARD: Record<SymbolPin['towards'], Point> = { right: [1, 0], left: [-1, 0], up: [0, -1], down: [0, 1] }
+export function outwardOf({ towards }: Pick<SymbolPin, 'towards'>, facing: Facing): Point {
+  const [x, y] = turned(INWARD[towards], facing)
+  return [-x + 0, -y + 0]
 }
 
 /** Every pin on a sheet that a wire can go to, part by part. */
@@ -551,10 +605,10 @@ export function sheetPins({ library, sheets }: CircuitDesign, sheetId: string, p
         thing: `parts ${part.id}`,
         label: value.supply != null ? label : `${label} pin ${pin.number}${pin.name !== '' ? `, ${plainText(pin.name)}` : ''}`,
         at,
-        isUpright: (drawn.towards === 'up' || drawn.towards === 'down') !== (part.turn === 90 || part.turn === 270)
+        outward: outwardOf(drawn, part)
       }))
     }),
-    ...sheet.blocks.flatMap((b) => b.pins.map((pin): SheetPin => ({ thing: `blocks ${b.id}`, label: `${b.name} pin ${pin.name}`, at: pin.at, isUpright: pin.at[0] > b.at[0] && pin.at[0] < tidy(b.at[0] + b.size[0]) })))
+    ...sheet.blocks.flatMap((b) => b.pins.map((pin): SheetPin => ({ thing: `blocks ${b.id}`, label: `${b.name} pin ${pin.name}`, at: pin.at, outward: pin.at[0] <= b.at[0] ? [-1, 0] : pin.at[0] >= tidy(b.at[0] + b.size[0]) ? [1, 0] : pin.at[1] <= b.at[1] ? [0, -1] : [0, 1] })))
   ]
 }
 
