@@ -65,7 +65,7 @@ export function PacketList({ count, selected, onSelect, row, onShow }: PacketLis
       height={HEIGHT}
       selected={selected}
       onShow={onShow}
-      className="flex-1 -outline-offset-2"
+      className="min-h-64 flex-1 -outline-offset-2"
       rowsClassName="min-w-2xl"
       head={
         <div role="row" aria-rowindex={1} className={cn(COLUMNS, 'border-b border-border text-xs text-text-muted')}>
