@@ -257,7 +257,7 @@ describe('Milestone 5 — integration & regression sweep (M5-11)', () => {
 
   afterEach(() => {
     db.close()
-    rmSync(scratchRoot, { recursive: true, force: true })
+    rmSync(scratchRoot, { recursive: true, force: true, maxRetries: 5 })
   })
 
   // =========================================================================

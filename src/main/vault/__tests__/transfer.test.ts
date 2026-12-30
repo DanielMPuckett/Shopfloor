@@ -135,7 +135,7 @@ describe('the vault', () => {
   afterEach(() => {
     forgetImport()
     vault.lock()
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
   })
   const importing = async (name: string, text: string): Promise<ImportPreview> => {
     writeFileSync(at(name), text)

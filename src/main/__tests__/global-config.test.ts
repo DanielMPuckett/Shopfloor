@@ -14,7 +14,7 @@ import { readProvidersConfig, saveProvidersConfig } from '../providers/global-co
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'shopfloor-config-'))
 })
-afterEach(() => rmSync(home, { recursive: true, force: true }))
+afterEach(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
 
 it('keeps the rest of the file when one setting changes', () => {
   expect(readProvidersConfig()).toEqual({})

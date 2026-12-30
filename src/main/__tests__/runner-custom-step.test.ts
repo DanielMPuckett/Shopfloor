@@ -103,7 +103,7 @@ describe('executePipeline — custom step (real process)', () => {
 
   afterEach(() => {
     db.close()
-    rmSync(worktreePath, { recursive: true, force: true })
+    rmSync(worktreePath, { recursive: true, force: true, maxRetries: 5 })
   })
 
   it('injects declared inputs as environment variables', async () => {

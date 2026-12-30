@@ -184,7 +184,7 @@ describe('Milestone 4 — integration & regression sweep (M4-10)', () => {
   })
 
   afterEach(() => {
-    rmSync(scratchRoot, { recursive: true, force: true })
+    rmSync(scratchRoot, { recursive: true, force: true, maxRetries: 5 })
     vi.mocked(providerRegistry.get).mockReset()
   })
 

@@ -30,7 +30,7 @@ beforeEach(() => {
 
 afterEach(() => {
   db.close()
-  rmSync(stagesRootDir, { recursive: true, force: true })
+  rmSync(stagesRootDir, { recursive: true, force: true, maxRetries: 5 })
 })
 
 describe('the course for beginners', () => {

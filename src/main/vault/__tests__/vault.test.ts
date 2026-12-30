@@ -32,7 +32,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vault.lock()
-  rmSync(dir, { recursive: true, force: true })
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
 })
 
 const key = { name: 'deploy-key', kind: 'key' as const, fields: { value: VALUE } }

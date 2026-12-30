@@ -21,7 +21,7 @@ beforeAll(() => {
   file = join(project, 'records', 'page.pcapng')
   writeFileSync(file, exampleCapture())
 })
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }))
 
 function open(path = file): { session: CaptureSession; summary: CaptureSummary } {
   const session = openCaptureFile(path)
