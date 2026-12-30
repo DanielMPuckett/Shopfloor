@@ -99,14 +99,20 @@ use it on those steps too. Tool servers attached to an agent step run outside as
   this computer adds both once, and Windows asks for permission. It doesn't open the person's own folder,
   as the library would.
 - The account gets the right to see that the folders on the way to the project are there, but not what is
-  in them. Many programs can't start in the project without that.
+  in them. Many programs can't start in the project without that. `icacls` would go through every file
+  below to give it, so a small PowerShell script changes the folders alone.
+- Shopfloor's own folder in the person's home isn't locked in addition when no other account can open it.
+  To lock it, the library went through the person's whole home twice for each command, up to 27 seconds on
+  GitHub's computers, while other programs waited. Without that, a command starts within about 2 seconds.
+- Setting up also logs in as the new account once. Windows makes its folder then, which keeps the computer
+  busy for up to 20 seconds.
 - A command can also read what every account on the computer can read. Windows says only which requests the
   proxy refused, not which files or direct connections. The tool names both gaps in each result.
 - Input and variables can't be passed to another account, so they go through files in the run space's own
   folder, which is deleted afterwards.
 - A project needs a `shopfloor.yaml`. A rule can't protect a file that isn't there, and a command could
   make one with its own limits.
-- A command takes seconds longer to start. Programs that use the encryption of Windows itself, such as its
+- A command takes about 2 seconds longer to start. Programs that use the encryption of Windows itself, such as its
   `curl`, can't reach an HTTPS address from inside. Those with their own, such as Node.js, can.
 
 ## Consequences

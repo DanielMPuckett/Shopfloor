@@ -17,4 +17,11 @@ jobs:
         with:
           version: 10
       - run: pnpm install
-      - run: pnpm vitest run --config probe.config.ts
+      - shell: pwsh
+        run: |
+          Start-Process pwsh -ArgumentList '-File','top.ps1' -WindowStyle Hidden
+          $env:NODE_OPTIONS="--require=$($pwd.Path -replace '\\','/')/hook.cjs"
+          pnpm test 2>&1 | Out-File D:\test.log
+          Select-String -Path D:\test.log -Pattern 'FAIL|Tests |Duration|\d{5}ms' | % { $_.Line }
+          Get-Content D:\slow.log
+          Get-Content D:\top.log
