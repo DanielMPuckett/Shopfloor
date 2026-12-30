@@ -22,6 +22,8 @@ export interface BoardStage {
   name: string
   /** How many tasks should be in it at most. More are allowed, but marked. */
   limit: number | null
+  /** The pipeline that starts when a person puts a task in it. */
+  start: string | null
 }
 
 export interface SprintPlan {
@@ -96,6 +98,13 @@ export interface TaskRun {
   completedAt: number | null
   branch: string | null
 }
+export interface TaskMove {
+  at: number
+  from: string
+  to: string
+  /** In words. */
+  cause: string
+}
 /** What GitHub says now. */
 export interface OnGithub {
   kind: 'pull' | 'issue'
@@ -108,11 +117,13 @@ export interface OnGithub {
 export interface BoardApi {
   get: (projectId: string) => Promise<BoardSetup>
   addStage: (projectId: string, name: string) => Promise<BoardSetup>
-  changeStage: (projectId: string, id: string, change: { name?: string; limit?: number | null }) => Promise<BoardSetup>
+  changeStage: (projectId: string, id: string, change: { name?: string; limit?: number | null; start?: string | null }) => Promise<BoardSetup>
   /** Every stage, in its new order. */
   orderStages: (projectId: string, ids: string[]) => Promise<BoardSetup>
   /** Its tasks, and those that events lead to it, go to the other stage from then on. */
   removeStage: (projectId: string, id: string, to: string) => Promise<BoardSetup>
+  /** Says where a task goes when this happens. */
+  setMove: (projectId: string, event: BoardEvent, stage: string) => Promise<BoardSetup>
   addField: (projectId: string, field: Omit<BoardField, 'id'>) => Promise<BoardSetup>
   /** A task that has an option which is gone loses it. */
   changeField: (projectId: string, id: string, change: { name?: string; options?: string[] }) => Promise<BoardSetup>
@@ -129,6 +140,8 @@ export interface BoardApi {
   runsOf: (projectId: string, taskId: string) => Promise<TaskRun[]>
   /** The pull requests of its runs and the issue it came from. This asks GitHub, unless the task has neither. */
   onGithub: (projectId: string, taskId: string) => Promise<OnGithub[]>
+  /** What moved the task, the newest first. */
+  movesOf: (projectId: string, taskId: string) => Promise<TaskMove[]>
   addSprint: (projectId: string, plan: SprintPlan) => Promise<BoardSetup>
   changeSprint: (projectId: string, id: string, plan: SprintPlan) => Promise<BoardSetup>
   /** Only one that didn't start. Its tasks go back to the backlog. */
@@ -139,7 +152,7 @@ export interface BoardApi {
   finishSprint: (projectId: string, id: string, to: string | null) => Promise<BoardSetup>
 }
 
-export const BOARD_METHODS = ['get', 'addStage', 'changeStage', 'orderStages', 'removeStage', 'addField', 'changeField', 'orderFields', 'removeField', 'placeTask', 'linkTask', 'unlinkTask', 'reportBug', 'runsOf', 'onGithub', 'addSprint', 'changeSprint', 'removeSprint', 'startSprint', 'finishSprint'] as const satisfies ReadonlyArray<keyof BoardApi>
+export const BOARD_METHODS = ['get', 'addStage', 'changeStage', 'orderStages', 'removeStage', 'addField', 'changeField', 'orderFields', 'removeField', 'placeTask', 'linkTask', 'unlinkTask', 'reportBug', 'runsOf', 'movesOf', 'setMove', 'onGithub', 'addSprint', 'changeSprint', 'removeSprint', 'startSprint', 'finishSprint'] as const satisfies ReadonlyArray<keyof BoardApi>
 
 /** Whether a task in this stage is finished: runs that went well end there. */
 export const isDoneStage = ({ moves }: BoardSetup, stage: string): boolean => stage === moves.merged || stage === moves.passed

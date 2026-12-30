@@ -110,7 +110,7 @@ describe("a task's column on the board", () => {
     expect(() => updateTask(db, 't', { stage: 'done' })).toThrow(/Stop the run/)
     set("status = 'failed', completed_at = 20")
     expect(stage()).toBe('in-review')
-    updateTask(db, 't', { stage: 'done' })
+    updateTask(db, 't', { stage: 'done', anyway: true })
     expect(stage()).toBe('done')
     addRun('r2', 'failed', { completed: Date.now() + 1000 })
     expect(stage()).toBe('needs-you')

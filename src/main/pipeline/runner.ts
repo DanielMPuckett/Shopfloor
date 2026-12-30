@@ -89,6 +89,7 @@ import {
   readAgentItems
 } from './agent-items'
 import { attachmentsOf, attachToTask, taskAsItem } from '../tasks/task-items'
+import { tickDone } from '../tasks/task-status'
 import { findToolAction, toolCall, type ToolResult } from '../../shared/tools'
 import { agentTools } from '../tools/agent-tools'
 import { blockedInWords, runCommandTool } from '../tools/run-command'
@@ -1076,7 +1077,10 @@ async function executeStep(
         approve: async (prompt) => (await pauseForStopGate({ ...ctx, signal: toolSignal }, step.name, 'tool-approval', { prompt, approveLabel: 'Allow', rejectLabel: 'Don’t allow' })).decision === 'approve',
         findings: (action, items) => secretFindings(ctx, step.name, action, items, toolSignal),
         onUse: (use) => recordToolUse(db, waveStepId, use),
-        onItems: (items) => attachToTask(db, ctx.taskId, attachmentsOf(items, ctx.taskId))
+        onItems: (items) => {
+          attachToTask(db, ctx.taskId, attachmentsOf(items, ctx.taskId))
+          tickDone(db, ctx.taskId, items)
+        }
       })
       if (inSpace) {
         if (ctx.spaceUse != null) ctx.spaceUse.used = true
@@ -1970,6 +1974,7 @@ async function runGraph(
       }
       ;({ recorded, error, output } = result)
       attachToTask(ctx.db, ctx.taskId, attachmentsOf(allItems(output, node), ctx.taskId))
+      tickDone(ctx.db, ctx.taskId, allItems(output, node))
       // As with a grade that can't be had, the rule must not count as met.
       if (recorded.exitCode === undefined && node.rules.some((r) => r.condition?.source === 'exit-code')) {
         throw new Error(`"${node.name}" has a rule about an exit code, but it doesn't run a command.`)

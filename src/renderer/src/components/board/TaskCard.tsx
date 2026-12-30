@@ -47,6 +47,7 @@ export function TaskCard({ item, showProject, onOpen, onDetails, onStart, onMove
   const going = isUnfinished(task)
   // The column says the rest
   const saysMore = task.started && (task.noChanges || ['waiting', 'stopped', 'failed'].includes(task.status))
+  const isHeld = !going && task.started && task.status === 'done' && task.stage === board.moves.asks && task.openChecks != null
   const { listeners, setNodeRef, isDragging } = useDraggable({ id: task.id, disabled: going })
 
   return (
@@ -64,9 +65,12 @@ export function TaskCard({ item, showProject, onOpen, onDetails, onStart, onMove
           <span className="mt-0.5 line-clamp-2 text-xs text-text-muted">{task.description}</span>
         )}
         {fields.length > 0 && <span className="mt-1 block text-xs text-text-muted">{fields.join(' · ')}</span>}
-        {item.waitsFor != null && item.waitsFor.length > 0 && <StateLabel state="waiting" className="mt-1 text-xs [white-space:normal]">Blocked by {item.waitsFor.join(', ')}</StateLabel>}
+        {item.waitsFor != null && item.waitsFor.length > 0 && <StateLabel state="waiting" className="mt-1 text-xs whitespace-normal">Blocked by {item.waitsFor.join(', ')}</StateLabel>}
+        {isHeld && (
+          <StateLabel state="needs-you" className="mt-1 text-xs whitespace-normal">Not done yet: {task.openChecks?.join(', and ')}</StateLabel>
+        )}
         <AttachedChips items={task.items} />
-        {saysMore && <TaskState task={task} className="mt-1 text-xs" />}
+        {saysMore && !isHeld && <TaskState task={task} className="mt-1 text-xs" />}
       </button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

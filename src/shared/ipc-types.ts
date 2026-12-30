@@ -15,11 +15,20 @@ export interface Project {
 
 /** The columns of the board. */
 
+/** Something that must be true before a task is done. */
+export interface DoneWhen {
+  text: string
+  done?: boolean
+}
+
 export interface TaskChanges {
   title?: string
   description?: string
   /** Not the one for a run that started: only a run puts a task there. */
   stage?: string
+  /** Puts it in a stage for done work, whatever `openChecks` says. */
+  anyway?: boolean
+  doneWhen?: DoneWhen[]
   /** By the id of the field. Null takes the value away. */
   fields?: Record<string, FieldValue | null>
 }
@@ -44,6 +53,9 @@ export interface Task {
   /** The task with the lowest comes first. */
   position?: number
   sprintId?: string
+  doneWhen?: DoneWhen[]
+  /** Why it isn't done yet, each to follow "because". A run that passes doesn't get it to Done either. */
+  openChecks?: string[]
   /** Its connections with other tasks, when it has any. */
   links?: TaskLink[]
   /** By the id of the field, when it has any. */

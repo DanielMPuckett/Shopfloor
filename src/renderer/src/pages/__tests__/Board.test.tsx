@@ -3,7 +3,7 @@ import * as React from 'react'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BoardSetup, OnGithub, TaskRun } from '@shared/board'
+import type { BoardSetup, OnGithub, TaskMove, TaskRun } from '@shared/board'
 import type { Task } from '@shared/ipc-types'
 import { plainBoard } from '@shared/testing/board'
 import { PROJECT, renderPage, stubApi } from '@renderer/testing/render-page'
@@ -25,6 +25,9 @@ const board = {
   changeField: vi.fn(async () => setup),
   runsOf: vi.fn(async (): Promise<TaskRun[]> => []),
   onGithub: vi.fn(async (): Promise<OnGithub[]> => []),
+  movesOf: vi.fn(async (): Promise<TaskMove[]> => []),
+  setMove: vi.fn(async () => setup),
+  changeStage: vi.fn(async () => setup),
   linkTask: vi.fn(async () => setup),
   reportBug: vi.fn(async () => setup)
 }
@@ -86,7 +89,7 @@ describe('Board', () => {
   })
 
   it('has the stages and fields that a person chose', async () => {
-    setup.stages.splice(1, 0, { id: 'x1', name: 'Ready', limit: null })
+    setup.stages.splice(1, 0, { id: 'x1', name: 'Ready', limit: null, start: null })
     setup.fields.push({ id: 'f', name: 'Size', kind: 'number', options: [] })
     list = [task('Idea', { stage: 'x1', fields: { type: 'Bug', f: 3 } })]
     show()
@@ -130,6 +133,42 @@ describe('Board', () => {
     expect((await dialog.findByRole('alert')).textContent).toContain('waits for this one already')
     await userEvent.click(dialog.getByRole('button', { name: 'Loose' }))
     expect(await screen.findByRole('dialog', { name: 'Loose' })).toBeTruthy()
+  })
+
+  it('asks before a task with something open goes to Done', async () => {
+    list = [task('Idea', { stage: 'needs-you', status: 'done', started: true, doneWhen: [{ text: 'It reads 21' }], openChecks: ['“It reads 21” is not ticked'] })]
+    board.movesOf.mockResolvedValueOnce([{ at: 0, from: 'Running', to: 'Needs you', cause: 'A run passed, but “It reads 21” is not ticked' }])
+    show()
+    expect((await screen.findByRole('listitem', { name: 'Idea' })).textContent).toContain('Not done yet: “It reads 21” is not ticked')
+    await choose('Idea', 'Move to Done')
+    expect(tasks.update).not.toHaveBeenCalled()
+    const question = within(screen.getByRole('dialog', { name: 'Is “Idea” done?' }))
+    await userEvent.click(question.getByRole('button', { name: 'Move it anyway' }))
+    expect(tasks.update).toHaveBeenCalledWith('/demo', 'Idea', { stage: 'done', anyway: true })
+
+    await choose('Idea', 'Details')
+    expect((await screen.findByRole('region', { name: 'Moves' })).textContent).toContain('From Running to Needs you')
+    await userEvent.click(screen.getByLabelText('It reads 21'))
+    // What was typed counts without a press on Add
+    await userEvent.type(screen.getByLabelText('What must be true'), 'It is painted')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(tasks.update).toHaveBeenLastCalledWith('/demo', 'Idea', expect.objectContaining({ doneWhen: [{ text: 'It reads 21', done: true }, { text: 'It is painted' }] }))
+  })
+
+  it('has rules that a person can change', async () => {
+    setup.stages[0].start = 'docs'
+    show()
+    await userEvent.click(await screen.findByRole('button', { name: 'Change board' }))
+    await userEvent.selectOptions(screen.getByLabelText('A run fails'), 'Backlog')
+    expect(board.setMove).toHaveBeenCalledWith('p', 'failed', 'backlog')
+    await userEvent.click(screen.getByRole('button', { name: 'Start nothing in Backlog' }))
+    expect(board.changeStage).toHaveBeenCalledWith('p', 'backlog', { start: null })
+    const stages = screen.getByLabelText('Stage that starts a pipeline')
+    expect(within(stages).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose a stage', 'Needs you', 'In review', 'Done'])
+    await userEvent.selectOptions(stages, 'In review')
+    await userEvent.selectOptions(screen.getByLabelText('Pipeline to start'), 'docs')
+    await userEvent.click(screen.getByRole('button', { name: 'Add start' }))
+    expect(board.changeStage).toHaveBeenLastCalledWith('p', 'in-review', { start: 'docs' })
   })
 
   it('says what happens to the tasks before a stage or an option goes away', async () => {

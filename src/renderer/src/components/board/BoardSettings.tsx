@@ -7,22 +7,27 @@ import { IconButton } from '@components/ui/IconButton'
 import { Input } from '@components/ui/Input'
 import { NativeSelect } from '@components/ui/NativeSelect'
 import { errorReason } from '@renderer/lib/error-reason'
-import { BOARD_EVENTS, FIELD_KINDS, TYPE_FIELD, type BoardField, type BoardSetup, type BoardStage, type FieldKind } from '@shared/board'
+import { usePipelineChoice } from '@renderer/lib/use-pipeline-choice'
+import { BOARD_EVENTS, FIELD_KINDS, runStage, TYPE_FIELD, type BoardField, type BoardSetup, type BoardStage, type FieldKind } from '@shared/board'
 import type { Task } from '@shared/ipc-types'
 
 const tasksText = (n: number): string => (n === 1 ? '1 task' : `${n} tasks`)
 const listOf = (text: string): string[] => text.split(/[,\n]/).map((t) => t.trim()).filter(Boolean)
 const hasList = (kind: FieldKind): boolean => kind === 'choice' || kind === 'labels'
 
+const nameOf = (board: BoardSetup, id: string): string => board.stages.find((s) => s.id === id)?.name ?? ''
+
 /** What a person changes about a board. Each change is saved at once. */
-export function BoardSettings({ projectId, board, tasks, onChanged, onClose }: {
+export function BoardSettings({ projectId, projectPath, board, tasks, onChanged, onClose }: {
   projectId: string
+  projectPath: string
   board: BoardSetup
   tasks: readonly Task[]
   onChanged: (board: BoardSetup) => void
   onClose: () => void
 }): React.JSX.Element {
   const api = window.shopfloor.board
+  const { names: pipelines } = usePipelineChoice(projectId, projectPath)
   const [error, setError] = React.useState<string | null>(null)
   const [removing, setRemoving] = React.useState<{ stage: BoardStage } | { field: BoardField } | null>(null)
 
@@ -68,6 +73,39 @@ export function BoardSettings({ projectId, board, tasks, onChanged, onClose }: {
             </ul>
             <AddNamed label="New stage" onAdd={(name) => change(api.addStage(projectId, name))} />
           </section>
+          <section aria-labelledby="board-moves">
+            <div className="flex items-center gap-1">
+              <h3 id="board-moves" className="text-sm font-semibold">Automatic moves</h3>
+              <Hint label="automatic moves">Shopfloor moves a task when one of these happens. A run gets a task to {[...new Set([board.moves.merged, board.moves.passed])].map((id) => nameOf(board, id)).join(' or ')} only when everything under “Done when” is ticked and no task blocks it. Otherwise the task goes to {nameOf(board, board.moves.asks)}, and says why.</Hint>
+            </div>
+            <ul className="mt-2 divide-y divide-border border-y border-border">
+              {BOARD_EVENTS.map(({ id, label }) => (
+                <li key={id} className="flex items-center justify-between gap-3 py-2">
+                  <label htmlFor={`move-${id}`} className="text-sm">{label}</label>
+                  <div className="w-44 shrink-0">
+                    <NativeSelect className="w-full" id={`move-${id}`} value={board.moves[id]} onChange={(e) => void change(api.setMove(projectId, id, e.target.value))}>
+                      {board.stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    </NativeSelect>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <section aria-labelledby="board-starts">
+            <div className="flex items-center gap-1">
+              <h3 id="board-starts" className="text-sm font-semibold">Start a pipeline</h3>
+              <Hint label="starting a pipeline">The pipeline starts when a person puts a task in the stage. Nothing starts while another task blocks it.</Hint>
+            </div>
+            <ul className="mt-2 divide-y divide-border border-y border-border">
+              {board.stages.filter((s) => s.start != null).map((stage) => (
+                <li key={stage.id} aria-label={`${stage.name} starts ${stage.start}`} className="flex items-center justify-between gap-3 py-1 text-sm">
+                  <span className="min-w-0">Moving a task to {stage.name} starts <span className="font-semibold">{stage.start}</span></span>
+                  <IconButton icon={Trash2} label={`Start nothing in ${stage.name}`} onClick={() => void change(api.changeStage(projectId, stage.id, { start: null }))} />
+                </li>
+              ))}
+              <li><AddStart stages={board.stages.filter((s) => s.start == null && s.id !== runStage(board))} pipelines={pipelines} onAdd={(stage, start) => change(api.changeStage(projectId, stage, { start }))} /></li>
+            </ul>
+          </section>
           <section aria-labelledby="board-fields">
             <h3 id="board-fields" className="text-sm font-semibold">Fields of a task</h3>
             <ul className="mt-2 divide-y divide-border border-y border-border">
@@ -88,6 +126,31 @@ export function BoardSettings({ projectId, board, tasks, onChanged, onClose }: {
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function AddStart({ stages, pipelines, onAdd }: { stages: readonly BoardStage[]; pipelines: readonly string[]; onAdd: (stage: string, pipeline: string) => Promise<boolean> }): React.JSX.Element {
+  const [stage, setStage] = React.useState('')
+  const [picked, setPicked] = React.useState('')
+  const pipeline = pipelines.includes(picked) ? picked : (pipelines[0] ?? '')
+  return (
+    <form className="flex items-center gap-2 py-2" onSubmit={(e) => {
+      e.preventDefault()
+      void onAdd(stage, pipeline).then((isAdded) => isAdded && setStage(''))
+    }}>
+      <div className="min-w-0 flex-1">
+        <NativeSelect className="w-full" aria-label="Stage that starts a pipeline" value={stage} onChange={(e) => setStage(e.target.value)}>
+          <option value="">Choose a stage</option>
+          {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </NativeSelect>
+      </div>
+      <div className="min-w-0 flex-1">
+        <NativeSelect className="w-full" aria-label="Pipeline to start" value={pipeline} onChange={(e) => setPicked(e.target.value)}>
+          {pipelines.map((name) => <option key={name}>{name}</option>)}
+        </NativeSelect>
+      </div>
+      <Button type="submit" size="sm" variant="secondary" disabled={stage === ''}>Add start</Button>
+    </form>
   )
 }
 

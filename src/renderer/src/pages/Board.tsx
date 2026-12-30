@@ -181,6 +181,8 @@ export function Board(): React.JSX.Element {
     if (sent != null) setEditing(null)
   }, [sent])
   const [deleting, setDeleting] = React.useState<BoardTask | null>(null)
+  /** Asked to go to Done, though something is still open. */
+  const [finishing, setFinishing] = React.useState<{ item: BoardTask; stage: string } | null>(null)
   const [dragged, setDragged] = React.useState<Task | null>(null)
   // A click opens the task, so a drag only starts after some distance.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
@@ -204,6 +206,7 @@ export function Board(): React.JSX.Element {
     onMove: (item, stage) => {
       if (stage === item.task.stage) return
       if (stage === runStage(item.board)) setEditing(item)
+      else if (isDoneStage(item.board, stage) && item.task.openChecks != null) setFinishing({ item, stage })
       else void attempt(window.shopfloor.tasks.update(item.project.path, item.task.id, { stage }), 'The task could not be moved.')
     },
     onDelete: setDeleting
@@ -290,7 +293,7 @@ export function Board(): React.JSX.Element {
           </DragOverlay>
         </DndContext>
       )}
-      {isChanging && board != null && items != null && <BoardSettings projectId={shown} board={board} tasks={items.map(({ task }) => task)} onChanged={() => void refresh()} onClose={() => setIsChanging(false)} />}
+      {isChanging && board != null && items != null && <BoardSettings projectId={shown} projectPath={projects[0].path} board={board} tasks={items.map(({ task }) => task)} onChanged={() => void refresh()} onClose={() => setIsChanging(false)} />}
       {editing != null && <TaskDialog key={editing.task.id} item={items?.find(({ task }) => task.id === editing.task.id) ?? editing}
         tasks={(items ?? []).flatMap(({ task, project }) => (project.id === editing.project.id ? [task] : []))}
         onOpenRun={() => void navigate(`/projects/${editing.project.id}/tasks?taskId=${editing.task.id}`)}
@@ -304,6 +307,27 @@ export function Board(): React.JSX.Element {
           onAttached={() => void refresh()}
           onClose={() => void navigate(`/projects/${id}/board`, { replace: true })}
         />
+      )}
+      {finishing != null && (
+        <Dialog open onOpenChange={() => setFinishing(null)}>
+          <DialogContent
+            size="sm"
+            title={`Is “${finishing.item.task.title}” done?`}
+            footer={
+              <Button
+                onClick={() => {
+                  const { item: { task, project }, stage } = finishing
+                  setFinishing(null)
+                  void attempt(window.shopfloor.tasks.update(project.path, task.id, { stage, anyway: true }), 'The task could not be moved.')
+                }}
+              >
+                Move it anyway
+              </Button>
+            }
+          >
+            <ul className="list-disc pl-5 text-sm">{finishing.item.task.openChecks?.map((check) => <li key={check} className="first-letter:uppercase">{check}</li>)}</ul>
+          </DialogContent>
+        </Dialog>
       )}
       {deleting != null && (
         <Dialog open onOpenChange={() => setDeleting(null)}>

@@ -1,13 +1,13 @@
 import type Database from 'better-sqlite3'
 import { randomUUID } from 'crypto'
 import { listSprints } from './sprints'
-import { TYPE_FIELD, valueProblem, type BoardEvent, type BoardField, type BoardSetup, type FieldValue } from '../../shared/board'
+import { runStage, TYPE_FIELD, valueProblem, type BoardEvent, type BoardField, type BoardSetup, type FieldValue } from '../../shared/board'
 
 export function getBoard(db: Database.Database): BoardSetup {
   const moves = db.prepare('SELECT event, stage_id FROM board_moves').all() as Array<{ event: BoardEvent; stage_id: string }>
   const fields = db.prepare('SELECT id, name, kind, options_json FROM board_fields ORDER BY position').all() as Array<Omit<BoardField, 'options'> & { options_json: string }>
   return {
-    stages: db.prepare('SELECT id, name, task_limit AS "limit" FROM board_stages ORDER BY position').all() as BoardSetup['stages'],
+    stages: db.prepare('SELECT id, name, task_limit AS "limit", start_pipeline AS start FROM board_stages ORDER BY position').all() as BoardSetup['stages'],
     fields: fields.map(({ options_json: options, ...field }) => ({ ...field, options: JSON.parse(options) as string[] })),
     moves: Object.fromEntries(moves.map(({ event, stage_id: stage }) => [event, stage])) as BoardSetup['moves'],
     sprints: listSprints(db)
@@ -43,13 +43,19 @@ export function addStage(db: Database.Database, name: string): string {
   return id
 }
 
-export function changeStage(db: Database.Database, id: string, { name, limit }: { name?: string; limit?: number | null }): void {
+export function changeStage(db: Database.Database, id: string, { name, limit, start }: { name?: string; limit?: number | null; start?: string | null }): void {
   const { stages } = getBoard(db)
   const stage = find(stages, id, 'stage')
+  if (start != null && id === runStage(getBoard(db))) throw new Error('Tasks are in this stage because a run started, so it can’t start another.')
   if (limit != null && (!Number.isInteger(limit) || limit < 1)) throw new Error('A limit has to be a whole number, such as 3.')
-  db.prepare('UPDATE board_stages SET name = ?, task_limit = ? WHERE id = ?').run(
-    name != null ? nameFor('stage', name, stages.filter((s) => s.id !== id)) : stage.name, limit === undefined ? stage.limit : limit, id
+  db.prepare('UPDATE board_stages SET name = ?, task_limit = ?, start_pipeline = ? WHERE id = ?').run(
+    name != null ? nameFor('stage', name, stages.filter((s) => s.id !== id)) : stage.name, limit === undefined ? stage.limit : limit, start === undefined ? stage.start : start, id
   )
+}
+
+export function setMove(db: Database.Database, event: BoardEvent, stage: string): void {
+  find(getBoard(db).stages, stage, 'stage')
+  if (db.prepare('UPDATE board_moves SET stage_id = ? WHERE event = ?').run(stage, event).changes === 0) throw new Error('This rule is not known.')
 }
 
 export const orderStages = (db: Database.Database, ids: readonly string[]): void => order(db, 'board_stages', getBoard(db).stages, ids)
@@ -125,12 +131,11 @@ export function setFields(db: Database.Database, taskId: string, values: Record<
 }
 
 /** The values of a project's tasks, or of one, by task and then by field. */
-export function fieldValues(db: Database.Database, where: { projectId: string } | { taskId: string }): Map<string, Record<string, FieldValue>> {
-  const [condition, id] = 'taskId' in where ? ['f.task_id = ?', where.taskId] : ['t.project_id = ?', where.projectId]
-  const rows = db.prepare(`SELECT f.task_id, f.field_id, f.value_json FROM task_fields f JOIN tasks t ON t.id = f.task_id WHERE ${condition}`).all(id) as Array<{ task_id: string; field_id: string; value_json: string }>
+export function fieldValues(db: Database.Database, taskId?: string): Map<string, Record<string, FieldValue>> {
+  const rows = db.prepare('SELECT task_id, field_id, value_json FROM task_fields WHERE ? IS NULL OR task_id = ?').all(taskId ?? null, taskId ?? null) as Array<{ task_id: string; field_id: string; value_json: string }>
   const byTask = new Map<string, Record<string, FieldValue>>()
-  for (const { task_id: taskId, field_id: fieldId, value_json: json } of rows) {
-    byTask.set(taskId, { ...byTask.get(taskId), [fieldId]: JSON.parse(json) as FieldValue })
+  for (const { task_id: id, field_id: fieldId, value_json: json } of rows) {
+    byTask.set(id, { ...byTask.get(id), [fieldId]: JSON.parse(json) as FieldValue })
   }
   return byTask
 }

@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3'
 import { randomUUID } from 'crypto'
 import { isDoneStage, type Sprint, type SprintPlan } from '../../shared/board'
 import { getBoard } from './board-setup'
-import { getTask } from './task-status'
+import { getTask, loadTasks } from './task-status'
 
 // ---------------------------------------------------------------------------
 // What to work on next: the order of the tasks, and which of them belong to a
@@ -62,7 +62,7 @@ export function finishSprint(db: Database.Database, id: string, to: string | nul
   const next = to != null ? find(db, to) : null
   if (next != null && next.state !== 'planned') throw new Error('Choose a sprint that didn’t start yet.')
   const board = getBoard(db)
-  const tasks = (db.prepare('SELECT id FROM tasks WHERE sprint_id = ? ORDER BY position').all(id) as Array<{ id: string }>).flatMap((row) => getTask(db, row.id) ?? [])
+  const tasks = [...loadTasks(db).values()].flatMap(({ task }) => (task.sprintId === id ? [task] : [])).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
   const done = tasks.filter((t) => isDoneStage(board, t.stage))
   const moved = tasks.filter((t) => !done.includes(t))
   const short = (list: typeof tasks): Array<{ id: string; title: string }> => list.map((t) => ({ id: t.id, title: t.title }))

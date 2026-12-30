@@ -26,7 +26,7 @@ describe('getDatabase', () => {
       .get() as { version: number } | undefined
 
     expect(row).toBeDefined()
-    expect(row?.version).toBe(31)
+    expect(row?.version).toBe(32)
 
     db.close()
   })
@@ -177,7 +177,7 @@ describe('getDatabase', () => {
     const count = (
       db2.prepare('SELECT COUNT(*) as cnt FROM schema_migrations').get() as { cnt: number }
     ).cnt
-    expect(count).toBe(31) // one for each version
+    expect(count).toBe(32) // one for each version
     db2.close()
   })
 })

@@ -2,8 +2,9 @@ import type Database from 'better-sqlite3'
 import { ipcMain } from 'electron'
 import { BOARD_METHODS, type BoardApi, type BoardSetup } from '../../shared/board'
 import { IPC_CHANNELS } from '../../shared/ipc-types'
-import { addField, addStage, changeField, changeStage, getBoard, orderFields, orderStages, removeField, removeStage } from '../tasks/board-setup'
+import { addField, addStage, changeField, changeStage, getBoard, orderFields, orderStages, removeField, removeStage, setMove } from '../tasks/board-setup'
 import { addSprint, changeSprint, finishSprint, placeTask, removeSprint, startSprint } from '../tasks/sprints'
+import { listMoves, noteMoves } from '../tasks/task-moves'
 import { linkTask, reportBug, unlinkTask } from '../tasks/task-links'
 import { runsOfTask, taskOnGithub } from '../tasks/task-work'
 
@@ -11,7 +12,9 @@ import { runsOfTask, taskOnGithub } from '../tasks/task-work'
 export function registerBoardHandlers(dbOf: (projectId: string) => Database.Database): void {
   const change = <A extends unknown[]>(apply: (db: Database.Database, ...args: A) => unknown) => async (projectId: string, ...args: A): Promise<BoardSetup> => {
     const db = dbOf(projectId)
+    noteMoves(db)
     apply(db, ...args)
+    noteMoves(db, () => 'You changed the board')
     return getBoard(db)
   }
   const api: BoardApi = {
@@ -20,6 +23,11 @@ export function registerBoardHandlers(dbOf: (projectId: string) => Database.Data
     changeStage: change(changeStage),
     orderStages: change(orderStages),
     removeStage: change(removeStage),
+    setMove: change(setMove),
+    movesOf: async (projectId, taskId) => {
+      noteMoves(dbOf(projectId))
+      return listMoves(dbOf(projectId), taskId)
+    },
     addField: change(addField),
     changeField: change(changeField),
     orderFields: change(orderFields),

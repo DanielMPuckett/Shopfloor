@@ -236,3 +236,68 @@ test('a task shows what it waits for and the bugs found in it', async ({ page })
     await cleanup()
   }
 })
+
+test('moving a task starts a pipeline, and it gets to Done only when everything is true', async ({ page }) => {
+  const { projectDir, cleanup } = await createTempProject()
+  try {
+    const file = path.join(projectDir, 'shopfloor.yaml')
+    const steps = `    steps:
+      - type: run-shell
+        name: look
+        command: echo fine
+`
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/ {4}steps:[\s\S]*?(?=environment)/, steps))
+    await page.evaluate(async (dir) => {
+      const project = await window.shopfloor.projects.register(dir)
+      const { stages } = await window.shopfloor.board.addStage(project.id, 'Ready')
+      await window.shopfloor.board.setMove(project.id, 'unchanged', 'done')
+      for (const title of ['Paint', 'Saw']) await window.shopfloor.tasks.create(project.id, { title, description: '' })
+      const [saw, paint] = (await window.shopfloor.tasks.list(project.id)).sort((a, b) => b.title.localeCompare(a.title))
+      await window.shopfloor.board.linkTask(project.id, paint.id, { taskId: saw.id, kind: 'blocked-by' })
+      if (stages.length !== 6) throw new Error('No new stage')
+      window.dispatchEvent(new CustomEvent('shopfloor:refresh-projects'))
+      window.location.hash = `#/projects/${project.id}/board`
+    }, projectDir)
+    const card = (column: string, name: string): ReturnType<typeof page.getByRole> => page.getByRole('region', { name: column, exact: true }).getByRole('listitem', { name })
+    const move = async (name: string, to: string): Promise<void> => {
+      await page.getByRole('button', { name: `Actions for ${name}` }).click()
+      await page.getByRole('menuitem', { name: `Move to ${to}` }).click()
+    }
+    await page.getByRole('button', { name: 'Change board' }).click()
+    await page.getByLabel('Stage that starts a pipeline').selectOption('Ready')
+    await page.getByRole('button', { name: 'Add start' }).click()
+    await expect(page.getByText('Moving a task to Ready starts default')).toBeVisible()
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/rules.png` })
+    await page.keyboard.press('Escape')
+
+    // One that waits for another stays where it is put
+    await move('Paint', 'Ready')
+    await expect(page.getByText('"Paint" is in Ready, but nothing started: it waits for Saw.')).toBeVisible()
+    await expect(card('Ready', 'Paint')).toBeVisible()
+
+    await card('Backlog', 'Saw').getByText('Saw').click()
+    await page.getByLabel('What must be true').fill('It is straight')
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
+    await move('Saw', 'Ready')
+    await expect(card('Needs you', 'Saw')).toContainText('Not done yet: “It is straight” is not ticked', { timeout: 20_000 })
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/held.png` })
+    await page.getByRole('button', { name: 'Actions for Saw' }).click()
+    await page.getByRole('menuitem', { name: 'Details' }).click()
+    await page.getByLabel('It is straight', { exact: true }).check()
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
+    await expect(card('Done', 'Saw')).toBeVisible()
+    await page.getByRole('button', { name: 'Actions for Saw' }).click()
+    await page.getByRole('menuitem', { name: 'Details' }).click()
+    const moves = page.getByRole('region', { name: 'Moves' }).getByRole('listitem')
+    await expect(moves).toHaveText([
+      /^From Needs you to Done.*You changed what must be true$/,
+      /^From Running to Needs you.*A run passed, but “It is straight” is not ticked$/,
+      /^From Ready to Running.*A run started$/,
+      /^From Backlog to Ready.*You moved it$/
+    ])
+    await moves.last().scrollIntoViewIfNeeded()
+    if (process.env.SHOTS != null) await page.screenshot({ path: `${process.env.SHOTS}/moves.png` })
+  } finally {
+    await cleanup()
+  }
+})

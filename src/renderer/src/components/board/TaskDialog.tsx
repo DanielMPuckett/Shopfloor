@@ -9,8 +9,10 @@ import { errorReason } from '@renderer/lib/error-reason'
 import { isUnfinished } from '@renderer/lib/task-status'
 import { usePipelineChoice } from '@renderer/lib/use-pipeline-choice'
 import type { Task } from '@shared/ipc-types'
+import { DoneWhenList } from './DoneWhenList'
 import { FieldInputs, type FieldValues } from './FieldInputs'
 import type { BoardTask } from './TaskCard'
+import { TaskHistory } from './TaskHistory'
 import { TaskWork } from './TaskWork'
 
 export interface TaskDialogProps {
@@ -30,6 +32,8 @@ export function TaskDialog({ item: { task, project, board }, tasks, onOpenRun, o
   const [description, setDescription] = React.useState(task.description)
   const [atFirst] = React.useState<FieldValues>(task.fields ?? {})
   const [fields, setFields] = React.useState(atFirst)
+  const [doneAtFirst] = React.useState(task.doneWhen ?? [])
+  const [doneWhen, setDoneWhen] = React.useState(doneAtFirst)
   const [busy, setBusy] = React.useState<'save' | 'start' | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const pipeline = usePipelineChoice(project.id, project.path)
@@ -39,8 +43,8 @@ export function TaskDialog({ item: { task, project, board }, tasks, onOpenRun, o
     setError(null)
     try {
       const isFilledIn = fields !== atFirst
-      if (title !== task.title || description !== task.description || isFilledIn) {
-        await window.shopfloor.tasks.update(project.path, task.id, { title, description, ...(isFilledIn ? { fields } : {}) })
+      if (title !== task.title || description !== task.description || isFilledIn || doneWhen !== doneAtFirst) {
+        await window.shopfloor.tasks.update(project.path, task.id, { title, description, ...(isFilledIn ? { fields } : {}), ...(doneWhen !== doneAtFirst ? { doneWhen } : {}) })
       }
       if (start) {
         await window.shopfloor.runs.submit(task.id, pipeline.name)
@@ -72,9 +76,11 @@ export function TaskDialog({ item: { task, project, board }, tasks, onOpenRun, o
         <div className="flex flex-col gap-4">
           <Input label="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
           <Textarea label="Description" className="min-h-[140px]" value={description} onChange={(e) => setDescription(e.target.value)} />
+          <DoneWhenList items={doneWhen} onChange={setDoneWhen} />
           <FieldInputs fields={board.fields} values={fields} onChange={setFields} />
           <AttachedItems items={task.items} task={task} />
           <TaskWork task={task} board={board} tasks={tasks} onOpenRun={onOpenRun} onOpenTask={onOpenTask} onChanged={onChanged} />
+          <TaskHistory task={task} />
           {error != null && <p role="alert" className="text-sm text-error [overflow-wrap:anywhere]">{error}</p>}
         </div>
       </DialogContent>

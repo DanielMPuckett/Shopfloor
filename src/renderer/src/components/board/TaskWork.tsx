@@ -175,7 +175,7 @@ function AddLink({ others, onAdd }: { others: readonly Task[]; onAdd: (link: Tas
         {LINK_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
       </NativeSelect>
       <div className="min-w-0 flex-1">
-        <NativeSelect aria-label="Task to link" value={taskId} onChange={(e) => setTaskId(e.target.value)}>
+        <NativeSelect className="w-full" aria-label="Task to link" value={taskId} onChange={(e) => setTaskId(e.target.value)}>
           <option value="">Choose a task</option>
           {others.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
         </NativeSelect>

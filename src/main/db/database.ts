@@ -796,6 +796,27 @@ const PROJECT_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       )`,
       `CREATE INDEX idx_task_links_to ON task_links(to_task)`
     ]
+  },
+  {
+    version: 32,
+    statements: [
+      // A list of { text, done }: what must be true before the task is done.
+      `ALTER TABLE tasks ADD COLUMN done_when TEXT`,
+      // The pipeline that starts when a person puts a task in this stage.
+      `ALTER TABLE board_stages ADD COLUMN start_pipeline TEXT`,
+      // The stage's name and the run's event when moves were last written down.
+      `ALTER TABLE tasks ADD COLUMN seen_stage TEXT`,
+      `ALTER TABLE tasks ADD COLUMN seen_event TEXT`,
+      `CREATE TABLE task_moves (
+        id INTEGER PRIMARY KEY,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        at INTEGER NOT NULL,
+        from_name TEXT NOT NULL,
+        to_name TEXT NOT NULL,
+        cause TEXT NOT NULL
+      )`,
+      `CREATE INDEX idx_task_moves_task ON task_moves(task_id)`
+    ]
   }
 ]
 
