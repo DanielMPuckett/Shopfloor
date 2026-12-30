@@ -182,6 +182,7 @@
     "sonner": "^2.0.8",
     "tailwind-merge": "^2.6.0",
     "tesseract.js": "^7.0.0",
+    "undici": "^7.30.5",
     "yaml": "^2.7.0",
     "zod": "^4.6.7",
     "zustand": "^5.1.0"
