@@ -1,7 +1,7 @@
 import cp from 'child_process'
 import { syncBuiltinESMExports } from 'module'
-import { appendFileSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'fs'
+import { homedir, tmpdir } from 'os'
 import { join } from 'path'
 import { it } from 'vitest'
 const log = join(tmpdir(), 'probe.log')
@@ -23,7 +23,8 @@ cp.spawn = ((file: string, args: string[], o: never) => {
 }) as never
 syncBuiltinESMExports()
 it('probe', async () => {
-  say('PATH', process.env['PATH'])
+  mkdirSync(join(homedir(), '.shopfloor'), { recursive: true })
+  for (const f of ['', '\\.shopfloor']) say('cacls', cp.execFileSync('cacls', [homedir() + f, '/S']).toString())
   const { runInSpace } = await import('./src/main/run-space/run-space')
   const { parseRunSpace } = await import('./src/shared/run-space')
   const project = realpathSync.native(mkdtempSync(join(tmpdir(), 'run-space-test-')))

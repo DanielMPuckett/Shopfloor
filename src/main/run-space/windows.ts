@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'child_process'
 import { randomBytes } from 'crypto'
-import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'fs'
 import { homedir } from 'os'
 import { basename, dirname, join, sep } from 'path'
 import { promisify } from 'util'
@@ -160,11 +160,39 @@ function withFiles(command: string, env: Record<string, string>, { text, folder 
   return `"${batch}" < "${input}"`
 }
 
+/** Whether one of these is the other, or in it. */
+export function touches(a: string, b: string): boolean {
+  const [one, other] = [a, b].map((path) => {
+    let there = path
+    while (!existsSync(there) && dirname(there) !== there) there = dirname(there)
+    return `${(realpathSync.native(there) + path.slice(there.length)).toLowerCase()}${sep}`
+  })
+  return one.startsWith(other) || other.startsWith(one)
+}
+
+/** From a list of rights as Windows writes it: does it give anything to accounts in general? When it can't be read, yes. */
+export const opensToOthers = (descriptor: string): boolean =>
+  !/D:[A-Z]*\(/.test(descriptor) || /\((?:A|XA|OA);[^)]*;(?:WD|BU|AU|IU|LU|BG|AN|S-1-1-0|S-1-2-0|S-1-5-4|S-1-5-11|S-1-5-32-545|S-1-5-32-546)(?:;[^)]*)?\)/.test(descriptor)
+
+/**
+ * Windows goes through all that is beside a folder to lock it. For Shopfloor's
+ * own folder that is everything the person has, twice for each command, while
+ * other programs wait. The account of the commands can't open it anyway,
+ * unless the limits or the rights of the folder say so.
+ */
+async function withoutHome(locked: string[], open: string[]): Promise<string[]> {
+  const own = join(homedir(), '.shopfloor')
+  if (!locked.includes(own) || open.some((path) => touches(path, own))) return locked
+  const rights = await run('cacls.exe', [existsSync(own) ? own : homedir(), '/S'], { windowsHide: true }).then(({ stdout }) => stdout.replace(/\r?\n\s*/g, ''), () => '')
+  return opensToOthers(rights) ? locked : locked.filter((path) => path !== own)
+}
+
 export const windows: SpaceSystem = {
   // The command runs as another account, which can't open the person's own folder in the first place
   hidden: [],
   programFolders: (env) => ownPrograms(env),
   readable: (read) => read,
+  lock: withoutHome,
   settings: (helpers) => ({ windows: { srtWin: { path: program(helpers) } } }),
   problem: async () => {
     const { srt, srtWin } = await library()
